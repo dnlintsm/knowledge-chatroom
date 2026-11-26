@@ -570,6 +570,10 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     const concluded = (await call<Schema["Proposal"]>("POST", `/comments/${reply.id}/conclusion`, { headers: token, json: { text: "Pressure, not power." }, expect: 201 })).data;
     assert.equal(concluded.commentId, thread.id);
     await call("POST", `/comments/${none}/conclusion`, { headers: alice, json: { text: "x" }, expect: 404 });
+    // What the proposer previewed must be the file now, and each thread keeps its own proposal.
+    await call("POST", `/comments/${thread.id}/conclusion`, { headers: alice, json: { text: "x", path: "notes/a.md", mode: "section", base: "0".repeat(64) }, expect: 409 });
+    const other = (await call<Schema["Comment"]>("POST", on, { headers: bob, json: { body: "And uniformity?" }, expect: 201 })).data;
+    await call("POST", `/comments/${other.id}/conclusion`, { headers: token, json: { text: "x", path: concluded.path }, expect: 409 });
     // Its author deletes a comment; the maintainer removes someone else's.
     await call("DELETE", `/comments/${reply.id}`, { headers: alice, expect: 200 });
     await call("DELETE", `/comments/${reply.id}`, { headers: alice, expect: 409 });
@@ -580,7 +584,7 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     assert.equal(removed.removedBy?.id, aliceId);
     await call("DELETE", `/comments/${none}`, { headers: alice, expect: 404 });
     const shown = (await call<Schema["Discussion"]>("GET", on, { headers: bob, expect: 200 })).data;
-    assert.equal(shown.threads[0].conclusions[0].id, concluded.id);
+    assert.equal(shown.threads.find((t) => t.id === thread.id)?.conclusions[0].id, concluded.id);
   });
 
   step("importing a folder as an experiment", async () => {

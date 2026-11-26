@@ -309,11 +309,19 @@ async def test_a_conclusion_is_an_ordinary_proposal_linked_to_its_thread(api):
     assert accepted.status_code == 200, accepted.text
     (listed,) = await threads(api, exp)
     assert listed["conclusions"][0]["status"] == "accepted"
-    # A second "new" one to the same file is refused: add it as a section.
+    # The file is there now: by default another goes to the next free name, and naming
+    # the file as a new one is a conflict that says what it is now.
     again = await api.post(
         f"/comments/{thread['id']}/conclusion", headers=BOB, json={"text": "More"}
     )
-    assert again.status_code == 400 and "section" in again.json()["error"]
+    assert again.status_code == 201 and again.json()["path"] == "conclusions/Overnight sweep 2.md"
+    taken = await api.post(
+        f"/comments/{thread['id']}/conclusion",
+        headers=BOB,
+        json={"text": "More", "path": "conclusions/Overnight sweep.md"},
+    )
+    assert taken.status_code == 409 and taken.json()["changed"] is True
+    assert taken.json()["sha256"] == accepted.json()["sha256"]
 
 
 async def test_a_conclusion_as_a_section_names_what_it_adds_to(api, monkeypatch):
@@ -322,7 +330,8 @@ async def test_a_conclusion_as_a_section_names_what_it_adds_to(api, monkeypatch)
     put = await api.put(f"/files/README.md?node={node}", headers=ALICE, content=b"# Etch\n")
     assert put.status_code in (200, 201), put.text
     thread = await say(api, exp, "Conclusion?", headers=BOB)
-    body = {"text": "Rate holds.", "path": "README.md", "mode": "section"}
+    base = put.json()["sha256"]
+    body = {"text": "Rate holds.", "path": "README.md", "mode": "section", "base": base}
     made = await api.post(f"/comments/{thread['id']}/conclusion", headers=BOB, json=body)
     assert made.status_code == 201, made.text
     content = (await api.get(f"/proposals/{made.json()['id']}/content", headers=ALICE)).text
@@ -341,9 +350,31 @@ async def test_a_conclusion_as_a_section_names_what_it_adds_to(api, monkeypatch)
     raced = await api.post(f"/comments/{thread['id']}/conclusion", headers=BOB, json=body)
     assert raced.status_code == 409 and raced.json()["changed"] is True
     monkeypatch.undo()
+    now = (await api.get(f"/files?node={node}", headers=ALICE)).json()
+    v2 = next(f["sha256"] for f in now["files"] if f["path"] == "README.md")
+    assert raced.json()["sha256"] == v2
+    # Saved after the proposer's preview: the base they saw is refused, and the proposal
+    # keeps the text it had.
+    stale = await api.post(f"/comments/{thread['id']}/conclusion", headers=BOB, json=body)
+    assert stale.status_code == 409 and stale.json() == {
+        "error": "README.md changed since you looked at it",
+        "changed": True,
+        "sha256": v2,
+    }
+    kept = (await api.get(f"/proposals/{made.json()['id']}/content", headers=ALICE)).text
+    assert kept.startswith("# Etch\n\n## Conclusion")
+    # Gone meanwhile, or a new file whose path filled: the same conflict.
+    gone = {**body, "path": "notes/gone.md"}
+    refused = await api.post(f"/comments/{thread['id']}/conclusion", headers=BOB, json=gone)
+    assert refused.status_code == 409 and refused.json()["sha256"] is None
+    filled = {"text": "x", "path": "README.md", "base": None}
+    refused = await api.post(f"/comments/{thread['id']}/conclusion", headers=BOB, json=filled)
+    assert refused.status_code == 409 and refused.json()["sha256"] == v2
     # Bad requests: a section of a file that isn't there, a file that isn't Markdown.
     for bad in (
-        {"text": "x", "path": "missing.md", "mode": "section"},
+        {"text": "x", "path": "README.md", "mode": "section"},
+        {"text": "x", "path": "a.md", "base": "abc"},
+        {"text": "x", "path": "README.md", "mode": "section", "base": 3},
         {"text": "x", "path": "data.csv"},
         {"text": "x", "mode": "section"},
         {"text": "", "path": "a.md"},
@@ -493,3 +524,156 @@ async def test_whoever_sees_the_experiment_hears_of_its_comments(database):
     # Bob hears of the shared one's comment, never the draft's; Carol can't see either.
     assert bob == [": watching", "data: " + json.dumps(heard, separators=(",", ":"))]
     assert carol == [": watching"]
+
+
+async def test_each_thread_keeps_its_own_conclusion(api):
+    node = await etch(api)
+    exp = await make(api, node, "Sweep", status="shared")
+    first = await say(api, exp, "Rate?", headers=BOB)
+    second = await say(api, exp, "Uniformity?", headers=BOB)
+
+    async def conclude(thread: dict, text: str, **more) -> httpx.Response:
+        return await api.post(
+            f"/comments/{thread['id']}/conclusion", headers=BOB, json={"text": text, **more}
+        )
+
+    one = await conclude(first, "Rate holds.")
+    assert one.status_code == 201 and one.json()["path"] == "conclusions/Sweep.md"
+    # The default path skips the file another thread's open proposal holds.
+    two = await conclude(second, "Uniform.")
+    assert two.status_code == 201, two.text
+    assert two.json()["path"] == "conclusions/Sweep 2.md"
+    assert two.json()["commentId"] == second["id"]
+    # Naming that file: refused, and the first thread keeps its proposal and text.
+    held = await conclude(second, "Uniform.", path="conclusions/Sweep.md")
+    assert held.status_code == 409 and held.json()["openProposal"] == one.json()["id"]
+    kept = await api.get(f"/proposals/{one.json()['id']}", headers=ALICE)
+    assert kept.json()["commentId"] == first["id"] and kept.json()["sha256"] == one.json()["sha256"]
+    # Any other change of the proposer's to the file is held the same way.
+    await api.put(f"/files/notes.md?node={node}&propose", headers=BOB, content=b"draft")
+    assert (await conclude(first, "x", path="notes.md")).status_code == 409
+    # The same thread again revises its own proposal.
+    revised = await conclude(first, "Rate holds at 410.")
+    assert revised.status_code == 201 and revised.json()["id"] == one.json()["id"]
+    assert revised.json()["path"] == "conclusions/Sweep.md"
+
+
+async def test_a_reviewer_outside_a_draft_reviews_the_conclusion_without_its_thread(api):
+    # Carol edits the node; Bob works on Alice's draft with her.
+    node = await etch(api)
+    await grant(api, node, await user_id(api, "Carol"), "editor")
+    draft = await make(api, node, "Scratch")
+    bob = await user_id(api, "Bob")
+    assert (
+        await api.put(f"/experiments/{draft}/collaborators/{bob}", headers=ALICE)
+    ).status_code in (200, 201)
+    thread = await say(api, draft, "Alice, is this right?", headers=BOB)
+    await say(api, draft, "Yes, the rate holds", threadId=thread["id"])
+    made = await api.post(
+        f"/comments/{thread['id']}/conclusion", headers=BOB, json={"text": "The rate holds."}
+    )
+    assert made.status_code == 201, made.text
+    assert made.json()["commentId"] == thread["id"]
+    # Carol reviews and decides it, but the thread behind it isn't hers to read.
+    shown = await api.get(f"/proposals/{made.json()['id']}", headers=CAROL)
+    assert shown.status_code == 200 and shown.json()["commentId"] is None
+    listed = (await api.get(f"/proposals?node={node}", headers=CAROL)).json()["proposals"]
+    assert [p["commentId"] for p in listed] == [None]
+    assert shown.json()["canDecide"] is True
+    assert (await api.get(f"/experiments/{draft}/comments", headers=CAROL)).status_code == 404
+    assert (await api.get(f"/comments/{thread['id']}/versions", headers=CAROL)).status_code == 404
+    accepted = await api.post(f"/proposals/{made.json()['id']}/accept", headers=CAROL, json={})
+    assert accepted.status_code == 200 and accepted.json()["commentId"] is None
+    # Alice, who works on it, sees where it came from.
+    assert (await api.get(f"/proposals/{made.json()['id']}", headers=ALICE)).json()[
+        "commentId"
+    ] == thread["id"]
+
+
+async def test_a_removal_on_a_draft_is_redacted_for_an_owner_who_cant_see_it(api):
+    # Bob's draft, with Carol on it; Alice is the workspace's Owner, outside the draft.
+    node = await etch(api, viewers=("Bob", "Carol"))
+    draft = (
+        await api.post("/experiments", headers=BOB, json={"nodeId": node, "title": "Bob's scratch"})
+    ).json()["id"]
+    carol = await user_id(api, "Carol")
+    assert (
+        await api.put(f"/experiments/{draft}/collaborators/{carol}", headers=BOB)
+    ).status_code in (200, 201)
+    said = await say(api, draft, "Private aside", headers=CAROL)
+    assert (await api.delete(f"/comments/{said['id']}", headers=BOB)).status_code == 200
+    ((action, target),) = await audit(api)
+    assert action == "comment.remove" and target["redacted"] is True
+    assert "text" not in target and target["experiment"] == draft
+    assert "Private aside" not in json.dumps(target)
+
+
+async def test_deleted_and_removed_comments_keep_no_earlier_texts(api, database):
+    node = await etch(api, viewers=("Bob", "Carol"))
+    exp = await make(api, node, "Sweep", status="shared")
+    mine = await say(api, exp, "First try", headers=BOB)
+    theirs = await say(api, exp, "Draft words", headers=CAROL)
+    for comment, who in ((mine, BOB), (theirs, CAROL)):
+        changed = await api.patch(f"/comments/{comment['id']}", headers=who, json={"body": "v2"})
+        assert changed.status_code == 200
+    assert (await api.delete(f"/comments/{mine['id']}", headers=BOB)).status_code == 200
+    assert (await api.delete(f"/comments/{theirs['id']}", headers=ALICE)).status_code == 200
+    # Nobody reads them back, the author included, and they aren't kept.
+    for comment in (mine, theirs):
+        for who in (ALICE, BOB, CAROL):
+            found = await api.get(f"/comments/{comment['id']}/versions", headers=who)
+            assert found.status_code == 200 and found.json() == {"versions": []}
+    async with await psycopg.AsyncConnection.connect(database) as conn:
+        cur = await conn.execute(
+            "SELECT count(*) FROM experiment_comment_versions WHERE comment_id = ANY(%s)",
+            ([mine["id"], theirs["id"]],),
+        )
+        assert await cur.fetchone() == (0,)
+
+
+async def test_a_collaborator_who_loses_the_node_stops_hearing_its_comments(database):
+    async with (
+        Client(database, SECRET, s3=s3(), pipelines=True) as (api, app),
+        served(app) as base,
+    ):
+        for who in (ALICE, BOB):
+            await api.get("/access", headers=who)
+        node = await make_node(api, "Etch")
+        bob = await user_id(api, "Bob")
+        made = await api.post(
+            "/access/grants",
+            headers=ALICE,
+            json={"node": node, "principalType": "user", "principalId": bob, "role": "viewer"},
+        )
+        assert made.status_code == 200, made.text
+        draft = await make(api, node, "Scratch")
+        assert (
+            await api.put(f"/experiments/{draft}/collaborators/{bob}", headers=ALICE)
+        ).status_code in (200, 201)
+        async with httpx.AsyncClient(base_url=base, timeout=10) as http:
+            alice: list[str] = []
+            heard: list[str] = []
+            async with (
+                http.stream("GET", "/files?watch", headers=ALICE) as a,
+                http.stream("GET", "/files?watch", headers=BOB) as b,
+            ):
+                readers = [
+                    asyncio.create_task(events(a, alice)),
+                    asyncio.create_task(events(b, heard)),
+                ]
+                before = await say(api, draft, "Before")
+                async with asyncio.timeout(10):
+                    while not any(before["id"] in line for line in heard):
+                        await asyncio.sleep(0.02)
+                # The grant goes; Bob is still listed on the draft, on a stream already open.
+                revoked = await api.delete(f"/access/grants/{made.json()['id']}", headers=ALICE)
+                assert revoked.status_code == 200, revoked.text
+                after = await say(api, draft, "After")
+                async with asyncio.timeout(10):
+                    while not any(after["id"] in line for line in alice):
+                        await asyncio.sleep(0.02)
+                await asyncio.sleep(0.2)
+                for reader in readers:
+                    reader.cancel()
+    comments_heard = [line for line in heard if '"op":"comment"' in line]
+    assert len(comments_heard) == 1 and before["id"] in comments_heard[0]

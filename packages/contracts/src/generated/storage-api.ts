@@ -610,7 +610,7 @@ export interface paths {
         put?: never;
         /**
          * Propose a thread's conclusion to the experiment's node
-         * @description An ordinary proposal on the node, linked to the thread (`commentId`), for whoever can edit the node to decide. `new` (the default) proposes a new Markdown file, by default conclusions/<experiment title>.md, and is a 400 when the file exists; `section` adds a section to an existing Markdown file, and names the version it adds to: 409 (`changed`) when the file changed meanwhile. Anyone who can view the node and see the experiment, while it isn't archived; storage tokens can (Claude's propose_conclusion), pipelines can't.
+         * @description An ordinary proposal on the node, linked to the thread (`commentId`), for whoever can edit the node to decide. `new` (the default) proposes a new Markdown file, by default the first free one of conclusions/<experiment title>.md, `<title> 2.md`, ...; `section` adds a section to an existing Markdown file. `base` names what the proposer previewed: the file's sha256 for a section (required), null for a new file. When the file isn't that now, nothing is proposed: 409 with `changed` and the file's `sha256` now. Each thread keeps its own proposal: proposing again from the same thread revises it, and a file where you already have another open proposal is a 409 with `openProposal`. Anyone who can view the node and see the experiment, while it isn't archived; storage tokens can (Claude's propose_conclusion), pipelines can't.
          */
         post: operations["proposeConclusion"];
         delete?: never;
@@ -2507,7 +2507,7 @@ export interface components {
              * @constant
              */
             changed?: true;
-            /** @description With `changed` on a file write, the file's version now; null when it is gone. */
+            /** @description With `changed` on a file write or a conclusion, the file's version now; null when it is gone. */
             sha256?: string | null;
             /** @description On a 409 starting a run: the number of the run that is running. */
             running?: number;
@@ -2516,6 +2516,8 @@ export interface components {
              * @constant
              */
             gone?: true;
+            /** @description On a 409 proposing a conclusion: your open proposal for that file, which it would replace. */
+            openProposal?: string;
             /**
              * @description On a 401 for a pipeline key: why it can't act now. owner-left lasts until an Owner
              *     or Admin hands the pipeline over; workspace-archived until the workspace is
@@ -3703,6 +3705,19 @@ export interface components {
         };
         /** @description Something is in the way, such as a skill folder of that name. */
         Conflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description Nothing was proposed: the file isn't the version `base` named (`changed`, with its
+         *     `sha256` now, null when there is none), or you already have an open proposal for it
+         *     from another thread or change (`openProposal`, its id).
+         */
+        ConclusionConflict: {
             headers: {
                 [name: string]: unknown;
             };
@@ -5204,6 +5219,8 @@ export interface operations {
                      * @enum {string}
                      */
                     mode?: "new" | "section";
+                    /** @description The sha256 of the file the section adds to; null (or left out) for a new file. */
+                    base?: string | null;
                 };
             };
         };
@@ -5221,7 +5238,7 @@ export interface operations {
             401: components["responses"]["SignIn"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["ProposalChanged"];
+            409: components["responses"]["ConclusionConflict"];
             500: components["responses"]["StorageError"];
             503: components["responses"]["Starting"];
         };

@@ -62,7 +62,7 @@ class Error(BaseModel):
     """
     sha256: str | None = None
     """
-    With `changed` on a file write, the file's version now; null when it is gone.
+    With `changed` on a file write or a conclusion, the file's version now; null when it is gone.
     """
     running: Annotated[int | None, Field(ge=1)] = None
     """
@@ -71,6 +71,10 @@ class Error(BaseModel):
     gone: Literal[True] | None = None
     """
     On a 409 changing a comment
+    """
+    openProposal: str | None = None
+    """
+    On a 409 proposing a conclusion: your open proposal for that file, which it would replace.
     """
     reason: Literal["invalid", "key-revoked", "pipeline-revoked", "key-expired", "owner-left", "workspace-archived"] | None = (
         None
@@ -1466,6 +1470,10 @@ class ProposeConclusionRequest(BaseModel):
     A .md file on the node.
     """
     mode: Literal["new", "section"] | None = "new"
+    base: str | None = None
+    """
+    The sha256 of the file the section adds to; null (or left out) for a new file.
+    """
 
 
 class UpdateRunRequest(BaseModel):

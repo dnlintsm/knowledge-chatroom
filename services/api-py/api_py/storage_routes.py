@@ -164,7 +164,13 @@ from .paths import (
     utf16_len,
 )
 from .pipelines import PIPELINE_HEADER, PipelineRefused
-from .proposals import EVERYWHERE, ProposalChangedError, ProposalError
+from .proposals import (
+    EVERYWHERE,
+    ProposalBaseChangedError,
+    ProposalChangedError,
+    ProposalError,
+    ProposalHeldError,
+)
 from .run_report import js_json, js_number
 from .runs import RunError, RunNotYoursError, RunRunningError, RunStillRunningError
 from .search import SearchError
@@ -554,8 +560,12 @@ async def _serve(request: Request, handler, unserved=None) -> Response:
         return error(412, str(err), exists=True)
     except FileChangedError as err:
         return error(412, str(err), changed=True, sha256=err.sha256)
+    except ProposalBaseChangedError as err:
+        return error(409, str(err), changed=True, sha256=err.sha256)
     except ProposalChangedError as err:
         return error(409, str(err), changed=True)
+    except ProposalHeldError as err:
+        return error(409, str(err), openProposal=err.proposal_id)
     except CommentGoneError as err:
         return error(409, str(err), gone=True)
     except LastOwnerError as err:
@@ -758,7 +768,9 @@ async def comments_route(request: Request) -> Response:
 
 
 COMMENT_EXPECTED = "Expected {body: string, runId?: run id, threadId?: comment id}"
-CONCLUSION_EXPECTED = 'Expected {text: string, path?: string, mode?: "new"|"section"}'
+CONCLUSION_EXPECTED = (
+    'Expected {text: string, path?: string, mode?: "new"|"section", base?: sha256 or null}'
+)
 
 
 async def handle_comments(request: Request, session: Session) -> Response:
@@ -797,12 +809,17 @@ async def handle_comments(request: Request, session: Session) -> Response:
             or not isinstance(body.get("text"), str)
             or not (body.get("path") is None or isinstance(body.get("path"), str))
             or body.get("mode", "new") not in ("new", "section")
+            or not (body.get("base") is None or isinstance(body.get("base"), str))
         ):
             return error(400, CONCLUSION_EXPECTED)
         return json_response(
             201,
             await session.propose_conclusion(
-                comment_id, body["text"], body.get("path"), body.get("mode", "new")
+                comment_id,
+                body["text"],
+                body.get("path"),
+                body.get("mode", "new"),
+                body.get("base"),
             ),
         )
     return error(404, "Not found")

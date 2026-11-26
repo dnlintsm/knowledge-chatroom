@@ -46,6 +46,8 @@ ARCHIVED = "This experiment is archived; restore it to change it"
 DISCUSSION_CLOSED = "Discussion is closed while this experiment is archived"
 # Where a conclusion goes by default (docs/discussion.md, decision 8).
 CONCLUSIONS_FOLDER = "conclusions"
+# How many numbered names the default conclusion path tries before asking for one.
+CONCLUSION_PATH_TRIES = 50
 NOT_WORKER = "Only the experiment's maintainer and collaborators can change it"
 ONLY_MAINTAINER = "Only the experiment's maintainer can do this"
 CANT_WORK = "They can't view this experiment's node. Share it with them first."
@@ -1717,14 +1719,31 @@ class Session:
                 status=status,
                 limit=limit,
             )
-        return await self._within(found, "node", "experiment")
+        return await self._threads_shown(await self._within(found, "node", "experiment"))
 
     async def proposal(self, proposal_id: str) -> dict[str, Any]:
         async with self.scoped() as conn:
             found = await proposals.get(conn, self.ws, self.principal.user_id, proposal_id)
         if not found or not await self._within([found], "node", "experiment"):
             raise NodeNotFoundError("Proposal not found")
-        return found
+        return (await self._threads_shown([found]))[0]
+
+    async def _threads_shown(self, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """
+        Proposals with the thread a conclusion came from only for a reader who can
+        see its Experiment now: a reviewer outside a draft reviews the text alone.
+        """
+        sees: dict[str, bool] = {}
+        shown = []
+        for item in items:
+            experiment = item.get("experiment")
+            if item.get("commentId") and isinstance(experiment, str):
+                if experiment not in sees:
+                    sees[experiment] = await self._experiment_access(experiment) is not None
+                if not sees[experiment]:
+                    item = {**item, "commentId": None}
+            shown.append(item)
+        return shown
 
     async def proposal_content(self, proposal_id: str) -> tuple[dict[str, Any], bytes]:
         """A proposal and its proposed bytes."""
@@ -2137,13 +2156,20 @@ class Session:
         return await self._comment_answer(comment_id)
 
     async def propose_conclusion(
-        self, comment_id: str, text: Any, path: Any = None, mode: Any = "new"
+        self,
+        comment_id: str,
+        text: Any,
+        path: Any = None,
+        mode: Any = "new",
+        base: str | None = None,
     ) -> dict[str, Any]:
         """
         Proposes a thread's conclusion to its Experiment's node (docs/discussion.md,
-        decision 8): a new file, by default conclusions/<title>.md, or a section
-        added to an existing Markdown file. It is an ordinary proposal, linked to
-        the thread; whoever can edit the node decides it.
+        decision 8): a new file, by default the first free one of
+        conclusions/<title>.md, <title> 2.md, ..., or a section added to an
+        existing Markdown file. `base` is the version the proposer previewed
+        (null: no file there). It is an ordinary proposal, linked to the thread,
+        and replaces only that thread's own; whoever can edit the node decides it.
         """
         found, experiment = await self._comment(comment_id)
         thread = found
@@ -2156,13 +2182,18 @@ class Session:
         text = comments.clean_body(text)
         if mode not in ("new", "section"):
             raise CommentError('mode is "new" or "section"')
+        if mode == "section" and not isinstance(base, str):
+            raise CommentError("Say which version of the file the section adds to (base)")
+        if mode == "new" and base is not None:
+            raise CommentError("A new file has no base: send null")
         node_id = experiment["nodeId"]
         await self.need(node_id, "viewer")
         title = experiment["title"]
+        principal = self.principal
         if path is None or (isinstance(path, str) and not path.strip()):
             if mode == "section":
                 raise CommentError("Choose the file to add the conclusion to")
-            path = f"{CONCLUSIONS_FOLDER}/{_file_name(title)}.md"
+            path = await self._free_conclusion_path(node_id, title, thread["id"])
         if not isinstance(path, str):
             raise CommentError("path is a file path")
         path = normalize_path(path)
@@ -2171,20 +2202,22 @@ class Session:
         footer = _conclusion_footer(experiment, thread)
         place = await self.files(node_id)
         existing = await place.read(path)
-        if mode == "new":
-            if existing is not None:
-                raise CommentError(f"{path} already exists: add the conclusion to it as a section")
+        now = existing[0]["sha256"] if existing is not None else None
+        # What the proposer previewed must be the file now: otherwise nothing is proposed.
+        if now != base:
+            raise proposals.ProposalBaseChangedError(
+                f"{path} changed since you looked at it"
+                if base and now
+                else f"{path} isn't there any more"
+                if base
+                else f"{path} exists now: add the conclusion to it as a section",
+                now,
+            )
+        if existing is None:
             content = f"# {title}\n\n{text.strip()}\n\n{footer}\n"
-            expect: str | None = None
         else:
-            if existing is None:
-                raise CommentError(f"{path} doesn't exist: propose the conclusion as a new file")
-            info, before = existing
-            body = before.decode("utf-8", errors="replace").rstrip("\n")
+            body = existing[1].decode("utf-8", errors="replace").rstrip("\n")
             content = f"{body}\n\n## Conclusion: {title}\n\n{text.strip()}\n\n{footer}\n"
-            # The proposal names what it adds to: a file changed since is refused, not overwritten.
-            expect = info["sha256"]
-        principal = self.principal
         data = content.encode()
 
         async def in_tx(conn: AsyncConnection, proposal_id: str) -> None:
@@ -2213,11 +2246,30 @@ class Session:
                 experiment_id=experiment["id"],
                 comment_id=thread["id"],
                 note=f"A conclusion from the discussion on {title}",
-                expect=expect,
+                expect=base,
+                thread=thread["id"],
                 in_tx=in_tx,
                 stored=True,
             )
         return await self.proposal(proposal_id)
+
+    async def _free_conclusion_path(self, node_id: str | None, title: str, thread_id: str) -> str:
+        """The first of conclusions/<title>.md, <title> 2.md, ... with no file and none of your proposals but this thread's."""
+        name = f"{CONCLUSIONS_FOLDER}/{_file_name(title)}"
+        async with self.scoped() as conn:
+            for n in range(1, CONCLUSION_PATH_TRIES + 1):
+                path = f"{name}.md" if n == 1 else f"{name} {n}.md"
+                if await proposals.path_free(
+                    conn,
+                    self.ws,
+                    node_id,
+                    path,
+                    self.principal.actor,
+                    self.principal.user_id,
+                    thread_id,
+                ):
+                    return path
+        raise CommentError("Choose the file for this conclusion")
 
     async def chats(self, **options: Any) -> dict[str, Any]:
         async with self.scoped() as conn:

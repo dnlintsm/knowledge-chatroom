@@ -41,6 +41,8 @@ class FakeStorage:
             if request.method != "GET":
                 return httpx.Response(403, json={"error": "Claude doesn't write comments"})
             return httpx.Response(200, json={"open": True, "threads": self.threads})
+        if path.startswith("/experiments/") and path.count("/") == 2 and request.method == "GET":
+            return httpx.Response(200, json={"id": path.split("/")[2], "nodeId": NODE})
         if path.startswith("/comments/") and path.endswith("/conclusion"):
             body = json.loads(request.content)
             name = body.get("path") or "conclusions/Etch.md"
@@ -64,7 +66,9 @@ class FakeStorage:
             data, mime = self.files[name]
             if mime == "image/png":
                 return httpx.Response(302, headers={"location": "https://s3.example/x.png"})
-            return httpx.Response(200, content=data, headers={"content-type": mime})
+            return httpx.Response(
+                200, content=data, headers={"content-type": mime, "etag": f'"sha-{name}"'}
+            )
         if path == "/experiments/runs":
             body = json.loads(request.content)
             inputs = [
@@ -482,16 +486,44 @@ def test_list_comments_reads_threads_and_keeps_gone_text_gone(api):
 
 
 def test_propose_conclusion_proposes_and_says_it_waits(api):
-    out, error = call(api, "propose_conclusion", comment="t1", text="Pressure, not power.")
+    out, error = call(
+        api, "propose_conclusion", experiment="e1", comment="t1", text="Pressure, not power."
+    )
     assert not error
     sent = api.requests[-1]
     assert sent.method == "POST" and sent.url.path == "/comments/t1/conclusion"
     assert json.loads(sent.content) == {"text": "Pressure, not power."}
     answer = json.loads(out)
     assert answer["proposed"] is True and "not written yet" in answer["note"]
-    call(api, "propose_conclusion", comment="t1", text="x", path="notes.md", mode="section")
+
+
+def test_a_conclusion_section_names_the_version_it_adds_to(api):
+    api.files["notes.md"] = (b"# Notes\n", "text/markdown")
+    out, error = call(
+        api,
+        "propose_conclusion",
+        experiment="e1",
+        comment="t1",
+        text="x",
+        path="notes.md",
+        mode="section",
+    )
+    assert not error, out
+    read = api.requests[-2]
+    assert read.url.path == "/files/notes.md" and read.url.params["node"] == NODE
     assert json.loads(api.requests[-1].content) == {
         "text": "x",
         "path": "notes.md",
         "mode": "section",
+        "base": "sha-notes.md",
     }
+    out, error = call(
+        api,
+        "propose_conclusion",
+        experiment="e1",
+        comment="t1",
+        text="x",
+        path="gone.md",
+        mode="section",
+    )
+    assert error and "No file at gone.md" in out

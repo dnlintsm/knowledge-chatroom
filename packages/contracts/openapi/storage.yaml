@@ -1262,11 +1262,15 @@ paths:
       summary: Propose a thread's conclusion to the experiment's node
       description: >-
         An ordinary proposal on the node, linked to the thread (`commentId`), for whoever can edit
-        the node to decide. `new` (the default) proposes a new Markdown file, by default
-        conclusions/<experiment title>.md, and is a 400 when the file exists; `section` adds a
-        section to an existing Markdown file, and names the version it adds to: 409 (`changed`)
-        when the file changed meanwhile. Anyone who can view the node and see the experiment,
-        while it isn't archived; storage tokens can (Claude's propose_conclusion), pipelines can't.
+        the node to decide. `new` (the default) proposes a new Markdown file, by default the first
+        free one of conclusions/<experiment title>.md, `<title> 2.md`, ...; `section` adds a
+        section to an existing Markdown file. `base` names what the proposer previewed: the
+        file's sha256 for a section (required), null for a new file. When the file isn't that
+        now, nothing is proposed: 409 with `changed` and the file's `sha256` now. Each thread
+        keeps its own proposal: proposing again from the same thread revises it, and a file
+        where you already have another open proposal is a 409 with `openProposal`. Anyone who
+        can view the node and see the experiment, while it isn't archived; storage tokens can
+        (Claude's propose_conclusion), pipelines can't.
       requestBody:
         required: true
         content:
@@ -1278,6 +1282,9 @@ paths:
                 text: { type: string, maxLength: 10000 }
                 path: { type: [string, "null"], description: A .md file on the node. }
                 mode: { type: string, enum: [new, section], default: new }
+                base:
+                  type: [string, "null"]
+                  description: The sha256 of the file the section adds to; null (or left out) for a new file.
       responses:
         "201":
           description: The proposal.
@@ -1288,7 +1295,7 @@ paths:
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/ProposalChanged" }
+        "409": { $ref: "#/components/responses/ConclusionConflict" }
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
@@ -4774,6 +4781,14 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    ConclusionConflict:
+      description: |
+        Nothing was proposed: the file isn't the version `base` named (`changed`, with its
+        `sha256` now, null when there is none), or you already have an open proposal for it
+        from another thread or change (`openProposal`, its id).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     CommentGone:
       description: The comment was deleted or removed (`gone` is true); there is nothing left to change.
       content:
@@ -4993,9 +5008,10 @@ components:
           description: What the request named as seen (If-Match, or an accept's sha256 and base) is another version now.
         sha256:
           type: [string, "null"]
-          description: With `changed` on a file write, the file's version now; null when it is gone.
+          description: With `changed` on a file write or a conclusion, the file's version now; null when it is gone.
         running: { type: integer, minimum: 1, description: "On a 409 starting a run: the number of the run that is running." }
         gone: { type: boolean, const: true, description: On a 409 changing a comment, it was deleted or removed. }
+        openProposal: { type: string, description: "On a 409 proposing a conclusion: your open proposal for that file, which it would replace." }
         reason:
           type: string
           enum: [invalid, key-revoked, pipeline-revoked, key-expired, owner-left, workspace-archived]

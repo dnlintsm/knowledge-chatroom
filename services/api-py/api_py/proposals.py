@@ -39,6 +39,25 @@ class ProposalChangedError(Exception):
     """An accept of something its reviewer hasn't seen: the proposal was revised, or its file changed (409)."""
 
 
+class ProposalBaseChangedError(ProposalChangedError):
+    """A proposal built on a version of the file that isn't the file now (409, with its sha256 now)."""
+
+    def __init__(self, message: str, sha256: str | None) -> None:
+        super().__init__(message)
+        self.sha256 = sha256
+
+
+class ProposalHeldError(Exception):
+    """The proposer's open proposal for the file is another thread's, or another change (409)."""
+
+    def __init__(self, message: str, proposal_id: str) -> None:
+        super().__init__(message)
+        self.proposal_id = proposal_id
+
+
+HELD = "You already have an open proposal for {path}; it would replace that one, so choose another file"
+# For propose(): any open proposal of the proposer's for the file may be replaced.
+ANY_THREAD = object()
 REVISED = "This proposal was revised after you opened it; look at it again before accepting"
 BASE_CHANGED = "The file changed since you read it; look at it again before proposing"
 # For propose(): the proposal adds to whatever the file is now.
@@ -189,6 +208,7 @@ async def propose(
     comment_id: str | None = None,
     note: str | None = None,
     expect: str | None | object = ANY_BASE,
+    thread: str | None | object = ANY_THREAD,
     in_tx: Callable[[AsyncConnection, str], Awaitable[Any]] | None = None,
     stored: bool = False,
 ) -> str:
@@ -201,6 +221,8 @@ async def propose(
     `expect` names the file's content it was made from (its SHA-256, or None
     for a file that didn't exist): ProposalChangedError if it is something else
     now, so a proposal built on the file never replaces what it didn't see.
+    `thread` (a conclusion's thread) replaces only the proposer's open proposal
+    from that same thread: ProposalHeldError for any other, so each keeps its own.
     """
     path = normalize_path(path)
     mime = mime or mime_for_path(path)
@@ -240,7 +262,11 @@ async def propose(
         )
         file = await cur.fetchone()
         if expect is not ANY_BASE and (file[1] if file else None) != expect:
-            raise ProposalChangedError(BASE_CHANGED)
+            raise ProposalBaseChangedError(BASE_CHANGED, file[1] if file else None)
+        if thread is not ANY_THREAD:
+            held = await open_by(conn, ws, node, path, author, author_id)
+            if held is not None and held[1] != thread:
+                raise ProposalHeldError(HELD.format(path=path), held[0])
         if file and file[1] == sha256 and file[2] == mime:
             raise ProposalError(f"{path} already has this content; there is nothing to propose")
         fields = {
@@ -304,6 +330,56 @@ async def propose(
             },
         )
         return proposal_id
+
+
+async def open_by(
+    conn: AsyncConnection, ws: str, node: str | None, path: str, author: str, author_id: str
+) -> tuple[str, str | None] | None:
+    """The proposer's open proposal for a file, locked: its id and the thread it concludes."""
+    cur = await conn.execute(
+        """
+        SELECT id, comment_id FROM proposals
+        WHERE workspace_id = %s AND node_id IS NOT DISTINCT FROM %s::uuid AND path = %s
+          AND author_type = %s AND author_id = %s AND status = 'open'
+        FOR UPDATE""",
+        (ws, node, path, author, author_id),
+    )
+    row = await cur.fetchone()
+    return (str(row[0]), str(row[1]) if row[1] else None) if row else None
+
+
+async def path_free(
+    conn: AsyncConnection,
+    ws: str,
+    node: str | None,
+    path: str,
+    author: str,
+    author_id: str,
+    thread: str,
+) -> bool:
+    """Whether a new file at `path` is open to `thread`'s conclusion: no file, and no open proposal of the proposer's from elsewhere."""
+    cur = await conn.execute(
+        """
+        SELECT EXISTS (
+            SELECT 1 FROM files
+            WHERE workspace_id = %(ws)s AND node_id IS NOT DISTINCT FROM %(node)s::uuid
+              AND experiment_id IS NULL AND path = %(path)s AND deleted_at IS NULL)
+        OR EXISTS (
+            SELECT 1 FROM proposals
+            WHERE workspace_id = %(ws)s AND node_id IS NOT DISTINCT FROM %(node)s::uuid
+              AND path = %(path)s AND author_type = %(author)s AND author_id = %(author_id)s
+              AND status = 'open' AND comment_id IS DISTINCT FROM %(thread)s::uuid)""",
+        {
+            "ws": ws,
+            "node": node,
+            "path": path,
+            "author": author,
+            "author_id": author_id,
+            "thread": thread,
+        },
+    )
+    row = await cur.fetchone()
+    return not (row and row[0])
 
 
 async def store(storage: Storage, path: str, content: bytes, mime: str | None = None) -> None:

@@ -834,22 +834,37 @@ def file_tools(
         "proposal linked to the thread: a new file (mode new; path defaults to conclusions/<experiment "
         "title>.md) or a section added to an existing Markdown file (mode section, with its path). Someone "
         "who can edit the node accepts or rejects it. Only when the user asks; write the conclusion in your "
-        "own words from the thread, and tell the user it waits for review.",
+        "own words from the thread, and tell the user it waits for review. A 409 means the file changed or "
+        "you already have an open proposal for it: tell the user rather than retrying blindly.",
         schema(
             {
+                "experiment": {"type": "string", "description": "The experiment's id"},
                 "comment": {"type": "string", "description": "The thread's id (or a reply's)"},
                 "text": {"type": "string", "description": "The conclusion, in Markdown"},
                 "path": {"type": "string", "description": "A .md file on the node"},
                 "mode": {"type": "string", "enum": ["new", "section"]},
             },
+            "experiment",
             "comment",
             "text",
         ),
     )
     @guarded
     async def propose_conclusion(s: Storage, args: dict[str, Any]) -> ToolResult:
-        body = {"text": args["text"]}
+        body: dict[str, Any] = {"text": args["text"]}
         body.update({k: args[k] for k in ("path", "mode") if args.get(k)})
+        if body.get("mode") == "section" and body.get("path"):
+            # The section adds to the file as it is now: name that version, so a save
+            # made meanwhile is a conflict rather than lost.
+            exp = urllib.parse.quote(args["experiment"], safe="")
+            node = (await s.json("GET", f"/experiments/{exp}"))["nodeId"]
+            try:
+                response = await s.call("GET", file_route(body["path"]), params={"node": node})
+            except WorkspaceError as err:
+                if err.status != 404:
+                    raise
+                return error(f"No file at {body['path']} on the node: propose a new file instead.")
+            body["base"] = response.headers.get("etag", "").strip('"') or None
         comment = urllib.parse.quote(args["comment"], safe="")
         proposal = await s.json("POST", f"/comments/{comment}/conclusion", json_body=body)
         return text(
