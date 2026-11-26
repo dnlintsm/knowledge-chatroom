@@ -64,6 +64,7 @@ def test_which_chats_read_outside_content():
         "mcp__papers__search_papers",
         "memory_search",
         "chats_read",
+        "mcp__workspace__list_comments",
     ):
         assert read_outside_content([*said, used(name)]), name
     # A call it can't read counts: unknown is not known to be harmless.

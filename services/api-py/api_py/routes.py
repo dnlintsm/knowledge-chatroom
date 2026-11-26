@@ -50,4 +50,5 @@ STORAGE_PREFIXES = (
     "/workspaces",
     "/platform",
     "/pipelines",
+    "/comments",
 )

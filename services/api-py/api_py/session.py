@@ -19,7 +19,7 @@ from typing import Any
 
 from psycopg import AsyncConnection
 
-from . import chats, experiments, imports, nodes, proposals, restriction, runs
+from . import chats, comments, experiments, imports, nodes, proposals, restriction, runs
 from .access import (
     AccessError,
     AccessService,
@@ -30,6 +30,7 @@ from .access import (
     is_uuid,
     iso,
 )
+from .comments import CommentError, CommentGoneError
 from .db import as_user
 from .experiments import ANYWHERE, ExperimentError, ExperimentExistsError, clean_input, same_json
 from .files import FileChangedError, FileExistsError_, FileService
@@ -42,6 +43,9 @@ from .storage import Storage
 # What a role lets you do, for refusals: "You can only view here; ...".
 ROLE_VERB: dict[str, str] = {"viewer": "view", "editor": "edit", "owner": "manage"}
 ARCHIVED = "This experiment is archived; restore it to change it"
+DISCUSSION_CLOSED = "Discussion is closed while this experiment is archived"
+# Where a conclusion goes by default (docs/discussion.md, decision 8).
+CONCLUSIONS_FOLDER = "conclusions"
 NOT_WORKER = "Only the experiment's maintainer and collaborators can change it"
 ONLY_MAINTAINER = "Only the experiment's maintainer can do this"
 CANT_WORK = "They can't view this experiment's node. Share it with them first."
@@ -49,13 +53,32 @@ NOT_A_MEMBER = "They aren't a member of this workspace; add them to it first"
 # The node name an upload uses for a level its path leaves empty ("Etch/Module 3//").
 EMPTY_LEVEL_NAME = "None"
 # What an audit target says about content, hidden from a reader who can't see it.
-_AUDIT_CONTENT = frozenset({"name", "path", "to", "title", "files", "paths", "inputs", "note"})
+_AUDIT_CONTENT = frozenset(
+    {"name", "path", "to", "title", "files", "paths", "inputs", "note", "text"}
+)
 # The fields that name the node itself (create, rename), not something in it.
 _AUDIT_NODE_NAMES = frozenset({"name", "to"})
 # For rerun: no node given, so the earlier run's.
 _SAME_PLACE = object()
 # For decide: the reviewer didn't say which version of the file they compared with.
 NOT_SEEN = object()
+
+
+def _file_name(title: str) -> str:
+    """An Experiment's title as a file name: no slashes or control characters."""
+    name = re.sub(r"[\x00-\x1f/\\]+", " ", title)
+    name = re.sub(r"\s+", " ", name).strip(" .")
+    return name[:120] or "Experiment"
+
+
+def _conclusion_footer(experiment: dict[str, Any], thread: dict[str, Any]) -> str:
+    """Where a conclusion came from, as links the app opens."""
+    place = f"/?experiment_id={experiment['id']}"
+    parts = [f"From the discussion on [{experiment['title']}]({place})"]
+    if thread.get("runId"):
+        parts.append(f"about [Run {thread['runNumber']}]({place}&run_id={thread['runId']})")
+    parts.append(f"([thread]({place}&comment_id={thread['id']}))")
+    return "---\n\n" + " ".join(parts) + "."
 
 
 def _now() -> str:
@@ -1888,6 +1911,313 @@ class Session:
         return await self.proposal(proposal_id)
 
     # Chat history: the principal's own, whatever their role (chats.py)
+
+    # Discussion (docs/discussion.md): whoever can see an Experiment comments on
+    # it while it isn't archived. Comments are not evidence: nothing here touches
+    # a Run. Claude reads them and proposes conclusions; it doesn't post.
+
+    def _moderates(self, experiment: dict[str, Any]) -> bool:
+        """Its maintainer, or an Owner or Admin when it isn't a draft, removes others' comments."""
+        return experiment["mine"] or (
+            experiment["status"] != "draft" and self.membership in ("owner", "admin")
+        )
+
+    def _need_person_comments(self) -> None:
+        if self.principal.actor != "user":
+            raise ForbiddenError(
+                "Claude doesn't write comments"
+                if self.principal.actor == "agent"
+                else "A pipeline can't reach comments"
+            )
+
+    async def _discussion(self, experiment_id: str) -> dict[str, Any]:
+        if self.principal.pipeline is not None:
+            raise ForbiddenError("A pipeline can't reach comments")
+        return await self.experiment(experiment_id)
+
+    async def comments(self, experiment_id: str) -> dict[str, Any]:
+        """An Experiment's threads, with what the caller may do with each, and their conclusions."""
+        experiment = await self._discussion(experiment_id)
+        async with self.scoped() as conn:
+            found = await comments.list_comments(conn, self.ws, experiment_id)
+            concluded = await proposals.list_proposals(
+                conn, self.ws, self.principal.user_id, experiment=experiment_id, status="all"
+            )
+        concluded = await self._within(concluded, "node", "experiment")
+        open_ = experiment["status"] != "archived"
+        person = self.principal.actor == "user"
+        user = self.principal.user_id
+        moderates = self._moderates(experiment)
+        works = self._works_on(experiment)
+        can_conclude = (
+            open_
+            and self.principal.pipeline is None
+            and await self.role(experiment["nodeId"]) is not None
+        )
+
+        def actions(comment: dict[str, Any]) -> dict[str, Any]:
+            gone = comment["deleted"] or comment["removedBy"] is not None
+            mine = comment["author"] is not None and comment["author"]["id"] == user
+            return {
+                **comment,
+                "mine": mine,
+                "canEdit": person and open_ and mine and not gone,
+                "canDelete": person and mine and not gone and open_,
+                "canRemove": person and moderates and not mine and not gone,
+            }
+
+        threads = []
+        for thread in comments.threads(found):
+            resolved = thread["resolvedAt"] is not None
+            mine = thread["author"] is not None and thread["author"]["id"] == user
+            threads.append(
+                {
+                    **actions(thread),
+                    "replies": [actions(r) for r in thread["replies"]],
+                    "canReply": person and open_,
+                    "canResolve": person and open_ and not resolved and (mine or works),
+                    "canReopen": person and open_ and resolved,
+                    "canConclude": can_conclude,
+                    "conclusions": [
+                        {
+                            "id": p["id"],
+                            "node": p["node"],
+                            "path": p["path"],
+                            "status": p["status"],
+                        }
+                        for p in concluded
+                        if p.get("commentId") == thread["id"]
+                    ],
+                }
+            )
+        return {
+            "experimentId": experiment_id,
+            "open": open_,
+            "canComment": person and open_,
+            "threads": threads,
+        }
+
+    async def _comment(self, comment_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        """A comment and its Experiment, or not found when the caller can't see them."""
+        async with self.scoped() as conn:
+            found = await comments.get(conn, self.ws, comment_id)
+        if found is None:
+            raise NodeNotFoundError("Comment not found")
+        try:
+            experiment = await self._discussion(found["experimentId"])
+        except NodeNotFoundError:
+            raise NodeNotFoundError("Comment not found") from None
+        return found, experiment
+
+    async def add_comment(
+        self,
+        experiment_id: str,
+        body: Any,
+        *,
+        run_id: str | None = None,
+        thread_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Adds a comment, or a reply; anyone who can see the Experiment, while it isn't archived."""
+        self._need_person_comments()
+        text = comments.clean_body(body)
+        experiment = await self._discussion(experiment_id)
+        if experiment["status"] == "archived":
+            raise ForbiddenError(DISCUSSION_CLOSED)
+        async with self.scoped() as conn:
+            comment_id = await comments.add(
+                conn,
+                self.storage,
+                experiment_id=experiment_id,
+                node_id=experiment["nodeId"],
+                author_id=self.principal.user_id,
+                body=text,
+                run_id=run_id,
+                thread_id=thread_id,
+            )
+        return await self._comment_answer(comment_id)
+
+    async def _comment_answer(self, comment_id: str) -> dict[str, Any]:
+        found, _ = await self._comment(comment_id)
+        return found
+
+    async def edit_comment(self, comment_id: str, body: Any) -> dict[str, Any]:
+        """Its author edits it while the Experiment isn't archived; the text it had is kept."""
+        self._need_person_comments()
+        text = comments.clean_body(body)
+        found, experiment = await self._comment(comment_id)
+        if found["author"] is None or found["author"]["id"] != self.principal.user_id:
+            raise ForbiddenError("Only its author can edit a comment")
+        if found["deleted"] or found["removedBy"] is not None:
+            raise CommentGoneError("That comment was deleted")
+        if experiment["status"] == "archived":
+            raise ForbiddenError(DISCUSSION_CLOSED)
+        async with self.scoped() as conn:
+            await comments.edit(conn, self.storage, found, text, experiment["nodeId"])
+        return await self._comment_answer(comment_id)
+
+    async def comment_versions(self, comment_id: str) -> list[dict[str, Any]]:
+        """A comment's earlier texts, for whoever can see it."""
+        found, _ = await self._comment(comment_id)
+        if found["deleted"] or found["removedBy"] is not None:
+            return []
+        async with self.scoped() as conn:
+            return await comments.versions(conn, comment_id)
+
+    async def delete_comment(self, comment_id: str) -> dict[str, Any]:
+        """
+        Its author deletes it, while the Experiment isn't archived; its
+        maintainer, or an Owner or Admin on one that isn't a draft, removes
+        someone else's, archived or not, and that is audited with its text.
+        """
+        self._need_person_comments()
+        found, experiment = await self._comment(comment_id)
+        if found["deleted"] or found["removedBy"] is not None:
+            raise CommentGoneError("That comment was deleted")
+        user = self.principal.user_id
+        mine = found["author"] is not None and found["author"]["id"] == user
+        if mine:
+            if experiment["status"] == "archived":
+                raise ForbiddenError(DISCUSSION_CLOSED)
+        elif not self._moderates(experiment):
+            raise ForbiddenError(
+                "Only its author, the experiment's maintainer, or an Owner or Admin can remove a comment"
+            )
+        async with self.scoped() as conn:
+            text = await comments.take_away(
+                conn,
+                self.storage,
+                found,
+                removed_by=None if mine else user,
+                node_id=experiment["nodeId"],
+            )
+            if not mine:
+                await self._audit(
+                    "comment.remove",
+                    {
+                        "comment": comment_id,
+                        "experiment": experiment["id"],
+                        "node": experiment["nodeId"],
+                        "author": found["author"]["id"] if found["author"] else None,
+                        "text": text,
+                    },
+                )(conn)
+        return await self._comment_answer(comment_id)
+
+    async def set_thread_resolved(self, comment_id: str, resolved: bool) -> dict[str, Any]:
+        """
+        Resolves a thread (its author, the maintainer, collaborators) or reopens
+        it (anyone who may comment), while the Experiment isn't archived.
+        """
+        self._need_person_comments()
+        found, experiment = await self._comment(comment_id)
+        if found["threadId"] is not None:
+            raise CommentError("Resolve the thread's first comment")
+        if experiment["status"] == "archived":
+            raise ForbiddenError(DISCUSSION_CLOSED)
+        if (found["resolvedAt"] is not None) == resolved:
+            return found
+        user = self.principal.user_id
+        mine = found["author"] is not None and found["author"]["id"] == user
+        if resolved and not (mine or self._works_on(experiment)):
+            raise ForbiddenError(
+                "Only the thread's author, or someone working on the experiment, can resolve it"
+            )
+        async with self.scoped() as conn:
+            await comments.set_resolved(
+                conn, self.storage, found, user if resolved else None, experiment["nodeId"]
+            )
+            await self._audit(
+                "comment.resolve" if resolved else "comment.reopen",
+                {
+                    "comment": comment_id,
+                    "experiment": experiment["id"],
+                    "node": experiment["nodeId"],
+                },
+            )(conn)
+        return await self._comment_answer(comment_id)
+
+    async def propose_conclusion(
+        self, comment_id: str, text: Any, path: Any = None, mode: Any = "new"
+    ) -> dict[str, Any]:
+        """
+        Proposes a thread's conclusion to its Experiment's node (docs/discussion.md,
+        decision 8): a new file, by default conclusions/<title>.md, or a section
+        added to an existing Markdown file. It is an ordinary proposal, linked to
+        the thread; whoever can edit the node decides it.
+        """
+        found, experiment = await self._comment(comment_id)
+        thread = found
+        if found["threadId"] is not None:
+            thread, _ = await self._comment(found["threadId"])
+        if experiment["status"] == "archived":
+            raise ForbiddenError(DISCUSSION_CLOSED)
+        if not isinstance(text, str) or not text.strip():
+            raise CommentError("Write the conclusion first")
+        text = comments.clean_body(text)
+        if mode not in ("new", "section"):
+            raise CommentError('mode is "new" or "section"')
+        node_id = experiment["nodeId"]
+        await self.need(node_id, "viewer")
+        title = experiment["title"]
+        if path is None or (isinstance(path, str) and not path.strip()):
+            if mode == "section":
+                raise CommentError("Choose the file to add the conclusion to")
+            path = f"{CONCLUSIONS_FOLDER}/{_file_name(title)}.md"
+        if not isinstance(path, str):
+            raise CommentError("path is a file path")
+        path = normalize_path(path)
+        if not path.lower().endswith(".md"):
+            raise CommentError("Conclusions go in a Markdown (.md) file")
+        footer = _conclusion_footer(experiment, thread)
+        place = await self.files(node_id)
+        existing = await place.read(path)
+        if mode == "new":
+            if existing is not None:
+                raise CommentError(f"{path} already exists: add the conclusion to it as a section")
+            content = f"# {title}\n\n{text.strip()}\n\n{footer}\n"
+            expect: str | None = None
+        else:
+            if existing is None:
+                raise CommentError(f"{path} doesn't exist: propose the conclusion as a new file")
+            info, before = existing
+            body = before.decode("utf-8", errors="replace").rstrip("\n")
+            content = f"{body}\n\n## Conclusion: {title}\n\n{text.strip()}\n\n{footer}\n"
+            # The proposal names what it adds to: a file changed since is refused, not overwritten.
+            expect = info["sha256"]
+        principal = self.principal
+        data = content.encode()
+
+        async def in_tx(conn: AsyncConnection, proposal_id: str) -> None:
+            await self._audit(
+                "proposal.create",
+                {
+                    "proposal": proposal_id,
+                    "node": node_id,
+                    "path": path,
+                    "experiment": experiment["id"],
+                    "comment": thread["id"],
+                },
+            )(conn)
+
+        await proposals.store(self.storage, path, data, "text/markdown")
+        async with self.scoped() as conn:
+            proposal_id = await proposals.propose(
+                conn,
+                self.storage,
+                node=node_id,
+                path=path,
+                content=data,
+                mime="text/markdown",
+                author=principal.actor,
+                author_id=principal.user_id,
+                experiment_id=experiment["id"],
+                comment_id=thread["id"],
+                note=f"A conclusion from the discussion on {title}",
+                expect=expect,
+                in_tx=in_tx,
+                stored=True,
+            )
+        return await self.proposal(proposal_id)
 
     async def chats(self, **options: Any) -> dict[str, Any]:
         async with self.scoped() as conn:

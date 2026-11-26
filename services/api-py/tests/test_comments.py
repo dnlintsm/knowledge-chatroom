@@ -1,0 +1,495 @@
+"""Discussion on Experiments (docs/discussion.md): comments, threads and conclusions.
+
+Needs TEST_DATABASE_URL and S3_ENDPOINT, as test_files.py.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+import httpx
+import psycopg
+import pytest
+from support import ALICE, BOB, Client, storage_token, user
+from test_experiment_restore import make, user_id
+from test_files import S3_ENDPOINT, SECRET, URL, events, s3, served
+from test_restricted_nodes import grant, make_node, restrict
+
+pytestmark = [
+    pytest.mark.anyio,
+    pytest.mark.skipif(
+        not URL or not S3_ENDPOINT, reason="TEST_DATABASE_URL and S3_ENDPOINT are not set"
+    ),
+]
+CAROL = user("kc|carol", "Carol")
+DAN = user("kc|dan", "Dan")
+
+
+@pytest.fixture(params=[True, False], ids=["row-security-on", "row-security-off"])
+async def api_and_app(database, request):
+    """The API with row security on, and with only the app's own checks."""
+    async with Client(database, SECRET, s3=s3(), pipelines=True) as (client, app):
+        for who in (ALICE, BOB, CAROL, DAN):
+            await client.get("/access", headers=who)
+        assert await app.state.storage_ready()
+        app.state.storage.row_security = request.param
+        yield client, app
+
+
+@pytest.fixture
+def api(api_and_app):
+    return api_and_app[0]
+
+
+async def etch(api, viewers=("Bob",)) -> str:
+    """A node Alice owns, which each of `viewers` can view."""
+    node = await make_node(api, "Etch")
+    for name in viewers:
+        await grant(api, node, await user_id(api, name), "viewer")
+    return node
+
+
+async def say(api, exp: str, text: str, headers=ALICE, **more) -> dict:
+    made = await api.post(
+        f"/experiments/{exp}/comments", headers=headers, json={"body": text, **more}
+    )
+    assert made.status_code == 201, made.text
+    return made.json()
+
+
+async def threads(api, exp: str, headers=ALICE) -> list[dict]:
+    found = await api.get(f"/experiments/{exp}/comments", headers=headers)
+    assert found.status_code == 200, found.text
+    return found.json()["threads"]
+
+
+async def audit(api, kind: str = "comment") -> list[tuple[str, dict]]:
+    entries = (await api.get(f"/access/audit?kind={kind}", headers=ALICE)).json()["entries"]
+    return [(e["action"], e["target"]) for e in entries]
+
+
+async def make_admin(api, name: str) -> None:
+    workspace = (await api.get("/workspaces", headers=ALICE)).json()["workspaces"][0]["id"]
+    who = await user_id(api, name)
+    made = await api.patch(
+        f"/workspaces/{workspace}/members/{who}", headers=ALICE, json={"role": "admin"}
+    )
+    assert made.status_code == 200, made.text
+
+
+async def test_anyone_who_sees_a_shared_experiment_comments_and_nobody_else(api):
+    node = await etch(api)
+    shared = await make(api, node, "Overnight sweep", status="shared")
+    draft = await make(api, node, "Scratch")
+    # Bob views the node: he reads and comments on the shared one.
+    asked = await say(api, shared, "Why did the rate drop after run 2?", headers=BOB)
+    assert asked["author"]["name"] == "Bob" and asked["body"].startswith("Why")
+    assert [t["id"] for t in await threads(api, shared, headers=ALICE)] == [asked["id"]]
+    # The draft is its maintainer's: Bob gets not found, as for anything he can't see.
+    assert (await api.get(f"/experiments/{draft}/comments", headers=BOB)).status_code == 404
+    refused = await api.post(f"/experiments/{draft}/comments", headers=BOB, json={"body": "hi"})
+    assert refused.status_code == 404
+    # Carol can't view the node at all.
+    assert (await api.get(f"/experiments/{shared}/comments", headers=CAROL)).status_code == 404
+    # An Admin sees the shared one and comments, and never sees the draft.
+    await make_admin(api, "Dan")
+    await grant(api, node, await user_id(api, "Dan"), "viewer")
+    await say(api, shared, "Looks fine to me", headers=DAN)
+    assert (await api.get(f"/experiments/{draft}/comments", headers=DAN)).status_code == 404
+    # A collaborator comments on the draft.
+    bob = await user_id(api, "Bob")
+    assert (
+        await api.put(f"/experiments/{draft}/collaborators/{bob}", headers=ALICE)
+    ).status_code in (200, 201)
+    await say(api, draft, "Draft note", headers=BOB)
+
+
+async def test_discussion_closes_while_archived_and_opens_again(api):
+    node = await etch(api)
+    exp = await make(api, node, "Sweep", status="shared")
+    first = await say(api, exp, "Before archiving", headers=BOB)
+    archived = await api.patch(f"/experiments/{exp}", headers=ALICE, json={"status": "archived"})
+    assert archived.status_code == 200, archived.text
+    answer = (await api.get(f"/experiments/{exp}/comments", headers=BOB)).json()
+    assert answer["open"] is False and answer["canComment"] is False
+    assert answer["threads"][0]["body"] == "Before archiving"
+    for request in (
+        api.post(f"/experiments/{exp}/comments", headers=BOB, json={"body": "late"}),
+        api.patch(f"/comments/{first['id']}", headers=BOB, json={"body": "edited"}),
+        api.post(f"/comments/{first['id']}/resolve", headers=BOB),
+        api.post(f"/comments/{first['id']}/conclusion", headers=BOB, json={"text": "x"}),
+    ):
+        refused = await request
+        assert refused.status_code == 403, refused.text
+        assert "archived" in refused.json()["error"]
+    restored = await api.patch(f"/experiments/{exp}", headers=ALICE, json={"status": "shared"})
+    assert restored.status_code == 200
+    await say(api, exp, "After restoring", headers=BOB)
+
+
+async def test_losing_the_node_or_a_restriction_hides_the_discussion(api):
+    # Carol views it through the workspace root, which a restriction stops.
+    node = await etch(api)
+    await grant(api, None, await user_id(api, "Carol"), "viewer")
+    exp = await make(api, node, "Sweep", status="shared")
+    await say(api, exp, "Visible", headers=CAROL)
+    restricted = await restrict(api, node)
+    assert restricted.status_code == 200, restricted.text
+    assert (await api.get(f"/experiments/{exp}/comments", headers=CAROL)).status_code == 404
+    assert len(await threads(api, exp, headers=BOB)) == 1
+
+
+async def test_edit_keeps_the_old_text_and_only_its_author_edits(api):
+    node = await etch(api)
+    exp = await make(api, node, "Sweep", status="shared")
+    first = await say(api, exp, "The rate is 410", headers=BOB)
+    edited = await api.patch(
+        f"/comments/{first['id']}", headers=BOB, json={"body": "The rate is 420"}
+    )
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["body"] == "The rate is 420" and edited.json()["editedAt"]
+    versions = (await api.get(f"/comments/{first['id']}/versions", headers=ALICE)).json()
+    assert [v["body"] for v in versions["versions"]] == ["The rate is 410"]
+    # Nobody else edits it, the maintainer included.
+    other = await api.patch(f"/comments/{first['id']}", headers=ALICE, json={"body": "mine"})
+    assert other.status_code == 403
+    # Empty and too long are refused.
+    for body in ("", "   ", "x" * 10_001):
+        bad = await api.patch(f"/comments/{first['id']}", headers=BOB, json={"body": body})
+        assert bad.status_code == 400, body
+
+
+async def test_deleting_leaves_its_place_and_removing_is_audited(api):
+    node = await etch(api, viewers=("Bob", "Carol"))
+    exp = await make(api, node, "Sweep", status="shared")
+    thread = await say(api, exp, "Question", headers=BOB)
+    reply = await say(api, exp, "Answer", headers=CAROL, threadId=thread["id"])
+    await api.patch(f"/comments/{thread['id']}", headers=BOB, json={"body": "Question?"})
+    # Bob deletes his own: the thread keeps its place and its reply, without the text.
+    gone = await api.delete(f"/comments/{thread['id']}", headers=BOB)
+    assert gone.status_code == 200, gone.text
+    (only,) = await threads(api, exp)
+    assert only["deleted"] and only["body"] is None
+    assert [r["id"] for r in only["replies"]] == [reply["id"]]
+    assert (await api.get(f"/comments/{thread['id']}/versions", headers=ALICE)).json() == {
+        "versions": []
+    }
+    assert (await api.delete(f"/comments/{thread['id']}", headers=BOB)).status_code == 409
+    # Bob can't remove Carol's reply; the maintainer can, and that is audited with its text.
+    assert (await api.delete(f"/comments/{reply['id']}", headers=BOB)).status_code == 403
+    removed = await api.delete(f"/comments/{reply['id']}", headers=ALICE)
+    assert removed.status_code == 200
+    assert removed.json()["removedBy"]["name"] == "Alice" and removed.json()["body"] is None
+    ((action, target),) = await audit(api)
+    assert action == "comment.remove" and target["text"] == "Answer"
+    assert target["comment"] == reply["id"] and target["experiment"] == exp
+
+
+async def test_a_collaborator_cant_remove_others_and_an_admin_can_on_a_shared_one(api):
+    node = await etch(api, viewers=("Bob", "Carol", "Dan"))
+    exp = await make(api, node, "Sweep", status="shared")
+    bob = await user_id(api, "Bob")
+    await api.put(f"/experiments/{exp}/collaborators/{bob}", headers=ALICE)
+    said = await say(api, exp, "Off topic", headers=CAROL)
+    assert (await api.delete(f"/comments/{said['id']}", headers=BOB)).status_code == 403
+    await make_admin(api, "Dan")
+    removed = await api.delete(f"/comments/{said['id']}", headers=DAN)
+    assert removed.status_code == 200 and removed.json()["removedBy"]["name"] == "Dan"
+    # Archived: still removable by the maintainer, not deletable by its author.
+    other = await say(api, exp, "Later", headers=CAROL)
+    await api.patch(f"/experiments/{exp}", headers=ALICE, json={"status": "archived"})
+    assert (await api.delete(f"/comments/{other['id']}", headers=CAROL)).status_code == 403
+    assert (await api.delete(f"/comments/{other['id']}", headers=ALICE)).status_code == 200
+
+
+async def test_replies_join_one_thread_and_name_its_run(api):
+    node = await etch(api)
+    exp = await make(api, node, "Sweep", status="shared")
+    run = await api.post(f"/experiments/{exp}/runs", headers=ALICE, json={})
+    assert run.status_code == 201, run.text
+    run_id = run.json()["id"]
+    thread = await say(api, exp, "On this run", headers=BOB, runId=run_id)
+    assert (thread["runId"], thread["runNumber"]) == (run_id, 1)
+    reply = await say(api, exp, "Reply", threadId=thread["id"])
+    deeper = await say(api, exp, "Reply to the reply", headers=BOB, threadId=reply["id"])
+    assert deeper["threadId"] == thread["id"] and deeper["runId"] == run_id
+    (only,) = await threads(api, exp)
+    assert [r["body"] for r in only["replies"]] == ["Reply", "Reply to the reply"]
+    # A Run or thread of another Experiment is refused.
+    other = await make(api, node, "Other", status="shared")
+    other_run = (await api.post(f"/experiments/{other}/runs", headers=ALICE, json={})).json()
+    for extra in ({"runId": other_run["id"]}, {"runId": "not-a-uuid"}):
+        bad = await api.post(
+            f"/experiments/{exp}/comments", headers=BOB, json={"body": "x", **extra}
+        )
+        assert bad.status_code == 400, extra
+    elsewhere = await say(api, other, "There")
+    bad = await api.post(
+        f"/experiments/{exp}/comments",
+        headers=BOB,
+        json={"body": "x", "threadId": elsewhere["id"]},
+    )
+    assert bad.status_code == 400
+
+
+async def test_commenting_on_a_finished_run_leaves_it_as_recorded(api):
+    node = await etch(api)
+    exp = await make(api, node, "Sweep", status="shared")
+    run = (await api.post(f"/experiments/{exp}/runs", headers=ALICE, json={})).json()
+    finished = await api.post(
+        f"/runs/{run['id']}/finish", headers=ALICE, json={"results": {"rate": 410}}
+    )
+    assert finished.status_code == 200, finished.text
+    before = (await api.get(f"/runs/{run['id']}", headers=ALICE)).json()
+    await say(api, exp, "410 looks low", headers=BOB, runId=run["id"])
+    after = (await api.get(f"/runs/{run['id']}", headers=ALICE)).json()
+    assert after == before
+    compared = await api.get(f"/runs/compare?ids={run['id']}", headers=ALICE)
+    if compared.status_code == 200:
+        assert "410 looks low" not in compared.text
+
+
+async def test_threads_resolve_and_reopen(api):
+    node = await etch(api, viewers=("Bob", "Carol"))
+    exp = await make(api, node, "Sweep", status="shared")
+    thread = await say(api, exp, "Is 410 right?", headers=CAROL)
+    reply = await say(api, exp, "Yes", headers=BOB, threadId=thread["id"])
+    # Bob neither started it nor works on it; a reply isn't a thread.
+    assert (await api.post(f"/comments/{thread['id']}/resolve", headers=BOB)).status_code == 403
+    assert (await api.post(f"/comments/{reply['id']}/resolve", headers=CAROL)).status_code == 400
+    # Its author resolves it; anyone who may comment reopens it; the maintainer resolves it.
+    done = await api.post(f"/comments/{thread['id']}/resolve", headers=CAROL)
+    assert done.status_code == 200 and done.json()["resolvedBy"]["name"] == "Carol"
+    (listed,) = await threads(api, exp, headers=BOB)
+    assert listed["canReopen"] and not listed["canResolve"]
+    assert (await api.post(f"/comments/{thread['id']}/reopen", headers=BOB)).status_code == 200
+    assert (await api.post(f"/comments/{thread['id']}/resolve", headers=ALICE)).status_code == 200
+    assert [a for a, _ in await audit(api)] == [
+        "comment.resolve",
+        "comment.reopen",
+        "comment.resolve",
+    ]
+
+
+async def test_a_conclusion_is_an_ordinary_proposal_linked_to_its_thread(api):
+    node = await etch(api)
+    exp = await make(api, node, "Overnight sweep", status="shared")
+    run = (await api.post(f"/experiments/{exp}/runs", headers=ALICE, json={})).json()
+    thread = await say(api, exp, "The rate holds at 410", headers=BOB, runId=run["id"])
+    reply = await say(api, exp, "Agreed", threadId=thread["id"])
+    # From a reply too: it concludes the thread.
+    made = await api.post(
+        f"/comments/{reply['id']}/conclusion",
+        headers=BOB,
+        json={"text": "The etch rate holds at 410 nm/min."},
+    )
+    assert made.status_code == 201, made.text
+    proposal = made.json()
+    assert proposal["path"] == "conclusions/Overnight sweep.md"
+    assert (proposal["node"], proposal["experiment"], proposal["commentId"]) == (
+        node,
+        exp,
+        thread["id"],
+    )
+    assert proposal["status"] == "open" and proposal["isNew"]
+    content = (await api.get(f"/proposals/{proposal['id']}/content", headers=ALICE)).text
+    assert content.startswith("# Overnight sweep\n\nThe etch rate holds at 410 nm/min.")
+    assert f"/?experiment_id={exp}" in content and f"comment_id={thread['id']}" in content
+    assert f"run_id={run['id']}" in content
+    # Proposing never changes Knowledge: the file isn't there until an editor accepts.
+    assert (
+        await api.get(f"/files/conclusions/Overnight sweep.md?node={node}", headers=ALICE)
+    ).status_code == 404
+    (listed,) = await threads(api, exp)
+    assert listed["conclusions"] == [
+        {"id": proposal["id"], "node": node, "path": proposal["path"], "status": "open"}
+    ]
+    accepted = await api.post(f"/proposals/{proposal['id']}/accept", headers=ALICE, json={})
+    assert accepted.status_code == 200, accepted.text
+    (listed,) = await threads(api, exp)
+    assert listed["conclusions"][0]["status"] == "accepted"
+    # A second "new" one to the same file is refused: add it as a section.
+    again = await api.post(
+        f"/comments/{thread['id']}/conclusion", headers=BOB, json={"text": "More"}
+    )
+    assert again.status_code == 400 and "section" in again.json()["error"]
+
+
+async def test_a_conclusion_as_a_section_names_what_it_adds_to(api, monkeypatch):
+    node = await etch(api)
+    exp = await make(api, node, "Sweep", status="shared")
+    put = await api.put(f"/files/README.md?node={node}", headers=ALICE, content=b"# Etch\n")
+    assert put.status_code in (200, 201), put.text
+    thread = await say(api, exp, "Conclusion?", headers=BOB)
+    body = {"text": "Rate holds.", "path": "README.md", "mode": "section"}
+    made = await api.post(f"/comments/{thread['id']}/conclusion", headers=BOB, json=body)
+    assert made.status_code == 201, made.text
+    content = (await api.get(f"/proposals/{made.json()['id']}/content", headers=ALICE)).text
+    assert content.startswith("# Etch\n\n## Conclusion: Sweep\n\nRate holds.")
+    # The file changes between reading it and proposing: refused, not overwritten.
+    from api_py import files as files_module
+
+    real_read = files_module.FileService.content
+
+    async def changed_meanwhile(self, info):
+        data = await real_read(self, info)
+        await api.put(f"/files/README.md?node={node}", headers=ALICE, content=b"# Etch v2\n")
+        return data
+
+    monkeypatch.setattr(files_module.FileService, "content", changed_meanwhile)
+    raced = await api.post(f"/comments/{thread['id']}/conclusion", headers=BOB, json=body)
+    assert raced.status_code == 409 and raced.json()["changed"] is True
+    monkeypatch.undo()
+    # Bad requests: a section of a file that isn't there, a file that isn't Markdown.
+    for bad in (
+        {"text": "x", "path": "missing.md", "mode": "section"},
+        {"text": "x", "path": "data.csv"},
+        {"text": "x", "mode": "section"},
+        {"text": "", "path": "a.md"},
+        {"text": "x", "mode": "append"},
+    ):
+        refused = await api.post(f"/comments/{thread['id']}/conclusion", headers=BOB, json=bad)
+        assert refused.status_code == 400, bad
+
+
+async def test_claude_reads_and_concludes_but_doesnt_comment_and_pipelines_cant_reach(api):
+    node = await etch(api)
+    exp = await make(api, node, "Sweep", status="shared")
+    thread = await say(api, exp, "Question", headers=BOB)
+    claude = storage_token("kc|bob", via="remote")
+    assert (await api.get(f"/experiments/{exp}/comments", headers=claude)).status_code == 200
+    for request in (
+        api.post(f"/experiments/{exp}/comments", headers=claude, json={"body": "x"}),
+        api.patch(f"/comments/{thread['id']}", headers=claude, json={"body": "x"}),
+        api.delete(f"/comments/{thread['id']}", headers=claude),
+        api.post(f"/comments/{thread['id']}/resolve", headers=claude),
+    ):
+        refused = await request
+        assert refused.status_code == 403 and "Claude doesn't write comments" in refused.text
+    made = await api.post(
+        f"/comments/{thread['id']}/conclusion", headers=claude, json={"text": "Concluded."}
+    )
+    assert made.status_code == 201, made.text
+    assert made.json()["author"] == "agent" and made.json()["commentId"] == thread["id"]
+    # A pipeline's key gets nothing, even with read.
+    pipeline = await api.post(
+        "/pipelines",
+        headers=ALICE,
+        json={"name": "Nightly", "places": None, "operations": ["read", "write", "runs"]},
+    )
+    secret = {"X-Knowledge-Pipeline": pipeline.json()["key"]["secret"]}
+    for request in (
+        api.get(f"/experiments/{exp}/comments", headers=secret),
+        api.post(f"/experiments/{exp}/comments", headers=secret, json={"body": "x"}),
+        api.get(f"/comments/{thread['id']}/versions", headers=secret),
+    ):
+        refused = await request
+        assert refused.status_code == 403 and "pipeline can't reach comments" in refused.text
+
+
+async def _as(database: str, user: str, query: str, *params) -> int:
+    """Runs `query` as `user`'s own query, with the routes' checks skipped; rows changed."""
+    async with await psycopg.AsyncConnection.connect(database) as conn, conn.transaction():
+        await conn.execute("SET LOCAL ROLE knowledge_user")
+        await conn.execute("SELECT set_config('app.user_id', %s, true)", (user,))
+        cur = await conn.execute(query, params)  # pyrefly: ignore[bad-argument-type]
+        return cur.rowcount
+
+
+async def test_the_database_keeps_the_rules_when_the_routes_are_bypassed(api, database):
+    node = await etch(api)
+    exp = await make(api, node, "Sweep", status="shared")
+    said = (await say(api, exp, "Alice's note"))["id"]
+    alice, bob, carol = [await user_id(api, n) for n in ("Alice", "Bob", "Carol")]
+    # Carol can't see the Experiment, so she sees none of its comments.
+    assert await _as(database, carol, "UPDATE experiment_comments SET resolved_at = NULL") == 0
+    # Bob sees it, but changes neither the text nor the place of Alice's comment.
+    for query in (
+        "UPDATE experiment_comments SET body = 'mine now' WHERE id = %s",
+        "UPDATE experiment_comments SET body = '', deleted_at = now() WHERE id = %s",
+        "UPDATE experiment_comments SET author_id = NULL WHERE id = %s",
+        "UPDATE experiment_comments SET body = '', removed_at = now(), removed_by = author_id WHERE id = %s",
+    ):
+        with pytest.raises(psycopg.errors.RaiseException):
+            await _as(database, bob, query, said)
+    # Nor does he write as someone else.
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        await _as(
+            database,
+            bob,
+            "INSERT INTO experiment_comments (id, workspace_id, experiment_id, author_id, body)"
+            " SELECT gen_random_uuid(), workspace_id, id, %s, 'forged' FROM experiments WHERE id = %s",
+            alice,
+            exp,
+        )
+    # Removing takes the text away and nothing else, even for the maintainer.
+    with pytest.raises(psycopg.errors.RaiseException):
+        await _as(
+            database,
+            alice,
+            "UPDATE experiment_comments SET body = 'x', removed_at = now(), removed_by = %s WHERE id = %s",
+            alice,
+            said,
+        )
+    # While archived, even its author can't change it.
+    archived = await api.patch(f"/experiments/{exp}", headers=ALICE, json={"status": "archived"})
+    assert archived.status_code == 200
+    with pytest.raises(psycopg.errors.RaiseException):
+        await _as(
+            database, alice, "UPDATE experiment_comments SET body = 'late' WHERE id = %s", said
+        )
+    assert (await threads(api, exp))[0]["body"] == "Alice's note"
+
+
+async def test_bad_comment_requests(api):
+    node = await etch(api)
+    exp = await make(api, node, "Sweep", status="shared")
+    for body in ({}, {"body": 3}, {"body": "x", "runId": 3}, {"body": "x", "threadId": []}):
+        assert (
+            await api.post(f"/experiments/{exp}/comments", headers=BOB, json=body)
+        ).status_code == 400, body
+    assert (await api.get("/comments/nope/versions", headers=BOB)).status_code == 404
+    assert (await api.patch("/comments/nope", headers=BOB, json={"body": "x"})).status_code == 404
+    assert (await api.get("/comments", headers=BOB)).status_code == 404
+
+
+async def test_whoever_sees_the_experiment_hears_of_its_comments(database):
+    async with (
+        Client(database, SECRET, s3=s3(), pipelines=True) as (api, app),
+        served(app) as base,
+    ):
+        for who in (ALICE, BOB, CAROL):
+            await api.get("/access", headers=who)
+        node = await etch(api)
+        shared = await make(api, node, "Sweep", status="shared")
+        draft = await make(api, node, "Scratch")
+        async with httpx.AsyncClient(base_url=base, timeout=10) as http:
+            bob: list[str] = []
+            carol: list[str] = []
+            async with (
+                http.stream("GET", "/files?watch", headers=BOB) as b,
+                http.stream("GET", "/files?watch", headers=CAROL) as c,
+            ):
+                readers = [
+                    asyncio.create_task(events(b, bob)),
+                    asyncio.create_task(events(c, carol)),
+                ]
+                await say(api, draft, "Only mine")
+                said = await say(api, shared, "Why?", headers=BOB)
+                async with asyncio.timeout(10):
+                    while len(bob) < 2:
+                        await asyncio.sleep(0.02)
+                await asyncio.sleep(0.2)
+                for reader in readers:
+                    reader.cancel()
+    heard = {
+        "op": "comment",
+        "change": "create",
+        "id": said["id"],
+        "experiment": shared,
+        "node": node,
+    }
+    # Bob hears of the shared one's comment, never the draft's; Carol can't see either.
+    assert bob == [": watching", "data: " + json.dumps(heard, separators=(",", ":"))]
+    assert carol == [": watching"]

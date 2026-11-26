@@ -22,7 +22,9 @@ info:
     - An outside service (an MCP server, a remote agent backend) sends `X-Knowledge-Storage`
       instead: Claude acting for that user. It can't reach /chats or manage access, writes
       in a knowledge node only with `?propose`, and doesn't rename, delete, review proposals,
-      share or archive experiments, or upload them. Such requests answer 403 with the reason.
+      share or archive experiments, or upload them. It reads an experiment's discussion and
+      proposes a thread's conclusion, but doesn't post, change or resolve comments. Such
+      requests answer 403 with the reason.
       Storage tokens only reach the storage routes: the skills, hub, tools, memory and
       follow-up routes take `X-Knowledge-User` alone (or nothing without login).
     - A pipeline (docs/pipeline-identities.md, with PIPELINES=on) sends its key as
@@ -30,7 +32,8 @@ info:
       its owner, narrowed to its places and operations, with the same limits as a storage
       token, except that it uploads when it has the `upload` operation. Only /files, /nodes,
       /experiments, /runs, /search and /proposals take it, and it can't watch
-      (`/files?watch` answers 403): a stream would keep delivering after a revocation.
+      (`/files?watch` answers 403): a stream would keep delivering after a revocation. It
+      can't reach an experiment's discussion (403).
       Copying files from another place (a Run's inputs) needs `read`, and the source in its
       places. A key that is revoked or expired, or whose pipeline is revoked or suspended,
       answers 401 with the message and a `reason`; a key sent with a signed identity
@@ -65,6 +68,7 @@ tags:
   - name: nodes
   - name: experiments
   - name: runs
+  - name: comments
   - name: search
   - name: proposals
   - name: chats
@@ -1065,6 +1069,226 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/RunRunning" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /experiments/{id}/comments:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [comments]
+      operationId: listComments
+      summary: An experiment's discussion, as threads
+      description: >-
+        Its threads, newest activity first, each with its replies oldest first, what the asking
+        user may do with each comment, and the conclusions proposed from it. For whoever can see
+        the experiment (docs/discussion.md); a deleted or removed comment keeps its place with no
+        text. Storage tokens read it too; pipelines can't (403).
+      responses:
+        "200":
+          description: The discussion.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Discussion" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+    post:
+      tags: [comments]
+      operationId: addComment
+      summary: Comment on an experiment, or reply in a thread
+      description: >-
+        For whoever can see the experiment, while it isn't archived (403 then). `runId` names one
+        of its runs; a reply (`threadId`) joins that thread, or the thread of the reply it names,
+        and takes the thread's run. People only: storage tokens and pipelines can't (403).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, maxLength: 10000 }
+                runId: { type: [string, "null"] }
+                threadId: { type: [string, "null"] }
+      responses:
+        "201":
+          description: The comment.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Comment" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /comments/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      tags: [comments]
+      operationId: editComment
+      summary: Edit your own comment
+      description: >-
+        Its author, while the experiment isn't archived; the text it had is kept (versions).
+        409 (`gone`) once it was deleted or removed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, maxLength: 10000 }
+      responses:
+        "200":
+          description: The comment, edited.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Comment" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/CommentGone" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+    delete:
+      tags: [comments]
+      operationId: deleteComment
+      summary: Delete your comment, or remove someone else's
+      description: >-
+        Its author deletes it while the experiment isn't archived. The experiment's maintainer,
+        or an Owner or Admin on one that isn't a draft, removes someone else's, archived or not;
+        that is audited (comment.remove) with the text it had. Either way its text and earlier
+        texts are gone and its place in the thread stays. 409 (`gone`) when it already was.
+      responses:
+        "200":
+          description: The comment, without its text.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Comment" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/CommentGone" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /comments/{id}/versions:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [comments]
+      operationId: listCommentVersions
+      summary: A comment's earlier texts, oldest first
+      description: For whoever can see it; none once it was deleted or removed.
+      responses:
+        "200":
+          description: The earlier texts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [versions]
+                properties:
+                  versions:
+                    type: array
+                    items: { $ref: "#/components/schemas/CommentVersion" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /comments/{id}/resolve:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [comments]
+      operationId: resolveThread
+      summary: Resolve a thread
+      description: >-
+        On a thread's first comment (400 on a reply): its author, or the experiment's maintainer
+        or a collaborator, while it isn't archived. Audited (comment.resolve). Resolving a
+        resolved thread changes nothing.
+      responses:
+        "200":
+          description: The thread's first comment.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Comment" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /comments/{id}/reopen:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [comments]
+      operationId: reopenThread
+      summary: Reopen a resolved thread
+      description: >-
+        Anyone who may comment, while the experiment isn't archived. Audited (comment.reopen).
+      responses:
+        "200":
+          description: The thread's first comment.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Comment" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /comments/{id}/conclusion:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: [comments]
+      operationId: proposeConclusion
+      summary: Propose a thread's conclusion to the experiment's node
+      description: >-
+        An ordinary proposal on the node, linked to the thread (`commentId`), for whoever can edit
+        the node to decide. `new` (the default) proposes a new Markdown file, by default
+        conclusions/<experiment title>.md, and is a 400 when the file exists; `section` adds a
+        section to an existing Markdown file, and names the version it adds to: 409 (`changed`)
+        when the file changed meanwhile. Anyone who can view the node and see the experiment,
+        while it isn't archived; storage tokens can (Claude's propose_conclusion), pipelines can't.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, maxLength: 10000 }
+                path: { type: [string, "null"], description: A .md file on the node. }
+                mode: { type: string, enum: [new, section], default: new }
+      responses:
+        "201":
+          description: The proposal.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Proposal" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/ProposalChanged" }
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
@@ -4550,6 +4774,11 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    CommentGone:
+      description: The comment was deleted or removed (`gone` is true); there is nothing left to change.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     BadRequest:
       description: The request is malformed or names something invalid.
       content:
@@ -4766,6 +4995,7 @@ components:
           type: [string, "null"]
           description: With `changed` on a file write, the file's version now; null when it is gone.
         running: { type: integer, minimum: 1, description: "On a 409 starting a run: the number of the run that is running." }
+        gone: { type: boolean, const: true, description: On a 409 changing a comment, it was deleted or removed. }
         reason:
           type: string
           enum: [invalid, key-revoked, pipeline-revoked, key-expired, owner-left, workspace-archived]
@@ -4907,6 +5137,17 @@ components:
         experiment: { type: string }
         node: { type: [string, "null"], description: The experiment's node; null at the workspace root. }
 
+    CommentEvent:
+      type: object
+      required: [op, change, id, experiment, node]
+      description: A comment was added, changed (edited, resolved, reopened) or deleted or removed. Heard by whoever can see the experiment.
+      properties:
+        op: { type: string, const: comment }
+        change: { type: string, enum: [create, update, delete] }
+        id: { type: string }
+        experiment: { type: string }
+        node: { type: [string, "null"], description: The experiment's node; null at the workspace root. }
+
     WorkspaceEvent:
       description: One change on the /files?watch stream.
       oneOf:
@@ -4915,6 +5156,7 @@ components:
         - $ref: "#/components/schemas/ExperimentEvent"
         - $ref: "#/components/schemas/RunEvent"
         - $ref: "#/components/schemas/ProposalEvent"
+        - $ref: "#/components/schemas/CommentEvent"
 
     NodeType:
       type: object
@@ -5532,7 +5774,8 @@ components:
       type: object
       required:
         [id, node, path, sha256, size, mime, author, authorId, authorName, experiment, experimentTitle,
-         note, status, decidedByName, decidedAt, createdAt, updatedAt, isNew, fileChanged, mine, canDecide]
+         note, status, decidedByName, decidedAt, createdAt, updatedAt, isNew, fileChanged, mine, canDecide,
+         commentId]
       properties:
         id: { type: string }
         node: { type: [string, "null"], description: The node whose file it changes; null for the workspace root. }
@@ -5558,6 +5801,7 @@ components:
         fileChanged: { type: boolean, description: The file changed after this was proposed. }
         mine: { type: boolean, description: Whether the asking user proposed it (and may withdraw it). }
         canDecide: { type: boolean, description: Whether the asking user may accept or reject it. }
+        commentId: { type: [string, "null"], description: The discussion thread a conclusion was proposed from. }
 
     ProposalList:
       type: object
@@ -5579,6 +5823,112 @@ components:
         size: { type: integer, minimum: 0 }
         mime: { type: string }
         proposal: { type: [string, "null"], description: This experiment's open proposal with exactly these bytes. }
+
+    CommentPerson:
+      type: object
+      required: [id, name, member]
+      properties:
+        id: { type: string }
+        name: { type: [string, "null"] }
+        member: { type: boolean, description: Still a member of the workspace. }
+
+    Comment:
+      type: object
+      required:
+        [id, experimentId, runId, runNumber, threadId, author, body, createdAt, editedAt, deleted,
+         removedBy, removedAt, resolvedAt, resolvedBy]
+      description: A comment on an experiment (docs/discussion.md). Not part of any run's record.
+      properties:
+        id: { type: string }
+        experimentId: { type: string }
+        runId: { type: [string, "null"], description: The run it is about; null for the whole experiment. }
+        runNumber: { type: [integer, "null"] }
+        threadId: { type: [string, "null"], description: The thread's first comment, on a reply; null on a first comment. }
+        author:
+          oneOf:
+            - $ref: "#/components/schemas/CommentPerson"
+            - type: "null"
+        body: { type: [string, "null"], description: Its text; null once deleted or removed. }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        editedAt:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        deleted: { type: boolean, description: Its author deleted it. }
+        removedBy:
+          description: Who removed it (the maintainer, an Owner or an Admin); null unless removed.
+          oneOf:
+            - $ref: "#/components/schemas/CommentPerson"
+            - type: "null"
+        removedAt:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        resolvedAt:
+          description: On a thread's first comment, when the thread was resolved.
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        resolvedBy:
+          oneOf:
+            - $ref: "#/components/schemas/CommentPerson"
+            - type: "null"
+
+    ShownComment:
+      description: A comment, with what the asking user may do with it.
+      allOf:
+        - $ref: "#/components/schemas/Comment"
+        - type: object
+          required: [mine, canEdit, canDelete, canRemove]
+          properties:
+            mine: { type: boolean }
+            canEdit: { type: boolean }
+            canDelete: { type: boolean, description: Delete it as its author. }
+            canRemove: { type: boolean, description: Remove someone else's, as a moderator. }
+
+    CommentThread:
+      description: A thread's first comment, with its replies and what the asking user may do with the thread.
+      allOf:
+        - $ref: "#/components/schemas/ShownComment"
+        - type: object
+          required: [replies, canReply, canResolve, canReopen, canConclude, conclusions]
+          properties:
+            replies:
+              type: array
+              items: { $ref: "#/components/schemas/ShownComment" }
+            canReply: { type: boolean }
+            canResolve: { type: boolean }
+            canReopen: { type: boolean }
+            canConclude: { type: boolean, description: Propose its conclusion to the node. }
+            conclusions:
+              type: array
+              description: Proposals made from this thread, open or decided.
+              items:
+                type: object
+                required: [id, node, path, status]
+                properties:
+                  id: { type: string }
+                  node: { type: [string, "null"] }
+                  path: { type: string }
+                  status: { $ref: "#/components/schemas/ProposalStatus" }
+
+    Discussion:
+      type: object
+      required: [experimentId, open, canComment, threads]
+      properties:
+        experimentId: { type: string }
+        open: { type: boolean, description: False while the experiment is archived. }
+        canComment: { type: boolean }
+        threads:
+          type: array
+          items: { $ref: "#/components/schemas/CommentThread" }
+
+    CommentVersion:
+      type: object
+      required: [body, createdAt]
+      properties:
+        body: { type: string }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
 
     ChatSummary:
       type: object

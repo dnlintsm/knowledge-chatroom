@@ -40,6 +40,9 @@ class ProposalChangedError(Exception):
 
 
 REVISED = "This proposal was revised after you opened it; look at it again before accepting"
+BASE_CHANGED = "The file changed since you read it; look at it again before proposing"
+# For propose(): the proposal adds to whatever the file is now.
+ANY_BASE = object()
 
 
 # The live file at a proposal's path, as a join condition on f for proposal p.
@@ -52,7 +55,7 @@ _SELECT = f"""
            u.name AS author_name, p.experiment_id,
            CASE WHEN experiment_access(%(user)s, p.experiment_id) IS NOT NULL THEN e.title END
              AS experiment_title,
-           p.note, p.status, d.name AS decided_by_name, p.decided_at, p.created_at, p.updated_at,
+           p.note, p.comment_id, p.status, d.name AS decided_by_name, p.decided_at, p.created_at, p.updated_at,
            f.id IS NULL AS is_new,
            f.current_version_id IS DISTINCT FROM p.base_version_id AS file_changed,
            p.author_id = %(user)s AS mine,
@@ -86,6 +89,7 @@ def _to_proposal(row: tuple[Any, ...]) -> dict[str, Any]:
         experiment,
         experiment_title,
         note,
+        comment,
         status,
         decided_by_name,
         decided_at,
@@ -109,6 +113,7 @@ def _to_proposal(row: tuple[Any, ...]) -> dict[str, Any]:
         "experiment": _uuid_or_none(experiment),
         "experimentTitle": experiment_title,
         "note": note,
+        "commentId": _uuid_or_none(comment),
         "status": status,
         "decidedByName": decided_by_name,
         "decidedAt": iso(decided_at),
@@ -181,7 +186,9 @@ async def propose(
     author_id: str,
     mime: str | None = None,
     experiment_id: str | None = None,
+    comment_id: str | None = None,
     note: str | None = None,
+    expect: str | None | object = ANY_BASE,
     in_tx: Callable[[AsyncConnection, str], Awaitable[Any]] | None = None,
     stored: bool = False,
 ) -> str:
@@ -191,6 +198,9 @@ async def propose(
     experiment's file). The proposer's open proposal for the same
     file, if any, is replaced, so Claude revising its edit leaves one to review.
     Returns its id; ProposalError when the file already has this content.
+    `expect` names the file's content it was made from (its SHA-256, or None
+    for a file that didn't exist): ProposalChangedError if it is something else
+    now, so a proposal built on the file never replaces what it didn't see.
     """
     path = normalize_path(path)
     mime = mime or mime_for_path(path)
@@ -229,6 +239,8 @@ async def propose(
             (ws, node, path),
         )
         file = await cur.fetchone()
+        if expect is not ANY_BASE and (file[1] if file else None) != expect:
+            raise ProposalChangedError(BASE_CHANGED)
         if file and file[1] == sha256 and file[2] == mime:
             raise ProposalError(f"{path} already has this content; there is nothing to propose")
         fields = {
@@ -237,6 +249,7 @@ async def propose(
             "size": size,
             "mime": mime,
             "experiment_id": experiment_id,
+            "comment_id": comment_id,
             "note": note,
         }
         assignments = ", ".join(f"{column} = %({column})s" for column in fields)
@@ -263,9 +276,9 @@ async def propose(
             await conn.execute(
                 """
                 INSERT INTO proposals (id, workspace_id, node_id, path, author_type, author_id, base_version_id,
-                                       blob_sha256, size, mime, experiment_id, note)
+                                       blob_sha256, size, mime, experiment_id, comment_id, note)
                 VALUES (%(id)s, %(ws)s, %(node)s, %(path)s, %(author)s, %(author_id)s, %(base_version_id)s,
-                        %(blob_sha256)s, %(size)s, %(mime)s, %(experiment_id)s, %(note)s)""",
+                        %(blob_sha256)s, %(size)s, %(mime)s, %(experiment_id)s, %(comment_id)s, %(note)s)""",
                 {
                     **fields,
                     "id": proposal_id,

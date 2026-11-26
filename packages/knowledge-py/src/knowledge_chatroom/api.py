@@ -68,6 +68,10 @@ class Error(BaseModel):
     """
     On a 409 starting a run: the number of the run that is running.
     """
+    gone: Literal[True] | None = None
+    """
+    On a 409 changing a comment
+    """
     reason: Literal["invalid", "key-revoked", "pipeline-revoked", "key-expired", "owner-left", "workspace-archived"] | None = (
         None
     )
@@ -190,7 +194,22 @@ class RunEvent(BaseModel):
     """
 
 
-WorkspaceEvent = TypeAliasType("WorkspaceEvent", FileEvent | NodeEvent | ExperimentEvent | RunEvent | ProposalEvent)
+class CommentEvent(BaseModel):
+    """
+    A comment was added, changed (edited, resolved, reopened) or deleted or removed. Heard by whoever can see the experiment.
+    """
+
+    op: Literal["comment"]
+    change: Literal["create", "update", "delete"]
+    id: str
+    experiment: str
+    node: str | None
+    """
+    The experiment's node; null at the workspace root.
+    """
+
+
+WorkspaceEvent = TypeAliasType("WorkspaceEvent", FileEvent | NodeEvent | ExperimentEvent | RunEvent | ProposalEvent | CommentEvent)
 """
 One change on the /files?watch stream.
 """
@@ -498,6 +517,10 @@ class Proposal(BaseModel):
     """
     Whether the asking user may accept or reject it.
     """
+    commentId: str | None
+    """
+    The discussion thread a conclusion was proposed from.
+    """
 
 
 class ProposalList(BaseModel):
@@ -516,6 +539,112 @@ class Promotable(BaseModel):
     """
     This experiment's open proposal with exactly these bytes.
     """
+
+
+class CommentPerson(BaseModel):
+    id: str
+    name: str | None
+    member: bool
+    """
+    Still a member of the workspace.
+    """
+
+
+class Comment(BaseModel):
+    """
+    A comment on an experiment (docs/discussion.md). Not part of any run's record.
+    """
+
+    id: str
+    experimentId: str
+    runId: str | None
+    """
+    The run it is about; null for the whole experiment.
+    """
+    runNumber: int | None
+    threadId: str | None
+    """
+    The thread's first comment
+    """
+    author: CommentPerson | None
+    body: str | None
+    """
+    Its text; null once deleted or removed.
+    """
+    createdAt: Timestamp
+    editedAt: Timestamp | None
+    deleted: bool
+    """
+    Its author deleted it.
+    """
+    removedBy: CommentPerson | None
+    """
+    Who removed it (the maintainer, an Owner or an Admin); null unless removed.
+    """
+    removedAt: Timestamp | None
+    resolvedAt: Timestamp | None
+    """
+    On a thread's first comment, when the thread was resolved.
+    """
+    resolvedBy: CommentPerson | None
+
+
+class ShownComment(Comment):
+    """
+    A comment, with what the asking user may do with it.
+    """
+
+    mine: bool
+    canEdit: bool
+    canDelete: bool
+    """
+    Delete it as its author.
+    """
+    canRemove: bool
+    """
+    Remove someone else's
+    """
+
+
+class Conclusion(BaseModel):
+    id: str
+    node: str | None
+    path: str
+    status: ProposalStatus
+
+
+class CommentThread(ShownComment):
+    """
+    A thread's first comment, with its replies and what the asking user may do with the thread.
+    """
+
+    replies: list[ShownComment]
+    canReply: bool
+    canResolve: bool
+    canReopen: bool
+    canConclude: bool
+    """
+    Propose its conclusion to the node.
+    """
+    conclusions: list[Conclusion]
+    """
+    Proposals made from this thread, open or decided.
+    """
+
+
+class Discussion(BaseModel):
+    experimentId: str
+    open: bool
+    """
+    False while the experiment is archived.
+    """
+    canComment: bool
+    threads: list[CommentThread]
+
+
+class CommentVersion(BaseModel):
+    body: str
+    createdAt: Timestamp
 
 
 class ChatSummary(BaseModel):
@@ -1314,6 +1443,29 @@ class StartExperimentRunRequest(BaseModel):
     params: dict[str, Any] | None = None
     inputs: list[RunInputSource] | None = None
     provenance: CallerProvenance | None = None
+
+
+class AddCommentRequest(BaseModel):
+    body: Annotated[str, Field(max_length=10000)]
+    runId: str | None = None
+    threadId: str | None = None
+
+
+class EditCommentRequest(BaseModel):
+    body: Annotated[str, Field(max_length=10000)]
+
+
+class ListCommentVersionsResponse(BaseModel):
+    versions: list[CommentVersion]
+
+
+class ProposeConclusionRequest(BaseModel):
+    text: Annotated[str, Field(max_length=10000)]
+    path: str | None = None
+    """
+    A .md file on the node.
+    """
+    mode: Literal["new", "section"] | None = "new"
 
 
 class UpdateRunRequest(BaseModel):

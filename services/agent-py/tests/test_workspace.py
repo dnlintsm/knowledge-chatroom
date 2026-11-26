@@ -26,6 +26,7 @@ class FakeStorage:
         self.requests: list[httpx.Request] = []
         self.proposals: list[dict[str, Any]] = []
         self.experiments: list[dict[str, Any]] = []
+        self.threads: list[dict[str, Any]] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -36,6 +37,14 @@ class FakeStorage:
             return httpx.Response(200, json={"experiments": self.experiments})
         if path == "/proposals" and request.method == "GET":
             return httpx.Response(200, json={"proposals": self.proposals})
+        if path.startswith("/experiments/") and path.endswith("/comments"):
+            if request.method != "GET":
+                return httpx.Response(403, json={"error": "Claude doesn't write comments"})
+            return httpx.Response(200, json={"open": True, "threads": self.threads})
+        if path.startswith("/comments/") and path.endswith("/conclusion"):
+            body = json.loads(request.content)
+            name = body.get("path") or "conclusions/Etch.md"
+            return httpx.Response(201, json={"path": name, "node": NODE, "isNew": True})
         if path.startswith("/proposals/") and path.endswith("/content"):
             return httpx.Response(
                 200, content=b"RF 40 W\n", headers={"content-type": "text/markdown"}
@@ -133,6 +142,8 @@ def test_the_tools_have_the_typescript_agents_names(api):
             "set_experiment_results",
             "update_experiment",
             "propose_experiment",
+            "list_comments",
+            "propose_conclusion",
         ]
     )
 
@@ -426,4 +437,61 @@ def test_list_experiments_says_what_each_latest_run_ran_as(api):
         "by-claude": "Claude, for Alice",
         "by-hand": "Alice",
         "before": None,
+    }
+
+
+def _comment(id: str, body: str, **more: Any) -> dict[str, Any]:
+    return {
+        "id": id,
+        "author": {"id": "u2", "name": "Bob", "member": True},
+        "body": body,
+        "createdAt": "2026-11-26T09:00:00Z",
+        "editedAt": None,
+        "deleted": False,
+        "removedBy": None,
+        **more,
+    }
+
+
+def test_list_comments_reads_threads_and_keeps_gone_text_gone(api):
+    removed = {"id": "u1", "name": "Alice", "member": True}
+    api.threads = [
+        {
+            **_comment("t1", "Why did the rate drop after run 2?", editedAt="2026-11-26T09:05:00Z"),
+            "runNumber": 2,
+            "resolvedAt": None,
+            "conclusions": [
+                {"id": "p1", "node": NODE, "path": "conclusions/Etch.md", "status": "open"}
+            ],
+            "replies": [
+                _comment("c2", "Chamber pressure", runNumber=2),
+                _comment("c3", "", deleted=True),
+                _comment("c4", "", removedBy=removed),
+            ],
+        }
+    ]
+    out, error = call(api, "list_comments", experiment="e/1")
+    assert not error
+    assert api.requests[-1].url.raw_path == b"/experiments/e%2F1/comments"
+    thread = json.loads(out)["threads"][0]
+    assert thread["run"] == 2 and thread["edited"] is True and thread["resolved"] is False
+    assert thread["conclusions"] == [{"path": "conclusions/Etch.md", "status": "open"}]
+    assert [r["text"] for r in thread["replies"]] == ["Chamber pressure", "(deleted)", "(removed)"]
+    api.threads = []
+    assert call(api, "list_comments", experiment="e1") == ("(no comments)", False)
+
+
+def test_propose_conclusion_proposes_and_says_it_waits(api):
+    out, error = call(api, "propose_conclusion", comment="t1", text="Pressure, not power.")
+    assert not error
+    sent = api.requests[-1]
+    assert sent.method == "POST" and sent.url.path == "/comments/t1/conclusion"
+    assert json.loads(sent.content) == {"text": "Pressure, not power."}
+    answer = json.loads(out)
+    assert answer["proposed"] is True and "not written yet" in answer["note"]
+    call(api, "propose_conclusion", comment="t1", text="x", path="notes.md", mode="section")
+    assert json.loads(api.requests[-1].content) == {
+        "text": "x",
+        "path": "notes.md",
+        "mode": "section",
     }
