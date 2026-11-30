@@ -76,19 +76,22 @@ the rights of each actor. Apply the sections below when the diff touches that be
 - In the browser, trace the originating workspace and place (root, node or experiment)
   through scheduling, sending and handling a response. Use `apiFetch` or `workspaceFetch`
   for workspace requests and `workspaceUrl` for links or streams that cannot set headers.
-  Auth and workspace discovery have different scope. Check two places with the same
-  filename, a switch during a save, and a change event during a dirty edit. The pending
-  save must flush to its original place and a late result must not replace the new view.
+  Auth and workspace discovery have different scope. `e2e/workspaces.spec.ts` checks
+  that each request observed from a workspace page names, by header or query parameter,
+  the workspace that sent it. Check two places with the same filename, a switch during
+  a save, and a change event during a dirty edit. The pending save must flush to its
+  original place and a late result must not replace the new view.
   Check existing consumers when changing `useWorkspace()` or `useWorkbench()`.
 
 ## Contracts, upgrades and delivery
 
 - Trace a changed route, field or status from the handler through
   `packages/contracts/openapi/storage.yaml` to the generated TypeScript and Python
-  models, the client that consumes it and the conformance assertion. Verify the actual
-  wire response, including a relevant error or absent field. An unchanged generated file
-  is expected when the generator output is identical. The finding should name the
-  mismatch or missing coverage.
+  models (`packages/contracts/src/generated/storage-api.ts` and
+  `packages/knowledge-py/src/knowledge_chatroom/api.py`), the client that consumes it
+  and the conformance assertion. Verify the actual wire response, including a relevant
+  error or absent field. An unchanged generated file is expected when the generator
+  output is identical. The finding should name the mismatch or missing coverage.
 - Exercise a schema change against an existing installation and its stored rows.
   Migrations are tracked by filename. Put changes needed by deployed databases in a new
   numbered migration and check workspace-content tables for applicable row policies.
