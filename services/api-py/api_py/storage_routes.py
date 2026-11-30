@@ -85,6 +85,18 @@
     GET    /proposals/<id>/content  its proposed bytes
     POST   /proposals/<id>/accept|reject|withdraw
 
+    GET    /experiments/<id>/comments  {threads}: its discussion, with what you may
+                                    do with each comment (docs/discussion.md)
+    POST   /experiments/<id>/comments  {body, runId?, threadId?} -> a comment or a
+                                    reply (201); not while it is archived
+    PATCH  /comments/<id>           {body}: its author edits it, keeping the old text
+    DELETE /comments/<id>           its author deletes it; the maintainer, Owners and
+                                    Admins remove someone else's (audited)
+    GET    /comments/<id>/versions  {versions}: its earlier texts
+    POST   /comments/<id>/resolve|reopen  a thread
+    POST   /comments/<id>/conclusion  {text, path?, mode?: new|section} -> a
+                                    proposal on the node from the thread (201)
+
     GET    /search?q=<text>         {results}: files you can read whose text or path
                                     matches, best first (search.py); &scope=<node id>
                                     only there and below, &near=<node id> or
@@ -131,6 +143,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from . import tokens, uploads
 from .access import ROLES, AccessError, ForbiddenError, LastOwnerError, PipelineScope, is_uuid
 from .chats import ChatError, ChatTakenError
+from .comments import CommentChangedError, CommentError, CommentGoneError
 from .experiments import (
     ANYWHERE,
     ExperimentError,
@@ -151,7 +164,13 @@ from .paths import (
     utf16_len,
 )
 from .pipelines import PIPELINE_HEADER, PipelineRefused
-from .proposals import EVERYWHERE, ProposalChangedError, ProposalError
+from .proposals import (
+    EVERYWHERE,
+    ProposalBaseChangedError,
+    ProposalChangedError,
+    ProposalError,
+    ProposalHeldError,
+)
 from .run_report import js_json, js_number
 from .runs import RunError, RunNotYoursError, RunRunningError, RunStillRunningError
 from .search import SearchError
@@ -168,7 +187,9 @@ _BAD_ESCAPE = re.compile(r"%(?![0-9a-fA-F]{2})")
 # /access%2Fusers reach these routes too. They are not served (404), so a
 # storage token's limits (agent_refusal) always see the section the handlers
 # act on.
-_OWN_PATH = re.compile(r"^/(access|nodes|files|experiments|runs|proposals|search|chats)(/|$)")
+_OWN_PATH = re.compile(
+    r"^/(access|nodes|files|experiments|runs|proposals|search|chats|comments)(/|$)"
+)
 # A file watch's keep-alive comment, so idle connections are not cut.
 HEARTBEAT_SECONDS = 25.0
 # Stored bytes are served from the app's origin, so a file opened as a page (an
@@ -346,6 +367,15 @@ def agent_refusal(request: Request) -> str | None:
         return "Claude doesn't manage access"
     if method in ("GET", "HEAD"):
         return "Claude doesn't manage access" if section == "access" and sub != "" else None
+    # Claude reads discussion and proposes conclusions; it doesn't take part (docs/discussion.md).
+    if section == "comments":
+        return (
+            None
+            if method == "POST" and re.fullmatch(r"[^/]+/conclusion", sub)
+            else "Claude doesn't write comments"
+        )
+    if section == "experiments" and re.fullmatch(r"[^/]+/comments", sub):
+        return "Claude doesn't write comments"
     if section == "files":
         if method != "PUT":
             return "Claude doesn't rename or delete files"
@@ -438,6 +468,10 @@ def pipeline_refusal(request: Request, scope: PipelineScope) -> str | None:
     except an upload when it has that operation, then the operation it needs.
     """
     section, *rest = raw_path(request).split("/")[1:]
+    if section == "comments" or (
+        section == "experiments" and re.fullmatch(r"[^/]+/comments", "/".join(rest))
+    ):
+        return "A pipeline can't reach comments"
     # A change stream delivers without another request, so a key revoked while
     # it is open would keep reading. Pipelines list again instead.
     if section == "files" and "watch" in request.query_params:
@@ -526,7 +560,15 @@ async def _serve(request: Request, handler, unserved=None) -> Response:
         return error(412, str(err), exists=True)
     except FileChangedError as err:
         return error(412, str(err), changed=True, sha256=err.sha256)
+    except ProposalBaseChangedError as err:
+        return error(409, str(err), changed=True, sha256=err.sha256)
     except ProposalChangedError as err:
+        return error(409, str(err), changed=True)
+    except ProposalHeldError as err:
+        return error(409, str(err), openProposal=err.proposal_id)
+    except CommentGoneError as err:
+        return error(409, str(err), gone=True)
+    except CommentChangedError as err:
         return error(409, str(err), changed=True)
     except LastOwnerError as err:
         return error(409, str(err))
@@ -545,6 +587,7 @@ async def _serve(request: Request, handler, unserved=None) -> Response:
         ProposalError,
         SearchError,
         ChatError,
+        CommentError,
     ) as err:
         return error(400, str(err))
     except Exception:
@@ -718,6 +761,80 @@ async def handle_chats(request: Request, session: Session) -> Response:
 @router.api_route("/proposals/{rest:path}", methods=ALL_METHODS, include_in_schema=False)
 async def proposals_route(request: Request) -> Response:
     return await _serve(request, handle_proposals, _no_blob_store)
+
+
+@router.api_route("/comments", methods=ALL_METHODS, include_in_schema=False)
+@router.api_route("/comments/{rest:path}", methods=ALL_METHODS, include_in_schema=False)
+async def comments_route(request: Request) -> Response:
+    return await _serve(request, handle_comments)
+
+
+EDIT_EXPECTED = (
+    "Expected {body: string, editedAt: the comment's editedAt you edited, or null if it had none}"
+)
+COMMENT_EXPECTED = "Expected {body: string, runId?: run id, threadId?: comment id}"
+CONCLUSION_EXPECTED = (
+    'Expected {text: string, path?: string, mode?: "new"|"section", base?: sha256 or null}'
+)
+
+
+async def handle_comments(request: Request, session: Session) -> Response:
+    """One comment: edit, delete or remove, its earlier texts, resolving and concluding a thread."""
+    parts = [decode_component(p) for p in raw_path(request).split("/")[2:]]  # after /comments
+    comment_id = parts[0] if parts else ""
+    action = "/".join(parts[1:])
+    method = request.method
+    if not comment_id:
+        return error(404, "Comment not found")
+    if action == "":
+        if method == "PATCH":
+            body = await read_json(request)
+            if (
+                body is None
+                or not isinstance(body.get("body"), str)
+                or "editedAt" not in body
+                or not (body["editedAt"] is None or isinstance(body["editedAt"], str))
+            ):
+                return error(400, EDIT_EXPECTED)
+            return json_response(
+                200, await session.edit_comment(comment_id, body["body"], body["editedAt"])
+            )
+        if method == "DELETE":
+            return json_response(200, await session.delete_comment(comment_id))
+        return error(405, "Method not allowed")
+    if action == "versions":
+        if method != "GET":
+            return error(405, "Method not allowed")
+        return json_response(200, {"versions": await session.comment_versions(comment_id)})
+    if action in ("resolve", "reopen"):
+        if method != "POST":
+            return error(405, "Method not allowed")
+        return json_response(
+            200, await session.set_thread_resolved(comment_id, action == "resolve")
+        )
+    if action == "conclusion":
+        if method != "POST":
+            return error(405, "Method not allowed")
+        body = await read_json(request)
+        if (
+            body is None
+            or not isinstance(body.get("text"), str)
+            or not (body.get("path") is None or isinstance(body.get("path"), str))
+            or body.get("mode", "new") not in ("new", "section")
+            or not (body.get("base") is None or isinstance(body.get("base"), str))
+        ):
+            return error(400, CONCLUSION_EXPECTED)
+        return json_response(
+            201,
+            await session.propose_conclusion(
+                comment_id,
+                body["text"],
+                body.get("path"),
+                body.get("mode", "new"),
+                body.get("base"),
+            ),
+        )
+    return error(404, "Not found")
 
 
 async def handle_nodes(request: Request, session: Session) -> Response:
@@ -1271,6 +1388,29 @@ async def handle_experiments(request: Request, session: Session) -> Response:
         return json_response(
             201, await session.start_run(node_id, run["input"], run["inputs"], run["provenance"])
         )
+
+    comments_of = re.fullmatch(r"([^/]+)/comments", experiment_id)
+    if comments_of:
+        if method == "GET":
+            return json_response(200, await session.comments(comments_of.group(1)))
+        if method == "POST":
+            body = await read_json(request)
+            run_id = body.get("runId") if body else None
+            thread_id = body.get("threadId") if body else None
+            if (
+                body is None
+                or not isinstance(body.get("body"), str)
+                or not (run_id is None or isinstance(run_id, str))
+                or not (thread_id is None or isinstance(thread_id, str))
+            ):
+                return error(400, COMMENT_EXPECTED)
+            return json_response(
+                201,
+                await session.add_comment(
+                    comments_of.group(1), body["body"], run_id=run_id, thread_id=thread_id
+                ),
+            )
+        return error(405, "Method not allowed")
 
     finish_of = re.fullmatch(r"([^/]+)/finish", experiment_id)
     if finish_of:

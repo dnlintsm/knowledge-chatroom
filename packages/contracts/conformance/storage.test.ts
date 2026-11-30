@@ -538,6 +538,58 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("GET", "/runs/00000000-0000-4000-8000-000000000000", { headers: alice, expect: 404 });
   });
 
+  step("discussion", async () => {
+    // Every operation once; the rules are in services/api-py/tests/test_comments.py.
+    const token = storageToken("conformance|alice");
+    const none = "00000000-0000-4000-8000-000000000000";
+    const on = `/experiments/${exp.id}/comments`;
+    await call("GET", on, { expect: 401 });
+    await call("GET", `/experiments/${none}/comments`, { headers: alice, expect: 404 });
+    // Bob views the node, so he reads and comments on the shared experiment.
+    const thread = (await call<Schema["Comment"]>("POST", on, { headers: bob, json: { body: "Why did it drop?" }, expect: 201 })).data;
+    await call("POST", on, { headers: bob, json: { body: " " }, expect: 400 });
+    await call("POST", on, { headers: bob, json: { body: "x", runId: none }, expect: 400 });
+    await call("POST", on, { headers: token, json: { body: "from Claude" }, expect: 403 });
+    const reply = (await call<Schema["Comment"]>("POST", on, { headers: alice, json: { body: "Pressure", threadId: thread.id }, expect: 201 })).data;
+    assert.equal(reply.threadId, thread.id);
+    const edited = (await call<Schema["Comment"]>("PATCH", `/comments/${thread.id}`, { headers: bob, json: { body: "Why did the rate drop?", editedAt: null }, expect: 200 })).data;
+    // A save from a copy opened before that edit is refused, not applied.
+    await call("PATCH", `/comments/${thread.id}`, { headers: bob, json: { body: "stale", editedAt: null }, expect: 409 });
+    await call("PATCH", `/comments/${thread.id}`, { headers: bob, json: { body: "Why did it drop?" }, expect: 400 });
+    await call("PATCH", `/comments/${thread.id}`, { headers: alice, json: { body: "mine", editedAt: edited.editedAt }, expect: 403 });
+    await call("PATCH", `/comments/${thread.id}`, { headers: bob, json: { body: 3, editedAt: null }, expect: 400 });
+    await call("PATCH", `/comments/${none}`, { headers: bob, json: { body: "x", editedAt: null }, expect: 404 });
+    const versions = (await call<{ versions: Schema["CommentVersion"][] }>("GET", `/comments/${thread.id}/versions`, { headers: alice, expect: 200 })).data;
+    assert.deepEqual(versions.versions.map((v) => v.body), ["Why did it drop?"]);
+    await call("GET", `/comments/${none}/versions`, { headers: alice, expect: 404 });
+    await call("POST", `/comments/${reply.id}/resolve`, { headers: alice, expect: 400 });
+    await call("POST", `/comments/${thread.id}/resolve`, { headers: bob, expect: 200 });
+    await call("POST", `/comments/${thread.id}/reopen`, { headers: token, expect: 403 });
+    await call("POST", `/comments/${thread.id}/reopen`, { headers: alice, expect: 200 });
+    const listed = (await call<Schema["Discussion"]>("GET", on, { headers: token, expect: 200 })).data;
+    assert.deepEqual(listed.threads[0].replies.map((r) => r.id), [reply.id]);
+    // Claude proposes what a thread concluded; the proposal names its thread.
+    await call("POST", `/comments/${thread.id}/conclusion`, { headers: alice, json: { text: "x", mode: "section" }, expect: 400 });
+    const concluded = (await call<Schema["Proposal"]>("POST", `/comments/${reply.id}/conclusion`, { headers: token, json: { text: "Pressure, not power." }, expect: 201 })).data;
+    assert.equal(concluded.commentId, thread.id);
+    await call("POST", `/comments/${none}/conclusion`, { headers: alice, json: { text: "x" }, expect: 404 });
+    // What the proposer previewed must be the file now, and each thread keeps its own proposal.
+    await call("POST", `/comments/${thread.id}/conclusion`, { headers: alice, json: { text: "x", path: "notes/a.md", mode: "section", base: "0".repeat(64) }, expect: 409 });
+    const other = (await call<Schema["Comment"]>("POST", on, { headers: bob, json: { body: "And uniformity?" }, expect: 201 })).data;
+    await call("POST", `/comments/${other.id}/conclusion`, { headers: token, json: { text: "x", path: concluded.path }, expect: 409 });
+    // Its author deletes a comment; the maintainer removes someone else's.
+    await call("DELETE", `/comments/${reply.id}`, { headers: alice, expect: 200 });
+    await call("DELETE", `/comments/${reply.id}`, { headers: alice, expect: 409 });
+    await call("PATCH", `/comments/${reply.id}`, { headers: alice, json: { body: "back", editedAt: null }, expect: 409 });
+    await call("DELETE", `/comments/${thread.id}`, { headers: storageToken("conformance|bob"), expect: 403 });
+    const removed = (await call<Schema["Comment"]>("DELETE", `/comments/${thread.id}`, { headers: alice, expect: 200 })).data;
+    assert.equal(removed.body, null);
+    assert.equal(removed.removedBy?.id, aliceId);
+    await call("DELETE", `/comments/${none}`, { headers: alice, expect: 404 });
+    const shown = (await call<Schema["Discussion"]>("GET", on, { headers: bob, expect: 200 })).data;
+    assert.equal(shown.threads.find((t) => t.id === thread.id)?.conclusions[0].id, concluded.id);
+  });
+
   step("importing a folder as an experiment", async () => {
     const body = { node: mod.id, folder: "notes" };
     const seen = (await call<Schema["FolderImport"]>("POST", "/experiments/import?preview", { headers: alice, json: body, expect: 200 })).data;

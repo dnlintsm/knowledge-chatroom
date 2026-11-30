@@ -135,7 +135,7 @@ already exist.
 | --- | --- | --- |
 | `GET /experiments/{id}/comments` | Whoever can see the Experiment | Threads, oldest first, each with its replies, the Run it names, its state, and its conclusion proposals |
 | `POST /experiments/{id}/comments` `{body, runId?, threadId?}` | Whoever may comment (decision 2), unless archived | Adds a comment, or a reply to a thread |
-| `PATCH /comments/{id}` `{body}` | Its author, unless archived | Edits it, keeping the earlier text |
+| `PATCH /comments/{id}` `{body, editedAt}` | Its author, unless archived | Edits it, keeping the earlier text; `editedAt` names the text edited (null if never edited), and a stale one is 409 `changed` |
 | `GET /comments/{id}/versions` | Whoever can see it | Its earlier texts; none once deleted or removed (decision 5) |
 | `DELETE /comments/{id}` | Its author; the maintainer, Owners and Admins remove (decision 6) | Deletes or removes it |
 | `POST /comments/{id}/resolve` and `/reopen` | Decision 7 | Resolves or reopens a thread |
