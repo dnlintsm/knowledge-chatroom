@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Archive, ChevronRight, Play, Repeat, RotateCcw, Trash2, X } from "lucide-react";
+import { Archive, ChevronRight, MessageSquare, Play, Repeat, RotateCcw, Trash2, X } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
 import { authorizedByText, finishedByText, ranAsText, type Pipeline } from "@/lib/pipelines";
 import { cn } from "@/lib/utils";
 import { workspaceUrl } from "@/lib/workspace-request";
+import { threadsText } from "./discussion";
 import { StateBadge } from "./experiment-panel";
 import { ActionButton, KeyValues, Section, show } from "./panel-parts";
 import {
@@ -36,6 +37,18 @@ function keyResults(results: Record<string, unknown>) {
   return entries.length > 3 ? `${shown} · +${entries.length - 3}` : shown;
 }
 
+/** What the Run view offers from the Experiment's discussion (docs/discussion.md, "Screens"). */
+export interface RunTalk {
+  /** Whether you may start a thread here now. */
+  canComment: boolean;
+  /** How many threads name the Run. */
+  threads: (runId: string) => number;
+  /** Start a thread on the Run. */
+  discuss: (run: Run) => void;
+  /** Show the threads that name it. */
+  show: (run: Run) => void;
+}
+
 /**
  * An Experiment's Runs (docs/experiment-runs.md): each execution of its
  * question, newest first. Its maintainer and collaborators start a new one
@@ -46,13 +59,18 @@ export function RunsSection({
   experiment,
   canChange,
   canRerun,
+  talk,
+  initialRun = null,
 }: {
   experiment: Experiment;
   canChange: boolean;
   canRerun: boolean;
+  talk?: RunTalk;
+  /** The Run to open first, as a link names it. */
+  initialRun?: string | null;
 }) {
   const [showArchived, setShowArchived] = useState(false);
-  const [opened, setOpened] = useState<string | null>(null);
+  const [opened, setOpened] = useState<string | null>(initialRun);
   const [starting, setStarting] = useState(false);
   const { runs, deleted, error, reload } = useRuns(experiment, { archived: showArchived, worker: canChange });
   const running = runs?.find((r) => r.state === "running") ?? null;
@@ -118,6 +136,15 @@ export function RunsSection({
                 <span className="min-w-0 truncate font-[family-name:var(--font-code)] text-[var(--muted-foreground)]">
                   {keyResults(run.results)}
                 </span>
+                {talk && talk.threads(run.id) > 0 && (
+                  <span
+                    aria-label={threadsText(talk.threads(run.id))}
+                    title={threadsText(talk.threads(run.id))}
+                    className="flex shrink-0 items-center gap-0.5 text-[var(--muted-foreground)]"
+                  >
+                    <MessageSquare className="size-3" aria-hidden /> {talk.threads(run.id)}
+                  </span>
+                )}
                 <span className="ml-auto shrink-0 text-[var(--muted-foreground)] max-sm:hidden">
                   {run.startedBy?.name ?? "Someone"}, {when(run.startedAt)}
                 </span>
@@ -130,6 +157,7 @@ export function RunsSection({
                   canChange={canChange}
                   canRerun={canRerun}
                   anotherRunning={!!running && running.id !== run.id}
+                  talk={talk}
                   onOpen={setOpened}
                   onChanged={() => void reload()}
                 />
@@ -216,6 +244,7 @@ function RunView({
   canChange,
   canRerun,
   anotherRunning,
+  talk,
   onOpen,
   onChanged,
 }: {
@@ -225,6 +254,7 @@ function RunView({
   canChange: boolean;
   canRerun: boolean;
   anotherRunning: boolean;
+  talk?: RunTalk;
   onOpen: (id: string) => void;
   onChanged: () => void;
 }) {
@@ -433,6 +463,16 @@ function RunView({
         </p>
       )}
       <div className="flex flex-wrap gap-2">
+        {talk?.canComment && (
+          <ActionButton onClick={() => talk.discuss(run)} title="Start a thread about this run. Comments never change its record.">
+            <MessageSquare className="size-3.5" /> Discuss this Run
+          </ActionButton>
+        )}
+        {talk && talk.threads(id) > 0 && (
+          <ActionButton onClick={() => talk.show(run)} title={`The discussion's threads on ${runName(run)}`}>
+            {threadsText(talk.threads(id))}
+          </ActionButton>
+        )}
         {canChange && state !== "running" && (
           <ActionButton
             onClick={() => void again()}

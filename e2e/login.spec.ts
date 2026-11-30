@@ -191,7 +191,7 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   await shot(alice, "20-admin-people");
 
   await admin.getByRole("tab", { name: "Activity" }).click();
-  const changes = admin.getByRole("list", { name: "Access changes" });
+  const changes = admin.getByRole("list", { name: "Activity" });
   await expect(changes).toContainText("added Bob Builder to Litho team");
   await expect(changes).toContainText("gave Bob Builder edit access to the workspace");
   await shot(alice, "21-admin-activity");
@@ -601,6 +601,118 @@ test("restricting a node: the preview, the lock, and who keeps it", async ({ bro
   // A long list of who has access scrolls inside the dialog, so Restrict stays reachable.
   await expect(share).toHaveCSS("overflow-y", "auto");
   await expect(who).toContainText("took over on");
+
+  await alice.context().close();
+  await bob.context().close();
+});
+
+test("two people discuss a Run, resolve the thread, and its conclusion is accepted into Knowledge", async ({ browser }) => {
+  const alice = await signIn(browser, "Alice Admin");
+  const bob = await signIn(browser, "Bob Builder");
+  // A workspace of Alice's, with Bob a Member who can view everything.
+  const created = await alice.request.post("/api/workspaces", { data: { name: `Discussion lab ${Date.now()}` } });
+  expect(created.status()).toBe(201);
+  const ws = (await created.json()) as { id: string; slug: string };
+  const inWs = { "X-Knowledge-Workspace": ws.id };
+  const bobId = ((await (await bob.request.get("/api/access")).json()) as { me: { id: string } }).me.id;
+  expect(
+    (await alice.request.post(`/api/workspaces/${ws.id}/members`, { data: { userId: bobId, role: "member", access: "viewer" } })).status(),
+  ).toBe(201);
+  const made = await alice.request.post("/api/nodes", { headers: inWs, data: { parentId: null, name: "Etch" } });
+  expect(made.status()).toBe(201);
+  const etch = ((await made.json()) as { id: string }).id;
+
+  // Alice's shared Experiment, with a finished Run.
+  const exp = await alice.request.post("/api/experiments", { headers: inWs, data: { nodeId: etch, title: "Overnight sweep" } });
+  expect(exp.status()).toBe(201);
+  const x = ((await exp.json()) as { id: string }).id;
+  expect((await alice.request.patch(`/api/experiments/${x}`, { headers: inWs, data: { status: "shared" } })).ok()).toBe(true);
+  const started = await alice.request.post(`/api/experiments/${x}/runs`, { headers: inWs, data: { params: { power: 300 } } });
+  expect(started.status()).toBe(201);
+  const run = ((await started.json()) as { id: string }).id;
+  expect(
+    (await alice.request.post(`/api/runs/${run}/finish`, { headers: inWs, data: { results: { rate: 42.5 }, state: "done" } })).ok(),
+  ).toBe(true);
+
+  // Bob, who can only view Etch, discusses Run 1.
+  // A finished Run opens on its report; the Experiment's name opens its panel.
+  await bob.goto(`/w/${ws.slug}?experiment_id=${x}`);
+  await bob.getByRole("navigation", { name: "Location" }).getByRole("button", { name: "Overnight sweep" }).click();
+  const bobPanel = bob.getByTestId("experiment-panel");
+  await bobPanel.getByTestId("run").getByRole("button", { name: /Run 1/ }).click();
+  await bobPanel.getByRole("button", { name: "Discuss this Run" }).click();
+  const newThread = bobPanel.getByRole("form", { name: "New thread" });
+  await expect(newThread).toContainText("On Run 1");
+  await newThread.getByRole("textbox", { name: "New thread" }).fill(
+    "The rate rose to **42.5 nm/min** at 300 W. <script>alert(1)</script>\n\nIs power the main driver?",
+  );
+  await newThread.getByRole("button", { name: "Comment" }).click();
+  const bobThread = bobPanel.getByTestId("thread").first();
+  await expect(bobThread).toContainText("on Run 1");
+  await expect(bobThread.getByTestId("comment-body")).toContainText("42.5 nm/min");
+  await expect(bobThread.locator("script")).toHaveCount(0);
+  // The Run shows the thread that names it.
+  await expect(bobPanel.getByTestId("run").getByLabel("1 thread")).toBeVisible();
+
+  // Alice hears it on her open page, replies, and resolves the thread.
+  await alice.goto(`/w/${ws.slug}?experiment_id=${x}`);
+  await alice.getByRole("navigation", { name: "Location" }).getByRole("button", { name: "Overnight sweep" }).click();
+  const alicePanel = alice.getByTestId("experiment-panel");
+  await expect(alicePanel.getByRole("heading", { name: "Discussion · 1 open" })).toBeVisible();
+  const aliceThread = alicePanel.getByTestId("thread").first();
+  await aliceThread.getByRole("button", { name: "Reply" }).click();
+  await aliceThread.getByRole("textbox", { name: "Reply to Bob Builder" }).fill("Yes: the 200 W run was 31 nm/min. Power drives it.");
+  await aliceThread.getByRole("button", { name: "Reply", exact: true }).click();
+  await expect(aliceThread.getByRole("list", { name: "Replies" })).toContainText("Power drives it.");
+  await expect(bobThread.getByRole("list", { name: "Replies" })).toContainText("Power drives it.");
+  await bob.mouse.move(600, 500);
+  await shot(bob, "41-discussion-thread");
+  await aliceThread.getByRole("button", { name: "Resolve" }).click();
+  await expect(alicePanel.getByRole("button", { name: "Resolved thread by Bob Builder" })).toBeVisible();
+  await expect(alicePanel.getByRole("heading", { name: "Discussion", exact: true })).toBeVisible();
+
+  // Bob proposes the conclusion to Etch, from the resolved thread.
+  const folded = bobPanel.getByRole("button", { name: "Resolved thread by Bob Builder" });
+  await expect(folded).toContainText("Bob Builder: The rate rose to 42.5 nm/min at 300 W. alert(1) Is power the main driver?");
+  await shot(bob, "42-discussion-resolved");
+  await folded.click();
+  await bobThread.getByRole("button", { name: "Propose as conclusion" }).click();
+  const form = bobThread.getByRole("form", { name: "Propose as conclusion" });
+  await form.getByRole("textbox", { name: "Conclusion" }).fill("Etch rate rises with RF power: 31 nm/min at 200 W, 42.5 at 300 W.");
+  const preview = form.getByRole("region", { name: "Preview" });
+  await expect(preview).toContainText("conclusions/Overnight sweep.md · new file");
+  await expect(preview).toContainText("From the discussion on [Overnight sweep]");
+  await preview.scrollIntoViewIfNeeded();
+  await shot(bob, "43-propose-conclusion");
+  await form.getByRole("button", { name: "Propose to Etch" }).click();
+  await expect(bobThread.getByTestId("conclusion")).toHaveText("Proposed to Etch · conclusions/Overnight sweep.md · open");
+
+  // Alice reviews it with the discussion beside it, and accepts.
+  const location = alice.getByRole("navigation", { name: "Location" });
+  await location.getByRole("button", { name: "Etch", exact: true }).click();
+  await location.getByRole("button", { name: "1 to review" }).click();
+  const card = alice.getByRole("article", { name: "Proposed change to conclusions/Overnight sweep.md" });
+  const from = card.getByRole("region", { name: "From a discussion on Overnight sweep" });
+  await expect(from).toContainText("Is power the main driver?");
+  await expect(from).toContainText("Power drives it.");
+  await shot(alice, "44-review-conclusion");
+  await card.getByRole("button", { name: "Accept" }).click();
+  await expect(card).toHaveCount(0);
+
+  // The node has the file, linked back to the thread; the thread says it was accepted.
+  const file = await alice.request.get(`/api/files/${encodeURIComponent("conclusions/Overnight sweep.md")}?node=${etch}`, { headers: inWs });
+  expect(file.status()).toBe(200);
+  const text = await file.text();
+  expect(text).toContain("Etch rate rises with RF power");
+  expect(text).toContain(`[thread](/?experiment_id=${x}&comment_id=`);
+  await expect(bobThread.getByTestId("conclusion")).toHaveText("Proposed to Etch · conclusions/Overnight sweep.md · accepted");
+
+  // Activity says who resolved it.
+  await alice.getByRole("button", { name: "Admin", exact: true }).click();
+  const admin = alice.getByRole("dialog", { name: "Admin" });
+  await admin.getByRole("tab", { name: "Activity" }).click();
+  await expect(admin.getByRole("list", { name: "Activity" })).toContainText("resolved a thread on Overnight sweep");
+  await shot(alice, "45-activity-discussion");
 
   await alice.context().close();
   await bob.context().close();

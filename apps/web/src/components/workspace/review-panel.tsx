@@ -4,9 +4,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Bot, Check, FileDiff, FlaskConical, TriangleAlert, Undo2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { diffRows } from "./diff-rows";
+import { showThreadNext } from "./discussion";
+import { ConclusionThread } from "./discussion-section";
 import { apiFetch, fileUrl, proposalText, type Proposal } from "./server-files";
 import { useWorkspace } from "./store";
-import { isTextFile } from "./types";
+import { EXPERIMENT_TAB, isTextFile } from "./types";
 
 /**
  * Proposed changes to this place's files, each as a diff against the file as
@@ -175,6 +177,19 @@ function ProposalCard({ proposal: p }: { proposal: Proposal }) {
         </span>
       </header>
       {p.note && <p className="border-b border-[var(--border)] px-4 py-2 text-[13px]">{p.note}</p>}
+      {p.commentId && p.experiment && (
+        <ConclusionThread
+          experimentId={p.experiment}
+          commentId={p.commentId}
+          title={p.experimentTitle ?? "an experiment"}
+          onOpen={() => {
+            const { experiment, commentId } = p;
+            if (!experiment || !commentId) return;
+            showThreadNext(experiment, commentId);
+            void ws.enterExperiment(experiment).then((ok) => ok && ws.open(EXPERIMENT_TAB));
+          }}
+        />
+      )}
       {p.fileChanged && !p.isNew && (
         <p className="flex items-center gap-1.5 border-b border-[var(--border)] px-4 py-1.5 text-xs text-amber-700 dark:text-amber-400">
           <TriangleAlert className="size-3.5 shrink-0" />

@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { workspaceUrl } from "@/lib/workspace-request";
 import { ExperimentPeople } from "./experiment-people";
 import { ActionButton, KeyValues, Section, show } from "./panel-parts";
-import { RunsSection } from "./runs-section";
+import { RunsAndDiscussion } from "./discussion-section";
 import { compareRuns, onRunEvent, runName, type ComparedRun } from "./run-records";
 import { useListScope } from "./list-scope";
 import { readOnlyReason } from "./read-only";
@@ -283,7 +283,7 @@ export function ExperimentPanel() {
           />
         </Section>
       )}
-      <RunsSection key={`runs-${exp.id}`} experiment={exp} canChange={canChange} canRerun={canRerun} />
+      <RunsAndDiscussion key={`runs-${exp.id}`} experiment={exp} canChange={canChange} canRerun={canRerun} />
       {canChange && <AddFiles key={`add-${exp.id}`} experiment={exp} />}
       <Provenance experiment={exp} />
       {canChange && <Promote experiment={exp} nodeName={nodeName} />}
