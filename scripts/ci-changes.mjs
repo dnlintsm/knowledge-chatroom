@@ -26,6 +26,7 @@ export const RULES = [
   ["CONTRIBUTING.md", []],
   ["AGENTS.md", []],
   ["CLAUDE.md", []],
+  ["REVIEW.md", []],
   [".github/ISSUE_TEMPLATE/**", []],
   [".github/pull_request_template.md", []],
   // Python services the E2E suites never start (the mock agent stands in for them).
