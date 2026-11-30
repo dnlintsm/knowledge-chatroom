@@ -801,3 +801,75 @@ test("the discussion keeps what you are writing, and follows changes made elsewh
   await alice.context().close();
   await bob.context().close();
 });
+
+test("a link you can't open shows a page that names nothing, and opens once it is shared", async ({ browser }) => {
+  const alice = await signIn(browser, "Alice Admin");
+  const bob = await signIn(browser, "Bob Builder");
+  const { ws, inWs, etch, x } = await discussionLab(alice, bob);
+  // A draft of Alice's, which only she sees for now.
+  const made = await alice.request.post("/api/experiments", { headers: inWs, data: { nodeId: etch, title: "Unreleased recipe" } });
+  expect(made.status()).toBe(201);
+  const draft = ((await made.json()) as { id: string }).id;
+  const report = await alice.request.put(`/api/files/report.md?experiment=${draft}`, {
+    headers: { ...inWs, "Content-Type": "text/markdown" },
+    data: "# Unreleased recipe\n\nChamber pressure 4 mTorr.",
+  });
+  expect(report.status()).toBe(200);
+  // And a restricted node, which Bob can't see at all.
+  const node = await alice.request.post("/api/nodes", { headers: inWs, data: { parentId: null, name: "Customer secrets" } });
+  expect(node.status()).toBe(201);
+  const secrets = ((await node.json()) as { id: string }).id;
+  expect((await alice.request.put(`/api/nodes/${secrets}/restriction`, { headers: inWs, data: { restricted: true } })).ok()).toBe(true);
+
+  // Bob opens the draft's link: the page says he can't, and names nothing of it.
+  const draftLink = `/w/${ws.slug}?experiment_id=${draft}&comment_id=${draft}`;
+  await bob.goto(draftLink);
+  const noAccess = bob.getByTestId("link-no-access");
+  await expect(noAccess).toContainText("You can't open this experiment");
+  await expect(noAccess).toContainText("It doesn't exist, it was deleted, or it isn't shared with you.");
+  await expect(bob.locator("body")).not.toContainText("Unreleased recipe");
+  await expect(bob.locator("body")).not.toContainText("Chamber pressure");
+  // The link stays, so it opens once it is shared.
+  await expect(bob).toHaveURL(new RegExp(`experiment_id=${draft}`));
+  await bob.mouse.move(600, 500);
+  await shot(bob, "46-link-no-access");
+  // One that doesn't exist says the same.
+  await bob.goto(`/w/${ws.slug}?experiment_id=00000000-0000-4000-8000-000000000000`);
+  await expect(noAccess).toContainText("You can't open this experiment");
+
+  expect((await alice.request.patch(`/api/experiments/${draft}`, { headers: inWs, data: { status: "shared" } })).ok()).toBe(true);
+  await bob.goto(draftLink);
+  await expect(bob.getByRole("navigation", { name: "Location" })).toContainText("Unreleased recipe");
+  await expect(noAccess).toHaveCount(0);
+
+  // A link to the list on the restricted node: the same page, naming nothing.
+  await bob.goto(`/w/${ws.slug}?list=${secrets}`);
+  await expect(noAccess).toContainText("You can't open this place");
+  await expect(bob.locator("body")).not.toContainText("Customer secrets");
+  // Going home leaves it: the URL no longer names the node, and the list shows every experiment.
+  await noAccess.getByRole("button", { name: "Go to the workspace home" }).click();
+  await expect(noAccess).toHaveCount(0);
+  await expect(bob).not.toHaveURL(/list=/);
+  await expect(bob.getByTestId("list-scope")).toHaveText("All experiments");
+  // Alice, inside it, opens the same link.
+  await alice.goto(`/w/${ws.slug}?list=${secrets}`);
+  await expect(alice.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  await expect(alice.getByTestId("link-no-access")).toHaveCount(0);
+
+  // A link without a workspace, as a conclusion's footer has, opens in the
+  // workspace of Bob's that the Experiment is in, not his default one.
+  await bob.goto(`/?experiment_id=${x}`);
+  await expect(bob).toHaveURL(new RegExp(`/w/${ws.slug}\\?experiment_id=${x}$`));
+  await expect(bob.getByRole("navigation", { name: "Location" })).toContainText("Overnight sweep");
+  // Signed out first, it does so after sign-in.
+  const signedOut = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const fresh = await signedOut.newPage();
+  await fresh.goto(`/?experiment_id=${x}`);
+  await fresh.getByRole("button", { name: "Sign in as Bob Builder" }).click();
+  await expect(fresh).toHaveURL(new RegExp(`/w/${ws.slug}\\?experiment_id=${x}$`));
+  await expect(fresh.getByRole("navigation", { name: "Location" })).toContainText("Overnight sweep");
+
+  await signedOut.close();
+  await alice.context().close();
+  await bob.context().close();
+});

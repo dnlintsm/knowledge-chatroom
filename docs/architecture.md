@@ -202,7 +202,9 @@ is no separate run folder or mode (issue #82):
   **status**, which says who sees it (draft, shared, archived).
 - The run you're in is in the URL (`/?experiment_id=<id>`), so links open a run directly and
   back/forward move between runs. A link to one that isn't there, or isn't shared with you,
-  drops out of the URL with a notice. Links made before `experiment_id` (`?experiment=<id>`)
+  shows a no-access page that names nothing about it, and drops out of the URL once you go
+  somewhere else. A link without a workspace (`/?experiment_id=`) opens in the workspace
+  of yours that the run is in. Links made before `experiment_id` (`?experiment=<id>`)
   still open their run and are rewritten to `?experiment_id=`; old `?run=` links are dropped.
 
 - **Runs Claude starts** (`create_experiment`, `services/api-py/api_py/session.py` `start_run`)

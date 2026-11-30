@@ -137,6 +137,37 @@ test.describe("the page's workspace", () => {
     answer(404, { error: "Not found" });
     expect(await homeWorkspacePath(null, "", "http://agent.test")).toBe("/w/default");
   });
+
+  test("/ with an Experiment link goes to the workspace of the user's it opens in", async () => {
+    // Experiment e2 is in Research; e3 is in both; e4 opens nowhere.
+    const where: Record<string, string[]> = { e2: [WS2], e3: [WS1, WS2], e4: [] };
+    const asked: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/workspaces") return Response.json(listed);
+      const ws = new Headers(init?.headers).get("x-knowledge-workspace") ?? "";
+      const id = decodeURIComponent(url.pathname.replace("/experiments/", ""));
+      asked.push(`${ws}:${id}`);
+      return where[id]?.includes(ws) ? Response.json({ id }) : Response.json({ error: "Not found" }, { status: 404 });
+    }) as typeof fetch;
+    expect(await homeWorkspacePath(null, "experiment_id=e2&comment_id=c1", "http://agent.test")).toBe(
+      "/w/research?experiment_id=e2&comment_id=c1",
+    );
+    // Asked of each of the user's workspaces, by id.
+    expect(asked.sort()).toEqual([`${WS1}:e2`, `${WS2}:e2`]);
+    // The old ?experiment= links too.
+    expect(await homeWorkspacePath(null, "experiment=e2", "http://agent.test")).toBe("/w/research?experiment=e2");
+    // Where it opens in the home workspace, it goes there.
+    expect(await homeWorkspacePath(null, "experiment_id=e3", "http://agent.test")).toBe("/w/default?experiment_id=e3");
+    // Nowhere: the home workspace, whose page says it can't be opened.
+    expect(await homeWorkspacePath(null, "experiment_id=e4", "http://agent.test")).toBe("/w/default?experiment_id=e4");
+    // A server that doesn't answer is the same as not found.
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      if (new URL(String(input)).pathname === "/workspaces") return Response.json(listed);
+      throw new TypeError("fetch failed");
+    }) as typeof fetch;
+    expect(await homeWorkspacePath(null, "experiment_id=e2", "http://agent.test")).toBe("/w/default?experiment_id=e2");
+  });
 });
 
 function fakeAgent(reply: string, headers: Record<string, string>) {
