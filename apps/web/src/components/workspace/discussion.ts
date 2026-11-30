@@ -216,7 +216,8 @@ export function threadFromSearch(search: string): { runId: string | null; commen
 
 /**
  * A thread to show once its Experiment's panel opens, from somewhere that
- * isn't a link: the proposal review's "Open the discussion".
+ * isn't a link: the proposal review's "Open the discussion". It holds until
+ * another Experiment is entered.
  */
 let pending: { experiment: string; comment: string } | null = null;
 
@@ -224,14 +225,28 @@ export function showThreadNext(experimentId: string, commentId: string) {
   pending = { experiment: experimentId, comment: commentId };
 }
 
-/** The thread to show in this Experiment, once: one asked for, else one the URL names. */
-export function takeThreadToShow(experimentId: string, search: string): string | null {
-  if (pending?.experiment === experimentId) {
-    const { comment } = pending;
-    pending = null;
-    return comment;
-  }
-  return threadFromSearch(search).commentId;
+/** In an Experiment now: a thread asked for in another one is forgotten. */
+export function enteredExperiment(experimentId: string) {
+  if (pending && pending.experiment !== experimentId) pending = null;
+}
+
+/** The URL's query string when it names this Experiment (`experiment_id`), else none. */
+export function linkedSearch(experimentId: string, search: string): string {
+  return new URLSearchParams(search).get("experiment_id") === experimentId ? search : "";
+}
+
+/** The thread to show in this Experiment: one asked for, else one its link (`search`) names. */
+export function threadToShow(experimentId: string, search: string): string | null {
+  return pending?.experiment === experimentId ? pending.comment : threadFromSearch(search).commentId;
+}
+
+/**
+ * Whether entering this Experiment opens its panel rather than its report:
+ * its link (`search`) names a Run or a thread, or the review asked for one.
+ */
+export function opensOnDiscussion(experimentId: string, search: string): boolean {
+  const { runId, commentId } = threadFromSearch(search);
+  return Boolean(runId || commentId || pending?.experiment === experimentId);
 }
 
 /**

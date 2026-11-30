@@ -606,10 +606,11 @@ test("restricting a node: the preview, the lock, and who keeps it", async ({ bro
   await bob.context().close();
 });
 
-test("two people discuss a Run, resolve the thread, and its conclusion is accepted into Knowledge", async ({ browser }) => {
-  const alice = await signIn(browser, "Alice Admin");
-  const bob = await signIn(browser, "Bob Builder");
-  // A workspace of Alice's, with Bob a Member who can view everything.
+/**
+ * A workspace of Alice's with Bob a Member who can view everything, a node
+ * Etch, and Alice's shared Experiment "Overnight sweep" with a finished Run.
+ */
+async function discussionLab(alice: Page, bob: Page) {
   const created = await alice.request.post("/api/workspaces", { data: { name: `Discussion lab ${Date.now()}` } });
   expect(created.status()).toBe(201);
   const ws = (await created.json()) as { id: string; slug: string };
@@ -621,8 +622,6 @@ test("two people discuss a Run, resolve the thread, and its conclusion is accept
   const made = await alice.request.post("/api/nodes", { headers: inWs, data: { parentId: null, name: "Etch" } });
   expect(made.status()).toBe(201);
   const etch = ((await made.json()) as { id: string }).id;
-
-  // Alice's shared Experiment, with a finished Run.
   const exp = await alice.request.post("/api/experiments", { headers: inWs, data: { nodeId: etch, title: "Overnight sweep" } });
   expect(exp.status()).toBe(201);
   const x = ((await exp.json()) as { id: string }).id;
@@ -633,6 +632,13 @@ test("two people discuss a Run, resolve the thread, and its conclusion is accept
   expect(
     (await alice.request.post(`/api/runs/${run}/finish`, { headers: inWs, data: { results: { rate: 42.5 }, state: "done" } })).ok(),
   ).toBe(true);
+  return { ws, inWs, etch, x, run };
+}
+
+test("two people discuss a Run, resolve the thread, and its conclusion is accepted into Knowledge", async ({ browser }) => {
+  const alice = await signIn(browser, "Alice Admin");
+  const bob = await signIn(browser, "Bob Builder");
+  const { ws, inWs, etch, x } = await discussionLab(alice, bob);
 
   // Bob, who can only view Etch, discusses Run 1.
   // A finished Run opens on its report; the Experiment's name opens its panel.
@@ -713,6 +719,84 @@ test("two people discuss a Run, resolve the thread, and its conclusion is accept
   await admin.getByRole("tab", { name: "Activity" }).click();
   await expect(admin.getByRole("list", { name: "Activity" })).toContainText("resolved a thread on Overnight sweep");
   await shot(alice, "45-activity-discussion");
+
+  await alice.context().close();
+  await bob.context().close();
+});
+
+test("the discussion keeps what you are writing, and follows changes made elsewhere", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const alice = await signIn(browser, "Alice Admin");
+  const bob = await signIn(browser, "Bob Builder");
+  const { ws, inWs, x } = await discussionLab(alice, bob);
+  const post = async (page: Page, body: string) => {
+    const res = await page.request.post(`/api/experiments/${x}/comments`, { headers: inWs, data: { body } });
+    expect(res.status()).toBe(201);
+    return ((await res.json()) as { id: string }).id;
+  };
+  const bobsQuestion = await post(bob, "Is power the main driver?");
+  const alicesNote = await post(alice, "Chamber pressure held at 4 mTorr.");
+  const bobsAside = await post(bob, "First draft of an aside.");
+  expect(
+    (await bob.request.patch(`/api/comments/${bobsAside}`, { headers: inWs, data: { body: "An aside, reworded.", editedAt: null } })).ok(),
+  ).toBe(true);
+
+  // A conclusion's thread link opens the Experiment's panel at that thread, not its report.
+  await bob.goto(`/w/${ws.slug}?experiment_id=${x}&comment_id=${bobsQuestion}`);
+  const bobPanel = bob.getByTestId("experiment-panel");
+  await expect.soft(bobPanel.locator(`#thread-${bobsQuestion}`)).toBeVisible();
+  if (!(await bobPanel.isVisible())) {
+    await bob.getByRole("navigation", { name: "Location" }).getByRole("button", { name: "Overnight sweep" }).click();
+  }
+
+  // A reply being written stays when someone else resolves the thread.
+  const note = bobPanel.locator(`#thread-${alicesNote}`);
+  await note.getByRole("button", { name: "Reply" }).click();
+  await note.getByRole("textbox", { name: "Reply to Alice Admin" }).fill("Half-written thought");
+  expect((await alice.request.post(`/api/comments/${alicesNote}/resolve`, { headers: inWs })).ok()).toBe(true);
+  await expect.soft(note).toContainText("Resolved by Alice Admin");
+  await expect.soft(note.getByRole("textbox", { name: "Reply to Alice Admin" })).toHaveValue("Half-written thought");
+
+  // While a comment is on its way, its box can't take more text that would be lost.
+  await bob.route(`**/api/experiments/${x}/comments`, async (route) => {
+    if (route.request().method() === "POST") await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
+  const box = bobPanel.getByRole("textbox", { name: "New thread" });
+  await box.fill("Sent slowly");
+  await bobPanel.getByRole("form", { name: "New thread" }).getByRole("button", { name: "Comment" }).click();
+  await expect.soft(box).toHaveAttribute("readonly", "", { timeout: 1000 });
+  await expect(bobPanel.getByTestId("thread").filter({ hasText: "Sent slowly" })).toBeVisible();
+  await expect(box).toHaveValue("");
+  await expect(box).not.toHaveAttribute("readonly", "");
+  await bob.unroute(`**/api/experiments/${x}/comments`);
+
+  // Earlier versions on screen go once the comment is removed.
+  const aside = bobPanel.locator(`#thread-${bobsAside}`);
+  await aside.getByRole("button", { name: "· edited" }).click();
+  await expect(aside.getByRole("region", { name: "Earlier versions" })).toContainText("First draft of an aside.");
+  expect((await alice.request.delete(`/api/comments/${bobsAside}`, { headers: inWs })).ok()).toBe(true);
+  await expect(aside).toContainText("Removed by Alice Admin");
+  await expect.soft(aside.getByRole("region", { name: "Earlier versions" })).toHaveCount(0);
+  await expect.soft(aside).not.toContainText("First draft of an aside.");
+
+  // A reviewer reading a conclusion's thread sees it as it is now.
+  const concluded = await bob.request.post(`/api/comments/${alicesNote}/conclusion`, {
+    headers: inWs,
+    data: { text: "Pressure was held constant.", mode: "new", base: null },
+  });
+  expect(concluded.status()).toBe(201);
+  await alice.goto(`/w/${ws.slug}`);
+  const location = alice.getByRole("navigation", { name: "Location" });
+  await showPlaces(alice);
+  await alice.getByRole("tree", { name: "Knowledge tree" }).getByTestId("knowledge-node").filter({ hasText: "Etch" }).click();
+  await location.getByRole("button", { name: "1 to review" }).click();
+  const from = alice.getByRole("region", { name: "From a discussion on Overnight sweep" });
+  await expect(from).toContainText("Chamber pressure held at 4 mTorr.");
+  expect(
+    (await alice.request.patch(`/api/comments/${alicesNote}`, { headers: inWs, data: { body: "Chamber pressure held at 5 mTorr.", editedAt: null } })).ok(),
+  ).toBe(true);
+  await expect.soft(from).toContainText("Chamber pressure held at 5 mTorr.", { timeout: 10_000 });
 
   await alice.context().close();
   await bob.context().close();

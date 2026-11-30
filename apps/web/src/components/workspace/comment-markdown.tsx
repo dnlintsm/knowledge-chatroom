@@ -48,7 +48,9 @@ const COMPONENTS = { a: CommentLink };
 export function CommentMarkdown({ text }: { text: string }) {
   return (
     <div data-testid="comment-body" className="comment-markdown min-w-0 break-words text-[13px] leading-5 [&_p]:my-1 [&_pre]:my-1 [&_ul]:my-1 [&_ol]:my-1">
-      <Streamdown mode="static" rehypePlugins={COMMENT_REHYPE_PLUGINS} components={COMPONENTS}>
+      {/* Keyed by the text: Streamdown's elements skip a render when their place in
+          the text is the same, so an edit of the same length would keep showing the old words. */}
+      <Streamdown key={text} mode="static" rehypePlugins={COMMENT_REHYPE_PLUGINS} components={COMPONENTS}>
         {text}
       </Streamdown>
     </div>

@@ -11,8 +11,11 @@ import {
   goneText,
   openThreads,
   personName,
+  enteredExperiment,
+  linkedSearch,
+  opensOnDiscussion,
   showThreadNext,
-  takeThreadToShow,
+  threadToShow,
   threadFromSearch,
   threadsOnRun,
   type CommentThread,
@@ -125,12 +128,24 @@ test("links name the Run and thread; they go when the experiment changes", () =>
   expect(searchWithExperiment("?experiment_id=x1&comment_id=c1", null)).toBe("");
 });
 
-test("a thread asked for from the review opens once, in its own experiment", () => {
+test("a thread asked for from the review shows in its own experiment, until another one is entered", () => {
   showThreadNext("x1", "c9");
-  expect(takeThreadToShow("x2", "")).toBeNull();
-  expect(takeThreadToShow("x1", "?experiment_id=x1&comment_id=c1")).toBe("c9");
-  // Asked for once: after that, the link's.
-  expect(takeThreadToShow("x1", "?experiment_id=x1&comment_id=c1")).toBe("c1");
+  expect(threadToShow("x2", "")).toBeNull();
+  expect(threadToShow("x1", linkedSearch("x1", "?experiment_id=x1&comment_id=c1"))).toBe("c9");
+  // The panel opens on it, not the report.
+  expect(opensOnDiscussion("x1", "")).toBe(true);
+  enteredExperiment("x1");
+  expect(threadToShow("x1", "")).toBe("c9");
+  enteredExperiment("x2");
+  expect(threadToShow("x1", linkedSearch("x1", "?experiment_id=x1&comment_id=c1"))).toBe("c1");
+  expect(opensOnDiscussion("x1", "")).toBe(false);
+});
+
+test("a link to a Run or thread opens the panel; a link to another experiment's says nothing here", () => {
+  expect(linkedSearch("x1", "?experiment_id=x2&comment_id=c1")).toBe("");
+  expect(opensOnDiscussion("x1", linkedSearch("x1", "?experiment_id=x2&comment_id=c1"))).toBe(false);
+  expect(opensOnDiscussion("x1", linkedSearch("x1", "?experiment_id=x1&run_id=r3"))).toBe(true);
+  expect(opensOnDiscussion("x1", linkedSearch("x1", "?experiment_id=x1"))).toBe(false);
 });
 
 test("Activity says what happened to a comment, and keeps a removed text from readers who can't see it", () => {

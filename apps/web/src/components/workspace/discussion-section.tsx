@@ -25,8 +25,9 @@ import {
   proposeConclusion,
   repliesText,
   setThreadResolved,
-  takeThreadToShow,
+  linkedSearch,
   threadFromSearch,
+  threadToShow,
   threadsOnRun,
   type CommentThread,
   type CommentVersion,
@@ -92,10 +93,7 @@ export function useDiscussion(experiment: Experiment) {
 export type DiscussionState = ReturnType<typeof useDiscussion>;
 
 /** The URL's query string when it names this Experiment, else none. */
-const linkedSearch = (experimentId: string) =>
-  typeof window !== "undefined" && new URLSearchParams(window.location.search).get("experiment_id") === experimentId
-    ? window.location.search
-    : "";
+const searchFor = (experimentId: string) => (typeof window === "undefined" ? "" : linkedSearch(experimentId, window.location.search));
 
 /**
  * Runs, and the Discussion below them, which share what the discussion
@@ -108,7 +106,7 @@ export function RunsAndDiscussion({ experiment, canChange, canRerun }: { experim
   const section = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   // A link to a Run (a conclusion's "about Run 3") opens it.
-  const [initialRun] = useState(() => threadFromSearch(linkedSearch(experiment.id)).runId);
+  const [initialRun] = useState(() => threadFromSearch(searchFor(experiment.id)).runId);
   const discussion = state.discussion;
   const toDiscussion = (then?: () => void) =>
     requestAnimationFrame(() => {
@@ -179,7 +177,7 @@ export function DiscussionSection({
   useEffect(() => {
     if (asked.current) return;
     asked.current = true;
-    setFocus(takeThreadToShow(experiment.id, linkedSearch(experiment.id)));
+    setFocus(threadToShow(experiment.id, searchFor(experiment.id)));
   }, [experiment.id]);
   const focused = discussion && focus ? findThread(discussion, focus) : undefined;
   useEffect(() => {
@@ -275,6 +273,20 @@ function ThreadView({
   }, [highlighted]);
   const [replying, setReplying] = useState(false);
   const [concluding, setConcluding] = useState(false);
+  // Comments of this thread being edited here.
+  const [editing, setEditing] = useState<ReadonlySet<string>>(new Set());
+  const onEditing = useCallback((id: string, on: boolean) => {
+    setEditing((now) => {
+      if (now.has(id) === on) return now;
+      const next = new Set(now);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+  // Something unsent is being written in it: it stays open even when someone
+  // resolves it meanwhile, as folding would throw the text away.
+  const drafting = replying || concluding || editing.size > 0;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const author = personName(thread.author);
@@ -295,7 +307,7 @@ function ThreadView({
     }
   };
 
-  if (resolved && !unfolded) {
+  if (resolved && !unfolded && !drafting) {
     return (
       <li id={threadAnchor(thread.id)} data-testid="thread" data-resolved="true" className="rounded-md border border-[var(--border)]">
         <button
@@ -335,8 +347,10 @@ function ThreadView({
             <button
               type="button"
               aria-expanded
+              disabled={drafting}
+              title={drafting ? "Send or cancel what you're writing first" : "Fold this thread"}
               onClick={() => setUnfolded(false)}
-              className="flex cursor-pointer items-center gap-1 hover:text-[var(--foreground)]"
+              className="flex cursor-pointer items-center gap-1 hover:text-[var(--foreground)] disabled:cursor-default"
             >
               <ChevronRight className="size-3.5 rotate-90" />
               <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
@@ -346,12 +360,12 @@ function ThreadView({
           {run && <span className="rounded-full border border-[var(--border)] px-1.5 text-[10px] uppercase tracking-wide">on {run}</span>}
         </div>
       )}
-      <CommentView comment={thread} onChanged={onChanged} />
+      <CommentView comment={thread} onChanged={onChanged} onEditing={onEditing} />
       {thread.replies.length > 0 && (
         <ul aria-label="Replies" className="ml-3 flex flex-col gap-2 border-l border-[var(--border)] pl-3">
           {thread.replies.map((reply) => (
             <li key={reply.id}>
-              <CommentView comment={reply} onChanged={onChanged} />
+              <CommentView comment={reply} onChanged={onChanged} onEditing={onEditing} />
             </li>
           ))}
         </ul>
@@ -427,14 +441,31 @@ function ThreadView({
 }
 
 /** One comment: who wrote it and when, its text, and what you may do with it. */
-function CommentView({ comment, onChanged }: { comment: ShownComment; onChanged: () => void }) {
+function CommentView({
+  comment,
+  onChanged,
+  onEditing,
+}: {
+  comment: ShownComment;
+  onChanged: () => void;
+  /** Says when an edit of it is open here, so its thread stays open meanwhile. */
+  onEditing: (id: string, on: boolean) => void;
+}) {
   const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    onEditing(comment.id, editing);
+    return () => onEditing(comment.id, false);
+  }, [comment.id, editing, onEditing]);
   const [confirming, setConfirming] = useState(false);
   const [history, setHistory] = useState<CommentVersion[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const gone = goneText(comment);
   const removing = !comment.mine && comment.canRemove;
+  // A deleted or removed comment's earlier texts go with it, from the screen too.
+  useEffect(() => {
+    if (gone) setHistory(null);
+  }, [gone]);
   // The text an edit replaces, named by when it was edited (null: never). Set
   // when editing starts, so a save never replaces a version it didn't start from.
   const editBase = useRef<string | null>(null);
@@ -543,7 +574,7 @@ function CommentView({ comment, onChanged }: { comment: ShownComment; onChanged:
           <ActionButton onClick={() => setConfirming(false)}>Cancel</ActionButton>
         </div>
       )}
-      {history && (
+      {history && !gone && (
         <div aria-label="Earlier versions" role="region" className="flex flex-col gap-1 rounded-md bg-surface-raised px-2 py-1">
           {history.length === 0 ? (
             <p className="text-[var(--muted-foreground)]">No earlier versions.</p>
@@ -644,6 +675,8 @@ function Composer({
         ref={textareaRef}
         aria-label={label}
         value={body}
+        // What is sent is what the box shows: no typing into it until the send is done.
+        readOnly={busy}
         rows={body.includes("\n") ? 4 : 2}
         placeholder={placeholder}
         autoFocus={autoFocus}
@@ -904,6 +937,15 @@ export function ConclusionThread({
   onOpen: () => void;
 }) {
   const [thread, setThread] = useState<CommentThread | null | undefined>(undefined);
+  // Loaded again when the discussion changes, so the reviewer reads it as it is now.
+  const [round, setRound] = useState(0);
+  useEffect(
+    () =>
+      onCommentEvent((event) => {
+        if (event.experiment === experimentId) setRound((n) => n + 1);
+      }),
+    [experimentId],
+  );
   useEffect(() => {
     let live = true;
     getDiscussion(experimentId)
@@ -912,7 +954,7 @@ export function ConclusionThread({
     return () => {
       live = false;
     };
-  }, [experimentId, commentId]);
+  }, [experimentId, commentId, round]);
   if (thread === null) return null;
   return (
     <section
