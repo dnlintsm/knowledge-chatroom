@@ -1,5 +1,217 @@
 # Changelog
 
+## 0.4.0
+
+Experiments grow up: an Experiment is the question and each Run one execution of it, with
+the evidence of what it read and ended with, a discussion, and recovery after a delete.
+Knowledge nodes can be restricted, and pipelines let programs that run on their own work
+in a workspace for their owner. The chat panel is redesigned. Fixes from a review of the
+whole repository tighten login, uploads, memory and concurrent saves. The Python services
+lose their `-py` names and need Python 3.14. Six database migrations run on start.
+
+### Upgrading from 0.3.0
+
+- Back up the database and the bucket first. Six migrations run when the API server
+  starts, in this order: `026_run_reads.sql`, `027_experiment_restore.sql`,
+  `028_restricted_nodes.sql`, `029_runs.sql`, `030_pipelines.sql` and `031_comments.sql`.
+  None of them changes who can read what: no node starts restricted, and pipelines are off
+  until `PIPELINES=on`.
+- Migration `029_runs.sql` splits Runs out of Experiments. Every Experiment keeps its id and
+  links. One that is running, done or failed gets a Run 1 holding its parameters, results,
+  state, provenance and Rules reads; a finished one's file record is marked as taken at the
+  migration, since nobody knows what changed after it finished. One that never ran gets no
+  Run. A rerun's `rerunOf` becomes `{id, run}`.
+- The Python services are renamed (#347): `services/api-py` is `services/api` (module
+  `api`), `services/agent-py` is `services/agent` (module `agent`), and
+  `packages/knowledge-py` is `packages/knowledge` (still the `knowledge_chatroom` library).
+  Change deploy steps and container commands that run `python -m api_py.migrate`,
+  `python -m api_py.app` or `python -m agent_py.app` to `python -m api.migrate`,
+  `python -m api.app` and `python -m agent.app`, and build paths to the new folders. The
+  `API_PY_*` and `AGENT_PY_*` settings, `/var/lib/agent-py` and the compose `agent-py`
+  service keep their names.
+- The Python services and the `knowledge-chatroom` library now need Python 3.14 (the images
+  use `python:3.14-slim`).
+- Set `AUTH_MODE` (or `AUTH_SECRET`) on every Python service (#307). The API server refuses
+  to start with neither; it used to refuse only with `NODE_ENV=production`, which its image
+  never sets. agent-py, papers-mcp and lab-tools with neither `AUTH_MODE` nor
+  `KNOWLEDGE_PUBLIC_KEY` refuse to start, and with `AUTH_MODE=oidc` but no key they refuse
+  every call. `pnpm dev` passes `AUTH_MODE=local` when `.env` sets no login, and the compose
+  demo sets it on every service.
+- With OIDC, an email counts only when the provider marks it verified (`email_verified`).
+  If your provider verifies emails but sends no such claim (Microsoft Entra ID, for one),
+  set `OIDC_ASSUME_EMAIL_VERIFIED=true` on the app before upgrading; otherwise users lose
+  their email as sessions renew, and emails in `HUB_ADMINS`, `WORKSPACE_CREATORS` and
+  `PLATFORM_ADMINS` stop matching them.
+- Set `AGENT_PY_WORKDIR` to a folder that persists. Each chat's link to its Claude Code
+  session is now kept there, so Claude remembers a chat across restarts (#335); with the
+  default, a new temp folder at every start, it still forgets. Run folders are removed after
+  `AGENT_WORKDIR_IDLE_HOURS` (24) without a run, and rebuilt by the next run.
+- The app no longer connects every chat to the starter's Excalidraw MCP app server. To keep
+  it, set `MCP_SERVER_URL=https://mcp.excalidraw.com/mcp`.
+- `TS_AGENT_URL` is gone, with the forwarding it did (#329). A route the API server doesn't
+  serve answers 404, as it already did with the setting unset. `pnpm env:upgrade` comments
+  it out.
+- `pnpm env:check` lists eight new optional settings: `AGENT_PY_WORKDIR`,
+  `AGENT_WORKDIR_IDLE_HOURS`, `CHAT_MODELS`, `MCP_SERVER_URL`, `OIDC_ASSUME_EMAIL_VERIFIED`,
+  `PIPELINES`, `PIPELINE_KEY_MAX_DAYS` and `ROW_SECURITY`; `pnpm env:upgrade` appends them
+  commented out. [Settings](docs/settings.md) describes every setting each process reads.
+- Storage API clients:
+  - The run routes from before Runs (`POST /experiments/runs`, `/experiments/{id}/finish`,
+    `/reads` and `/inputs`) still work in this release, act on the Experiment's latest Run,
+    and are deprecated; so are an Experiment's `state`, `results` and `provenance`, which
+    mirror its latest live Run's. Move to the `/runs` and `/experiments/{id}/runs` routes:
+    the next release removes them.
+  - JSON routes read a body only when it is sent as `Content-Type: application/json`;
+    without it they answer 400. The app, agent-py and `knowledge_chatroom` already send it.
+  - `GET /access/users` answers `UserSummary`: no `subject`, and `email` only for Owners and
+    Admins.
+  - `/health` has a new field, `rowSecurity` (`on` or `off`). With `ROW_SECURITY=required`
+    the API server refuses storage (503) while Postgres can't enforce access itself.
+  - A malformed path or percent-escape answers 400 where some routes answered 500.
+- Remote agent backends keep working: forwarded props stay at version 2, with a new
+  optional `model`. See [Remote agent](docs/remote-agent.md) for the model picker.
+
+### Added
+
+- Runs (#267, batch C; [Experiments and Runs](docs/experiment-runs.md)). An Experiment is
+  the question and each Run one execution of it, numbered in its Experiment, with its own
+  label, parameters, results, state and provenance. Runs work in the Experiment's files and
+  only one runs at a time; when a Run finishes it records every file of the Experiment
+  (path, version, `sha256`, size) and can't change after that. The Experiment panel has a
+  Runs section, a Run view and Compare by Run, and its parameters are the planned ones for
+  the next Run. Results typed by hand before any Run become Run 1, "Recorded by hand". New
+  routes: `/experiments/{id}/runs`, `/runs` and `/runs/{id}` with finish, rerun, restore,
+  reads and files, and `run` change events. Claude gets `start_run` and `finish_run`.
+- Import folder as Experiment (#267, batch C): `POST /experiments/import` turns a folder
+  already in the workspace into a new Experiment without sending its bytes again, with a
+  preview first. A `params.json` at the folder's top gives the planned parameters.
+- Run evidence (#267, batch A; [Run evidence](docs/run-evidence.md)).
+  `GET /files/<path>?version=<id>` reads one of a file's past versions with the live file's
+  access check. A run records which versions of its Rules (`models/general_rules.md`) an
+  agent or tool read (`GET /experiments/{id}/reads`). The run panel shows input drift
+  ("Content differs from the recorded input", "No longer in inputs/", "Not recorded") with
+  **View recorded**, and which Rules were read during the run and at its end.
+- Recovering a deleted Experiment (#267, batch A). Deleting one shows **Undo** for eight
+  seconds instead of asking first, and the Experiments view has a **Recently deleted** list
+  for what you may restore: your own, and for Owners and Admins shared and archived ones
+  (`GET /experiments?deleted=1`, `POST /experiments/{id}/restore`).
+- Restricted Knowledge nodes (#267, batch B;
+  [Restricted Knowledge](docs/restricted-knowledge.md)). A restricted node stops access
+  inherited from above: grants on its ancestors and the root no longer reach it or anything
+  below it. Sharing on a node lists who can open it and why, and **Restrict** previews who
+  and which groups would lose access, with a choice of whom to keep. A workspace Owner can
+  take a restricted node over, which is audited and shown on the node. Routes:
+  `GET /nodes/{id}/access`, `GET|PUT /nodes/{id}/restriction` and
+  `POST /nodes/{id}/takeover`.
+- Pipelines (#267, batch D; [Pipeline identities](docs/pipeline-identities.md)), with
+  `PIPELINES=on`. A pipeline is a named identity a Member makes so a program that runs on
+  its own (a nightly import, a CI job) can work in the workspace for them, narrowed to the
+  places and operations (`read`, `write`, `runs`, `upload`) they choose and never past their
+  own access. It sends a key as `Authorization: Bearer kcp_…`; keys are shown once, kept
+  only as a hash, last 90 days by default (`PIPELINE_KEY_MAX_DAYS`, 365 at most) and are
+  checked on every request, so a revoke takes effect at the next one. Its writes in
+  Knowledge are proposals, and the audit log, file versions and proposals credit it. The
+  Pipelines dialog is in the workspace menu, and every Run records who started it, as whom
+  it ran and who authorized it (`provenance.execution`).
+- Discussion on Experiments (#267, batch E; [Discussion](docs/discussion.md)). Anyone who
+  can see an Experiment can comment on it or on one of its Runs, in threads one level deep,
+  while it isn't archived. Authors edit (with earlier versions kept) and delete their own
+  comments; the maintainer, and Owners and Admins on a shared Experiment, remove others'.
+  Threads can be resolved and reopened, and a thread's conclusion can be proposed back into
+  Knowledge as a new file or a section of one. Claude gets `list_comments` (outside content)
+  and `propose_conclusion`.
+- A no-access page for a link to an Experiment or a node's list you can't open. It reads
+  the same whether the target is missing or not shared, and names nothing.
+- A model picker in the chat when the backend offers several models (`CHAT_MODELS`,
+  `GET /agent/models`).
+- `ROW_SECURITY=required` refuses storage while the database user can't use the restricted
+  role, and `/health` says whether row security is on (#311).
+- [SECURITY.md](SECURITY.md) (how to report a vulnerability, and what each role and process
+  is trusted with), [CONTRIBUTING.md](CONTRIBUTING.md), `AGENTS.md`, `REVIEW.md` for
+  reviews, issue and pull request templates, and [Settings](docs/settings.md), which a CI
+  check compares with the code.
+
+### Changed
+
+- The chat panel is redesigned (#276–#281): your messages on the right, a composer that
+  brings workspace context, attachments, skills, tools, memory and the model together,
+  follow-up questions above the input that fill an editable draft, numbered citations with
+  an Answer / Sources switch, an empty chat that says what Claude can see and do, and purple
+  as the app's brand colour. The chat always stays open beside the editor. Knowledge and
+  Experiments move from the icon rail to a place switcher at the top of Files; the rail
+  keeps Files, Search, Skills and Memory.
+- The experiment you're in is in the URL as `?experiment_id=<id>` (was `?experiment=<id>`),
+  so `<host>/?experiment_id=<id>` or `<host>/w/<slug>?experiment_id=<id>` opens that
+  experiment. Links made with `?experiment=<id>` still open it and are rewritten to the new
+  form. The storage API's `?experiment=` parameter is unchanged.
+- Saves check what they replace (#310). The editor sends `If-Match` with every save; when
+  someone else saved the file in between, nothing is written and a banner offers
+  **Compare**, **Use theirs** and **Keep mine**, keeping the other version in the file's
+  history. A write without `If-Match` behaves as before. Accepting a proposal sends what its
+  reviewer saw and answers 409 if the proposal or the file changed since.
+- Memory changes wait in the inbox more often (#307): once a run has read outside content,
+  as before, and now also when the chat's saved messages show an earlier run did, when the
+  run starts with an open file, a selection or an experiment in its context, or when an
+  Auto shared note is in its prompt. The learner treats such a chat as Ask first.
+- Two chats of one user in one workspace take turns in their run folder instead of
+  rewriting it under each other (#332); Stop in the waiting chat ends the wait.
+- Files that Claude Code reads as its own instructions (`CLAUDE.md`, `CLAUDE.local.md`,
+  `.mcp.json` and anything under a `.claude` folder) are left out of the run folder's copy
+  of the workspace (#337). Claude can still read them with `read_file`.
+- A search whose query takes over 10 seconds to embed returns word matches only, and no
+  database connection is held while a query is embedded or the object store is read or
+  written (#310).
+- The memory learner retries a chat it failed on every 30 minutes for 6 hours, and only one
+  API server process learns from each chat (#309). The API server warns at startup when
+  memory search sends notes' text to an outside embedding API (#331).
+- Objects in the store that aren't pictures, PDF, audio or video download instead of
+  opening in a tab, and remote images in notes and chat answers show as links (#307).
+- When two Owners remove or demote each other at once, the loser is refused as what they
+  have become (404 or 403) instead of 409 (#308).
+- The web app's API types are the ones generated from the OpenAPI spec (#316, #317), and
+  one function checks identity tokens for the API server and outside services (#319).
+- `next` 16.4.5 and `hono` 4.13.19; CI audits the JavaScript dependencies (#308).
+
+### Removed
+
+- `TS_AGENT_URL` and the API server's forwarding to an older release's TypeScript server
+  (#329), and the docstrings and comments that named the removed TypeScript files or issue
+  numbers (#318, #320).
+- The default Excalidraw MCP app server (#306): unset, `MCP_SERVER_URL` now means none.
+
+### Fixed
+
+- Claude now remembers a chat after agent-py restarts, is redeployed or sits idle for
+  thirty minutes, with a persistent `AGENT_PY_WORKDIR` (#335).
+- Two people saving one file no longer silently overwrite each other, and an accept no
+  longer writes content its reviewer never saw (#310).
+- Login is never guessed from a missing setting: without login, the API server answers 401
+  to a request signed for a user instead of treating it as the local owner (#307).
+- An email that several accounts share names nobody, and an email the provider leaves out
+  clears the stored one (#307).
+- `/api/rules` needs a session when login is on (#306).
+- papers-mcp keeps `OPENALEX_API_KEY` and `OPENALEX_MAILTO` out of its error messages, and
+  fetches a paper's PDF only over https from a public address, checking every redirect,
+  with a size and page limit (#306, #307).
+- Experiment uploads, `/workspaces`, `/platform` and `/suggest` limit their request bodies,
+  and large JSON is parsed off the event loop (#307).
+- The storage token is no longer sent on to the object store when reading a binary file
+  redirects there (#315).
+- A "+" menu tool call stays in the page's workspace instead of writing to the default one
+  (#308), and a role change re-reads the caller's role under the workspace lock.
+- A finished run's state and results can't be rewritten through `PATCH` (#307).
+- Idle run folders are removed (#315), and agent-py reports a run that fails to start.
+- Accepting a memory inbox change happens in one transaction, so a crash can't leave it
+  accepted without the change (#311). `MIGRATIONS=off` answers 503 until another process
+  has applied the migrations, instead of waiting forever.
+
+### Known limitations
+
+- The agent image still has no bubblewrap or socat, so skill scripts (`SKILL_SCRIPTS=on`)
+  need agent-py on a host that has them.
+- Until a later cut-off release, requests and tokens that name no workspace use the default
+  workspace, and every signed-in user becomes a Member of it (with no content access).
+
 ## 0.3.0
 
 The backend is Python now: the Python API server (`services/api-py`) and chat agent
@@ -289,10 +501,6 @@ read-only flag, so roles alone decide who may write. Four database migrations ru
 
 ### Changed
 
-- The experiment you're in is in the URL as `?experiment_id=<id>` (was `?experiment=<id>`),
-  so `<host>/?experiment_id=<id>` or `<host>/w/<slug>?experiment_id=<id>` opens that
-  experiment. Links made with `?experiment=<id>` still open it and are rewritten to the new
-  form. The storage API's `?experiment=` parameter is unchanged.
 - The backend is Python (issue #264, phase 4 of #169): `pnpm dev` runs the UI, the Python API
   server and the Python chat agent, so it needs [uv](https://docs.astral.sh/uv/), and the
   compose demo runs the `api` and `agent-py` services. With `AGENT_URL` unset, chats go to
