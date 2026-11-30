@@ -25,8 +25,10 @@ import {
   type ResizablePane,
   type SidebarView,
 } from "./layout";
+import { enteredExperiment, linkedSearch, opensOnDiscussion } from "./discussion";
+import { leaveUnopenedLink, setUnopenedLink, useUnopenedLink } from "./link-access";
 import { hasListScope, writeListScope } from "./list-scope";
-import { experimentFromSearch, findReport, hasLegacyExperiment, searchWithExperiment } from "./runs";
+import { experimentFromSearch, findReport, hasLegacyExperiment, listScopeFromSearch, searchWithExperiment } from "./runs";
 import { useHydrated, useWorkspace } from "./store";
 import { EXPERIMENT_TAB, type TabId } from "./types";
 
@@ -142,7 +144,8 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   // The run (experiment) the user is in is in the URL as ?experiment_id=<id>,
   // so links open it and back/forward move between runs. The store opens a
   // linked one on load; a link to one that isn't there (or that you can't
-  // see) drops out of the URL with a notice once the workspace has loaded.
+  // see) shows the no-access page once the workspace has loaded, and stays in
+  // the URL until you go somewhere else (link-access.ts).
   const { open, files, active, storageMode, enterNode, enterExperiment } = ws;
   const experimentId = ws.experiment?.id ?? null;
   const experimentNode = ws.experiment?.nodeId ?? null;
@@ -162,7 +165,14 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     };
     if (!urlChecked.current) {
       urlChecked.current = true;
-      if (linked && linked !== experimentId) notify("That experiment isn't there, or isn't shared with you.", "warning");
+      if (linked && linked !== experimentId) {
+        setUnopenedLink({ kind: "experiment", id: linked });
+        // An old ?experiment= link is still rewritten, keeping what it names.
+        if (hasLegacyExperiment(search)) {
+          window.history.replaceState(null, "", pathname + searchWithExperiment(search, linked) + hash);
+        }
+        return;
+      }
       // Old ?experiment= and ?run= links are rewritten to ?experiment_id=.
       if (linked !== experimentId || hasLegacyExperiment(search)) go("replace");
       return;
@@ -175,17 +185,42 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       return;
     }
     if (linked !== experimentId) go("push");
-  }, [storageMode, experimentId, notify]);
+  }, [storageMode, experimentId]);
   // The experiment list's scope is in the URL too. A page opened on a
   // node without one starts the list there, as before; otherwise it shows
-  // every experiment. Only on load: later moves set it on purpose.
+  // every experiment. Only on load: later moves set it on purpose. A link to
+  // the list on a node you can't see (it is in the tree once storage has
+  // loaded) shows the no-access page, unless the link opens an Experiment.
   const node = ws.node;
+  const nodes = ws.nodes;
   const scopeChecked = useRef(false);
+  // The query the page was opened with: by now the URL may name the place
+  // this browser was last in.
+  const openedWith = useRef(typeof window === "undefined" ? "" : window.location.search);
   useEffect(() => {
     if (storageMode !== "server" || scopeChecked.current) return;
     scopeChecked.current = true;
+    const listed = listScopeFromSearch(openedWith.current)?.node ?? null;
+    if (listed !== null && !experimentFromSearch(openedWith.current) && !nodes.some((n) => n.id === listed)) {
+      setUnopenedLink({ kind: "node", id: listed });
+    }
     if (!hasListScope() && !experimentId && node !== null) writeListScope({ node, descendants: true });
-  }, [storageMode, experimentId, node]);
+  }, [storageMode, experimentId, node, nodes]);
+  // Going anywhere else leaves a link you couldn't open: opening a file or
+  // tab (even the one shown), or another place.
+  const unopened = useUnopenedLink();
+  const openCount = ws.openCount;
+  const shownWhere = useRef<string | null>(null);
+  useEffect(() => {
+    const here = JSON.stringify([active, openCount, experimentId, node]);
+    if (!unopened) {
+      shownWhere.current = null;
+      return;
+    }
+    if (shownWhere.current === null) shownWhere.current = here;
+    else if (shownWhere.current !== here) leaveUnopenedLink();
+  }, [unopened, active, openCount, experimentId, node]);
+  useEffect(() => () => setUnopenedLink(null), []);
   const followUrl = useRef(() => {});
   useEffect(() => {
     const onPop = () => {
@@ -196,7 +231,8 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
         void enterExperiment(linked).then((ok) => {
           if (ok || popTarget.current !== linked) return;
           popTarget.current = undefined;
-          notify("That experiment is gone.", "warning");
+          // Back to a link you can't open (any more): its no-access page again.
+          setUnopenedLink({ kind: "experiment", id: linked });
         });
       } else {
         void enterNode(experimentNode);
@@ -205,10 +241,11 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     followUrl.current = onPop;
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [experimentId, experimentNode, enterExperiment, enterNode, notify]);
+  }, [experimentId, experimentNode, enterExperiment, enterNode]);
 
   // Entering a run (a pick, a link, back/forward) opens its report, unless a
-  // file of it is already open (this browser's tabs for the place came back).
+  // file of it is already open (this browser's tabs for the place came back),
+  // or it was entered to show one of its Runs or threads: then its panel opens.
   // Waits for the files, as the report may not have loaded yet.
   const shownReportFor = useRef<string | null>(null);
   useEffect(() => {
@@ -216,8 +253,13 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       shownReportFor.current = null;
       return;
     }
+    enteredExperiment(experimentId);
     if (shownReportFor.current === experimentId || storageMode === "loading" || !files.length) return;
     shownReportFor.current = experimentId;
+    if (opensOnDiscussion(experimentId, linkedSearch(experimentId, window.location.search))) {
+      if (active !== EXPERIMENT_TAB) open(EXPERIMENT_TAB);
+      return;
+    }
     const report = findReport(files.map((f) => f.path));
     const fileOpen = active !== null && files.some((f) => f.path === active);
     if (report && !fileOpen && (active === null || active === EXPERIMENT_TAB)) open(report);

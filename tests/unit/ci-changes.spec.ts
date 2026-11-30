@@ -7,7 +7,7 @@ test("documentation-only changes skip every suite", () => {
   expect(affectedSuites(["docs/ci.md", "README.md", "CHANGELOG.md"])).toEqual(none);
   // The project's own guides and templates, outside docs/.
   expect(affectedSuites([
-    "SECURITY.md", "CONTRIBUTING.md", "AGENTS.md", "CLAUDE.md",
+    "SECURITY.md", "CONTRIBUTING.md", "AGENTS.md", "CLAUDE.md", "REVIEW.md",
     ".github/pull_request_template.md", ".github/ISSUE_TEMPLATE/bug_report.md",
   ])).toEqual(none);
   // The settings reference is compared with the code by a unit test.

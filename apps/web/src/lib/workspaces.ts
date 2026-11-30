@@ -1,6 +1,7 @@
 import { localAgentUrl } from "./agent-target";
 import { IDENTITY_HEADER, authSecret, identityHeader, type SessionUser } from "./auth";
-import { DEFAULT_SLUG, type WorkspaceInfo } from "./workspace-request";
+import { experimentFromSearch } from "@/components/workspace/runs";
+import { DEFAULT_SLUG, WORKSPACE_HEADER, type WorkspaceInfo } from "./workspace-request";
 
 /**
  * Which workspace a page's `/w/<slug>` names (docs/workspaces.md):
@@ -83,14 +84,48 @@ function workspacePathWith(slug: string, search: string): string {
 }
 
 /**
+ * Whether `user` can open Experiment `id` in `workspace`: the API server
+ * answers it only to someone who can see it there, and the same "not found"
+ * for one that doesn't exist and one that isn't theirs.
+ */
+async function opensExperiment(user: SessionUser | null, workspace: WorkspaceInfo, id: string, base: string): Promise<boolean> {
+  const headers = new Headers({ [WORKSPACE_HEADER]: workspace.id });
+  if (user && authSecret()) headers.set(IDENTITY_HEADER, identityHeader(user));
+  try {
+    const res = await fetch(`${base}/experiments/${encodeURIComponent(id)}`, {
+      headers,
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    await res.body?.cancel();
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Where `/` goes for `user`, keeping the query: the default workspace when
  * they belong to it (and always while the server can't say, as before
  * workspaces), otherwise the first of theirs. With none, the default
  * workspace's page, which then offers to create one.
+ *
+ * A link that names an Experiment and no workspace (as the links written into
+ * files do: a conclusion's, an imported folder's pointer) goes to the one of
+ * the user's workspaces it opens in, when that isn't the one above. Where it
+ * opens in none, it goes there anyway, and that page says it can't be opened.
  */
-export async function homeWorkspacePath(user: SessionUser | null, search = "", base?: string): Promise<string> {
+export async function homeWorkspacePath(user: SessionUser | null, search = "", base = localAgentUrl()): Promise<string> {
   const listed = await listWorkspaces(user, base);
   const mine = "unavailable" in listed ? [] : listed.workspaces;
-  if (mine.length === 0 || mine.some((w) => w.slug === DEFAULT_SLUG)) return defaultWorkspacePath(search);
-  return workspacePathWith(mine[0].slug, search);
+  const home = mine.length === 0 ? null : (mine.find((w) => w.slug === DEFAULT_SLUG) ?? mine[0]);
+  const linked = experimentFromSearch(search);
+  if (home && linked && mine.length > 1) {
+    const others = mine.filter((w) => w !== home);
+    // Asked of all of them at once; the home workspace wins when it opens there.
+    const opens = await Promise.all([home, ...others].map((w) => opensExperiment(user, w, linked, base)));
+    const found = [home, ...others][opens.indexOf(true)];
+    if (found) return workspacePathWith(found.slug, search);
+  }
+  return home ? workspacePathWith(home.slug, search) : defaultWorkspacePath(search);
 }

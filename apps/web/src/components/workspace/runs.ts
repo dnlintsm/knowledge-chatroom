@@ -47,9 +47,16 @@ export function hasLegacyExperiment(search: string): boolean {
   return params.has(LEGACY_EXPERIMENT_PARAM) || params.has("run");
 }
 
-/** The query string with `experiment_id` set (or removed), keeping other parameters. */
+/** The parameters that name a Run or thread in the experiment (discussion.ts), and go with it. */
+const IN_EXPERIMENT_PARAMS = ["run_id", "comment_id"];
+
+/**
+ * The query string with `experiment_id` set (or removed), keeping other
+ * parameters, except a Run or thread of the experiment it named before.
+ */
 export function searchWithExperiment(search: string, id: string | null): string {
   const params = new URLSearchParams(search);
+  if (experimentFromSearch(search) !== id) for (const name of IN_EXPERIMENT_PARAMS) params.delete(name);
   params.delete(EXPERIMENT_PARAM);
   params.delete(LEGACY_EXPERIMENT_PARAM);
   // The old ?run= links have nothing to point at any more.

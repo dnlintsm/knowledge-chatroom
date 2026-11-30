@@ -582,10 +582,44 @@ test("files can be uploaded into an existing run and added as its inputs", async
   await expect(inputs).not.toContainText("late.csv");
 });
 
-test("a link to a missing run, or an old ?run= link, drops out of the URL", async ({ page }) => {
-  await page.goto("/?experiment_id=00000000-0000-4000-8000-000000000000");
-  await expect(page.getByTestId("notices")).toContainText("That experiment isn't there, or isn't shared with you.");
-  await expect(page).not.toHaveURL(/experiment(_id)?=/);
+test("a link to a missing run shows the no-access page until you go elsewhere; an old ?run= link drops out", async ({ page, request }) => {
+  const run = await makeRun(request, "Etch elsewhere", { "report.md": "# Etch elsewhere report\n" });
+  const missing = "00000000-0000-4000-8000-000000000000";
+  await page.goto(`/?experiment_id=${missing}&run_id=r1`);
+  const noAccess = page.getByTestId("link-no-access");
+  await expect(noAccess).toContainText("You can't open this experiment");
+  await expect(noAccess).not.toContainText(missing);
+  await expect(page).toHaveURL(new RegExp(`experiment_id=${missing}&run_id=r1`));
+  // Opening another experiment leaves it.
+  await showView(page, "Experiments");
+  await page.getByTestId("run-list").getByRole("button").filter({ hasText: "Etch elsewhere" }).click();
+  await expect(page.getByTestId("file-preview")).toContainText("Etch elsewhere report");
+  await expect(noAccess).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`experiment_id=${run.id}$`));
+  // Back to the link shows its page again, not the run just left.
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`experiment_id=${missing}&run_id=r1`));
+  await expect(noAccess).toContainText("You can't open this experiment");
+  await expect(page.getByTestId("file-preview")).toHaveCount(0);
+  // Opening a file leaves it too, and the URL no longer names it.
+  const note = "link-note.md";
+  expect((await request.put(`/api/files/${note}`, { data: "# Link note\n", headers: md })).ok()).toBe(true);
+  try {
+    await page.goto(`/?experiment_id=${missing}`);
+    await expect(noAccess).toBeVisible();
+    await showFiles(page);
+    await page.locator(`[role="treeitem"][title="${note}"]`).click();
+    await expect(page.getByTestId("file-preview")).toContainText("Link note");
+    await expect(noAccess).toHaveCount(0);
+    await expect(page).not.toHaveURL(/experiment(_id)?=/);
+  } finally {
+    await request.delete(`/api/files/${note}`);
+  }
+  // A list on a node that isn't there says the same of the place.
+  await page.goto(`/?list=${missing}`);
+  await expect(noAccess).toContainText("You can't open this place");
+  await noAccess.getByRole("button", { name: "Go to the workspace home" }).click();
+  await expect(page).not.toHaveURL(/list=/);
   await page.goto(`/?run=${ETCH}`);
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
   await expect(page).not.toHaveURL(/run=/);

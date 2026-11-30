@@ -64,7 +64,17 @@ export interface RunEvent {
   node: string | null;
 }
 
-export type WorkspaceEvent = FileEvent | NodeEvent | ExperimentEvent | RunEvent | ProposalEvent;
+/** A comment on an Experiment was added, changed (edited, resolved, reopened), or deleted or removed. */
+export interface CommentEvent {
+  op: "comment";
+  change: "create" | "update" | "delete";
+  id: string;
+  experiment: string;
+  /** The Experiment's node; null at the workspace root. */
+  node: string | null;
+}
+
+export type WorkspaceEvent = FileEvent | NodeEvent | ExperimentEvent | RunEvent | ProposalEvent | CommentEvent;
 
 export class StorageContractError extends TypeError {}
 
@@ -115,6 +125,9 @@ export function parseWorkspaceEvent(value: unknown): WorkspaceEvent {
   } else if (item.op === "run") {
     if (text(item.id) && text(item.experiment) && (item.node === null || text(item.node)) && text(item.change) &&
         ["create", "finish", "update", "archive", "delete", "restore"].includes(item.change)) return item as unknown as RunEvent;
+  } else if (item.op === "comment") {
+    if (text(item.id) && text(item.experiment) && (item.node === null || text(item.node)) && text(item.change) &&
+        ["create", "update", "delete"].includes(item.change)) return item as unknown as CommentEvent;
   }
   if (item.op === "proposal" && text(item.id) && (item.node === null || text(item.node)) &&
       canonicalPath(item.path) && author(item.author) && text(item.authorId) && text(item.change) &&

@@ -191,7 +191,7 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   await shot(alice, "20-admin-people");
 
   await admin.getByRole("tab", { name: "Activity" }).click();
-  const changes = admin.getByRole("list", { name: "Access changes" });
+  const changes = admin.getByRole("list", { name: "Activity" });
   await expect(changes).toContainText("added Bob Builder to Litho team");
   await expect(changes).toContainText("gave Bob Builder edit access to the workspace");
   await shot(alice, "21-admin-activity");
@@ -602,6 +602,274 @@ test("restricting a node: the preview, the lock, and who keeps it", async ({ bro
   await expect(share).toHaveCSS("overflow-y", "auto");
   await expect(who).toContainText("took over on");
 
+  await alice.context().close();
+  await bob.context().close();
+});
+
+/**
+ * A workspace of Alice's with Bob a Member who can view everything, a node
+ * Etch, and Alice's shared Experiment "Overnight sweep" with a finished Run.
+ */
+async function discussionLab(alice: Page, bob: Page) {
+  const created = await alice.request.post("/api/workspaces", { data: { name: `Discussion lab ${Date.now()}` } });
+  expect(created.status()).toBe(201);
+  const ws = (await created.json()) as { id: string; slug: string };
+  const inWs = { "X-Knowledge-Workspace": ws.id };
+  const bobId = ((await (await bob.request.get("/api/access")).json()) as { me: { id: string } }).me.id;
+  expect(
+    (await alice.request.post(`/api/workspaces/${ws.id}/members`, { data: { userId: bobId, role: "member", access: "viewer" } })).status(),
+  ).toBe(201);
+  const made = await alice.request.post("/api/nodes", { headers: inWs, data: { parentId: null, name: "Etch" } });
+  expect(made.status()).toBe(201);
+  const etch = ((await made.json()) as { id: string }).id;
+  const exp = await alice.request.post("/api/experiments", { headers: inWs, data: { nodeId: etch, title: "Overnight sweep" } });
+  expect(exp.status()).toBe(201);
+  const x = ((await exp.json()) as { id: string }).id;
+  expect((await alice.request.patch(`/api/experiments/${x}`, { headers: inWs, data: { status: "shared" } })).ok()).toBe(true);
+  const started = await alice.request.post(`/api/experiments/${x}/runs`, { headers: inWs, data: { params: { power: 300 } } });
+  expect(started.status()).toBe(201);
+  const run = ((await started.json()) as { id: string }).id;
+  expect(
+    (await alice.request.post(`/api/runs/${run}/finish`, { headers: inWs, data: { results: { rate: 42.5 }, state: "done" } })).ok(),
+  ).toBe(true);
+  return { ws, inWs, etch, x, run };
+}
+
+test("two people discuss a Run, resolve the thread, and its conclusion is accepted into Knowledge", async ({ browser }) => {
+  const alice = await signIn(browser, "Alice Admin");
+  const bob = await signIn(browser, "Bob Builder");
+  const { ws, inWs, etch, x } = await discussionLab(alice, bob);
+
+  // Bob, who can only view Etch, discusses Run 1.
+  // A finished Run opens on its report; the Experiment's name opens its panel.
+  await bob.goto(`/w/${ws.slug}?experiment_id=${x}`);
+  await bob.getByRole("navigation", { name: "Location" }).getByRole("button", { name: "Overnight sweep" }).click();
+  const bobPanel = bob.getByTestId("experiment-panel");
+  await bobPanel.getByTestId("run").getByRole("button", { name: /Run 1/ }).click();
+  await bobPanel.getByRole("button", { name: "Discuss this Run" }).click();
+  const newThread = bobPanel.getByRole("form", { name: "New thread" });
+  await expect(newThread).toContainText("On Run 1");
+  await newThread.getByRole("textbox", { name: "New thread" }).fill(
+    "The rate rose to **42.5 nm/min** at 300 W. <script>alert(1)</script>\n\nIs power the main driver?",
+  );
+  await newThread.getByRole("button", { name: "Comment" }).click();
+  const bobThread = bobPanel.getByTestId("thread").first();
+  await expect(bobThread).toContainText("on Run 1");
+  await expect(bobThread.getByTestId("comment-body")).toContainText("42.5 nm/min");
+  await expect(bobThread.locator("script")).toHaveCount(0);
+  // The Run shows the thread that names it.
+  await expect(bobPanel.getByTestId("run").getByLabel("1 thread")).toBeVisible();
+
+  // Alice hears it on her open page, replies, and resolves the thread.
+  await alice.goto(`/w/${ws.slug}?experiment_id=${x}`);
+  await alice.getByRole("navigation", { name: "Location" }).getByRole("button", { name: "Overnight sweep" }).click();
+  const alicePanel = alice.getByTestId("experiment-panel");
+  await expect(alicePanel.getByRole("heading", { name: "Discussion · 1 open" })).toBeVisible();
+  const aliceThread = alicePanel.getByTestId("thread").first();
+  await aliceThread.getByRole("button", { name: "Reply" }).click();
+  await aliceThread.getByRole("textbox", { name: "Reply to Bob Builder" }).fill("Yes: the 200 W run was 31 nm/min. Power drives it.");
+  await aliceThread.getByRole("button", { name: "Reply", exact: true }).click();
+  await expect(aliceThread.getByRole("list", { name: "Replies" })).toContainText("Power drives it.");
+  await expect(bobThread.getByRole("list", { name: "Replies" })).toContainText("Power drives it.");
+  await bob.mouse.move(600, 500);
+  await shot(bob, "41-discussion-thread");
+  await aliceThread.getByRole("button", { name: "Resolve" }).click();
+  await expect(alicePanel.getByRole("button", { name: "Resolved thread by Bob Builder" })).toBeVisible();
+  await expect(alicePanel.getByRole("heading", { name: "Discussion", exact: true })).toBeVisible();
+
+  // Bob proposes the conclusion to Etch, from the resolved thread.
+  const folded = bobPanel.getByRole("button", { name: "Resolved thread by Bob Builder" });
+  await expect(folded).toContainText("Bob Builder: The rate rose to 42.5 nm/min at 300 W. alert(1) Is power the main driver?");
+  await shot(bob, "42-discussion-resolved");
+  await folded.click();
+  await bobThread.getByRole("button", { name: "Propose as conclusion" }).click();
+  const form = bobThread.getByRole("form", { name: "Propose as conclusion" });
+  await form.getByRole("textbox", { name: "Conclusion" }).fill("Etch rate rises with RF power: 31 nm/min at 200 W, 42.5 at 300 W.");
+  const preview = form.getByRole("region", { name: "Preview" });
+  await expect(preview).toContainText("conclusions/Overnight sweep.md · new file");
+  await expect(preview).toContainText("From the discussion on [Overnight sweep]");
+  await preview.scrollIntoViewIfNeeded();
+  await shot(bob, "43-propose-conclusion");
+  await form.getByRole("button", { name: "Propose to Etch" }).click();
+  await expect(bobThread.getByTestId("conclusion")).toHaveText("Proposed to Etch · conclusions/Overnight sweep.md · open");
+
+  // Alice reviews it with the discussion beside it, and accepts.
+  const location = alice.getByRole("navigation", { name: "Location" });
+  await location.getByRole("button", { name: "Etch", exact: true }).click();
+  await location.getByRole("button", { name: "1 to review" }).click();
+  const card = alice.getByRole("article", { name: "Proposed change to conclusions/Overnight sweep.md" });
+  const from = card.getByRole("region", { name: "From a discussion on Overnight sweep" });
+  await expect(from).toContainText("Is power the main driver?");
+  await expect(from).toContainText("Power drives it.");
+  await shot(alice, "44-review-conclusion");
+  await card.getByRole("button", { name: "Accept" }).click();
+  await expect(card).toHaveCount(0);
+
+  // The node has the file, linked back to the thread; the thread says it was accepted.
+  const file = await alice.request.get(`/api/files/${encodeURIComponent("conclusions/Overnight sweep.md")}?node=${etch}`, { headers: inWs });
+  expect(file.status()).toBe(200);
+  const text = await file.text();
+  expect(text).toContain("Etch rate rises with RF power");
+  expect(text).toContain(`[thread](/?experiment_id=${x}&comment_id=`);
+  await expect(bobThread.getByTestId("conclusion")).toHaveText("Proposed to Etch · conclusions/Overnight sweep.md · accepted");
+
+  // Activity says who resolved it.
+  await alice.getByRole("button", { name: "Admin", exact: true }).click();
+  const admin = alice.getByRole("dialog", { name: "Admin" });
+  await admin.getByRole("tab", { name: "Activity" }).click();
+  await expect(admin.getByRole("list", { name: "Activity" })).toContainText("resolved a thread on Overnight sweep");
+  await shot(alice, "45-activity-discussion");
+
+  await alice.context().close();
+  await bob.context().close();
+});
+
+test("the discussion keeps what you are writing, and follows changes made elsewhere", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const alice = await signIn(browser, "Alice Admin");
+  const bob = await signIn(browser, "Bob Builder");
+  const { ws, inWs, x } = await discussionLab(alice, bob);
+  const post = async (page: Page, body: string) => {
+    const res = await page.request.post(`/api/experiments/${x}/comments`, { headers: inWs, data: { body } });
+    expect(res.status()).toBe(201);
+    return ((await res.json()) as { id: string }).id;
+  };
+  const bobsQuestion = await post(bob, "Is power the main driver?");
+  const alicesNote = await post(alice, "Chamber pressure held at 4 mTorr.");
+  const bobsAside = await post(bob, "First draft of an aside.");
+  expect(
+    (await bob.request.patch(`/api/comments/${bobsAside}`, { headers: inWs, data: { body: "An aside, reworded.", editedAt: null } })).ok(),
+  ).toBe(true);
+
+  // A conclusion's thread link opens the Experiment's panel at that thread, not its report.
+  await bob.goto(`/w/${ws.slug}?experiment_id=${x}&comment_id=${bobsQuestion}`);
+  const bobPanel = bob.getByTestId("experiment-panel");
+  await expect.soft(bobPanel.locator(`#thread-${bobsQuestion}`)).toBeVisible();
+  if (!(await bobPanel.isVisible())) {
+    await bob.getByRole("navigation", { name: "Location" }).getByRole("button", { name: "Overnight sweep" }).click();
+  }
+
+  // A reply being written stays when someone else resolves the thread.
+  const note = bobPanel.locator(`#thread-${alicesNote}`);
+  await note.getByRole("button", { name: "Reply" }).click();
+  await note.getByRole("textbox", { name: "Reply to Alice Admin" }).fill("Half-written thought");
+  expect((await alice.request.post(`/api/comments/${alicesNote}/resolve`, { headers: inWs })).ok()).toBe(true);
+  await expect.soft(note).toContainText("Resolved by Alice Admin");
+  await expect.soft(note.getByRole("textbox", { name: "Reply to Alice Admin" })).toHaveValue("Half-written thought");
+
+  // While a comment is on its way, its box can't take more text that would be lost.
+  await bob.route(`**/api/experiments/${x}/comments`, async (route) => {
+    if (route.request().method() === "POST") await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
+  const box = bobPanel.getByRole("textbox", { name: "New thread" });
+  await box.fill("Sent slowly");
+  await bobPanel.getByRole("form", { name: "New thread" }).getByRole("button", { name: "Comment" }).click();
+  await expect.soft(box).toHaveAttribute("readonly", "", { timeout: 1000 });
+  await expect(bobPanel.getByTestId("thread").filter({ hasText: "Sent slowly" })).toBeVisible();
+  await expect(box).toHaveValue("");
+  await expect(box).not.toHaveAttribute("readonly", "");
+  await bob.unroute(`**/api/experiments/${x}/comments`);
+
+  // Earlier versions on screen go once the comment is removed.
+  const aside = bobPanel.locator(`#thread-${bobsAside}`);
+  await aside.getByRole("button", { name: "· edited" }).click();
+  await expect(aside.getByRole("region", { name: "Earlier versions" })).toContainText("First draft of an aside.");
+  expect((await alice.request.delete(`/api/comments/${bobsAside}`, { headers: inWs })).ok()).toBe(true);
+  await expect(aside).toContainText("Removed by Alice Admin");
+  await expect.soft(aside.getByRole("region", { name: "Earlier versions" })).toHaveCount(0);
+  await expect.soft(aside).not.toContainText("First draft of an aside.");
+
+  // A reviewer reading a conclusion's thread sees it as it is now.
+  const concluded = await bob.request.post(`/api/comments/${alicesNote}/conclusion`, {
+    headers: inWs,
+    data: { text: "Pressure was held constant.", mode: "new", base: null },
+  });
+  expect(concluded.status()).toBe(201);
+  await alice.goto(`/w/${ws.slug}`);
+  const location = alice.getByRole("navigation", { name: "Location" });
+  await showPlaces(alice);
+  await alice.getByRole("tree", { name: "Knowledge tree" }).getByTestId("knowledge-node").filter({ hasText: "Etch" }).click();
+  await location.getByRole("button", { name: "1 to review" }).click();
+  const from = alice.getByRole("region", { name: "From a discussion on Overnight sweep" });
+  await expect(from).toContainText("Chamber pressure held at 4 mTorr.");
+  expect(
+    (await alice.request.patch(`/api/comments/${alicesNote}`, { headers: inWs, data: { body: "Chamber pressure held at 5 mTorr.", editedAt: null } })).ok(),
+  ).toBe(true);
+  await expect.soft(from).toContainText("Chamber pressure held at 5 mTorr.", { timeout: 10_000 });
+
+  await alice.context().close();
+  await bob.context().close();
+});
+
+test("a link you can't open shows a page that names nothing, and opens once it is shared", async ({ browser }) => {
+  const alice = await signIn(browser, "Alice Admin");
+  const bob = await signIn(browser, "Bob Builder");
+  const { ws, inWs, etch, x } = await discussionLab(alice, bob);
+  // A draft of Alice's, which only she sees for now.
+  const made = await alice.request.post("/api/experiments", { headers: inWs, data: { nodeId: etch, title: "Unreleased recipe" } });
+  expect(made.status()).toBe(201);
+  const draft = ((await made.json()) as { id: string }).id;
+  const report = await alice.request.put(`/api/files/report.md?experiment=${draft}`, {
+    headers: { ...inWs, "Content-Type": "text/markdown" },
+    data: "# Unreleased recipe\n\nChamber pressure 4 mTorr.",
+  });
+  expect(report.status()).toBe(200);
+  // And a restricted node, which Bob can't see at all.
+  const node = await alice.request.post("/api/nodes", { headers: inWs, data: { parentId: null, name: "Customer secrets" } });
+  expect(node.status()).toBe(201);
+  const secrets = ((await node.json()) as { id: string }).id;
+  expect((await alice.request.put(`/api/nodes/${secrets}/restriction`, { headers: inWs, data: { restricted: true } })).ok()).toBe(true);
+
+  // Bob opens the draft's link: the page says he can't, and names nothing of it.
+  const draftLink = `/w/${ws.slug}?experiment_id=${draft}&comment_id=${draft}`;
+  await bob.goto(draftLink);
+  const noAccess = bob.getByTestId("link-no-access");
+  await expect(noAccess).toContainText("You can't open this experiment");
+  await expect(noAccess).toContainText("It doesn't exist, it was deleted, or it isn't shared with you.");
+  await expect(bob.locator("body")).not.toContainText("Unreleased recipe");
+  await expect(bob.locator("body")).not.toContainText("Chamber pressure");
+  // The link stays, so it opens once it is shared.
+  await expect(bob).toHaveURL(new RegExp(`experiment_id=${draft}`));
+  await bob.mouse.move(600, 500);
+  await shot(bob, "46-link-no-access");
+  // One that doesn't exist says the same.
+  await bob.goto(`/w/${ws.slug}?experiment_id=00000000-0000-4000-8000-000000000000`);
+  await expect(noAccess).toContainText("You can't open this experiment");
+
+  expect((await alice.request.patch(`/api/experiments/${draft}`, { headers: inWs, data: { status: "shared" } })).ok()).toBe(true);
+  await bob.goto(draftLink);
+  await expect(bob.getByRole("navigation", { name: "Location" })).toContainText("Unreleased recipe");
+  await expect(noAccess).toHaveCount(0);
+
+  // A link to the list on the restricted node: the same page, naming nothing.
+  await bob.goto(`/w/${ws.slug}?list=${secrets}`);
+  await expect(noAccess).toContainText("You can't open this place");
+  await expect(bob.locator("body")).not.toContainText("Customer secrets");
+  // Going home leaves it: the URL no longer names the node, and the list shows every experiment.
+  await noAccess.getByRole("button", { name: "Go to the workspace home" }).click();
+  await expect(noAccess).toHaveCount(0);
+  await expect(bob).not.toHaveURL(/list=/);
+  await expect(bob.getByTestId("list-scope")).toHaveText("All experiments");
+  // Alice, inside it, opens the same link.
+  await alice.goto(`/w/${ws.slug}?list=${secrets}`);
+  await expect(alice.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  await expect(alice.getByTestId("link-no-access")).toHaveCount(0);
+
+  // A link without a workspace, as a conclusion's footer has, opens in the
+  // workspace of Bob's that the Experiment is in, not his default one.
+  await bob.goto(`/?experiment_id=${x}`);
+  await expect(bob).toHaveURL(new RegExp(`/w/${ws.slug}\\?experiment_id=${x}$`));
+  await expect(bob.getByRole("navigation", { name: "Location" })).toContainText("Overnight sweep");
+  // Signed out first, it does so after sign-in.
+  const signedOut = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const fresh = await signedOut.newPage();
+  await fresh.goto(`/?experiment_id=${x}`);
+  await fresh.getByRole("button", { name: "Sign in as Bob Builder" }).click();
+  await expect(fresh).toHaveURL(new RegExp(`/w/${ws.slug}\\?experiment_id=${x}$`));
+  await expect(fresh.getByRole("navigation", { name: "Location" })).toContainText("Overnight sweep");
+
+  await signedOut.close();
   await alice.context().close();
   await bob.context().close();
 });

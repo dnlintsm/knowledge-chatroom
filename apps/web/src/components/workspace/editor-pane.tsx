@@ -4,18 +4,23 @@ import { useEffect, useRef, useState } from "react";
 import { Bot, Brain, Code, Eye, FileDiff, FlaskConical, ListTodo, Lock, Pencil, Table2, TriangleAlert, X } from "lucide-react";
 import { defaultRehypePlugins, Streamdown } from "streamdown";
 import { ExampleCanvas } from "@/components/example-canvas";
+import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { parseCsv } from "./csv";
 import { ExperimentPanel, placeName, RunsPanel } from "./experiment-panel";
 import { FileIcon } from "./file-icon";
+import { leaveUnopenedLink, noAccessText, useUnopenedLink, type UnopenedLink } from "./link-access";
+import { useListScope } from "./list-scope";
 import { Centered, CodePreview, HtmlPreview, MediaPreview, NoPreview } from "./file-previews";
 import { MemoryEditor } from "./memory";
 import { readOnlyReason } from "./read-only";
 import { Diff, ReviewPanel } from "./review-panel";
 import { hasRole } from "./roles";
+import { ALL_EXPERIMENTS } from "./runs";
 import { blocksForLines, lineOffsets, localImagesOnly, sourceLines, type LineRange } from "./file-refs";
 import { useWorkspace } from "./store";
+import { useWorkbench } from "./workbench";
 import {
   EXPERIMENT_TAB,
   extension,
@@ -55,6 +60,7 @@ function canPreview(file: WorkspaceFile) {
 export function EditorPane() {
   const ws = useWorkspace();
   const { tabs, active, activeFile, getFile, open, close, canEdit, proposals, node, experiment, storageMode } = ws;
+  const unopened = useUnopenedLink();
   // Why this place's files can't change, when they can't.
   const reason = canEdit
     ? null
@@ -132,7 +138,7 @@ export function EditorPane() {
         </div>
       </div>
 
-      {activeFile && (
+      {activeFile && !unopened && (
         <div className="flex h-9 shrink-0 items-center gap-3 border-b border-[var(--border)] px-4 text-xs text-[var(--muted-foreground)]">
           <span className="truncate font-[family-name:var(--font-code)]">{activeFile.path}</span>
           {activeFile.author === "agent" && (
@@ -192,12 +198,14 @@ export function EditorPane() {
         </div>
       )}
 
-      {activeFile && ws.conflicts.includes(activeFile.path) && (
+      {activeFile && !unopened && ws.conflicts.includes(activeFile.path) && (
         <SaveConflict key={activeFile.path} file={activeFile} />
       )}
 
       <div className="min-h-0 flex-1 overflow-auto">
-        {active === TASKS_TAB ? (
+        {unopened ? (
+          <LinkNoAccess link={unopened} />
+        ) : active === TASKS_TAB ? (
           <ExampleCanvas />
         ) : active === EXPERIMENT_TAB ? (
           <ExperimentPanel />
@@ -548,6 +556,41 @@ function UnloadedFile({ path }: { path: string }) {
       >
         Try again
       </button>
+    </Centered>
+  );
+}
+
+/**
+ * A link you can't open (link-access.ts): one page for "doesn't exist" and
+ * "isn't shared with you", like the workspace's own (app/w/[slug]/page.tsx),
+ * naming nothing about what the link points at. Home goes to the workspace's
+ * root with every experiment listed.
+ */
+function LinkNoAccess({ link }: { link: UnopenedLink }) {
+  const { enterNode } = useWorkspace();
+  const { sidebar } = useWorkbench();
+  const [, setListScope] = useListScope();
+  const { title, detail } = noAccessText(link);
+  return (
+    <Centered>
+      <div data-testid="link-no-access" role="region" aria-label={title}>
+        <Lock className="mx-auto mb-3 size-5" aria-hidden />
+        <h2 className="mb-1 text-base font-semibold text-[var(--foreground)]">{title}</h2>
+        <p className="mb-4">{detail}</p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            leaveUnopenedLink();
+            setListScope(ALL_EXPERIMENTS);
+            void enterNode(null);
+            sidebar.show("runs");
+          }}
+        >
+          Go to the workspace home
+        </Button>
+      </div>
     </Centered>
   );
 }
