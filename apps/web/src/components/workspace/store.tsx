@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { parseWorkspaceEvent } from "@knowledge-chatroom/contracts/storage-contract";
+import { announceCommentEvent } from "./discussion";
 import { announceRunEvent, rerunRun } from "./run-records";
 import { DEFAULT_SLUG, workspaceUrl } from "@/lib/workspace-request";
 import { normalizePath } from "@knowledge-chatroom/contracts/files";
@@ -456,6 +457,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       // The Runs views refetch; its Experiment's update event follows.
       if (event.op === "run") {
         announceRunEvent(event);
+        return;
+      }
+      // The Discussion views refetch.
+      if (event.op === "comment") {
+        announceCommentEvent(event);
         return;
       }
       if (event.op === "experiment") {

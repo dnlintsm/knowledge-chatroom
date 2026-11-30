@@ -62,9 +62,12 @@ test("event contracts cover scoped writes, node/experiment/run changes and propo
     { op: "run", change: "finish", id: "r", experiment: "x", node: "n" },
     { op: "run", change: "archive", id: "r", experiment: "x", node: null },
     { op: "proposal", change: "accepted", id: "p", node: "n", path: info.path, author: "user", authorId: "u" },
+    { op: "comment", change: "create", id: "c", experiment: "x", node: "n" },
+    { op: "comment", change: "delete", id: "c", experiment: "x", node: null },
   ]) expect(parseWorkspaceEvent(event)).toEqual(event);
   for (const event of [null, { op: "unknown" }, { op: "write", node: null, path: "../secret" }, { op: "proposal", change: "accepted", id: "p" },
-    { op: "run", change: "finish", id: "r", node: "n" }, { op: "run", change: "rename", id: "r", experiment: "x", node: null }]) expect(() => parseWorkspaceEvent(event)).toThrow();
+    { op: "run", change: "finish", id: "r", node: "n" }, { op: "run", change: "rename", id: "r", experiment: "x", node: null },
+    { op: "comment", change: "create", id: "c", node: "n" }, { op: "comment", change: "resolve", id: "c", experiment: "x", node: null }]) expect(() => parseWorkspaceEvent(event)).toThrow();
 });
 
 test("invalid successful API responses are rejected before reaching workspace state", async () => {

@@ -11,6 +11,7 @@ import { MemberRoleMenu, RemoveMember, type MemberTarget } from "./members";
 import { useCurrentWorkspace } from "./current-workspace";
 import { apiFetch } from "./server-files";
 import { pipelineActivity, type Pipeline } from "@/lib/pipelines";
+import { discussionActivity } from "./discussion";
 import { MEMBER_ROLE_LABEL } from "@/lib/workspace-choice";
 import type { WorkspaceInfo } from "@/lib/workspace-request";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
@@ -81,7 +82,7 @@ function AdminDialog({ onClose }: { onClose: () => void }) {
       access<{ people: PersonRow[] }>("/people"),
       access<{ groups: Group[] }>("/groups"),
       access<{ entries: AuditEntry[] }>(
-        `/audit?limit=200&kind=group&kind=grant${workspace ? "&kind=member&kind=workspace&kind=platform&kind=pipeline" : ""}`,
+        `/audit?limit=200&kind=group&kind=grant&kind=comment${workspace ? "&kind=member&kind=workspace&kind=platform&kind=pipeline" : ""}`,
       ),
       access<{ me: { id: string } | null }>(""),
     ]);
@@ -572,9 +573,9 @@ function ActivityTab({
   groups: Group[];
   pipelines: Pipeline[];
 }) {
-  const { nodes } = useWorkspace();
+  const { nodes, experiments } = useWorkspace();
   if (!entries) return <p className="text-[var(--muted-foreground)]">Loading…</p>;
-  if (entries.length === 0) return <p className="text-[var(--muted-foreground)]">No access changes yet.</p>;
+  if (entries.length === 0) return <p className="text-[var(--muted-foreground)]">No activity yet.</p>;
 
   const person = (id: unknown) => {
     const p = people.find((x) => x.id === id);
@@ -586,6 +587,7 @@ function ActivityTab({
   const principal = (t: Record<string, unknown>) =>
     t.principalType === "group" ? `the group ${group(t.principalId)}` : person(t.principalId);
   const pipeline = (id: unknown) => pipelines.find((x) => x.id === id)?.name;
+  const experiment = (id: unknown) => experiments.find((x) => x.id === id)?.title;
   const place = (node: unknown) =>
     node ? (nodes.find((n) => n.id === node)?.name ?? "a knowledge node") : "the workspace";
 
@@ -625,12 +627,12 @@ function ActivityTab({
       case "platform.owner":
         return `made ${person(t.user)} Owner`;
       default:
-        return pipelineActivity(e.action, t, pipeline, person) ?? e.action;
+        return pipelineActivity(e.action, t, pipeline, person) ?? discussionActivity(e.action, t, experiment, person) ?? e.action;
     }
   };
 
   return (
-    <ul aria-label="Access changes" className="divide-y divide-[var(--border)]">
+    <ul aria-label="Activity" className="divide-y divide-[var(--border)]">
       {entries.map((e) => (
         <li key={e.id} className="flex items-baseline gap-3 py-1.5">
           <span className="w-24 shrink-0 text-xs text-[var(--muted-foreground)]" title={e.at}>

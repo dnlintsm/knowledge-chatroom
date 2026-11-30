@@ -25,6 +25,7 @@ import {
   type ResizablePane,
   type SidebarView,
 } from "./layout";
+import { enteredExperiment, linkedSearch, opensOnDiscussion } from "./discussion";
 import { hasListScope, writeListScope } from "./list-scope";
 import { experimentFromSearch, findReport, hasLegacyExperiment, searchWithExperiment } from "./runs";
 import { useHydrated, useWorkspace } from "./store";
@@ -208,7 +209,8 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   }, [experimentId, experimentNode, enterExperiment, enterNode, notify]);
 
   // Entering a run (a pick, a link, back/forward) opens its report, unless a
-  // file of it is already open (this browser's tabs for the place came back).
+  // file of it is already open (this browser's tabs for the place came back),
+  // or it was entered to show one of its Runs or threads: then its panel opens.
   // Waits for the files, as the report may not have loaded yet.
   const shownReportFor = useRef<string | null>(null);
   useEffect(() => {
@@ -216,8 +218,13 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       shownReportFor.current = null;
       return;
     }
+    enteredExperiment(experimentId);
     if (shownReportFor.current === experimentId || storageMode === "loading" || !files.length) return;
     shownReportFor.current = experimentId;
+    if (opensOnDiscussion(experimentId, linkedSearch(experimentId, window.location.search))) {
+      if (active !== EXPERIMENT_TAB) open(EXPERIMENT_TAB);
+      return;
+    }
     const report = findReport(files.map((f) => f.path));
     const fileOpen = active !== null && files.some((f) => f.path === active);
     if (report && !fileOpen && (active === null || active === EXPERIMENT_TAB)) open(report);
