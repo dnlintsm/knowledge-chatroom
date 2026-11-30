@@ -596,6 +596,11 @@ test("a link to a missing run shows the no-access page until you go elsewhere; a
   await expect(page.getByTestId("file-preview")).toContainText("Etch elsewhere report");
   await expect(noAccess).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`experiment_id=${run.id}$`));
+  // Back to the link shows its page again, not the run just left.
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`experiment_id=${missing}&run_id=r1`));
+  await expect(noAccess).toContainText("You can't open this experiment");
+  await expect(page.getByTestId("file-preview")).toHaveCount(0);
   // Opening a file leaves it too, and the URL no longer names it.
   const note = "link-note.md";
   expect((await request.put(`/api/files/${note}`, { data: "# Link note\n", headers: md })).ok()).toBe(true);

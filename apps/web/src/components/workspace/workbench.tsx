@@ -231,7 +231,8 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
         void enterExperiment(linked).then((ok) => {
           if (ok || popTarget.current !== linked) return;
           popTarget.current = undefined;
-          notify("That experiment is gone.", "warning");
+          // Back to a link you can't open (any more): its no-access page again.
+          setUnopenedLink({ kind: "experiment", id: linked });
         });
       } else {
         void enterNode(experimentNode);
@@ -240,7 +241,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     followUrl.current = onPop;
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [experimentId, experimentNode, enterExperiment, enterNode, notify]);
+  }, [experimentId, experimentNode, enterExperiment, enterNode]);
 
   // Entering a run (a pick, a link, back/forward) opens its report, unless a
   // file of it is already open (this browser's tabs for the place came back),
