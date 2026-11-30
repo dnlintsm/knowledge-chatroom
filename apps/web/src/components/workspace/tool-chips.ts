@@ -10,7 +10,7 @@ export const TOOL_CHIPS_KEY = "knowledge-chatroom.chat.tool-chips.v1";
 /** Chats remembered; the oldest are forgotten first. */
 const MAX_CHATS = 100;
 
-/** One server in the "+" menu, as the agent's GET /tools lists it (services/api-py/api_py/tools.py). */
+/** One server in the "+" menu, as the agent's GET /tools lists it (services/api/api/tools.py). */
 export type ToolMenuItem = components["schemas"]["ToolMenuItem"];
 
 /** { [threadId]: servers whose chip is on }, oldest chat first. */

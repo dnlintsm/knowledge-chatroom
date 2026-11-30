@@ -6,8 +6,8 @@
 # Images are stored on the `ui-previews` branch (pr-<number>/<sha>/) so the
 # comment can show them inline; a PR's folder is removed when it closes.
 #
-# Each suite runs only when the change can affect it (scripts/ci-changes.mjs,
-# issue #192): a change to services/api-py runs the storage and login suites but
+# Each suite runs only when the change can affect it (scripts/ci-changes.mjs):
+# a change to services/api runs the storage and login suites but
 # not the walkthrough. The suites run in parallel jobs, each on its own runner
 # (its own database, S3, ports and output folders), and `preview`, the required
 # check, waits only for them. The GIF, the image upload and the PR comment run
@@ -157,12 +157,12 @@ jobs:
         if: always() && steps.storage.outcome != 'skipped'
         run: node scripts/ci-tests.mjs run "Login E2E" playwright -- pnpm test:e2e:login --output test-results-login --reporter=list,json
 
-      - name: Test the complete Python backend without the TypeScript API
+      - name: Test the complete Python backend
         if: always() && steps.storage.outcome != 'skipped'
         env:
           DATABASE_URL: postgres://knowledge:knowledge@localhost:5432/knowledge_python
         run: |
-          uv run --locked --package api-py python - <<'PYTHON'
+          uv run --locked --package api python - <<'PYTHON'
           import psycopg
           with psycopg.connect("postgres://knowledge:knowledge@localhost:5432/knowledge", autocommit=True) as conn:
               conn.execute("CREATE DATABASE knowledge_python")
@@ -190,7 +190,7 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-  # The chat on the Python agent (services/agent-py, issue #176): a real Claude
+  # The chat on the Python agent (services/agent): a real Claude
   # Code engine with a scripted model, so it needs no API key, and no storage.
   e2e-python:
     needs: changes

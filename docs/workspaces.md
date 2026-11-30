@@ -128,7 +128,7 @@ names and roles of who has access, never its content.
 | List every workspace in the deployment; add an Owner to one | Deployment admins only (`PLATFORM_ADMINS`), never content, #255 | | | |
 
 Today the people, group and audit operations need a root `owner` grant
-(`services/api-py/api_py/session.py`, the `need(None, "owner")` calls). They move to Owner or
+(`services/api/api/session.py`, the `need(None, "owner")` calls). They move to Owner or
 Admin membership. Everyone who passes today's check keeps passing (see Backfill).
 
 ### Content (needs membership too)
@@ -273,7 +273,7 @@ The endpoint paths stay as they are. The OpenAPI contract
 404 answers, the `ws` claim and the new workspace operations (create, list, read, add member,
 look up a user). The proxy, the conformance suite and the tests change with it.
 
-The workspace routes, in the spec and served by api-py (`services/api-py/api_py/workspaces.py`):
+The workspace routes, in the spec and served by api-py (`services/api/api/workspaces.py`):
 
 | Route | Answer |
 | --- | --- |
@@ -291,7 +291,7 @@ the workspace: add them first.
 
 | Surface | Today | Change |
 | --- | --- | --- |
-| Storage services | Built once around the `default` id (`services/api-py/api_py/storage.py`) | Take the workspace per request |
+| Storage services | Built once around the `default` id (`services/api/api/storage.py`) | Take the workspace per request |
 | Events (`?watch`) | One hub filtered to one workspace | Filter each subscription by its workspace, and recheck membership per event |
 | Search, downloads, chats, memory, shared memory | Queries carry the single workspace id | Use the request's workspace |
 | Agent working copy | `<cwd>/workspace/` per run | Per workspace and run |
@@ -723,13 +723,13 @@ In the conformance suite, against the same backend as before:
   added with it can, the grant is theirs alone, and the deployment admin still gets 404
   in the workspace.
 
-In `services/api-py/tests` (they need the database): the migration sets every maintainer to
+In `services/api/tests` (they need the database): the migration sets every maintainer to
 the author and changes nobody's access to any Experiment, a member removed from the
 default workspace isn't added back at sign-in, and a group membership or grant written
 while its user is being removed, in either order, doesn't come back when they're added
 again.
 
-In `services/agent-py` (through the real Claude Code engine, with a
+In `services/agent` (through the real Claude Code engine, with a
 scripted Messages API that counts model turns): a run whose user is removed, or whose
 workspace is archived, during an accepted tool call keeps that call's result, whether it
 succeeded or failed, and ends without another model turn; a tool call after that is
@@ -741,7 +741,7 @@ rules.
 1. This section.
 2. Backend, people: role changes, removal and leaving, departures, rename, archive and
    restore, runs ending on removal. The routes go into `openapi/storage.yaml`. Done:
-   `services/api-py/api_py/workspaces.py` serves them, `024_workspace_departures.sql`
+   `services/api/api/workspaces.py` serves them, `024_workspace_departures.sql`
    adds the departures, keeps `sign_in_memberships` from re-adding someone who left, and
    makes `workspace_members_keep_owner` lock the workspace's row before it looks. The
    routes take that lock first too, so two Owners demoting or removing each other at once

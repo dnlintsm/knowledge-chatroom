@@ -49,9 +49,9 @@ Next.js sets `NODE_ENV` and `NEXT_RUNTIME` itself. In a production build (`NODE_
 missing login settings stop startup and `AUTH_ALLOW_HTTP` is ignored. `next.config.ts` also
 loads the repository root's `.env`; values already in the environment win.
 
-## api-py
+## api
 
-Storage, access, skills, memory and search (`services/api-py`).
+Storage, access, skills, memory and search (`services/api`).
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -63,9 +63,9 @@ Storage, access, skills, memory and search (`services/api-py`).
 | `API_PY_PORT` | `8000` | Port the server listens on; anything but a number from 1 to 65535 stops startup. |
 | `AUTH_MODE` | required | `oidc` (login) or `local` (no login, one user); startup is refused unless this or `AUTH_SECRET` is set; same value on every process. |
 | `AUTH_SECRET` | required | The app's signing secret, at least 32 characters; required when `AUTH_MODE=oidc`, refused when `AUTH_MODE=local`; must equal the web app's. |
-| `BUILTIN_SKILLS_DIR` | services/api-py/skills under the repository root (found from the code's own location) | Folder the built-in skills are read from. |
+| `BUILTIN_SKILLS_DIR` | services/api/skills under the repository root (found from the code's own location) | Folder the built-in skills are read from. |
 | `CLAUDE_MODEL` | `claude-sonnet-5` | Main model name; here it only decides which small model is used when `SUGGESTIONS_MODEL` is unset. |
-| `DATABASE_URL` | unset | Postgres connection string; unset means no storage, and `python -m api_py.migrate` refuses to run without it. |
+| `DATABASE_URL` | unset | Postgres connection string; unset means no storage, and `python -m api.migrate` refuses to run without it. |
 | `EMBEDDING_API_KEY` | unset | Bearer key for the embedding endpoint; read only when `EMBEDDING_BASE_URL` is set. |
 | `EMBEDDING_BASE_URL` | unset | OpenAI-style embedding endpoint to use instead of the local model; needs `EMBEDDING_MODEL` or startup is refused. Passages of workspace files are sent there, and with `MEMORY=on` so is the text of users' personal memory notes when Claude searches them; api-py logs a warning at startup and the Memory panel tells each user. |
 | `EMBEDDING_CACHE_DIR` | .cache/knowledge-chatroom/models under the user's home folder | Folder the local embedding model is downloaded to. |
@@ -79,7 +79,7 @@ Storage, access, skills, memory and search (`services/api-py`).
 | `MEMORY_LEARN` | unset | Learning from quiet chats runs with memory on unless this is `off`, `0`, `false` or `no` (any case). |
 | `MEMORY_MODEL` | unset | Model for memory import and learning; unset uses the suggestions model. |
 | `MIGRATIONS` | unset | `off` makes the server wait for another process to apply the SQL migrations; any other value applies them at startup. |
-| `MIGRATIONS_DIR` | services/api-py/migrations under the repository root (found from the code's own location) | Folder of SQL migrations to apply and expect in the database. |
+| `MIGRATIONS_DIR` | services/api/migrations under the repository root (found from the code's own location) | Folder of SQL migrations to apply and expect in the database. |
 | `PIPELINE_KEY_MAX_DAYS` | `365` | The longest a pipeline key may last, in whole days from 1 to 3650; anything else stops startup. |
 | `PIPELINES` | unset | `on` lets Members make pipelines (`/pipelines`) and lets their keys reach the storage routes; anything else answers 404 there and refuses keys. |
 | `PLATFORM_ADMINS` | unset | Emails or login subjects, split by commas or spaces, who see the workspace inventory and may add an Owner; unset means nobody. |
@@ -99,9 +99,9 @@ Storage, access, skills, memory and search (`services/api-py`).
 | `TOOLS_CALL_TIMEOUT_MS` | `120000` | Milliseconds a tools-menu call to an outside MCP server may take. |
 | `WORKSPACE_CREATORS` | unset | Emails or login subjects, split by commas or spaces, who may create workspaces; unset lets every signed-in user. |
 
-## agent-py
+## agent
 
-The chat agent (`services/agent-py`).
+The chat agent (`services/agent`).
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -204,13 +204,13 @@ GitHub Actions sets these itself and the scripts only read them: `CI`, `GITHUB_E
 Variables this repository's code does not use as a setting of its own, but hands to
 something else.
 
-- **`${VAR}` in `MCP_SERVERS`** (api-py and agent-py): any variable named as `${NAME}` in a server's `headers` or stdio `env` is read from the process environment; unset becomes empty with a warning. api-py sends expanded headers with its tools-menu calls and only checks stdio `env`; agent-py gives both to Claude Code.
-- **agent-py, runs with skills' scripts** (`SKILL_SCRIPTS=on` and a skill that ships scripts): the environment Claude Code gets is rebuilt (`services/agent-py/agent_py/scripts.py`):
+- **`${VAR}` in `MCP_SERVERS`** (api and agent): any variable named as `${NAME}` in a server's `headers` or stdio `env` is read from the process environment; unset becomes empty with a warning. `api` sends expanded headers with its tools-menu calls and only checks stdio `env`; `agent` gives both to Claude Code.
+- **agent, runs with skills' scripts** (`SKILL_SCRIPTS=on` and a skill that ships scripts): the environment Claude Code gets is rebuilt (`services/agent/agent/scripts.py`):
   - Kept as they are: `PATH` (minus folders scripts cannot read), `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LANGUAGE`, `LC_*`, `TZ`, `TERM`, `TMPDIR`, `ANTHROPIC_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_*_MODEL`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`.
   - Every other variable of the server is passed as an empty string.
   - Set for the child: `ANTHROPIC_BASE_URL` (the key proxy on 127.0.0.1), `ANTHROPIC_API_KEY` (a stand-in only the proxy accepts), `NO_PROXY` and `no_proxy` (`127.0.0.1,localhost`).
-- **agent-py, runs without scripts**: Claude Code inherits the server's environment unchanged, so `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` and the Claude Code context settings above are read by Claude Code itself, not by this repo's code.
-- **api-py blob store**: with no `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY`, boto3 finds credentials its own way (AWS environment variables, profile, instance role); the repo's code reads none of those.
+- **agent, runs without scripts**: Claude Code inherits the server's environment unchanged, so `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` and the Claude Code context settings above are read by Claude Code itself, not by this repo's code.
+- **api blob store**: with no `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY`, boto3 finds credentials its own way (AWS environment variables, profile, instance role); the repo's code reads none of those.
 - **papers-mcp**: `HTTPS_PROXY` is honoured by Python's urllib, not read by the repo's code.
 
 ## In the Docker images
@@ -219,7 +219,7 @@ The images set these with `ENV`, so inside a container they differ from the defa
 
 | Image | Set to |
 | --- | --- |
-| api-py | `API_PY_HOST=0.0.0.0`, `API_PY_PORT=8000`, `MIGRATIONS_DIR=/app/migrations`, `BUILTIN_SKILLS_DIR=/app/skills`, `EMBEDDING_CACHE_DIR=/var/lib/knowledge/models` |
-| agent-py | `AGENT_PY_HOST=0.0.0.0`, `AGENT_PY_PORT=9300`, `AGENT_PY_WORKDIR=/var/lib/agent-py` |
+| api | `API_PY_HOST=0.0.0.0`, `API_PY_PORT=8000`, `MIGRATIONS_DIR=/app/migrations`, `BUILTIN_SKILLS_DIR=/app/skills`, `EMBEDDING_CACHE_DIR=/var/lib/knowledge/models` |
+| agent | `AGENT_PY_HOST=0.0.0.0`, `AGENT_PY_PORT=9300`, `AGENT_PY_WORKDIR=/var/lib/agent-py` |
 | papers-mcp | `PAPERS_HOST=0.0.0.0`, `PAPERS_PORT=9200` |
 | lab-tools | `LAB_TOOLS_HOST=0.0.0.0`, `LAB_TOOLS_PORT=9100` |

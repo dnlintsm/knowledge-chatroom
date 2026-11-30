@@ -24,7 +24,7 @@
  * Not covered here, because they need direct database access: the backfill of
  * memberships from existing grants and the one-time authenticated bootstrap
  * (docs/workspaces.md, "Backfill"). Those tests go with the migration in
- * step 4, in services/api-py/tests.
+ * step 4, in services/api/tests.
  */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
@@ -797,7 +797,7 @@ describe("workspaces: inventory and Owner recovery (#255)", { skip: !enabled && 
 // narrowed to places and operations, sent the way the web app forwards them.
 // The backend must serve pipelines (PIPELINES=on). A request already accepted
 // when its key is revoked needs a request held open in the middle, so that is
-// in services/api-py/tests/test_pipelines.py instead.
+// in services/api/tests/test_pipelines.py instead.
 const key = (secret: string): Headers => ({ "X-Knowledge-Pipeline": secret });
 type Key = { id: string; hint: string; status: string; expiresAt: string; secret?: string };
 type Pipeline = {

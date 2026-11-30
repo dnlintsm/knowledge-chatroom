@@ -25,7 +25,7 @@ on every execution, who started it, what it ran as, and what authorized it.
 | --- | --- | --- |
 | Credentials | Identity tokens (5 min) and storage tokens (`STORAGE_TOKEN_SECONDS`, an hour), signed with a key derived from `AUTH_SECRET`, minted only for a signed-in request or a chat run. | Nothing a background program can hold, and no token is revoked before it expires (signed tokens are checked, not looked up). |
 | Scope | A storage token is bound to its workspace (`ws`) and acts as Claude for its user: proposals in Knowledge, no deleting, sharing or managing access (`agent_refusal`). | No narrower scope: a token reaches everything its user can. |
-| Revocation | Membership and grants are read again on every request and every tool call (docs/workspaces.md, Revalidation). agent-py stops a run at its next tool boundary once the user isn't a member (`agent_py/revocation.py`). | There is nothing to revoke but the person's access. |
+| Revocation | Membership and grants are read again on every request and every tool call (docs/workspaces.md, Revalidation). agent-py stops a run at its next tool boundary once the user isn't a member (`agent/revocation.py`). | There is nothing to revoke but the person's access. |
 | Record | A Run has `startedBy` (a person) and `provenance` (chat, model, skill, tools). The audit log has `actor_type` user or agent, `actor_id` and `via`. | A Run doesn't say what it ran as or what authorized it, and the audit log can't name a pipeline. |
 
 ## Decisions
@@ -130,7 +130,7 @@ on every execution, who started it, what it ran as, and what authorized it.
    had queued behind it, gets 401. Cancelling a call can't undo what it already did, so the
    record keeps what happened rather than pretending it didn't. The same holds in chats: a
    tool call agent-py has dispatched runs to its end, and the next one is refused
-   (`agent_py/revocation.py`, already built).
+   (`agent/revocation.py`, already built).
 10. **A Run started by a pipeline that is then revoked** stays running. The revoked key can't
     finish it. Its owner, or the Experiment's maintainer, can finish it from the Run view,
     which says "Its pipeline was revoked while it ran". Its record keeps what the pipeline

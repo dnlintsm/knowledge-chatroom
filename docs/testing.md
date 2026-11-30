@@ -12,7 +12,7 @@ The default test command runs only fast units; integration and E2E are explicit.
 | `pnpm test:e2e` | Chromium | Browser-only UI with canned AG-UI replies |
 | `pnpm test:e2e:storage` | Chromium + uv + PostgreSQL + S3 | Python API storage, knowledge tree, experiments, runs and chat history with mock chat |
 | `pnpm test:e2e:login` | Chromium + uv + fresh PostgreSQL + S3 | Test OIDC login, sharing and read-only access |
-| `pnpm test:e2e:python` | Chromium + uv (`uv sync --package agent-py`) | The chat on the Python agent (`services/agent-py`, `AGENT_URL`) with a real Claude Code engine and a scripted model: replies, a browser tool, a skill, follow-up chips |
+| `pnpm test:e2e:python` | Chromium + uv (`uv sync --package agent`) | The chat on the Python agent (`services/agent`, `AGENT_URL`) with a real Claude Code engine and a scripted model: replies, a browser tool, a skill, follow-up chips |
 | `pnpm test:e2e:python-storage` | Chromium + uv + PostgreSQL + S3 | Real Python API and chat agent: streamed replies, built-in skill, reload from persisted history; only the model is scripted |
 | `pnpm test:live` | Chromium + uv + Anthropic key | Opt-in live smoke coverage: the browser suite with the chat on the Python agent and the real model |
 
@@ -20,30 +20,28 @@ Units use `playwright.unit.config.ts`, start no server and do not require a
 browser installation. Put new pure frontend specs under `tests/unit`.
 
 The Python side is one uv workspace (root `pyproject.toml`, one `uv.lock`):
-`services/*` and `packages/knowledge-py`, each with its own pytest suite (Python 3.12+),
-which CI runs on Python 3.12 and 3.14. The `python` status check aggregates both
-matrix legs, including lint, type checking and code generation; repository rules
-should require `python` along with the existing `checks` and `preview` checks.
+`services/*` and `packages/knowledge`, each with its own pytest suite (Python 3.14+),
+which CI runs on Python 3.14. The `python` status check covers tests, lint, type
+checking and code generation; repository rules should require `python` along with
+the existing `checks` and `preview` checks.
 To run checks locally:
 
 ```bash
 uv sync --all-packages
-uv run --locked --no-sync ruff check packages/knowledge-py services examples/python-agent
-uv run --locked --no-sync ruff format --check packages/knowledge-py services examples/python-agent
+uv run --locked --no-sync ruff check packages/knowledge services examples/python-agent
+uv run --locked --no-sync ruff format --check packages/knowledge services examples/python-agent
 uv run --locked --no-sync pyrefly check --error-stale-baseline
-cd services/papers-mcp        # or services/lab-tools, packages/knowledge-py
+cd services/papers-mcp        # or services/lab-tools, packages/knowledge
 uv run pytest -q
 ```
 
-The 3.12 CI run also reports coverage of handwritten Python source in the job log
+The CI run also reports coverage of handwritten Python source in the job log
 and GitHub Actions job summary. It has no percentage gate yet; use the report to
 identify important untested behavior.
 
-Pyrefly checks the handwritten package, service, and example source at the minimum supported Python
-version. Existing findings are recorded in `pyrefly-baseline.json`; resolve them over time,
-then run `uv run --locked --no-sync pyrefly check --prune-baseline`. Generated models and
-tests are not yet included. The ordered baseline prevents new matching findings from being
-silently absorbed. Do not regenerate the baseline merely to make CI pass.
+Pyrefly checks the handwritten package, service, and example source at Python 3.14.
+`pyrefly-baseline.json` is kept empty (`"errors": []`); do not add new baseline entries
+merely to make CI pass. Generated models and tests are not yet included.
 
 Pyrefly ignores with a tag from another checker do not suppress Pyrefly errors. Fix
 findings where possible; when an exception is needed, use a `# pyrefly: ignore[code]`
@@ -51,10 +49,8 @@ with the specific Pyrefly diagnostic rather than suppressing every diagnostic on
 
 Python runtime dependencies are audited on pull requests that change the lockfile or
 Python project metadata, and weekly in CI. The audit exports the locked workspace
-runtime dependencies and checks them with pip-audit on Python 3.12 and 3.14.
-The two versions currently resolve the same packages on Linux, but retain both
-checks for future Python-specific dependency markers. Review scheduled results
-in **Actions → Python dependency audit**; this workflow does not create issues.
+runtime dependencies and checks them with pip-audit on Python 3.14. Review scheduled
+results in **Actions → Python dependency audit**; this workflow does not create issues.
 Optional extras are not exported unless selected through a workspace runtime dependency.
 
 JavaScript production dependencies get the same treatment from the **JavaScript dependency
@@ -84,10 +80,10 @@ pnpm test:conformance
 Create each database once. One bucket avoids reserving separate SeaweedFS volume
 collections for each suite. Test blobs are disposable. Missing `TEST_DATABASE_URL` or
 `S3_ENDPOINT` fails before testing; it does not fall back to `DATABASE_URL`. api-py's
-own database tests use the same values (`services/api-py/README.md`).
+own database tests use the same values (`services/api/README.md`).
 
 `pnpm test:conformance` uses the same `TEST_DATABASE_URL` and S3 values. It resets the
-database and starts the Python API server (`services/api-py`, which needs uv) on it with
+database and starts the Python API server (`services/api`, which needs uv) on it with
 a throwaway `AUTH_SECRET`, as `pnpm dev` does.
 Then it runs `packages/contracts/conformance/storage.test.ts` against it. That suite calls every operation in
 `packages/contracts/openapi/storage.yaml` and fails when a status code isn't in the spec,
@@ -106,24 +102,24 @@ workspaces with two users across every surface. A test marked `todo` waits for w
 hasn't landed: node:test runs it and lists it under `# todo` without failing the run. A PR
 that makes one pass removes its `todo`, so from then on it fails the run like any other
 test. The backfill and the one-time owner bootstrap need the database before and after the
-migration, so they are in `services/api-py/tests/test_workspaces.py`. It relies on storage.test.ts's owner (`CONFORMANCE_OWNER`, default `conformance|alice`),
+migration, so they are in `services/api/tests/test_workspaces.py`. It relies on storage.test.ts's owner (`CONFORMANCE_OWNER`, default `conformance|alice`),
 so run the two files in that order.
 
 With `CONFORMANCE_SAMPLES=<file>` the suite also writes every request and answer that
-matched the spec to that file, one JSON line each. `packages/knowledge-py/tests/test_api.py`
+matched the spec to that file, one JSON line each. `packages/knowledge/tests/test_api.py`
 parses them into the generated Python models (`knowledge_chatroom.api`) when
 `API_SAMPLES` names the file, and checks no field is lost; CI does both:
 
 ```bash
 CONFORMANCE_SAMPLES=/tmp/api-samples.jsonl pnpm test:conformance
-cd packages/knowledge-py && API_SAMPLES=/tmp/api-samples.jsonl uv run pytest -q tests/test_api.py
+cd packages/knowledge && API_SAMPLES=/tmp/api-samples.jsonl uv run pytest -q tests/test_api.py
 ```
 
 After changing the spec, regenerate the models with `uv run datamodel-codegen` in
-`packages/knowledge-py` (the Quality workflow runs it with `--check`).
+`packages/knowledge` (the Quality workflow runs it with `--check`).
 
 api-py's search tests use a deterministic embedder for vector search.
-Set `EMBEDDING_TEST=1` to also run the real model-download test in `services/api-py`,
+Set `EMBEDDING_TEST=1` to also run the real model-download test in `services/api`,
 which loads the model through ONNX Runtime; it needs network access and caches
 roughly 120 MB. api-py's search tests use pgvector when the
 test database has it and skip search by meaning otherwise. For local UI tests, `EMBEDDING_MODEL=off` keeps
@@ -151,7 +147,7 @@ agent 8000, storage 8001 (the standalone Python API server), test OIDC 9400, Pyt
 `E2E_PY_AGENT_PORT`, `E2E_MODEL_PORT` to isolate local runs. The storage and login
 modes need uv for the API server.
 
-The Python mode runs `services/agent-py` with Claude Code pointed at
+The Python mode runs `services/agent` with Claude Code pointed at
 `e2e/mock-anthropic.mjs`, a stand-in for the Messages API that streams scripted turns
 (a reply, a `writeWorkspaceFile` call, a TL;DR for `/tldr`), so the whole path from the
 browser through the AG-UI adapter and the engine runs without a key. The mock agent
@@ -164,7 +160,7 @@ mode. Forward Playwright arguments after `--`, for example
 generated artifacts and are ignored by git. Preview screenshots go in `preview/`.
 
 For an intentional live run, export `ANTHROPIC_API_KEY` and use `pnpm test:live`.
-It runs the browser suite with the chat on `services/agent-py` and the real model
+It runs the browser suite with the chat on `services/agent` and the real model
 (`ANTHROPIC_BASE_URL` points it at a gateway); the mock agent server serves the
 rest, or api-py when `DATABASE_URL` and the S3 values are set. It needs uv.
 Live coverage may cost money and depends on the provider/network. Mock-specific
@@ -178,7 +174,7 @@ successful checks before merging and for preview-step limits.
 
 - `quality.yml`: the `checks` job (locked install, lint/types/units,
   unchanged lockfile) plus the `python` job: `uv sync --locked` and the pytest
-  suites of `packages/knowledge-py` and every `services/*` project. When the change can
+  suites of `packages/knowledge` and every `services/*` project. When the change can
   affect storage it starts the compose file's PostgreSQL and S3 first, so api-py's
   database tests run instead of skipping, and the coverage report includes them.
 - `storage.yml`: for storage-related changes, the storage API conformance suite against

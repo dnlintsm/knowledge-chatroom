@@ -2,8 +2,8 @@ name: Docker
 
 # Builds the demo images so the Dockerfiles keep up with the code they package.
 #
-# Each image builds only when the change can affect it (scripts/docker-changes.mjs,
-# issue #218): a change to apps/web builds the UI image, one to services/api-py
+# Each image builds only when the change can affect it (scripts/docker-changes.mjs):
+# a change to apps/web builds the UI image, one to services/api
 # the API server image. A path the script has no rule for builds every image.
 # This workflow is not a required check; skipped builds just show as skipped.
 

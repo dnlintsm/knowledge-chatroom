@@ -1,13 +1,13 @@
 openapi: 3.1.0
 info:
   title: knowledge-chatroom storage API
-  version: 0.3.0
+  version: 0.4.0
   description: |
-    The storage API served by the Python API server (services/api-py/api_py/storage_routes.py):
+    The storage API served by the Python API server (services/api/api/storage_routes.py):
     workspace files, the knowledge tree, experiments, search, proposals, chat
     history and access; and the rest of that server's HTTP routes: memory
-    (services/api-py/api_py/memory_routes.py), skills and the skill hub (services/api-py/api_py/skills_routes.py), the "+" menu's tools
-    (services/api-py/api_py/tools.py), follow-up suggestions, the identity public key
+    (services/api/api/memory_routes.py), skills and the skill hub (services/api/api/skills_routes.py), the "+" menu's tools
+    (services/api/api/tools.py), follow-up suggestions, the identity public key
     and the health check. The API server's answers are checked against it
     (issue #169). The chat run itself (`POST /`) is
     an AG-UI endpoint, specified by AG-UI rather than here.
@@ -3175,7 +3175,7 @@ paths:
       security: [{}, {user: []}]
       description: |
         One Messages API call on a small model that answers CopilotKit's forced
-        `copilotkitSuggest` tool call (services/api-py/api_py/suggest.py). The body is an AG-UI
+        `copilotkitSuggest` tool call (services/api/api/suggest.py). The body is an AG-UI
         RunAgentInput whose `tools` include `copilotkitSuggest`; the answer is an AG-UI event
         stream: RUN_STARTED, then the tool call (TOOL_CALL_START, TOOL_CALL_ARGS,
         TOOL_CALL_END) and RUN_FINISHED, or RUN_ERROR with the reason. Nothing is stored.
@@ -3211,7 +3211,7 @@ paths:
       operationId: listTools
       summary: The chat's "+" menu of outside tools
       security: [{}, {user: []}]
-      description: The MCP servers in MCP_SERVERS that have a `ui` block (services/api-py/api_py/tools.py).
+      description: The MCP servers in MCP_SERVERS that have a `ui` block (services/api/api/tools.py).
       responses:
         "200":
           description: The menu.
@@ -3358,7 +3358,7 @@ paths:
       security: [{}, {user: []}, {storage: []}]
       description: |
         Each skill that isn't off for you (in `thread`, that chat's modes apply), with its files, so an
-        agent outside this server (services/agent-py) can give its run the same skills as this one's.
+        agent outside this server (services/agent) can give its run the same skills as this one's.
         Unlike the other /skills routes it takes the run's storage token.
       parameters:
         - name: thread

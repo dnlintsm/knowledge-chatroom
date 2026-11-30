@@ -22,5 +22,5 @@ about: Something does not work as the docs say
 
 ## Logs
 
-<!-- The relevant lines from the UI, api-py or agent-py. Remove secrets, tokens and
+<!-- The relevant lines from the UI, api or agent. Remove secrets, tokens and
      anything personal first. -->

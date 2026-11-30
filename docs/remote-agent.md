@@ -2,15 +2,15 @@
 
 The chat pane can talk to an agent that runs in a separate backend (for example
 Python with `ag_ui_claude_sdk`) instead of this repository's own chat agent
-(`services/agent-py`, itself such a backend). This page is the contract between the app and
+(`services/agent`, itself such a backend). This page is the contract between the app and
 a backend: what the app sends, and what the backend has to do.
 
 ## Turning it on
 
 | Variable (Next.js server) | Meaning |
 | --- | --- |
-| `AGENT_URL` | The backend's base URL: every chat run is posted to `${AGENT_URL}/agent/report`. Unset, it is the Python chat agent (`services/agent-py`) at `http://127.0.0.1:9300` (issue #264). `AGENT_URL=local` posts it to `LOCAL_AGENT_URL`, which only the e2e mock agent serves. |
-| `LOCAL_AGENT_URL` | This repo's API server, `services/api-py` (default `http://localhost:8000`). It always serves storage (`/files`, `/nodes`, `/experiments`, `/search`, `/proposals`, `/access`), skills and the skill hub, so keep running it with storage. Before this change `AGENT_URL` held this address. |
+| `AGENT_URL` | The backend's base URL: every chat run is posted to `${AGENT_URL}/agent/report`. Unset, it is the Python chat agent (`services/agent`) at `http://127.0.0.1:9300` (issue #264). `AGENT_URL=local` posts it to `LOCAL_AGENT_URL`, which only the e2e mock agent serves. |
+| `LOCAL_AGENT_URL` | This repo's API server, `services/api` (default `http://localhost:8000`). It always serves storage (`/files`, `/nodes`, `/experiments`, `/search`, `/proposals`, `/access`), skills and the skill hub, so keep running it with storage. Before this change `AGENT_URL` held this address. |
 
 With `AGENT_URL` set:
 
@@ -25,11 +25,11 @@ With `AGENT_URL` set:
 - **Skills**: the Skills view and the `/` menu still list this repo's skills, but they
   reach the backend only if it asks for them: `GET ${LOCAL_AGENT_URL}/skills/run?thread=<id>`
   with the run's `X-Knowledge-Storage` token returns the skills that run gets, with their
-  files, and `POST /skills/used` adds a use to the history, as `services/agent-py` does
-  (`agent_py/skills.py`). Otherwise a message such as `/tldr RF power` arrives as plain text.
+  files, and `POST /skills/used` adds a use to the history, as `services/agent` does
+  (`agent/skills.py`). Otherwise a message such as `/tldr RF power` arrives as plain text.
 - **Memory** (`MEMORY=on` on the API server): the Memory view works the same, and the
   backend gets the user's memory in the chat only if it asks for it with the run's
-  `X-Knowledge-Memory` token (below), as `services/agent-py` does (`agent_py/memory.py`).
+  `X-Knowledge-Memory` token (below), as `services/agent` does (`agent/memory.py`).
   The API server keeps learning from chats once they go quiet, whichever agent served them.
 - **The browser**: works the same. It still talks only to the Next.js app (`/api/copilotkit`).
 
@@ -130,7 +130,7 @@ v2.<base64url JSON {sub, email, name, exp}>.<base64url Ed25519 signature of "v2.
   `GET ${LOCAL_AGENT_URL}/identity/public-key` (`{"alg": "Ed25519", "key": "<base64url>"}`)
   and logs it at startup; pin it in the backend's config as `KNOWLEDGE_PUBLIC_KEY`. Don't
   give the backend `AUTH_SECRET`: whoever holds it can sign for any user.
-  `packages/knowledge-py/src/knowledge_chatroom/identity.py` is a Python verifier. Call
+  `packages/knowledge/src/knowledge_chatroom/identity.py` is a Python verifier. Call
   `verify(token, public_key(KNOWLEDGE_PUBLIC_KEY), audience=None)`: the app's header has no
   `aud`. `sub` is the same value as `user.id`.
 - **Older backends** that verify `v1` tokens (HMAC with `AUTH_SECRET`) no longer work:
@@ -178,7 +178,7 @@ claims, accepted only by an API server without login. Pass it on unchanged:
 - **Tainted runs**: Claude's changes are made with Undo while memory is on, and wait in the
   user's Memory inbox once the run has used any tool but memory's (a file, a skill, an outside
   server), so content from those can't steer later chats. Mark the run yourself before each
-  such tool (`agent_py/memory.py` does it in a `PreToolUse` hook), pass `tainted=1` from then
+  such tool (`agent/memory.py` does it in a `PreToolUse` hook), pass `tainted=1` from then
   on, and keep `tainted` from each answer: reading a shared note or a past chat sets it. A run
   that continues after a browser tool (its result is the last message) starts tainted.
 - **Events**: send each of `events` to the chat as an AG-UI `CUSTOM` event named `memory`, for
@@ -220,11 +220,11 @@ An outside MCP server's memory token (`memoryAccess`, `via` `mcp:<name>`) gets o
      it as `provenance`: chat, model, skill) and finish it with `POST /experiments/{id}/finish`,
      so its report.md front matter records where it came from.
 
-   `services/agent-py/agent_py/workspace.py` is this repo's version, to copy from.
+   `services/agent/agent/workspace.py` is this repo's version, to copy from.
 6. **Cite files the way the chat can open them.** A Markdown link to the file's path in the
    place, with GitHub-style lines: `[report.md:12-18](report.md#L12-L18)`.
    The chat opens it in the middle pane (`apps/web/src/components/workspace/file-refs.ts`). Teach it in
-   the system prompt, as `services/agent-py/agent_py/prompt.py` does, and number lines in file content your
+   the system prompt, as `services/agent/agent/prompt.py` does, and number lines in file content your
    tools return, the same way. Links to working-folder copies or other places show greyed out.
 7. **Optional**: report each skill a run uses as an AG-UI `CUSTOM` event named `skill_used`
    (`{skill, source, trigger}`), as this repo's agent does, to show it under the chat input,
@@ -248,16 +248,16 @@ An outside MCP server's memory token (`memoryAccess`, `via` `mcp:<name>`) gets o
      `X-Knowledge-Memory` headers and `{"servers": {"<name>": ["identity", "storage",
      "memory"]}}`: it answers `{"tokens": {"<name>": {"identity": ..., ...}}}`, for the same
      user and chat, expiring no later. Send them as `X-Knowledge-User`,
-     `X-Knowledge-Storage` and `X-Knowledge-Memory`. `services/agent-py` does this in
-     `agent_py/mcp.py`, reading the same `MCP_SERVERS`.
+     `X-Knowledge-Storage` and `X-Knowledge-Memory`. `services/agent` does this in
+     `agent/mcp.py`, reading the same `MCP_SERVERS`.
 
    The "+" menu and the paper cards' buttons (`POST /tools/<server>/<tool>`) always go
    through this repo's API server, so they work the same with a remote backend.
 
 ## With `ag_ui_claude_sdk` (Python)
 
-`services/agent-py` is this repo's own Python backend, built this way (issue #176); its
-`agent_py/adapter.py` and `agent_py/app.py` do what this section describes.
+`services/agent` is this repo's own Python backend, built this way (issue #176); its
+`agent/adapter.py` and `agent/app.py` do what this section describes.
 
 `ClaudeAgentAdapter` keeps one Claude session per `threadId`. It builds that session's
 options with `build_options(input_data)` on the thread's first run, and again, resuming the
@@ -273,7 +273,7 @@ import os
 from fastapi import Depends, FastAPI, HTTPException, Request
 from ag_ui_claude_sdk import ClaudeAgentAdapter, add_claude_fastapi_endpoint
 
-from knowledge_chatroom.identity import caller, login_from_env  # packages/knowledge-py
+from knowledge_chatroom.identity import caller, login_from_env  # packages/knowledge
 
 PROPS = "knowledge_chatroom"
 # AUTH_MODE=local for no login; with login, KNOWLEDGE_PUBLIC_KEY is the API server's
@@ -313,7 +313,7 @@ Notes (checked against `ag_ui_claude_sdk` 0.2.2):
   the adapter turns whitelisted keys (`ALLOWED_FORWARDED_PROPS`: `model`, `resume`,
   `max_budget_usd`, ...) into SDK options, so a browser could pick the model or resume
   another chat's Claude session. Read `knowledge_chatroom` yourself, then pass the run on
-  with `forwarded_props={}`, as `services/agent-py` does.
+  with `forwarded_props={}`, as `services/agent` does.
 - **The warning is expected.** The adapter applies only whitelisted `forwarded_props` keys
   (`ALLOWED_FORWARDED_PROPS`) as SDK options. It logs "Ignoring non-whitelisted
   forwarded_prop" for `knowledge_chatroom` (and `a2uiCatalogAvailable`) and otherwise leaves
@@ -329,7 +329,7 @@ Notes (checked against `ag_ui_claude_sdk` 0.2.2):
 - **Tool chips change in the middle of a chat**, like the place: read
   `knowledge_chatroom.tools` on every run (in `run()`, next to the "the user now has … open"
   note), not only in `build_options`.
-- **Tools should take the place as a parameter**, as `services/agent-py/agent_py/workspace.py` does with
+- **Tools should take the place as a parameter**, as `services/agent/agent/workspace.py` does with
   `node`/`experiment`, rather than fix it when the session starts: the user can move to
   another node, experiment or run in the middle of a chat.
 - **The tool names change.** Your tools arrive as `mcp__<server>__<tool>`. The chat shows
@@ -348,5 +348,5 @@ the UI. After a message, `curl localhost:9000/last-run` shows the run input, wit
 To test a backend built on the Claude Agent SDK without a key, point its
 `ANTHROPIC_BASE_URL` at `e2e/mock-anthropic.mjs` (`MOCK_MODEL_PORT`, default 9500): it
 streams scripted turns, and `GET /last-request` shows what the engine sent the model.
-`pnpm test:e2e:python` runs the chat this way against `services/agent-py`
+`pnpm test:e2e:python` runs the chat this way against `services/agent`
 ([Testing](testing.md)).
