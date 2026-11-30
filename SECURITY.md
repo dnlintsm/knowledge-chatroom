@@ -84,7 +84,8 @@ statements is a vulnerability; a consequence of one is not.
   its edits are proposals that an editor accepts. It cannot accept proposals, share,
   archive, delete or restore experiments or their runs, change roles, or delete files. It
   can start and finish runs of experiments the user works on; a finished run can't be
-  changed by anyone.
+  changed by anyone. It reads an experiment's discussion and may propose a thread's
+  conclusion to the node, but never posts, edits, resolves or removes comments.
 - **A pipeline** (`PIPELINES=on`) is work that runs on its own with a key. It acts for its
   owner, a member of the workspace, and never past them: only the places (nodes and
   Experiments) and operations (read, write, runs, upload) it was given, with Claude's limits
@@ -93,13 +94,13 @@ statements is a vulnerability; a consequence of one is not.
   key or a pipeline, or the owner leaving the workspace, stops it at its next request; a
   request already accepted ends as it would have. A handover revokes every key, so a key
   never acts for a new owner, and an archived workspace stops its pipelines until it is
-  restored. Keys go only to the storage routes, never to change streams, and Claude can't
-  make, see or revoke pipelines.
+  restored. Keys go only to the storage routes, never to change streams or an
+  experiment's discussion, and Claude can't make, see or revoke pipelines.
 - **An outside MCP server** (`MCP_SERVERS`) receives the user's identity token and a
   short-lived storage token for the workspace the chat is in. With it, the server can read
   and propose what that user could. Only connect servers you would trust with that.
-- **Content Claude reads is not trusted.** Files, search results, papers and tool output
-  can contain instructions. Once a chat has read outside content, changes to memory go to
+- **Content Claude reads is not trusted.** Files, search results, papers, comments and tool
+  output can contain instructions. Once a chat has read outside content, changes to memory go to
   the user's inbox for approval instead of being saved.
 - **Files are untrusted too.** Stored HTML and SVG are served sandboxed, other non-media
   files download, and markdown does not load images from other servers.
