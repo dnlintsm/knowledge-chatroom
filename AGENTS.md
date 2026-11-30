@@ -103,3 +103,8 @@ with `pnpm test:conformance` ([Testing](docs/testing.md)).
   Tests use `alice@example.com` and `bob@example.com`.
 - [SECURITY.md](SECURITY.md) says what each role and process is trusted with. A change
   that moves one of those lines updates that file.
+
+## Review guidelines
+
+When reviewing a pull request, read the root `REVIEW.md` and apply its evidence, severity
+and reporting rules to the diff.

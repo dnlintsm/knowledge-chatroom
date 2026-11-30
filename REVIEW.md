@@ -1,193 +1,144 @@
-# Review instructions
+# Pull request review
 
-These tune Claude Code Review for this repository. General project rules live in
-[AGENTS.md](AGENTS.md) (which `CLAUDE.md` imports); treat a change that breaks one of them
-as a finding even if it is not repeated here. [SECURITY.md](SECURITY.md) says what each
-role and process is trusted with: a change that breaks one of its statements is a
-vulnerability.
+Start with the failure that would matter most here. Can this change show one person's
+data to another, give an agent more authority than its user, or discard someone's work?
+Use [AGENTS.md](AGENTS.md) for project conventions and [SECURITY.md](SECURITY.md) for
+the rights of each actor. Apply the sections below when the diff touches that behavior.
 
-This is a multi-tenant workspace. The costly bugs here are one person seeing or changing
-what they should not, Claude doing more than the person chatting could, and a write that
-silently replaces someone else's work. Review for those first.
+## When to leave a finding
 
-## What Important means here
+1. Read the PR's intent and compare the change with its base. Follow the changed path
+   from a real caller to the code that enforces the rule. Read the helper, its callers
+   and the nearest test before claiming a check is missing.
+2. Point to the smallest relevant changed hunk. Give the actor or input, the condition
+   that triggers the problem, and its observable consequence. Cite the supporting
+   `file:line` when the decisive behavior is elsewhere. Suggest the smallest correction
+   or regression assertion that would address it. A demonstrated code path is sufficient.
+3. Compare the same case on the base branch. An old bug newly reachable through the PR
+   counts as introduced. Keep a serious, independently verified old bug separate as
+   **Pre-existing**. When a claim depends on an unknown deployment setting or product
+   decision, check the documented configurations or ask the specific question.
+4. Group occurrences that share one cause and fix. On another review of the same PR,
+   check the current head and existing threads before repeating a finding. A clean diff
+   can have zero findings.
 
-Report as Important only findings that would, if merged:
+| Level | When to use it here |
+| --- | --- |
+| **Important** | The change breaks a supported flow or trust boundary, loses data, breaks a client or deployed upgrade, or makes a required gate hang or pass while relevant checks are skipped. Name who is affected and how. Include a test gap at this level when an access, storage or public-contract fix leaves the specific regression untested. |
+| **Nit** | A concrete, non-blocking improvement, such as a missing regression assertion for a low-impact fix. Report at most five per review. Omit personal preferences and speculative refactors. |
+| **Pre-existing** | The same failure was already reachable under the same conditions on the base branch. Describe its scope separately from changes needed for this PR. |
 
-- let a user, Claude, a pipeline key or an outside service read, change or learn about
-  something its rights do not cover (another workspace, another user's chats or memory,
-  a node they cannot see, a restricted node's content);
-- lose or silently overwrite data, or leave storage inconsistent (a database row without
-  its bytes, a write that names nothing it replaces);
-- break a contract the UI, agent or outside clients rely on (an OpenAPI route, status code
-  or field changed in one place only);
-- turn a required CI gate red or leave it pending on PRs that should pass;
-- crash or hang a service, or exhaust the database pool.
+## Identity, access and agent authority
 
-Naming, style, structure and refactoring suggestions are Nit at most. A missing test for
-a bug fix is Important only when the fix touches access, storage or the contract;
-otherwise it is a Nit.
+- Trace a request through the web proxy, identity verification, workspace resolution and
+  the relevant `Session` operation in api-py. Content queries need scoped access and
+  auditing. For administrative queries, find the explicit role check. Check the
+  authorization again under the mutation lock when a concurrent role change matters.
+  App-level authorization must hold in supported deployments where row security is off.
+- For a visibility change, try a member of another workspace and a member of this one
+  without a grant. Hidden nodes and experiments return 404. Check lists, counts, search,
+  copies, and run inputs as well as direct reads. Restricted nodes stop grants inherited
+  from above. Owners and Admins may see restricted-node names and access rosters in the
+  administrative inventory. Reading the content still requires access. Chats and
+  personal memory stay private to their user, including from Owners.
+- In OIDC mode, missing verification material must refuse the request. Only the UI and
+  api-py hold `AUTH_SECRET`. Check that delegated credentials bind the intended user,
+  audience and workspace, and that a redirect or diagnostic cannot disclose a credential.
+  A login matched by email needs provider verification. Check email visibility against
+  the response schema and the caller's role.
+- For a new storage operation, trace both `agent_refusal` and `pipeline_refusal` in
+  `services/api-py/api_py/storage_routes.py`. Knowledge-node edits by either actor are
+  proposals. Approval, access management and destructive operations belong to authorized
+  humans. Check both the source and destination of a copy. Pipeline access is bounded by
+  its owner's current rights, its places and its operations. Experiment upload has an
+  explicit grant. Keys cannot open change streams.
+- Check a pending request at revocation or handover. A request already accepted may
+  finish. The next request must use current authority, and every old key must fail after
+  handover. Only key hashes are stored. Run provenance records the actor and authority
+  the server accepted. Older runs can lack that record.
+- Follow new tool output through `read_outside_content` to the memory inbox. Files, MCP
+  responses and search results can carry untrusted text. Keep instruction files out of
+  the agent's working-folder copy. Check outbound destinations before fetching untrusted
+  URLs. Follow the private reporting process in SECURITY.md for sensitive details.
 
-## Cap the nits
+## Writes, concurrency and browser state
 
-Report at most five Nits per review. Prefer none over weak ones.
+- Follow an editor save after a second writer changes the file. The save must carry the
+  version read (`If-Match`), and conflict handling must preserve the local edit. Check
+  create-only paths separately. Proposal acceptance must name the proposal and base the
+  reviewer saw. Retrying a failed or interrupted operation must preserve these checks.
+- Trace a failure between the object store and PostgreSQL. Store bytes before publishing
+  the database row. Release the database connection before object-store, embedding or
+  model calls. Check that a partial multi-row change cannot become visible as complete.
+- Requests with file content need a size bound. Check both app-served files and signed
+  object-store links against the inline MIME policy (`shown_inline`). Preserve sandboxing
+  for untrusted content and prevent rendered Markdown from fetching external images.
+- In the browser, trace the originating workspace and place (root, node or experiment)
+  through scheduling, sending and handling a response. Use `apiFetch` or `workspaceFetch`
+  for workspace requests and `workspaceUrl` for links or streams that cannot set headers.
+  Auth and workspace discovery have different scope. Check two places with the same
+  filename, a switch during a save, and a change event during a dirty edit. The pending
+  save must flush to its original place and a late result must not replace the new view.
+  Check existing consumers when changing `useWorkspace()` or `useWorkbench()`.
 
-## Evidence
+## Contracts, upgrades and delivery
 
-- A claim about what code does needs a `file:line` in the source, not an inference from a
-  function's name. Many helpers here have narrow, documented behaviour
-  (`workspaceFetch`, `Session.scoped`, `agent_refusal`); read them before saying a caller
-  is wrong.
-- "Not found instead of forbidden" is deliberate (see Access below). Do not report a 404
-  for a node the caller cannot see as a wrong status.
-- Before reporting a missing check, look for it one layer down: api-py checks access in
-  `Session` and again with Postgres row-level security, and the web app forwards to
-  api-py rather than checking access itself.
+- Trace a changed route, field or status from the handler through
+  `packages/contracts/openapi/storage.yaml` to the generated TypeScript and Python
+  models, the client that consumes it and the conformance assertion. Verify the actual
+  wire response, including a relevant error or absent field. An unchanged generated file
+  is expected when the generator output is identical. The finding should name the
+  mismatch or missing coverage.
+- Exercise a schema change against an existing installation and its stored rows.
+  Migrations are tracked by filename. Put changes needed by deployed databases in a new
+  numbered migration and check workspace-content tables for applicable row policies.
+  Check renamed or removed settings against `scripts/env-upgrade-plan.mjs` and published
+  settings against `docs/settings.md` and `.env.example`.
+- Follow an affected path through `scripts/ci-changes.mjs`, the workflow job and its gate.
+  The documented required contexts are `checks`, `python` and `preview`. They must report
+  on docs-only PRs and detect an unexpectedly skipped suite. Check path-rule tests and
+  image rebuild rules when a Dockerfile begins copying a new path. The write-enabled
+  preview publisher must treat PR artifacts as data and execute trusted code only.
+- For a change to the rights of a role or process, compare implementation, tests and
+  SECURITY.md. For user-visible UI changes, check the preview walkthrough for the
+  changed state. A missing screenshot is generally a Nit.
 
-## Do not report
+## Test evidence and noise
 
-- Anything CI already enforces: ESLint, TypeScript errors, Ruff lint and format, Pyrefly
-  findings, the settings reference check (`scripts/settings-check.mjs`), generated-model
-  drift (`datamodel-codegen --check`).
-- Generated files: `packages/contracts/src/generated/**` and
-  `packages/knowledge-py/src/knowledge_chatroom/api.py`. Review the spec change
-  (`packages/contracts/openapi/storage.yaml`) instead.
-- Lockfiles (`pnpm-lock.yaml`, `uv.lock`) and `pyrefly-baseline.json`, except to say a
-  baseline entry was added instead of fixing a new finding.
-- `CHANGELOG.md` not being updated: it is written at release time.
-- Known limits listed in SECURITY.md (no server-side session revocation, no Origin check,
-  skill-script sandbox limits) unless the change makes them worse.
-- Test code that deliberately breaks a production rule to test it (mock agents and the
-  test OIDC provider under `e2e/`, fixtures that sign tokens directly).
+- A bug fix needs an assertion that fails for the old behavior and passes with the fix.
+  Look for an existing test that covers it. Report a disabled test or weakened
+  assertion when it would let the regression pass. At an access boundary, check a
+  denied actor as well as an allowed one. For a race, check the order of events.
+- Inspect the actual suite and outcome on this head. api-py storage tests can skip
+  without `TEST_DATABASE_URL` and `S3_ENDPOINT`. The `python` gate can exercise those
+  tests with both services. API conformance runs in the separate Storage workflow.
+  A green gate alone establishes neither result. If evidence is unavailable, say which
+  case is unverified and why it matters.
+- Omit diagnostics already covered by lint, types, formatting, generation or the settings
+  check. Review the source of generated changes. Review lockfiles, type baselines,
+  fixtures and snapshots when the change itself introduces a runtime dependency,
+  suppresses a real finding, exposes private data or masks a regression. The changelog
+  is maintained at release time.
+- For docs, examples and scripts, prioritize commands users will execute, unsafe
+  defaults and broken deployment or recovery instructions. Revisit a documented
+  security limitation when the diff widens its reach. Keep comments focused on behavior.
 
-In `docs/**`, `examples/**` and `scripts/` other than the CI scripts named below, report
-only near-certain, clearly harmful problems (a wrong command that would delete data, a
-doc that tells people to share `AUTH_SECRET`).
+## Examples for calibration
 
-## Always check: access and identity (api-py, agent-py, MCP services)
+- **Important** if a pipeline handover updates the owner but keeps a second live key.
+  The former key holder's next request would run with the new owner's access. Revoke
+  all existing keys in the ownership transaction and check both old keys afterward. The existing regression case is in
+  `services/api-py/tests/test_pipelines.py`.
+- **No finding** when an Owner sees a restricted node's name in the documented inventory.
+  Check the content endpoint independently. Returning file bytes there without a grant
+  would be Important.
+- **Nit** if a user-visible empty state changes, the behavior is covered, and the
+  walkthrough still captures only a populated list. Capture the empty state in the
+  existing preview step.
 
-- Files, nodes, experiments, runs, proposals and search go through `Session`
-  (`services/api-py/api_py/session.py`). A new query on those tables outside it is
-  Important. Every other route first calls `identify` and `workspaces.resolve`, and runs
-  its queries as that user (`session.scoped`). Administration tables (membership,
-  pipelines) use the app's own connection only after an explicit role check.
-- A node or experiment the caller cannot see answers 404, never 403, and its name, path
-  or existence does not leak through error text, counts, search results or audit output.
-- A restricted node stops grants from above it, including Owners' and Admins' root
-  grants. New listing, search, export or copy paths must respect that.
-- Chats and personal memory belong to one user. Workspace Owners and Admins do not read
-  them; flag any route or query that lets them.
-- Login state comes only from `AUTH_MODE`. A missing secret or key must refuse requests;
-  code that falls back to "no login" or to the built-in owner when a setting is absent is
-  Important.
-- Identity tokens are checked by the one shared function, not re-implemented. Only the UI
-  and api-py hold `AUTH_SECRET`; anything else gets `KNOWLEDGE_PUBLIC_KEY` and can only
-  verify.
-- Emails are trusted only when the provider verified them, and are shown only to Owners
-  and Admins. `/access/users` answers `UserSummary`.
-- Role checks that guard a change re-read the caller's role under the same lock as the
-  change.
+## Maintaining these rules
 
-## Always check: what Claude and pipelines may do
-
-- Claude acts with the rights of the person chatting. In a knowledge node its writes are
-  proposals. It never accepts proposals, shares, changes roles, restricts nodes, deletes
-  files, or archives, deletes or restores experiments. A new storage route or tool must be
-  covered by `agent_refusal` in `services/api-py/api_py/storage_routes.py`, and by
-  `pipeline_refusal` for pipeline keys.
-- Pipeline keys stay inside their places and operations, never reach change streams, and
-  are stored only as hashes.
-- A storage token carries its workspace (`ws`). A tool call or MCP request without it
-  writes to the wrong workspace.
-- Tokens must not travel further than their target: no following redirects with the
-  storage token, no tokens or API keys in URLs, error messages, logs or chat text.
-- Text Claude reads (files, search results, papers, tool output, MCP answers) is
-  untrusted. A new tool that brings content in must count as outside content, so memory
-  changes after it go to the inbox (`read_outside_content` in `api_py/chats.py`).
-- Files Claude Code would read as instructions (`CLAUDE.md`, `.claude/`, `.mcp.json`)
-  stay out of the working-folder copy.
-- Outbound fetches built from untrusted input (paper links, MCP URLs) are validated
-  before they are made.
-
-## Always check: storage
-
-- A write names what it replaces: editor saves send `If-Match`, proposal accepts send the
-  `{sha256, base}` the reviewer saw. A new write path that overwrites blindly is
-  Important.
-- Bytes go to the object store before the database row, outside the transaction.
-- No database connection is held across an object-store, embedding or model call. The
-  pool has ten connections; holding one across a slow call is Important.
-- Files served from storage keep the sandbox headers. A new type served inline must be
-  checked against `shown_inline` in `api_py/paths.py`; HTML and SVG never render inline
-  unsandboxed.
-- Request bodies are read with a size limit (`read_body`).
-- Migrations (`services/api-py/migrations/NNN_*.sql`) are new numbered files. Applied
-  migrations are tracked by name, so editing an existing one never runs on a deployed
-  database: flag it as Important. New tables holding workspace content get row-level
-  security policies like their neighbours. A migration must work on a database that
-  already has data.
-
-## Always check: web app (`apps/web`)
-
-- Every request the page sends to `/api/*` (except `/api/auth/*`) carries the workspace,
-  through `workspaceFetch` (`apps/web/src/lib/workspace-request.ts`) or `apiFetch`
-  (`server-files.ts`, which also sends an expired session to sign in). A plain `fetch`
-  of a workspace route fails `e2e/workspaces.spec.ts` in the required `preview` gate, and
-  the failure repeats on retry, so it looks like a flaky storage test. Calls that are not
-  about one workspace (listing or creating workspaces, the platform inventory, `/api/auth/me`)
-  are the existing exceptions; a new exception needs a reason.
-- A place is the root, a node, or an experiment (`x:<id>`). A pending save keyed by file
-  path alone, a save that is not flushed when the place changes, or a late response that
-  writes into another place's files is Important.
-- Unsaved edits and saves in flight win over incoming change events.
-- `useWorkspace()` and `useWorkbench()` keep their shape for existing consumers.
-- Types for API answers are the generated ones (`components["schemas"][...]`), chosen by
-  the route that sends them. A hand-written interface next to an existing schema is a Nit;
-  one that disagrees with the spec is Important.
-- Rendered markdown does not load images from other servers; user or file content is not
-  injected as HTML.
-- A UI change adds a `shot()` step to `e2e/preview.spec.ts` or the storage specs (Nit if
-  missing).
-
-## Always check: contract (`packages/contracts`)
-
-- `openapi/storage.yaml` is the source of truth. A route, status code or field that
-  changes in api-py must change in the spec, in the conformance suite
-  (`packages/contracts/conformance/`) and in both generated models in the same PR. Any
-  one of these changed without the others is Important.
-
-## Always check: CI, settings and images
-
-- Required checks on `main` are the gate jobs `checks`, `python` and `preview`. Renaming
-  or removing one, or making one path-filtered, leaves every PR waiting and needs a
-  ruleset change: Important unless the PR says the ruleset is being updated.
-- `scripts/ci-changes.mjs` maps changed paths to suites. A new top-level directory or a
-  narrowed rule needs a case in `tests/unit/ci-changes.spec.ts`. A rule that skips a suite
-  a path can in fact affect (for example, api-py changes not running storage E2E) is
-  Important.
-- `scripts/docker-changes.mjs` must change with the Dockerfiles: an image that newly
-  copies a path needs that path in its rule (`docker-changes.spec.ts`).
-- `publish` in `ui-preview.yml` is the only job with a write token, and it must not run
-  code from the PR.
-- A new setting gets a row in `docs/settings.md` and, when people are meant to set it, an
-  entry in `.env.example`. A removed or renamed setting gets a row in `MIGRATIONS` in
-  `scripts/env-upgrade-plan.mjs`. Missing the migration row is Important (deployments
-  silently lose the setting); the others are Nits because CI catches most of them.
-- A change that moves what a role or process is trusted with updates SECURITY.md.
-
-## Tests
-
-- Never accept a skipped, disabled or loosened test to get a green run. Report it as
-  Important unless the PR explains why the test was wrong and fixes it.
-- A bug fix comes with a test that failed before it.
-- api-py storage tests skip without `TEST_DATABASE_URL` and `S3_ENDPOINT`. If a PR changes
-  storage, access, memory or skills and its description only reports a local `pytest`
-  run, say that the storage tests and conformance suite were not run (Nit; the `python`
-  gate runs them).
-- Tests use `alice@example.com` and `bob@example.com`. Real names, emails or secrets in
-  code, tests, fixtures or commits are Important.
-
-## Comments and docs
-
-- Comments say what the code does and why. Issue numbers or "step N of the port" as the
-  explanation are a Nit.
+When a review misses a regression or reports a false positive repeatedly, record the
+smallest rule that distinguishes the two cases. Check its wording against one PR or
+test that should trigger it and one nearby case that should pass. Keep role definitions
+in SECURITY.md and project-wide conventions in AGENTS.md so each has one source.
