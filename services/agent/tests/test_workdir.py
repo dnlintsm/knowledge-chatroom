@@ -468,3 +468,42 @@ def test_the_idle_setting_has_a_floor_and_can_be_turned_off():
         assert idle_seconds_from_env({"AGENT_WORKDIR_IDLE_HOURS": off}) is None
     for bad in ("soon", "-3", "nan"):
         assert idle_seconds_from_env({"AGENT_WORKDIR_IDLE_HOURS": bad}) == 24 * 3600
+
+
+def test_remove_idle_claims_before_yielding(tmp_path: Path, monkeypatch):
+    """A run starting concurrently with an idle sweep must never have its active folder deleted."""
+    import os
+
+    from agent import workdir
+    from agent.skills import run_folder
+    from agent.workdir import LAST_USED, mark_used, remove_idle
+
+    day = 24 * 3600.0
+    now = 1_800_000_000.0
+    cwd = run_folder(tmp_path, "alice")
+    mark_used(cwd)
+    os.utime(cwd / LAST_USED, (now - 2 * day, now - 2 * day))
+
+    real_to_thread = asyncio.to_thread
+
+    async def yielding_to_thread(func, /, *args, **kwargs):
+        # Give any queued coroutine a chance to run before the worker thread executes.
+        await asyncio.sleep(0)
+        return await real_to_thread(func, *args, **kwargs)
+
+    monkeypatch.setattr(workdir.asyncio, "to_thread", yielding_to_thread)
+
+    async def scenario() -> None:
+        in_use: set[Path] = set()
+        sweep = asyncio.create_task(remove_idle(tmp_path, day, in_use, now=now))
+        # Runs as soon as remove_idle yields for the first time.
+        await asyncio.sleep(0)
+        in_use.add(cwd)
+        fresh = run_folder(tmp_path, "alice")
+        fresh.mkdir(parents=True, exist_ok=True)
+        active = fresh / "active.txt"
+        active.write_text("in flight")
+        await sweep
+        assert active.read_text() == "in flight"
+
+    asyncio.run(scenario())

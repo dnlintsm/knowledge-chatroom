@@ -136,15 +136,26 @@ def mark_used(cwd: Path) -> None:
     mark.touch()
 
 
-def _claim_idle(
-    root: Path, idle_seconds: float, in_use: frozenset[Path], now: float
-) -> tuple[list[Path], list[Path], int]:
+async def remove_idle(
+    root: Path, idle_seconds: float, in_use: Collection[Path], now: float | None = None
+) -> int:
+    """
+    Removes the run folders under `root` that no run has used for `idle_seconds`,
+    leaving those `in_use`; returns how many. A run folder holds a copy of what
+    its user could read, so it shouldn't outlive their use of it by long: they
+    may have lost that access since. A folder from before this existed has no
+    mark yet: it gets one now, and goes after the same wait.
+    """
+    now = time.time() if now is None else now
     doomed: list[Path] = []
-    expired: list[Path] = []
+    # Check `in_use`, verify idle age, and rename expired folders without
+    # yielding so a run starting concurrently on the event loop cannot activate
+    # a folder between the `in_use` check and the rename. Only the recursive
+    # rmtree of already-renamed `.removing-*` directories runs off-thread.
     try:
         children = list(root.iterdir())
     except OSError:
-        return doomed, expired, 0
+        return 0
     removed = 0
     for child in children:
         if child.name.startswith(_REMOVING):
@@ -167,28 +178,9 @@ def _claim_idle(
         except OSError as err:
             logger.warning("[workdir] couldn't remove the idle run folder %s: %s", child.name, err)
             continue
-        expired.append(child.resolve())
+        _locks.pop(child.resolve(), None)
         doomed.append(gone)
         removed += 1
-    return doomed, expired, removed
-
-
-async def remove_idle(
-    root: Path, idle_seconds: float, in_use: Collection[Path], now: float | None = None
-) -> int:
-    """
-    Removes the run folders under `root` that no run has used for `idle_seconds`,
-    leaving those `in_use`; returns how many. A run folder holds a copy of what
-    its user could read, so it shouldn't outlive their use of it by long: they
-    may have lost that access since. A folder from before this existed has no
-    mark yet: it gets one now, and goes after the same wait.
-    """
-    now = time.time() if now is None else now
-    doomed, expired, removed = await asyncio.to_thread(
-        _claim_idle, root, idle_seconds, frozenset(in_use), now
-    )
-    for resolved in expired:
-        _locks.pop(resolved, None)
     for folder in doomed:
         await asyncio.to_thread(shutil.rmtree, folder, True)
     return removed
