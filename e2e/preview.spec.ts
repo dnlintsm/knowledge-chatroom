@@ -369,9 +369,11 @@ test("files and layout survive a reload", async ({ page }) => {
     "title",
     "notes/untitled-1.md",
   );
-  await page.getByRole("button", { name: "Hide sidebar" }).click();
+  const filesButton = page.getByRole("button", { name: "Files", exact: true });
+  await filesButton.click();
   await page.reload();
-  await expect(page.getByRole("button", { name: "Show sidebar" })).toBeVisible();
+  await expect(filesButton).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("treeitem", { name: /untitled-1\.md/ })).toBeHidden();
 });
 
 test("collapsed folders stay collapsed across views and reloads", async ({ page }) => {

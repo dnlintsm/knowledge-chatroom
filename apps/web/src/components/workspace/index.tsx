@@ -10,12 +10,8 @@ import {
   FolderTree,
   HardDrive,
   MessagesSquare,
-  Moon,
-  PanelLeft,
   PanelsTopLeft,
-  Sun,
 } from "lucide-react";
-import { useTheme } from "@/hooks/use-theme";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { ActionsProvider } from "./actions";
@@ -47,7 +43,7 @@ export { useWorkbench, type Workbench } from "./workbench";
 /**
  * IDE-style workspace: icon rail + side panel (files, skills, uploads,
  * artifacts) | editor/preview | Claude chat (with its history). Side and chat panes resize
- * by dragging and collapse via the rail / the title bar; sizes are remembered.
+ * by dragging, and the side pane collapses via the rail; sizes are remembered.
  * Below 1024px one pane shows at a time with a bottom switcher. All of it is
  * driven through the workbench contract (workbench.tsx).
  */
@@ -132,11 +128,6 @@ function WorkspaceLayout() {
 const INSPECTOR_SHOWN = process.env.NODE_ENV === "development";
 
 function TitleBar() {
-  const { setTheme } = useTheme();
-  const { panes } = useWorkbench();
-  const sideOpen = panes.isOpen("explorer");
-  const button =
-    "flex size-7 items-center justify-center rounded text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer";
   return (
     // In development, right padding leaves room for the CopilotKit inspector
     // button pinned top-right; CopilotKit shows it only there (on localhost), so
@@ -149,29 +140,6 @@ function TitleBar() {
         <ShareButton />
         <AdminButton />
         <AccountMenu />
-        <button
-          type="button"
-          aria-label="Toggle theme"
-          title="Toggle theme"
-          onClick={() =>
-            setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark")
-          }
-          className={button}
-        >
-          <Sun className="size-4 dark:hidden" />
-          <Moon className="hidden size-4 dark:block" />
-        </button>
-        {/* The chat has no toggle: it stays open beside the editor. */}
-        <button
-          type="button"
-          aria-label={sideOpen ? "Hide sidebar" : "Show sidebar"}
-          title={sideOpen ? "Hide sidebar" : "Show sidebar"}
-          aria-pressed={sideOpen}
-          onClick={() => panes.toggle("explorer")}
-          className={cn(button, "max-lg:hidden")}
-        >
-          <PanelLeft className="size-4" />
-        </button>
       </div>
     </header>
   );
