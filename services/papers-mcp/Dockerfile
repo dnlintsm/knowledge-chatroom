@@ -1,10 +1,10 @@
 # The paper search MCP server (papers_mcp/server.py) for docker-compose.yml's
 # `papers` profile. It builds from the repository root, the uv workspace that
-# also holds packages/knowledge-py:
+# also holds packages/knowledge:
 #
 #   docker build -f services/papers-mcp/Dockerfile -t knowledge-chatroom-papers-mcp .
 
-ARG PYTHON_IMAGE=python:3.12-slim
+ARG PYTHON_IMAGE=python:3.14-slim
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.11.32
 FROM ${UV_IMAGE} AS uv
 
@@ -14,7 +14,7 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 # Dependencies first (from uv.lock), so code changes reuse this layer.
 COPY pyproject.toml uv.lock ./
-COPY packages/knowledge-py ./packages/knowledge-py
+COPY packages/knowledge ./packages/knowledge
 COPY services/papers-mcp/pyproject.toml ./services/papers-mcp/
 RUN uv sync --frozen --no-dev --package papers-mcp
 COPY services/papers-mcp/papers_mcp ./services/papers-mcp/papers_mcp

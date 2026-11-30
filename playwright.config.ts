@@ -2,7 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 // Mode is explicit: adding credentials must not change required mock coverage.
 // Direct `playwright test` defaults to the browser-only mock suite. "python"
-// sends the chat to services/agent-py (AGENT_URL) running a real Claude Code
+// sends the chat to services/agent (AGENT_URL) running a real Claude Code
 // engine against a scripted model (e2e/mock-anthropic.mjs); it needs uv.
 // "live" runs the browser suite with the chat on agent-py and the real model.
 const mode = process.env.E2E_MODE ?? "browser";
@@ -38,7 +38,7 @@ const baseURL = `http://localhost:${UI_PORT}`;
 // the mock agent server does (in front of api-py in the storage modes).
 const directStorage = pythonChat && withStorage;
 process.env.LOCAL_AGENT_URL = `http://localhost:${directStorage ? STORAGE_PORT : AGENT_PORT}`;
-// The chat goes to the mock agent server, or to services/agent-py; never a
+// The chat goes to the mock agent server, or to services/agent; never a
 // remote backend from the environment.
 process.env.AGENT_URL = pythonChat ? `http://localhost:${PY_AGENT_PORT}` : "local";
 process.env.AGENT_PORT = String(AGENT_PORT);
@@ -75,8 +75,8 @@ const pythonAgent = [
 
 const storageServers = withStorage
   ? [{
-      // With login, Alice runs the deployment (the workspace inventory, #255).
-      command: `cd services/api-py && ${mode === "python-storage" ? scripted : ""} API_PY_PORT=${STORAGE_PORT} SKILL_SCRIPTS=on MEMORY=on MEMORY_LEARN=off PIPELINES=on${withLogin ? " PLATFORM_ADMINS=alice@example.com" : ""} uv run --locked python -m api_py.app`,
+      // With login, Alice runs the deployment (the workspace inventory).
+      command: `cd services/api && ${mode === "python-storage" ? scripted : ""} API_PY_PORT=${STORAGE_PORT} SKILL_SCRIPTS=on MEMORY=on MEMORY_LEARN=off PIPELINES=on${withLogin ? " PLATFORM_ADMINS=alice@example.com" : ""} uv run --locked python -m api.app`,
       url: `http://localhost:${STORAGE_PORT}/health`,
     }]
   : [];
@@ -87,7 +87,7 @@ const agentServers = pythonChat
       ...(withStorage ? [] : [{ command: "node e2e/mock-agent.mjs", url: `http://localhost:${AGENT_PORT}/health` }]),
       ...(live ? [] : [{ command: `MOCK_MODEL_PORT=${MODEL_PORT} node e2e/mock-anthropic.mjs`, url: `http://localhost:${MODEL_PORT}/health` }]),
       {
-        command: `cd services/agent-py && ${pythonAgent} uv run --locked python -m agent_py.app`,
+        command: `cd services/agent && ${pythonAgent} uv run --locked python -m agent.app`,
         url: `http://localhost:${PY_AGENT_PORT}/health`,
       },
     ]

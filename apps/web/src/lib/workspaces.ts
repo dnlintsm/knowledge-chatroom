@@ -5,7 +5,7 @@ import { DEFAULT_SLUG, type WorkspaceInfo } from "./workspace-request";
 /**
  * Which workspace a page's `/w/<slug>` names (docs/workspaces.md):
  * looked up once, on the server, among the user's own workspaces, which the
- * API server (services/api-py) lists at GET /workspaces.
+ * API server (services/api) lists at GET /workspaces.
  *
  * - found: the user belongs to it.
  * - missing: there is no such workspace, or it isn't the user's (the same

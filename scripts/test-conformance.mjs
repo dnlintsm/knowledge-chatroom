@@ -1,5 +1,5 @@
 // Runs the storage API conformance suite (packages/contracts/conformance) against
-// the Python API server (services/api-py) alone, as `pnpm dev` and compose run it:
+// the Python API server (services/api) alone, as `pnpm dev` and compose run it:
 // resets the test database, starts api-py on it, waits for storage, runs the
 // suite and stops it.
 import { spawn, spawnSync } from "node:child_process";
@@ -43,8 +43,8 @@ const mcpServers = JSON.stringify({
 });
 
 const servicesDir = fileURLToPath(new URL("../services/", import.meta.url));
-const api = spawn("uv", ["run", "--locked", "python", "-m", "api_py.app"], {
-  cwd: join(servicesDir, "api-py"),
+const api = spawn("uv", ["run", "--locked", "python", "-m", "api.app"], {
+  cwd: join(servicesDir, "api"),
   env: {
     ...process.env,
     DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -55,10 +55,10 @@ const api = spawn("uv", ["run", "--locked", "python", "-m", "api_py.app"], {
     EMBEDDING_MODEL: "off",
     // The suite's owner moderates the skill hub (verify, dismiss reports).
     HUB_ADMINS: "conformance|alice",
-    // The workspace inventory's admins: api-py serves /platform alone.
+    // The workspace inventory's admins: api serves /platform alone.
     PLATFORM_ADMINS: "conformance|platform workspaces|platform",
     MCP_SERVERS: mcpServers,
-    // api-py serves each user's own notes (step 8); nothing learns in the background.
+    // api serves each user's own notes; nothing learns in the background.
     MEMORY: "on",
     MEMORY_LEARN: "off",
     // workspaces.test.ts sends pipeline keys.
@@ -69,7 +69,7 @@ const api = spawn("uv", ["run", "--locked", "python", "-m", "api_py.app"], {
 let apiExited = false;
 api.once("exit", () => { apiExited = true; });
 api.once("error", (err) => {
-  console.error(`Couldn't start api-py (${err.message}): it needs uv (https://docs.astral.sh/uv/).`);
+  console.error(`Couldn't start api (${err.message}): it needs uv (https://docs.astral.sh/uv/).`);
   apiExited = true;
 });
 

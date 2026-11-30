@@ -1,5 +1,5 @@
 /**
- * Exact-text edits for the agent's edit tools (services/agent-py/agent_py/workspace.py
+ * Exact-text edits for the agent's edit tools (services/agent/agent/workspace.py
  * edit_file and the browser's editWorkspaceFile), with no Node, React or
  * package dependencies.
  *

@@ -18,20 +18,20 @@ test("documentation-only changes skip every suite", () => {
 
 test("Python services run only the E2E suites that start them", () => {
   expect(affectedSuites(["services/papers-mcp/papers_mcp/server.py"])).toEqual({ ...none, python: true });
-  expect(affectedSuites(["services/api-py/api_py/app.py"])).toEqual({ ...none, python: true, storage: true });
-  expect(affectedSuites(["services/agent-py/agent_py/app.py"])).toEqual({ ...none, python: true, storage: true, pyagent: true });
+  expect(affectedSuites(["services/api/api/app.py"])).toEqual({ ...none, python: true, storage: true });
+  expect(affectedSuites(["services/agent/agent/app.py"])).toEqual({ ...none, python: true, storage: true, pyagent: true });
   expect(affectedSuites(["uv.lock"])).toEqual({ ...none, python: true, storage: true, pyagent: true });
-  expect(affectedSuites(["packages/knowledge-py/src/knowledge_chatroom/api.py"])).toEqual({ ...none, python: true, storage: true, pyagent: true });
+  expect(affectedSuites(["packages/knowledge/src/knowledge_chatroom/api.py"])).toEqual({ ...none, python: true, storage: true, pyagent: true });
 });
 
-test("api-py's migrations and built-in skills run every suite", () => {
-  for (const path of ["services/api-py/migrations/024_example.sql", "services/api-py/skills/tldr/SKILL.md"]) {
+test("api's migrations and built-in skills run every suite", () => {
+  for (const path of ["services/api/migrations/024_example.sql", "services/api/skills/tldr/SKILL.md"]) {
     expect(affectedSuites([path]), path).toEqual(allSuites());
   }
 });
 
 test("suites from several paths add up", () => {
-  expect(affectedSuites(["services/api-py/x.py", "services/agent-py/y.py", "docs/a.md"])).toEqual({ ...none, python: true, storage: true, pyagent: true });
+  expect(affectedSuites(["services/api/x.py", "services/agent/y.py", "docs/a.md"])).toEqual({ ...none, python: true, storage: true, pyagent: true });
 });
 
 test("anything without a rule runs every suite", () => {
@@ -40,5 +40,5 @@ test("anything without a rule runs every suite", () => {
   }
   // A prefix match needs the directory separator.
   expect(affectedSuites(["docs-site/index.html"])).toEqual(allSuites());
-  expect(affectedSuites(["services/api-py-v2/app.py"])).toEqual(allSuites());
+  expect(affectedSuites(["services/api-v2/app.py"])).toEqual(allSuites());
 });

@@ -15,7 +15,7 @@
  * With CONFORMANCE_SAMPLES set to a file path, every JSON answer that matched the
  * spec, and every JSON request that succeeded, is written there as one JSON line
  * ({operationId, status, response} or {operationId, request}), so the Python
- * models (packages/knowledge-py) can be checked against real traffic.
+ * models (packages/knowledge) can be checked against real traffic.
  */
 import assert from "node:assert/strict";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
@@ -539,7 +539,7 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
   });
 
   step("discussion", async () => {
-    // Every operation once; the rules are in services/api-py/tests/test_comments.py.
+    // Every operation once; the rules are in services/api/tests/test_comments.py.
     const token = storageToken("conformance|alice");
     const none = "00000000-0000-4000-8000-000000000000";
     const on = `/experiments/${exp.id}/comments`;

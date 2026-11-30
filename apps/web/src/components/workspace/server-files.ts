@@ -266,7 +266,7 @@ export type ExperimentState = Schema["ExperimentState"];
  */
 export type Experiment = Omit<Schema["Experiment"], "provenance"> & {
   /**
-   * Where a run came from, when Claude started it (services/api-py/api_py/run_report.py);
+   * Where a run came from, when Claude started it (services/api/api/run_report.py);
    * else {}. The API describes it as an open object; these are the fields this app reads.
    */
   provenance?: RunProvenance;
@@ -400,7 +400,7 @@ export type ProposalStatus = Schema["ProposalStatus"];
 
 /**
  * A proposed version of a file in a node (or at the root), waiting for someone
- * who can edit there to accept or reject it (services/api-py/api_py/proposals.py).
+ * who can edit there to accept or reject it (services/api/api/proposals.py).
  */
 export type Proposal = Schema["Proposal"];
 
@@ -469,7 +469,7 @@ export const listPromotable = (experimentId: string) =>
     `/promotable?experiment=${encodeURIComponent(experimentId)}`,
   ).then((r) => r.files);
 
-/** A file whose text or path matched a search (services/api-py/api_py/search.py). */
+/** A file whose text or path matched a search (services/api/api/search.py). */
 export type SearchHit = Schema["SearchHit"];
 
 /**

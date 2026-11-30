@@ -3,7 +3,7 @@ description: Node, pnpm, the locked install, Playwright Chromium and the product
 
 inputs:
   python:
-    description: Also install uv and the Python services (api-py, agent-py).
+    description: Also install uv and the Python services (api, agent).
     default: "false"
 
 runs:
@@ -37,7 +37,7 @@ runs:
     - uses: actions/setup-python@v5
       if: inputs.python == 'true'
       with:
-        python-version: "3.12"
+        python-version: "3.14"
     - uses: astral-sh/setup-uv@v6
       if: inputs.python == 'true'
       with:

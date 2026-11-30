@@ -10,7 +10,7 @@ import type { WorkspaceInfo } from "./workspace-request";
 /** A workspace's page. */
 export const workspacePath = (slug: string) => `/w/${encodeURIComponent(slug)}`;
 
-/** The most a slug can be, as the API server takes it (services/api-py/api_py/workspaces.py). */
+/** The most a slug can be, as the API server takes it (services/api/api/workspaces.py). */
 export const SLUG_MAX = 48;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 

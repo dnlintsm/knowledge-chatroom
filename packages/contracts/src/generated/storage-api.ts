@@ -1587,7 +1587,7 @@ export interface paths {
         /**
          * Follow-up chips for the chat
          * @description One Messages API call on a small model that answers CopilotKit's forced
-         *     `copilotkitSuggest` tool call (services/api-py/api_py/suggest.py). The body is an AG-UI
+         *     `copilotkitSuggest` tool call (services/api/api/suggest.py). The body is an AG-UI
          *     RunAgentInput whose `tools` include `copilotkitSuggest`; the answer is an AG-UI event
          *     stream: RUN_STARTED, then the tool call (TOOL_CALL_START, TOOL_CALL_ARGS,
          *     TOOL_CALL_END) and RUN_FINISHED, or RUN_ERROR with the reason. Nothing is stored.
@@ -1610,7 +1610,7 @@ export interface paths {
         };
         /**
          * The chat's "+" menu of outside tools
-         * @description The MCP servers in MCP_SERVERS that have a `ui` block (services/api-py/api_py/tools.py).
+         * @description The MCP servers in MCP_SERVERS that have a `ui` block (services/api/api/tools.py).
          */
         get: operations["listTools"];
         put?: never;
@@ -1692,7 +1692,7 @@ export interface paths {
         /**
          * The skills a run gets, with their files (for agents outside this server)
          * @description Each skill that isn't off for you (in `thread`, that chat's modes apply), with its files, so an
-         *     agent outside this server (services/agent-py) can give its run the same skills as this one's.
+         *     agent outside this server (services/agent) can give its run the same skills as this one's.
          *     Unlike the other /skills routes it takes the run's storage token.
          */
         get: operations["runSkills"];

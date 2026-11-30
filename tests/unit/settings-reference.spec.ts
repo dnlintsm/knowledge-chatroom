@@ -29,10 +29,10 @@ test("a setting missing from a table, and a row for a setting that is gone, are 
   );
 
   const gone = "SETTING_" + "REMOVED_LONG_AGO";
-  const withStaleRow = reference.replace(/^(## api-py\n[\s\S]*?\| --- \|.*\n)/m, `$1| \`${gone}\` | unset | Was removed. |\n`);
+  const withStaleRow = reference.replace(/^(## api\n[\s\S]*?\| --- \|.*\n)/m, `$1| \`${gone}\` | unset | Was removed. |\n`);
   expect(withStaleRow).not.toBe(reference);
   expect(problems(root, withStaleRow)).toEqual([
-    `${REFERENCE} lists ${gone} under api-py, but that code doesn't name it`,
+    `${REFERENCE} lists ${gone} under api, but that code doesn't name it`,
   ]);
 
   expect(problems(root, reference.replace("## lab-tools", "## Lab tools"))).toContain(

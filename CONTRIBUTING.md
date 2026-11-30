@@ -21,14 +21,14 @@ pnpm build
 `check:web` is lint, types and the unit tests that need no server. Use `pnpm test:e2e` for
 browser changes.
 
-**Python services** (`services/*`, `packages/knowledge-py`)
+**Python services** (`services/*`, `packages/knowledge`)
 
 ```bash
-uv run --locked --no-sync ruff check packages/knowledge-py services examples/python-agent
+uv run --locked --no-sync ruff check packages/knowledge services examples/python-agent
 ```
 
 ```bash
-uv run --locked --no-sync ruff format --check packages/knowledge-py services examples/python-agent
+uv run --locked --no-sync ruff format --check packages/knowledge services examples/python-agent
 ```
 
 ```bash
@@ -36,21 +36,21 @@ uv run --locked --no-sync pyrefly check --error-stale-baseline
 ```
 
 ```bash
-cd services/api-py && uv run --locked pytest -q
+cd services/api && uv run --locked pytest -q
 ```
 
 Each Python project has its own suite; run pytest in the folder of the one you changed
-(`services/api-py`, `services/agent-py`, `services/papers-mcp`, `services/lab-tools`,
-`packages/knowledge-py`). From the repository root it finds none of their modules.
+(`services/api`, `services/agent`, `services/papers-mcp`, `services/lab-tools`,
+`packages/knowledge`). From the repository root it finds none of their modules.
 
-Without `TEST_DATABASE_URL` and `S3_ENDPOINT`, api-py's storage tests are skipped. A change
+Without `TEST_DATABASE_URL` and `S3_ENDPOINT`, `services/api`'s storage tests are skipped. A change
 to storage, access, memory or skills needs them, plus `pnpm test:conformance` and the
 storage and login E2E runs. [Testing](docs/testing.md) has the disposable services and the
 exact commands.
 
 **The API contract** (`packages/contracts/openapi/storage.yaml`)
 
-The spec is the source of truth for every route api-py serves. When a route, a status code
+The spec is the source of truth for every route `services/api` serves. When a route, a status code
 or a field changes, change the spec, the conformance suite and both generated models in the
 same pull request:
 
@@ -59,7 +59,7 @@ pnpm -C packages/contracts openapi
 ```
 
 ```bash
-cd packages/knowledge-py && uv run --locked datamodel-codegen
+cd packages/knowledge && uv run --locked datamodel-codegen
 ```
 
 ## What a pull request needs
@@ -89,14 +89,14 @@ Security problems are reported privately: see [SECURITY.md](SECURITY.md).
 | `apps/web/src/app` | Next.js routes, providers, authentication, and storage proxies |
 | `apps/web/src/components/workspace` | File/editor UI, workbench controls, admin panel, and workspace state |
 | `apps/web/src/hooks` | Starter examples (charts, meeting picker) |
-| `services/api-py` | Python storage, access, skills, memory and suggestions API at `LOCAL_AGENT_URL` |
-| `services/api-py/migrations` | Database schema and access policies |
-| `services/api-py/skills` | Built-in skills (`analysis`, `paper-search`, `tldr`, `write-skill`) |
-| `services/agent-py` | The chat agent in Python, served to the app through `AGENT_URL` |
+| `services/api` | Python storage, access, skills, memory and suggestions API at `LOCAL_AGENT_URL` |
+| `services/api/migrations` | Database schema and access policies |
+| `services/api/skills` | Built-in skills (`analysis`, `paper-search`, `tldr`, `write-skill`) |
+| `services/agent` | The chat agent in Python, served to the app through `AGENT_URL` |
 | `services/papers-mcp` | Paper search (OpenAlex + arXiv) as an MCP server for Claude |
 | `services/lab-tools` | The Python agent sample's tools as an MCP server |
 | `packages/contracts` | `@knowledge-chatroom/contracts`: contracts the UI shares with the backend (files, identity tokens, text edits, and the storage API's OpenAPI spec in `openapi/storage.yaml`) and the API conformance suite |
-| `packages/knowledge-py` | `knowledge_chatroom`: identity, storage and memory clients shared by the Python services |
+| `packages/knowledge` | `knowledge_chatroom`: identity, storage and memory clients shared by the Python services |
 | `examples/python-agent` | Guide: bringing a Python agent in (its prompt as a skill, its tools as `services/lab-tools`) |
 | `scripts` | The E2E and conformance runners, CI summaries, and `env:check`/`env:upgrade` |
 | `infra/seaweedfs` | The S3 store's local credentials (`s3.json`) used by compose and CI |

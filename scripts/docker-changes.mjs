@@ -10,9 +10,9 @@
 //
 // The rules follow what each Dockerfile copies:
 // - app (Dockerfile): the pnpm manifests, packages/contracts, apps/web.
-// - api-py: the uv workspace, packages/knowledge-py, services/api-py (with its
+// - api: the uv workspace, packages/knowledge, services/api (with its
 //   migrations and built-in skills).
-// - agent-py, lab-tools, papers-mcp: the uv workspace, packages/knowledge-py, their service.
+// - agent, lab-tools, papers-mcp: the uv workspace, packages/knowledge, their service.
 // `compose` is the `docker compose config` check of docker-compose.yml.
 //
 // The no-rule fallback only covers paths no rule matches. A file under a directory
@@ -23,11 +23,11 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { matches } from "./ci-changes.mjs";
 
-export const IMAGES = ["app", "api-py", "agent-py", "lab-tools", "papers-mcp"];
+export const IMAGES = ["app", "api", "agent", "lab-tools", "papers-mcp"];
 export const TARGETS = [...IMAGES, "compose"];
 
 const NODE = ["app"];
-const PYTHON = ["api-py", "agent-py", "lab-tools", "papers-mcp"];
+const PYTHON = ["api", "agent", "lab-tools", "papers-mcp"];
 
 // [path pattern, targets]. Patterns: `dir/**` (anything below), or an exact path.
 export const RULES = [
@@ -58,11 +58,11 @@ export const RULES = [
   ["pnpm-lock.yaml", NODE],
   ["pnpm-workspace.yaml", NODE],
   // The uv workspace.
-  ["packages/knowledge-py/**", PYTHON],
+  ["packages/knowledge/**", PYTHON],
   ["pyproject.toml", PYTHON],
   ["uv.lock", PYTHON],
-  ["services/api-py/**", ["api-py"]],
-  ["services/agent-py/**", ["agent-py"]],
+  ["services/api/**", ["api"]],
+  ["services/agent/**", ["agent"]],
   ["services/lab-tools/**", ["lab-tools"]],
   ["services/papers-mcp/**", ["papers-mcp"]],
 ];

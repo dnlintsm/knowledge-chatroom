@@ -3,8 +3,8 @@
 ## Demo stack
 
 `docker compose --profile demo up --build` builds the Node 26 UI from the root
-`Dockerfile` (target `app`), the Python API from `services/api-py/Dockerfile`, and
-the Python chat agent from `services/agent-py/Dockerfile`. PostgreSQL and SeaweedFS
+`Dockerfile` (target `app`), the Python API from `services/api/Dockerfile`, and
+the Python chat agent from `services/agent/Dockerfile`. PostgreSQL and SeaweedFS
 provide storage. `app` sends chat runs to `agent-py:9300` and everything else to `api`.
 
 The UI (3000), object store (8333, for signed binary downloads), and PostgreSQL
@@ -45,7 +45,7 @@ PostgreSQL and S3 are required for skills, shared storage and persistent chat hi
 chat to `LOCAL_AGENT_URL`, which only the e2e mock agent serves.)
 
 Give api-py the settings for everything it serves (its
-[README](../services/api-py/README.md) lists each one): `DATABASE_URL`, the `S3_*`
+[README](../services/api/README.md) lists each one): `DATABASE_URL`, the `S3_*`
 settings and `MAX_UPLOAD_BYTES` for storage; `EMBEDDING_*`, `SEARCH_MIN_SIMILARITY` and a
 writable `EMBEDDING_CACHE_DIR` for search; `HUB_ADMINS` and `SKILL_SCRIPTS` for skills;
 `MEMORY`, `MEMORY_LEARN` and `MEMORY_IDLE_MINUTES` for memory; and `ANTHROPIC_API_KEY` (or
@@ -54,7 +54,7 @@ writable `EMBEDDING_CACHE_DIR` for search; `HUB_ADMINS` and `SKILL_SCRIPTS` for 
 the same `MCP_SERVERS`: api-py serves the chat's "+" menu from it, agent-py connects to
 the servers. The menu's servers must be reachable from both. agent-py also needs the chat
 model's settings (`ANTHROPIC_*`, `CLAUDE_MODEL`); see its
-[README](../services/agent-py/README.md).
+[README](../services/agent/README.md).
 
 Set `WORKSPACE_CREATORS` on api-py to limit who may create workspaces.
 Name people in these lists by login subject (`<issuer>|<subject>`) where you can. An
@@ -166,10 +166,10 @@ through the app like text (see [HTTPS](#https)). `MAX_UPLOAD_BYTES` (default 524
 until it is written, so its files together may be at most four times that, and 2,000 in
 number. Other request bodies have fixed limits: 64 KiB for JSON, 32 MiB for a chat run.
 
-Migrations (`services/api-py/migrations`) apply when the Python API server starts
+Migrations (`services/api/migrations`) apply when the Python API server starts
 (`MIGRATIONS=off` makes it wait for another process to apply them: run
-`uv run --locked python -m api_py.migrate` in `services/api-py` with `DATABASE_URL` as a
-deploy step, or `python -m api_py.migrate` in the api-py image). Back up database metadata and blob contents
+`uv run --locked python -m api.migrate` in `services/api` with `DATABASE_URL` as a
+deploy step, or `python -m api.migrate` in the api-py image). Back up database metadata and blob contents
 before a migration or service upgrade. The database account needs migration
 privileges. `004_row_security.sql` establishes the restricted `knowledge_user`
 role when permitted; `005_experiments.sql` extends those policies to experiments.
@@ -220,7 +220,7 @@ them at a time: a run only waits for another run of the same user when both are 
 same process.
 
 Skill scripts are off unless the chat agent has `SKILL_SCRIPTS=on`: agent-py runs them
-(`agent_py/scripts.py`), and api-py needs the same setting so the skill pages say they
+(`agent/scripts.py`), and api-py needs the same setting so the skill pages say they
 run. Turning them on needs bubblewrap and socat on agent-py's host (and, in a container,
 permission to create user namespaces; the agent-py image and the compose demo have
 neither) plus whatever interpreters the skills use, such as Node.js for the built-in

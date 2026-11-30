@@ -4,7 +4,7 @@
  * - AGENT_URL set: a backend's agent at `${AGENT_URL}/agent/report`. The API
  *   server's `/suggest` still writes the follow-up chips, since that needs only
  *   the messages.
- * - AGENT_URL unset: the Python chat agent (services/agent-py) at its default
+ * - AGENT_URL unset: the Python chat agent (services/agent) at its default
  *   address, http://127.0.0.1:9300.
  * - AGENT_URL=local: the chat at LOCAL_AGENT_URL itself. Only the e2e mock agent
  *   serves one.
@@ -18,7 +18,7 @@ type Env = Record<string, string | undefined>;
 /** The remote backend's agent route, below AGENT_URL. */
 export const REMOTE_AGENT_PATH = "/agent/report";
 
-/** The Python chat agent's default address (services/agent-py, AGENT_PY_PORT). */
+/** The Python chat agent's default address (services/agent, AGENT_PY_PORT). */
 export const DEFAULT_AGENT_URL = "http://127.0.0.1:9300";
 
 /** AGENT_URL=local: the chat is served at LOCAL_AGENT_URL itself (the e2e mock agent). */

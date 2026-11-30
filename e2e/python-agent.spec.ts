@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
 /**
- * The chat with the Python chat agent (services/agent-py) as its remote
+ * The chat with the Python chat agent (services/agent) as its remote
  * backend (AGENT_URL, docs/remote-agent.md): `pnpm test:e2e:python`.
  *
  * The agent runs a real Claude Code engine through the Claude Agent SDK, with a
