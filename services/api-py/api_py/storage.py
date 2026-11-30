@@ -124,6 +124,9 @@ async def prepare_row_security(conn: AsyncConnection) -> bool:
             f"GRANT SELECT, INSERT, UPDATE ON runs TO {role}",
             # Who works on an experiment (025_experiment_maintainers.sql).
             f"GRANT SELECT, INSERT, DELETE ON experiment_collaborators TO {role}",
+            # Discussion on Experiments (031_comments.sql).
+            f"GRANT SELECT, INSERT, UPDATE ON experiment_comments TO {role}",
+            f"GRANT SELECT, INSERT, DELETE ON experiment_comment_versions TO {role}",
             f"GRANT USAGE ON SEQUENCE audit_log_id_seq TO {role}",
             f"GRANT SELECT, INSERT, UPDATE, DELETE ON chats, chat_runs TO {role}",
             f"GRANT SELECT, INSERT, UPDATE, DELETE ON {_MEMORY} TO {role}",

@@ -479,6 +479,146 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/experiments/{id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * An experiment's discussion, as threads
+         * @description Its threads, newest activity first, each with its replies oldest first, what the asking user may do with each comment, and the conclusions proposed from it. For whoever can see the experiment (docs/discussion.md); a deleted or removed comment keeps its place with no text. Storage tokens read it too; pipelines can't (403).
+         */
+        get: operations["listComments"];
+        put?: never;
+        /**
+         * Comment on an experiment, or reply in a thread
+         * @description For whoever can see the experiment, while it isn't archived (403 then). `runId` names one of its runs; a reply (`threadId`) joins that thread, or the thread of the reply it names, and takes the thread's run. People only: storage tokens and pipelines can't (403).
+         */
+        post: operations["addComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/comments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete your comment, or remove someone else's
+         * @description Its author deletes it while the experiment isn't archived. The experiment's maintainer, or an Owner or Admin on one that isn't a draft, removes someone else's, archived or not; that is audited (comment.remove) with the text it had. Either way its text and earlier texts are gone and its place in the thread stays. 409 (`gone`) when it already was.
+         */
+        delete: operations["deleteComment"];
+        options?: never;
+        head?: never;
+        /**
+         * Edit your own comment
+         * @description Its author, while the experiment isn't archived; the text it had is kept (versions). `editedAt` names the text the edit was made from, so a save from a stale copy (another tab) is refused with 409 (`changed`) instead of replacing a newer edit. 409 (`gone`) once it was deleted or removed.
+         */
+        patch: operations["editComment"];
+        trace?: never;
+    };
+    "/comments/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A comment's earlier texts, oldest first
+         * @description For whoever can see it; none once it was deleted or removed.
+         */
+        get: operations["listCommentVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/comments/{id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve a thread
+         * @description On a thread's first comment (400 on a reply): its author, or the experiment's maintainer or a collaborator, while it isn't archived. Audited (comment.resolve). Resolving a resolved thread changes nothing.
+         */
+        post: operations["resolveThread"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/comments/{id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen a resolved thread
+         * @description Anyone who may comment, while the experiment isn't archived. Audited (comment.reopen).
+         */
+        post: operations["reopenThread"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/comments/{id}/conclusion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose a thread's conclusion to the experiment's node
+         * @description An ordinary proposal on the node, linked to the thread (`commentId`), for whoever can edit the node to decide. `new` (the default) proposes a new Markdown file, by default the first free one of conclusions/<experiment title>.md, `<title> 2.md`, ...; `section` adds a section to an existing Markdown file. `base` names what the proposer previewed: the file's sha256 for a section (required), null for a new file. When the file isn't that now, nothing is proposed: 409 with `changed` and the file's `sha256` now. Each thread keeps its own proposal: proposing again from the same thread revises it, and a file where you already have another open proposal is a 409 with `openProposal`. Anyone who can view the node and see the experiment, while it isn't archived; storage tokens can (Claude's propose_conclusion), pipelines can't.
+         */
+        post: operations["proposeConclusion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/runs": {
         parameters: {
             query?: never;
@@ -2367,10 +2507,17 @@ export interface components {
              * @constant
              */
             changed?: true;
-            /** @description With `changed` on a file write, the file's version now; null when it is gone. */
+            /** @description With `changed` on a file write or a conclusion, the file's version now; null when it is gone. */
             sha256?: string | null;
             /** @description On a 409 starting a run: the number of the run that is running. */
             running?: number;
+            /**
+             * @description On a 409 changing a comment
+             * @constant
+             */
+            gone?: true;
+            /** @description On a 409 proposing a conclusion: your open proposal for that file, which it would replace. */
+            openProposal?: string;
             /**
              * @description On a 401 for a pipeline key: why it can't act now. owner-left lasts until an Owner
              *     or Admin hands the pipeline over; workspace-archived until the workspace is
@@ -2472,8 +2619,19 @@ export interface components {
             /** @description The experiment's node; null at the workspace root. */
             node: string | null;
         };
+        /** @description A comment was added, changed (edited, resolved, reopened) or deleted or removed. Heard by whoever can see the experiment. */
+        CommentEvent: {
+            /** @constant */
+            op: "comment";
+            /** @enum {string} */
+            change: "create" | "update" | "delete";
+            id: string;
+            experiment: string;
+            /** @description The experiment's node; null at the workspace root. */
+            node: string | null;
+        };
         /** @description One change on the /files?watch stream. */
-        WorkspaceEvent: components["schemas"]["FileEvent"] | components["schemas"]["NodeEvent"] | components["schemas"]["ExperimentEvent"] | components["schemas"]["RunEvent"] | components["schemas"]["ProposalEvent"];
+        WorkspaceEvent: components["schemas"]["FileEvent"] | components["schemas"]["NodeEvent"] | components["schemas"]["ExperimentEvent"] | components["schemas"]["RunEvent"] | components["schemas"]["ProposalEvent"] | components["schemas"]["CommentEvent"];
         NodeType: {
             /** @description A level of the tree, such as tech (depth 1) or process (depth 4). */
             name: string;
@@ -2899,6 +3057,8 @@ export interface components {
             mine: boolean;
             /** @description Whether the asking user may accept or reject it. */
             canDecide: boolean;
+            /** @description The discussion thread a conclusion was proposed from. */
+            commentId: string | null;
         };
         ProposalList: {
             proposals: components["schemas"]["Proposal"][];
@@ -2914,6 +3074,71 @@ export interface components {
             mime: string;
             /** @description This experiment's open proposal with exactly these bytes. */
             proposal: string | null;
+        };
+        CommentPerson: {
+            id: string;
+            name: string | null;
+            /** @description Still a member of the workspace. */
+            member: boolean;
+        };
+        /** @description A comment on an experiment (docs/discussion.md). Not part of any run's record. */
+        Comment: {
+            id: string;
+            experimentId: string;
+            /** @description The run it is about; null for the whole experiment. */
+            runId: string | null;
+            runNumber: number | null;
+            /** @description The thread's first comment */
+            threadId: string | null;
+            author: components["schemas"]["CommentPerson"] | null;
+            /** @description Its text; null once deleted or removed. */
+            body: string | null;
+            createdAt: components["schemas"]["Timestamp"];
+            editedAt: components["schemas"]["Timestamp"] | null;
+            /** @description Its author deleted it. */
+            deleted: boolean;
+            /** @description Who removed it (the maintainer, an Owner or an Admin); null unless removed. */
+            removedBy: components["schemas"]["CommentPerson"] | null;
+            removedAt: components["schemas"]["Timestamp"] | null;
+            /** @description On a thread's first comment, when the thread was resolved. */
+            resolvedAt: components["schemas"]["Timestamp"] | null;
+            resolvedBy: components["schemas"]["CommentPerson"] | null;
+        };
+        /** @description A comment, with what the asking user may do with it. */
+        ShownComment: components["schemas"]["Comment"] & {
+            mine: boolean;
+            canEdit: boolean;
+            /** @description Delete it as its author. */
+            canDelete: boolean;
+            /** @description Remove someone else's */
+            canRemove: boolean;
+        };
+        /** @description A thread's first comment, with its replies and what the asking user may do with the thread. */
+        CommentThread: components["schemas"]["ShownComment"] & {
+            replies: components["schemas"]["ShownComment"][];
+            canReply: boolean;
+            canResolve: boolean;
+            canReopen: boolean;
+            /** @description Propose its conclusion to the node. */
+            canConclude: boolean;
+            /** @description Proposals made from this thread, open or decided. */
+            conclusions: {
+                id: string;
+                node: string | null;
+                path: string;
+                status: components["schemas"]["ProposalStatus"];
+            }[];
+        };
+        Discussion: {
+            experimentId: string;
+            /** @description False while the experiment is archived. */
+            open: boolean;
+            canComment: boolean;
+            threads: components["schemas"]["CommentThread"][];
+        };
+        CommentVersion: {
+            body: string;
+            createdAt: components["schemas"]["Timestamp"];
         };
         ChatSummary: {
             id: string;
@@ -3480,6 +3705,40 @@ export interface components {
         };
         /** @description Something is in the way, such as a skill folder of that name. */
         Conflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description Nothing was proposed: the file isn't the version `base` named (`changed`, with its
+         *     `sha256` now, null when there is none), or you already have an open proposal for it
+         *     from another thread or change (`openProposal`, its id).
+         */
+        ConclusionConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description Nothing was saved: the comment was edited since the text you edited (`changed`), or it
+         *     was deleted or removed (`gone`).
+         */
+        CommentEditConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The comment was deleted or removed (`gone` is true); there is nothing left to change. */
+        CommentGone: {
             headers: {
                 [name: string]: unknown;
             };
@@ -4737,6 +4996,263 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["RunRunning"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    listComments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The discussion. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Discussion"];
+                };
+            };
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    addComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    body: string;
+                    runId?: string | null;
+                    threadId?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The comment. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Comment"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    deleteComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The comment, without its text. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Comment"];
+                };
+            };
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CommentGone"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    editComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    body: string;
+                    /** @description The comment's editedAt when you opened it; null if it hadn't been edited. */
+                    editedAt: components["schemas"]["Timestamp"] | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The comment, edited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Comment"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["CommentEditConflict"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    listCommentVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The earlier texts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        versions: components["schemas"]["CommentVersion"][];
+                    };
+                };
+            };
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    resolveThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The thread's first comment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Comment"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    reopenThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The thread's first comment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Comment"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    proposeConclusion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                    /** @description A .md file on the node. */
+                    path?: string | null;
+                    /**
+                     * @default new
+                     * @enum {string}
+                     */
+                    mode?: "new" | "section";
+                    /** @description The sha256 of the file the section adds to; null (or left out) for a new file. */
+                    base?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The proposal. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Proposal"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ConclusionConflict"];
             500: components["responses"]["StorageError"];
             503: components["responses"]["Starting"];
         };

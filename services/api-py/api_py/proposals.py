@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from psycopg import AsyncConnection
+from psycopg.errors import UniqueViolation
 
 from .access import is_uuid, iso
 from .blobs import sha256_hex
@@ -39,7 +40,29 @@ class ProposalChangedError(Exception):
     """An accept of something its reviewer hasn't seen: the proposal was revised, or its file changed (409)."""
 
 
+class ProposalBaseChangedError(ProposalChangedError):
+    """A proposal built on a version of the file that isn't the file now (409, with its sha256 now)."""
+
+    def __init__(self, message: str, sha256: str | None) -> None:
+        super().__init__(message)
+        self.sha256 = sha256
+
+
+class ProposalHeldError(Exception):
+    """The proposer's open proposal for the file is another thread's, or another change (409)."""
+
+    def __init__(self, message: str, proposal_id: str) -> None:
+        super().__init__(message)
+        self.proposal_id = proposal_id
+
+
+HELD = "You already have an open proposal for {path}; it would replace that one, so choose another file"
+# For propose(): any open proposal of the proposer's for the file may be replaced.
+ANY_THREAD = object()
 REVISED = "This proposal was revised after you opened it; look at it again before accepting"
+BASE_CHANGED = "The file changed since you read it; look at it again before proposing"
+# For propose(): the proposal adds to whatever the file is now.
+ANY_BASE = object()
 
 
 # The live file at a proposal's path, as a join condition on f for proposal p.
@@ -52,7 +75,7 @@ _SELECT = f"""
            u.name AS author_name, p.experiment_id,
            CASE WHEN experiment_access(%(user)s, p.experiment_id) IS NOT NULL THEN e.title END
              AS experiment_title,
-           p.note, p.status, d.name AS decided_by_name, p.decided_at, p.created_at, p.updated_at,
+           p.note, p.comment_id, p.status, d.name AS decided_by_name, p.decided_at, p.created_at, p.updated_at,
            f.id IS NULL AS is_new,
            f.current_version_id IS DISTINCT FROM p.base_version_id AS file_changed,
            p.author_id = %(user)s AS mine,
@@ -86,6 +109,7 @@ def _to_proposal(row: tuple[Any, ...]) -> dict[str, Any]:
         experiment,
         experiment_title,
         note,
+        comment,
         status,
         decided_by_name,
         decided_at,
@@ -109,6 +133,7 @@ def _to_proposal(row: tuple[Any, ...]) -> dict[str, Any]:
         "experiment": _uuid_or_none(experiment),
         "experimentTitle": experiment_title,
         "note": note,
+        "commentId": _uuid_or_none(comment),
         "status": status,
         "decidedByName": decided_by_name,
         "decidedAt": iso(decided_at),
@@ -130,8 +155,13 @@ async def list_proposals(
     experiment: str | None = None,
     status: str = "open",
     limit: int = 200,
+    concluded: bool = False,
 ) -> list[dict[str, Any]]:
-    """Proposals `user_id` may see (on places they can read, and their own), newest first."""
+    """
+    Proposals `user_id` may see (on places they can read, and their own), newest
+    first. `concluded`: only conclusions of discussion threads, all of them, so
+    no thread's conclusion is cut off by the cap.
+    """
     if isinstance(node, str) and node and not is_uuid(node):
         return []
     if experiment is not None and not is_uuid(experiment):
@@ -143,6 +173,8 @@ async def list_proposals(
         where += " AND p.node_id IS NOT DISTINCT FROM %(node)s::uuid"
     if experiment is not None:
         where += " AND p.experiment_id = %(experiment)s"
+    if concluded:
+        where += " AND p.comment_id IS NOT NULL"
     cur = await conn.execute(
         f"{_SELECT} {where} ORDER BY p.updated_at DESC, p.id LIMIT %(limit)s",
         {
@@ -151,7 +183,7 @@ async def list_proposals(
             "status": status,
             "node": None if node is EVERYWHERE else node,
             "experiment": experiment,
-            "limit": min(max(limit, 1), 500),
+            "limit": None if concluded else min(max(limit, 1), 500),
         },
     )
     return [_to_proposal(row) for row in await cur.fetchall()]
@@ -181,7 +213,10 @@ async def propose(
     author_id: str,
     mime: str | None = None,
     experiment_id: str | None = None,
+    comment_id: str | None = None,
     note: str | None = None,
+    expect: str | None | object = ANY_BASE,
+    thread: str | None | object = ANY_THREAD,
     in_tx: Callable[[AsyncConnection, str], Awaitable[Any]] | None = None,
     stored: bool = False,
 ) -> str:
@@ -191,6 +226,11 @@ async def propose(
     experiment's file). The proposer's open proposal for the same
     file, if any, is replaced, so Claude revising its edit leaves one to review.
     Returns its id; ProposalError when the file already has this content.
+    `expect` names the file's content it was made from (its SHA-256, or None
+    for a file that didn't exist): ProposalChangedError if it is something else
+    now, so a proposal built on the file never replaces what it didn't see.
+    `thread` (a conclusion's thread) replaces only the proposer's open proposal
+    from that same thread: ProposalHeldError for any other, so each keeps its own.
     """
     path = normalize_path(path)
     mime = mime or mime_for_path(path)
@@ -229,6 +269,12 @@ async def propose(
             (ws, node, path),
         )
         file = await cur.fetchone()
+        if expect is not ANY_BASE and (file[1] if file else None) != expect:
+            raise ProposalBaseChangedError(BASE_CHANGED, file[1] if file else None)
+        if thread is not ANY_THREAD:
+            held = await open_by(conn, ws, node, path, author, author_id)
+            if held is not None and held[1] != thread:
+                raise ProposalHeldError(HELD.format(path=path), held[0])
         if file and file[1] == sha256 and file[2] == mime:
             raise ProposalError(f"{path} already has this content; there is nothing to propose")
         fields = {
@@ -237,15 +283,20 @@ async def propose(
             "size": size,
             "mime": mime,
             "experiment_id": experiment_id,
+            "comment_id": comment_id,
             "note": note,
         }
         assignments = ", ".join(f"{column} = %({column})s" for column in fields)
+        # A conclusion replaces only its own thread's proposal, in this same statement:
+        # one made meanwhile by another thread isn't matched, and the insert below
+        # meets it at the unique index instead of overwriting it.
+        same_thread = "" if thread is ANY_THREAD else " AND comment_id = %(thread)s::uuid"
         cur = await conn.execute(
             f"""
             UPDATE proposals SET {assignments}, updated_at = now()
             WHERE workspace_id = %(ws)s AND node_id IS NOT DISTINCT FROM %(node)s::uuid
               AND path = %(path)s AND author_type = %(author)s AND author_id = %(author_id)s
-              AND status = 'open'
+              AND status = 'open'{same_thread}
             RETURNING id""",  # pyrefly: ignore[bad-argument-type]
             {
                 **fields,
@@ -254,28 +305,37 @@ async def propose(
                 "path": path,
                 "author": author,
                 "author_id": author_id,
+                "thread": None if thread is ANY_THREAD else thread,
             },
         )
         replaced = await cur.fetchone()
         # Chosen here: with row-level security a new row may not be readable back.
         proposal_id = str(replaced[0]) if replaced else str(uuid.uuid4())
         if not replaced:
-            await conn.execute(
-                """
-                INSERT INTO proposals (id, workspace_id, node_id, path, author_type, author_id, base_version_id,
-                                       blob_sha256, size, mime, experiment_id, note)
-                VALUES (%(id)s, %(ws)s, %(node)s, %(path)s, %(author)s, %(author_id)s, %(base_version_id)s,
-                        %(blob_sha256)s, %(size)s, %(mime)s, %(experiment_id)s, %(note)s)""",
-                {
-                    **fields,
-                    "id": proposal_id,
-                    "ws": ws,
-                    "node": node,
-                    "path": path,
-                    "author": author,
-                    "author_id": author_id,
-                },
-            )
+            try:
+                async with conn.transaction():
+                    await conn.execute(
+                        """
+                        INSERT INTO proposals (id, workspace_id, node_id, path, author_type, author_id, base_version_id,
+                                               blob_sha256, size, mime, experiment_id, comment_id, note)
+                        VALUES (%(id)s, %(ws)s, %(node)s, %(path)s, %(author)s, %(author_id)s, %(base_version_id)s,
+                                %(blob_sha256)s, %(size)s, %(mime)s, %(experiment_id)s, %(comment_id)s, %(note)s)""",
+                        {
+                            **fields,
+                            "id": proposal_id,
+                            "ws": ws,
+                            "node": node,
+                            "path": path,
+                            "author": author,
+                            "author_id": author_id,
+                        },
+                    )
+            except UniqueViolation:
+                # Only a conclusion skips another open proposal of the proposer's.
+                if thread is ANY_THREAD:
+                    raise
+                held = await open_by(conn, ws, node, path, author, author_id)
+                raise ProposalHeldError(HELD.format(path=path), held[0] if held else "") from None
         if in_tx:
             await in_tx(conn, proposal_id)
         await storage.notify(
@@ -291,6 +351,56 @@ async def propose(
             },
         )
         return proposal_id
+
+
+async def open_by(
+    conn: AsyncConnection, ws: str, node: str | None, path: str, author: str, author_id: str
+) -> tuple[str, str | None] | None:
+    """The proposer's open proposal for a file, locked: its id and the thread it concludes."""
+    cur = await conn.execute(
+        """
+        SELECT id, comment_id FROM proposals
+        WHERE workspace_id = %s AND node_id IS NOT DISTINCT FROM %s::uuid AND path = %s
+          AND author_type = %s AND author_id = %s AND status = 'open'
+        FOR UPDATE""",
+        (ws, node, path, author, author_id),
+    )
+    row = await cur.fetchone()
+    return (str(row[0]), str(row[1]) if row[1] else None) if row else None
+
+
+async def path_free(
+    conn: AsyncConnection,
+    ws: str,
+    node: str | None,
+    path: str,
+    author: str,
+    author_id: str,
+    thread: str,
+) -> bool:
+    """Whether a new file at `path` is open to `thread`'s conclusion: no file, and no open proposal of the proposer's from elsewhere."""
+    cur = await conn.execute(
+        """
+        SELECT EXISTS (
+            SELECT 1 FROM files
+            WHERE workspace_id = %(ws)s AND node_id IS NOT DISTINCT FROM %(node)s::uuid
+              AND experiment_id IS NULL AND path = %(path)s AND deleted_at IS NULL)
+        OR EXISTS (
+            SELECT 1 FROM proposals
+            WHERE workspace_id = %(ws)s AND node_id IS NOT DISTINCT FROM %(node)s::uuid
+              AND path = %(path)s AND author_type = %(author)s AND author_id = %(author_id)s
+              AND status = 'open' AND comment_id IS DISTINCT FROM %(thread)s::uuid)""",
+        {
+            "ws": ws,
+            "node": node,
+            "path": path,
+            "author": author,
+            "author_id": author_id,
+            "thread": thread,
+        },
+    )
+    row = await cur.fetchone()
+    return not (row and row[0])
 
 
 async def store(storage: Storage, path: str, content: bytes, mime: str | None = None) -> None:

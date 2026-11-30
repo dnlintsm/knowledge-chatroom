@@ -148,6 +148,11 @@ Admin membership. Everyone who passes today's check keeps passing (see Backfill)
 | Hand an Experiment over to another maintainer | Its maintainer; an Owner or Admin for a shared or archived one, never a draft | n/a (#255) |
 | Rerun an Experiment as your own | The source Experiment visible to you, and Can view on the node where the new run goes | Same (since #188) |
 | Your own chats and memory | Membership only | Same, minus the membership check |
+| Read and add comments on an Experiment and its Runs; reopen a thread | The Experiment visible to you, while it isn't archived (reading stays open) | n/a (docs/discussion.md) |
+| Edit or delete a comment | Its author, while the Experiment isn't archived | n/a |
+| Remove someone else's comment (audited with its text) | Its maintainer; an Owner or Admin on one that isn't a draft | n/a |
+| Resolve a thread | Its author, the maintainer or a collaborator | n/a |
+| Propose a thread's conclusion to the node | Can view on the node, and the Experiment visible to you | n/a |
 
 The membership layer adds a check in front of these. It must not remove any of today's
 Viewer workflows (own Experiments, runs, proposals), and it must not make anyone's draft
