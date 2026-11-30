@@ -392,7 +392,7 @@ too for an Owner or Admin, and never subjects. A user gets their own subject fro
 | No workspace yet | A new user who belongs to no workspace sees Create a workspace, and a line explaining that to join one, an Owner or Admin adds them. |
 | Create workspace | Name (slug made from it, editable), and a starting hierarchy (tech, module, loop, process, or empty). Lands in the new workspace. |
 | Add member | Exact email lookup, role (Member or Admin), starting access (none, Can view, Can edit). |
-| No access | One page for "doesn't exist" and "you aren't a member", which never shows the workspace's or node's name. |
+| No access | One page for "doesn't exist" and "you aren't a member", which never shows the workspace's or node's name. Inside a workspace, a link to an Experiment (`?experiment_id=`) or to the list on a node (`?list=<node>`) that you can't open shows the same kind of page in the editor: "You can't open this experiment" (or "this place"), the same for one that doesn't exist, was deleted or isn't shared with you. The link stays in the URL until you go somewhere else, so a reload once it is shared opens it. |
 | Switching with unsaved edits | Asks to save, discard or stay. |
 
 ## Tests this spec asks for
@@ -461,8 +461,11 @@ too for an Owner or Admin, and never subjects. A user gets their own subject fro
    in the Admin panel (`add-member.tsx`), which is for the workspace's Owners and Admins.
    `app/w/[slug]/page.tsx` shows onboarding to a user with no workspace and the no-access
    page to one asking for a workspace that isn't theirs, and `/` opens the default
-   workspace only for its members. A node or experiment link the user can't open still
-   shows the workspace without it, not this page. Follow-ups that close the milestone:
+   workspace only for its members. A node or experiment link the user can't open shows a
+   no-access page in the editor that names nothing about it (`link-access.ts`), and `/`
+   with an Experiment link goes to whichever of the user's workspaces it opens in, so the
+   links written into files without a workspace (a conclusion's, an imported folder's
+   pointer) open where they belong. Follow-ups that close the milestone:
    `WORKSPACE_CREATORS` (decision 4), with `canCreate` on `GET /workspaces` so the
    switcher and onboarding offer Create only to those who may; the UI names the `owner`
    grant Full access; and the login e2e shares an Experiment link in a second workspace
