@@ -57,7 +57,7 @@ wheels = [
 
 [[package]]
 name = "agent"
-version = "0.3.0"
+version = "0.4.0"
 source = { virtual = "services/agent" }
 dependencies = [
     { name = "ag-ui-claude-sdk" },
@@ -138,7 +138,7 @@ wheels = [
 
 [[package]]
 name = "api"
-version = "0.3.0"
+version = "0.4.0"
 source = { virtual = "services/api" }
 dependencies = [
     { name = "boto3" },
@@ -1067,7 +1067,7 @@ wheels = [
 
 [[package]]
 name = "knowledge-chatroom"
-version = "0.3.0"
+version = "0.4.0"
 source = { editable = "packages/knowledge" }
 dependencies = [
     { name = "cryptography" },
@@ -1103,7 +1103,7 @@ dev = [
 
 [[package]]
 name = "lab-tools"
-version = "0.3.0"
+version = "0.4.0"
 source = { virtual = "services/lab-tools" }
 dependencies = [
     { name = "knowledge-chatroom" },
@@ -1448,7 +1448,7 @@ wheels = [
 
 [[package]]
 name = "papers-mcp"
-version = "0.3.0"
+version = "0.4.0"
 source = { virtual = "services/papers-mcp" }
 dependencies = [
     { name = "knowledge-chatroom" },

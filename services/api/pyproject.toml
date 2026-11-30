@@ -1,6 +1,6 @@
 [project]
 name = "api"
-version = "0.3.0"
+version = "0.4.0"
 description = "The app's HTTP API: storage, access, skills, memory, search and chat history"
 requires-python = ">=3.14"
 dependencies = [
