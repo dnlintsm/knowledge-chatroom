@@ -108,3 +108,5 @@ The UI uses Next.js/React and CopilotKit. The chat agent runs the Claude Agent S
 (Python) over AG-UI; optional server storage uses PostgreSQL and an S3-compatible store.
 
 Working with a coding agent? [AGENTS.md](AGENTS.md) has the rules it should keep.
+[REVIEW.md](REVIEW.md) tells Claude Code Review what to flag on a pull request, and at
+what severity.
