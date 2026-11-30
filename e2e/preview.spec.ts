@@ -494,6 +494,14 @@ test("dark mode", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await openHome(page);
   await shot(page, "12-dark-mode");
+  // Without login, the title bar keeps a direct theme toggle.
+  const toggle = page.getByRole("button", { name: "Toggle theme" });
+  await expect(toggle).toBeVisible();
+  await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+  await toggle.click();
+  await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
+  await toggle.click();
+  await expect(page.locator("html")).toHaveClass(/\bdark\b/);
 });
 
 test("mobile layout", async ({ page }) => {

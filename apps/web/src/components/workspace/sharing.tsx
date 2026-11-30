@@ -83,7 +83,6 @@ export function AccountMenu() {
           <div className="mt-2 border-t border-[var(--border)] pt-2">
             <button
               type="button"
-              aria-label="Toggle theme"
               onClick={() =>
                 setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark")
               }

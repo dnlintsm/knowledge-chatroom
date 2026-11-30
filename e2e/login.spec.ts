@@ -410,8 +410,18 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   await bob.keyboard.press("Escape");
   await expect(bobLeaving).toHaveCount(0);
 
-  // Signing out ends the session.
+  // Appearance lives in the account menu when login is on (no separate title bar toggle).
   await bob.getByRole("button", { name: "Account" }).click();
+  await expect(bob.getByRole("button", { name: "Toggle theme" })).toHaveCount(0);
+  const wasDark = await bob.locator("html").evaluate((el) => el.classList.contains("dark"));
+  await bob.getByRole("button", { name: /^Appearance/ }).click();
+  if (wasDark) {
+    await expect(bob.locator("html")).not.toHaveClass(/\bdark\b/);
+  } else {
+    await expect(bob.locator("html")).toHaveClass(/\bdark\b/);
+  }
+
+  // Signing out ends the session.
   await bob.getByRole("button", { name: "Sign out" }).click();
   await expect(bob.getByText("You're signed out.")).toBeVisible();
   expect((await bob.request.get("/api/files")).status()).toBe(401);

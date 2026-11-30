@@ -10,8 +10,11 @@ import {
   FolderTree,
   HardDrive,
   MessagesSquare,
+  Moon,
   PanelsTopLeft,
+  Sun,
 } from "lucide-react";
+import { useTheme } from "@/hooks/use-theme";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { ActionsProvider } from "./actions";
@@ -128,6 +131,7 @@ function WorkspaceLayout() {
 const INSPECTOR_SHOWN = process.env.NODE_ENV === "development";
 
 function TitleBar() {
+  const { account } = useWorkspace();
   return (
     // In development, right padding leaves room for the CopilotKit inspector
     // button pinned top-right; CopilotKit shows it only there (on localhost), so
@@ -139,9 +143,28 @@ function TitleBar() {
       <div className="ml-auto flex items-center gap-0.5">
         <ShareButton />
         <AdminButton />
-        <AccountMenu />
+        {account.login && account.user ? <AccountMenu /> : <ThemeToggle />}
       </div>
     </header>
+  );
+}
+
+/** Shown in the title bar only when login is off and AccountMenu isn't rendered. */
+function ThemeToggle() {
+  const { setTheme } = useTheme();
+  return (
+    <button
+      type="button"
+      aria-label="Toggle theme"
+      title="Toggle theme"
+      onClick={() =>
+        setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark")
+      }
+      className="flex size-7 items-center justify-center rounded text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
+    >
+      <Sun className="size-4 dark:hidden" />
+      <Moon className="hidden size-4 dark:block" />
+    </button>
   );
 }
 
