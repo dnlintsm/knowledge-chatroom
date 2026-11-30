@@ -143,7 +143,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from . import tokens, uploads
 from .access import ROLES, AccessError, ForbiddenError, LastOwnerError, PipelineScope, is_uuid
 from .chats import ChatError, ChatTakenError
-from .comments import CommentError, CommentGoneError
+from .comments import CommentChangedError, CommentError, CommentGoneError
 from .experiments import (
     ANYWHERE,
     ExperimentError,
@@ -568,6 +568,8 @@ async def _serve(request: Request, handler, unserved=None) -> Response:
         return error(409, str(err), openProposal=err.proposal_id)
     except CommentGoneError as err:
         return error(409, str(err), gone=True)
+    except CommentChangedError as err:
+        return error(409, str(err), changed=True)
     except LastOwnerError as err:
         return error(409, str(err))
     except RunRunningError as err:
@@ -767,6 +769,9 @@ async def comments_route(request: Request) -> Response:
     return await _serve(request, handle_comments)
 
 
+EDIT_EXPECTED = (
+    "Expected {body: string, editedAt: the comment's editedAt you edited, or null if it had none}"
+)
 COMMENT_EXPECTED = "Expected {body: string, runId?: run id, threadId?: comment id}"
 CONCLUSION_EXPECTED = (
     'Expected {text: string, path?: string, mode?: "new"|"section", base?: sha256 or null}'
@@ -784,9 +789,16 @@ async def handle_comments(request: Request, session: Session) -> Response:
     if action == "":
         if method == "PATCH":
             body = await read_json(request)
-            if body is None or not isinstance(body.get("body"), str):
-                return error(400, "Expected {body: string}")
-            return json_response(200, await session.edit_comment(comment_id, body["body"]))
+            if (
+                body is None
+                or not isinstance(body.get("body"), str)
+                or "editedAt" not in body
+                or not (body["editedAt"] is None or isinstance(body["editedAt"], str))
+            ):
+                return error(400, EDIT_EXPECTED)
+            return json_response(
+                200, await session.edit_comment(comment_id, body["body"], body["editedAt"])
+            )
         if method == "DELETE":
             return json_response(200, await session.delete_comment(comment_id))
         return error(405, "Method not allowed")

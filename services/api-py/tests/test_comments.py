@@ -116,7 +116,9 @@ async def test_discussion_closes_while_archived_and_opens_again(api):
     assert answer["threads"][0]["body"] == "Before archiving"
     for request in (
         api.post(f"/experiments/{exp}/comments", headers=BOB, json={"body": "late"}),
-        api.patch(f"/comments/{first['id']}", headers=BOB, json={"body": "edited"}),
+        api.patch(
+            f"/comments/{first['id']}", headers=BOB, json={"body": "edited", "editedAt": None}
+        ),
         api.post(f"/comments/{first['id']}/resolve", headers=BOB),
         api.post(f"/comments/{first['id']}/conclusion", headers=BOB, json={"text": "x"}),
     ):
@@ -145,18 +147,22 @@ async def test_edit_keeps_the_old_text_and_only_its_author_edits(api):
     exp = await make(api, node, "Sweep", status="shared")
     first = await say(api, exp, "The rate is 410", headers=BOB)
     edited = await api.patch(
-        f"/comments/{first['id']}", headers=BOB, json={"body": "The rate is 420"}
+        f"/comments/{first['id']}", headers=BOB, json={"body": "The rate is 420", "editedAt": None}
     )
     assert edited.status_code == 200, edited.text
     assert edited.json()["body"] == "The rate is 420" and edited.json()["editedAt"]
     versions = (await api.get(f"/comments/{first['id']}/versions", headers=ALICE)).json()
     assert [v["body"] for v in versions["versions"]] == ["The rate is 410"]
     # Nobody else edits it, the maintainer included.
-    other = await api.patch(f"/comments/{first['id']}", headers=ALICE, json={"body": "mine"})
+    other = await api.patch(
+        f"/comments/{first['id']}", headers=ALICE, json={"body": "mine", "editedAt": None}
+    )
     assert other.status_code == 403
     # Empty and too long are refused.
     for body in ("", "   ", "x" * 10_001):
-        bad = await api.patch(f"/comments/{first['id']}", headers=BOB, json={"body": body})
+        bad = await api.patch(
+            f"/comments/{first['id']}", headers=BOB, json={"body": body, "editedAt": None}
+        )
         assert bad.status_code == 400, body
 
 
@@ -165,7 +171,9 @@ async def test_deleting_leaves_its_place_and_removing_is_audited(api):
     exp = await make(api, node, "Sweep", status="shared")
     thread = await say(api, exp, "Question", headers=BOB)
     reply = await say(api, exp, "Answer", headers=CAROL, threadId=thread["id"])
-    await api.patch(f"/comments/{thread['id']}", headers=BOB, json={"body": "Question?"})
+    await api.patch(
+        f"/comments/{thread['id']}", headers=BOB, json={"body": "Question?", "editedAt": None}
+    )
     # Bob deletes his own: the thread keeps its place and its reply, without the text.
     gone = await api.delete(f"/comments/{thread['id']}", headers=BOB)
     assert gone.status_code == 200, gone.text
@@ -392,7 +400,9 @@ async def test_claude_reads_and_concludes_but_doesnt_comment_and_pipelines_cant_
     assert (await api.get(f"/experiments/{exp}/comments", headers=claude)).status_code == 200
     for request in (
         api.post(f"/experiments/{exp}/comments", headers=claude, json={"body": "x"}),
-        api.patch(f"/comments/{thread['id']}", headers=claude, json={"body": "x"}),
+        api.patch(
+            f"/comments/{thread['id']}", headers=claude, json={"body": "x", "editedAt": None}
+        ),
         api.delete(f"/comments/{thread['id']}", headers=claude),
         api.post(f"/comments/{thread['id']}/resolve", headers=claude),
     ):
@@ -481,7 +491,8 @@ async def test_bad_comment_requests(api):
             await api.post(f"/experiments/{exp}/comments", headers=BOB, json=body)
         ).status_code == 400, body
     assert (await api.get("/comments/nope/versions", headers=BOB)).status_code == 404
-    assert (await api.patch("/comments/nope", headers=BOB, json={"body": "x"})).status_code == 404
+    missing = await api.patch("/comments/nope", headers=BOB, json={"body": "x", "editedAt": None})
+    assert missing.status_code == 404
     assert (await api.get("/comments", headers=BOB)).status_code == 404
 
 
@@ -614,7 +625,9 @@ async def test_deleted_and_removed_comments_keep_no_earlier_texts(api, database)
     mine = await say(api, exp, "First try", headers=BOB)
     theirs = await say(api, exp, "Draft words", headers=CAROL)
     for comment, who in ((mine, BOB), (theirs, CAROL)):
-        changed = await api.patch(f"/comments/{comment['id']}", headers=who, json={"body": "v2"})
+        changed = await api.patch(
+            f"/comments/{comment['id']}", headers=who, json={"body": "v2", "editedAt": None}
+        )
         assert changed.status_code == 200
     assert (await api.delete(f"/comments/{mine['id']}", headers=BOB)).status_code == 200
     assert (await api.delete(f"/comments/{theirs['id']}", headers=ALICE)).status_code == 200
@@ -677,3 +690,79 @@ async def test_a_collaborator_who_loses_the_node_stops_hearing_its_comments(data
                     reader.cancel()
     comments_heard = [line for line in heard if '"op":"comment"' in line]
     assert len(comments_heard) == 1 and before["id"] in comments_heard[0]
+
+
+async def test_an_edit_names_the_text_it_replaces(api):
+    node = await etch(api)
+    exp = await make(api, node, "Sweep", status="shared")
+    said = await say(api, exp, "Rate 410", headers=BOB)
+    at = f"/comments/{said['id']}"
+    # Two tabs open the same comment; the first saves.
+    first = await api.patch(at, headers=BOB, json={"body": "Rate 420", "editedAt": None})
+    assert first.status_code == 200, first.text
+    # The second still has the text it opened: refused, and the first save stays.
+    stale = await api.patch(at, headers=BOB, json={"body": "Rate 415", "editedAt": None})
+    assert stale.status_code == 409 and stale.json()["changed"] is True
+    (thread,) = await threads(api, exp)
+    assert thread["body"] == "Rate 420"
+    # Saving from the text it has now goes through.
+    again = await api.patch(
+        at, headers=BOB, json={"body": "Rate 415", "editedAt": first.json()["editedAt"]}
+    )
+    assert again.status_code == 200 and again.json()["body"] == "Rate 415"
+    # An edit that doesn't say what it edited is refused, not applied.
+    blind = await api.patch(at, headers=BOB, json={"body": "Rate 999"})
+    assert blind.status_code == 400 and "editedAt" in blind.json()["error"]
+
+
+async def test_every_conclusion_shows_past_the_proposal_list_cap(api, database):
+    node = await etch(api)
+    exp = await make(api, node, "Sweep", status="shared")
+    thread = await say(api, exp, "Rate?", headers=BOB)
+    made = await api.post(
+        f"/comments/{thread['id']}/conclusion", headers=BOB, json={"text": "Rate holds."}
+    )
+    assert made.status_code == 201, made.text
+    # 250 newer proposals from the same Experiment, none of them a conclusion.
+    async with await psycopg.AsyncConnection.connect(database, autocommit=True) as conn:
+        await conn.execute(
+            """
+            INSERT INTO proposals (id, workspace_id, node_id, path, author_type, author_id,
+                                   blob_sha256, size, mime, experiment_id, note, updated_at)
+            SELECT gen_random_uuid(), workspace_id, node_id, 'filler/' || g || '.md', author_type,
+                   author_id, blob_sha256, size, mime, experiment_id, '', now() + g * interval '1 ms'
+            FROM proposals, generate_series(1, 250) g WHERE id = %s""",
+            (made.json()["id"],),
+        )
+    (listed,) = await threads(api, exp)
+    assert [c["id"] for c in listed["conclusions"]] == [made.json()["id"]]
+
+
+async def test_a_conclusion_made_meanwhile_by_another_thread_is_never_replaced(api, monkeypatch):
+    from api_py import proposals as proposals_module
+
+    node = await etch(api)
+    exp = await make(api, node, "Sweep", status="shared")
+    first = await say(api, exp, "Rate?", headers=BOB)
+    second = await say(api, exp, "Uniformity?", headers=BOB)
+    one = await api.post(
+        f"/comments/{first['id']}/conclusion", headers=BOB, json={"text": "Rate holds."}
+    )
+    assert one.status_code == 201, one.text
+
+    # Both requests checked before either committed, so the check finds nothing.
+    async def raced(*_args, **_kwargs):
+        return None
+
+    async def free(*_args, **_kwargs):
+        return True
+
+    monkeypatch.setattr(proposals_module, "open_by", raced)
+    monkeypatch.setattr(proposals_module, "path_free", free)
+    two = await api.post(
+        f"/comments/{second['id']}/conclusion", headers=BOB, json={"text": "Uniform."}
+    )
+    monkeypatch.undo()
+    assert two.status_code == 409 and "openProposal" in two.json()
+    kept = (await api.get(f"/proposals/{one.json()['id']}", headers=ALICE)).json()
+    assert kept["commentId"] == first["id"] and kept["sha256"] == one.json()["sha256"]

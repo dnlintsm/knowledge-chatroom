@@ -1457,6 +1457,10 @@ class AddCommentRequest(BaseModel):
 
 class EditCommentRequest(BaseModel):
     body: Annotated[str, Field(max_length=10000)]
+    editedAt: Timestamp | None
+    """
+    The comment's editedAt when you opened it; null if it hadn't been edited.
+    """
 
 
 class ListCommentVersionsResponse(BaseModel):

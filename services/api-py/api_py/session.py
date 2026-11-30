@@ -1960,7 +1960,12 @@ class Session:
         async with self.scoped() as conn:
             found = await comments.list_comments(conn, self.ws, experiment_id)
             concluded = await proposals.list_proposals(
-                conn, self.ws, self.principal.user_id, experiment=experiment_id, status="all"
+                conn,
+                self.ws,
+                self.principal.user_id,
+                experiment=experiment_id,
+                status="all",
+                concluded=True,
             )
         concluded = await self._within(concluded, "node", "experiment")
         open_ = experiment["status"] != "archived"
@@ -2059,8 +2064,14 @@ class Session:
         found, _ = await self._comment(comment_id)
         return found
 
-    async def edit_comment(self, comment_id: str, body: Any) -> dict[str, Any]:
-        """Its author edits it while the Experiment isn't archived; the text it had is kept."""
+    async def edit_comment(
+        self, comment_id: str, body: Any, edited_at: str | None
+    ) -> dict[str, Any]:
+        """
+        Its author edits it while the Experiment isn't archived; the text it had is
+        kept. `edited_at` is the editedAt of the text they edited, so a save from a
+        stale copy is refused rather than replacing a newer one.
+        """
         self._need_person_comments()
         text = comments.clean_body(body)
         found, experiment = await self._comment(comment_id)
@@ -2071,7 +2082,7 @@ class Session:
         if experiment["status"] == "archived":
             raise ForbiddenError(DISCUSSION_CLOSED)
         async with self.scoped() as conn:
-            await comments.edit(conn, self.storage, found, text, experiment["nodeId"])
+            await comments.edit(conn, self.storage, found, text, experiment["nodeId"], edited_at)
         return await self._comment_answer(comment_id)
 
     async def comment_versions(self, comment_id: str) -> list[dict[str, Any]]:

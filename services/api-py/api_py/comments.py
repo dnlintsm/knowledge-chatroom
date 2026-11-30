@@ -29,6 +29,10 @@ class CommentGoneError(Exception):
     """The comment was deleted or removed, so there is nothing left to change (409)."""
 
 
+class CommentChangedError(Exception):
+    """An edit of a text that isn't the comment's now: it was edited since (409)."""
+
+
 def clean_body(value: Any) -> str:
     """A comment's text, or CommentError: not empty, at most MAX_CHARS characters."""
     if not isinstance(value, str) or not value.strip():
@@ -146,16 +150,28 @@ async def add(
 
 
 async def edit(
-    conn: AsyncConnection, storage: Storage, comment: dict[str, Any], body: str, node_id: str | None
+    conn: AsyncConnection,
+    storage: Storage,
+    comment: dict[str, Any],
+    body: str,
+    node_id: str | None,
+    edited_at: str | None,
 ) -> None:
-    """Replaces a comment's text, keeping the one it had."""
+    """
+    Replaces a comment's text, keeping the one it had. `edited_at` names the
+    text the edit was made from (the comment's editedAt then; null if it was
+    never edited): CommentChangedError when it was edited since.
+    """
     cur = await conn.execute(
-        "SELECT body, coalesce(edited_at, created_at) FROM experiment_comments WHERE id = %s FOR UPDATE",
+        "SELECT body, coalesce(edited_at, created_at), edited_at FROM experiment_comments"
+        " WHERE id = %s FOR UPDATE",
         (comment["id"],),
     )
     row = await cur.fetchone()
     if row is None:
         raise CommentError("That comment is gone")
+    if iso(row[2]) != edited_at:
+        raise CommentChangedError("This comment was edited since you opened it; look at it again")
     if row[0] == body:
         return
     await conn.execute(

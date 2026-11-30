@@ -552,10 +552,13 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("POST", on, { headers: token, json: { body: "from Claude" }, expect: 403 });
     const reply = (await call<Schema["Comment"]>("POST", on, { headers: alice, json: { body: "Pressure", threadId: thread.id }, expect: 201 })).data;
     assert.equal(reply.threadId, thread.id);
-    await call("PATCH", `/comments/${thread.id}`, { headers: bob, json: { body: "Why did the rate drop?" }, expect: 200 });
-    await call("PATCH", `/comments/${thread.id}`, { headers: alice, json: { body: "mine" }, expect: 403 });
-    await call("PATCH", `/comments/${thread.id}`, { headers: bob, json: { body: 3 }, expect: 400 });
-    await call("PATCH", `/comments/${none}`, { headers: bob, json: { body: "x" }, expect: 404 });
+    const edited = (await call<Schema["Comment"]>("PATCH", `/comments/${thread.id}`, { headers: bob, json: { body: "Why did the rate drop?", editedAt: null }, expect: 200 })).data;
+    // A save from a copy opened before that edit is refused, not applied.
+    await call("PATCH", `/comments/${thread.id}`, { headers: bob, json: { body: "stale", editedAt: null }, expect: 409 });
+    await call("PATCH", `/comments/${thread.id}`, { headers: bob, json: { body: "Why did it drop?" }, expect: 400 });
+    await call("PATCH", `/comments/${thread.id}`, { headers: alice, json: { body: "mine", editedAt: edited.editedAt }, expect: 403 });
+    await call("PATCH", `/comments/${thread.id}`, { headers: bob, json: { body: 3, editedAt: null }, expect: 400 });
+    await call("PATCH", `/comments/${none}`, { headers: bob, json: { body: "x", editedAt: null }, expect: 404 });
     const versions = (await call<{ versions: Schema["CommentVersion"][] }>("GET", `/comments/${thread.id}/versions`, { headers: alice, expect: 200 })).data;
     assert.deepEqual(versions.versions.map((v) => v.body), ["Why did it drop?"]);
     await call("GET", `/comments/${none}/versions`, { headers: alice, expect: 404 });
@@ -577,7 +580,7 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     // Its author deletes a comment; the maintainer removes someone else's.
     await call("DELETE", `/comments/${reply.id}`, { headers: alice, expect: 200 });
     await call("DELETE", `/comments/${reply.id}`, { headers: alice, expect: 409 });
-    await call("PATCH", `/comments/${reply.id}`, { headers: alice, json: { body: "back" }, expect: 409 });
+    await call("PATCH", `/comments/${reply.id}`, { headers: alice, json: { body: "back", editedAt: null }, expect: 409 });
     await call("DELETE", `/comments/${thread.id}`, { headers: storageToken("conformance|bob"), expect: 403 });
     const removed = (await call<Schema["Comment"]>("DELETE", `/comments/${thread.id}`, { headers: alice, expect: 200 })).data;
     assert.equal(removed.body, null);

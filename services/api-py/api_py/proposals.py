@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from psycopg import AsyncConnection
+from psycopg.errors import UniqueViolation
 
 from .access import is_uuid, iso
 from .blobs import sha256_hex
@@ -154,8 +155,13 @@ async def list_proposals(
     experiment: str | None = None,
     status: str = "open",
     limit: int = 200,
+    concluded: bool = False,
 ) -> list[dict[str, Any]]:
-    """Proposals `user_id` may see (on places they can read, and their own), newest first."""
+    """
+    Proposals `user_id` may see (on places they can read, and their own), newest
+    first. `concluded`: only conclusions of discussion threads, all of them, so
+    no thread's conclusion is cut off by the cap.
+    """
     if isinstance(node, str) and node and not is_uuid(node):
         return []
     if experiment is not None and not is_uuid(experiment):
@@ -167,6 +173,8 @@ async def list_proposals(
         where += " AND p.node_id IS NOT DISTINCT FROM %(node)s::uuid"
     if experiment is not None:
         where += " AND p.experiment_id = %(experiment)s"
+    if concluded:
+        where += " AND p.comment_id IS NOT NULL"
     cur = await conn.execute(
         f"{_SELECT} {where} ORDER BY p.updated_at DESC, p.id LIMIT %(limit)s",
         {
@@ -175,7 +183,7 @@ async def list_proposals(
             "status": status,
             "node": None if node is EVERYWHERE else node,
             "experiment": experiment,
-            "limit": min(max(limit, 1), 500),
+            "limit": None if concluded else min(max(limit, 1), 500),
         },
     )
     return [_to_proposal(row) for row in await cur.fetchall()]
@@ -279,12 +287,16 @@ async def propose(
             "note": note,
         }
         assignments = ", ".join(f"{column} = %({column})s" for column in fields)
+        # A conclusion replaces only its own thread's proposal, in this same statement:
+        # one made meanwhile by another thread isn't matched, and the insert below
+        # meets it at the unique index instead of overwriting it.
+        same_thread = "" if thread is ANY_THREAD else " AND comment_id = %(thread)s::uuid"
         cur = await conn.execute(
             f"""
             UPDATE proposals SET {assignments}, updated_at = now()
             WHERE workspace_id = %(ws)s AND node_id IS NOT DISTINCT FROM %(node)s::uuid
               AND path = %(path)s AND author_type = %(author)s AND author_id = %(author_id)s
-              AND status = 'open'
+              AND status = 'open'{same_thread}
             RETURNING id""",  # pyrefly: ignore[bad-argument-type]
             {
                 **fields,
@@ -293,28 +305,37 @@ async def propose(
                 "path": path,
                 "author": author,
                 "author_id": author_id,
+                "thread": None if thread is ANY_THREAD else thread,
             },
         )
         replaced = await cur.fetchone()
         # Chosen here: with row-level security a new row may not be readable back.
         proposal_id = str(replaced[0]) if replaced else str(uuid.uuid4())
         if not replaced:
-            await conn.execute(
-                """
-                INSERT INTO proposals (id, workspace_id, node_id, path, author_type, author_id, base_version_id,
-                                       blob_sha256, size, mime, experiment_id, comment_id, note)
-                VALUES (%(id)s, %(ws)s, %(node)s, %(path)s, %(author)s, %(author_id)s, %(base_version_id)s,
-                        %(blob_sha256)s, %(size)s, %(mime)s, %(experiment_id)s, %(comment_id)s, %(note)s)""",
-                {
-                    **fields,
-                    "id": proposal_id,
-                    "ws": ws,
-                    "node": node,
-                    "path": path,
-                    "author": author,
-                    "author_id": author_id,
-                },
-            )
+            try:
+                async with conn.transaction():
+                    await conn.execute(
+                        """
+                        INSERT INTO proposals (id, workspace_id, node_id, path, author_type, author_id, base_version_id,
+                                               blob_sha256, size, mime, experiment_id, comment_id, note)
+                        VALUES (%(id)s, %(ws)s, %(node)s, %(path)s, %(author)s, %(author_id)s, %(base_version_id)s,
+                                %(blob_sha256)s, %(size)s, %(mime)s, %(experiment_id)s, %(comment_id)s, %(note)s)""",
+                        {
+                            **fields,
+                            "id": proposal_id,
+                            "ws": ws,
+                            "node": node,
+                            "path": path,
+                            "author": author,
+                            "author_id": author_id,
+                        },
+                    )
+            except UniqueViolation:
+                # Only a conclusion skips another open proposal of the proposer's.
+                if thread is ANY_THREAD:
+                    raise
+                held = await open_by(conn, ws, node, path, author, author_id)
+                raise ProposalHeldError(HELD.format(path=path), held[0] if held else "") from None
         if in_tx:
             await in_tx(conn, proposal_id)
         await storage.notify(

@@ -526,7 +526,7 @@ export interface paths {
         head?: never;
         /**
          * Edit your own comment
-         * @description Its author, while the experiment isn't archived; the text it had is kept (versions). 409 (`gone`) once it was deleted or removed.
+         * @description Its author, while the experiment isn't archived; the text it had is kept (versions). `editedAt` names the text the edit was made from, so a save from a stale copy (another tab) is refused with 409 (`changed`) instead of replacing a newer edit. 409 (`gone`) once it was deleted or removed.
          */
         patch: operations["editComment"];
         trace?: never;
@@ -3725,6 +3725,18 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /**
+         * @description Nothing was saved: the comment was edited since the text you edited (`changed`), or it
+         *     was deleted or removed (`gone`).
+         */
+        CommentEditConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description The comment was deleted or removed (`gone` is true); there is nothing left to change. */
         CommentGone: {
             headers: {
@@ -5092,6 +5104,8 @@ export interface operations {
             content: {
                 "application/json": {
                     body: string;
+                    /** @description The comment's editedAt when you opened it; null if it hadn't been edited. */
+                    editedAt: components["schemas"]["Timestamp"] | null;
                 };
             };
         };
@@ -5109,7 +5123,7 @@ export interface operations {
             401: components["responses"]["SignIn"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["CommentGone"];
+            409: components["responses"]["CommentEditConflict"];
             500: components["responses"]["StorageError"];
             503: components["responses"]["Starting"];
         };

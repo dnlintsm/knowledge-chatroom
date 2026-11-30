@@ -1136,16 +1136,23 @@ paths:
       summary: Edit your own comment
       description: >-
         Its author, while the experiment isn't archived; the text it had is kept (versions).
-        409 (`gone`) once it was deleted or removed.
+        `editedAt` names the text the edit was made from, so a save from a stale copy (another
+        tab) is refused with 409 (`changed`) instead of replacing a newer edit. 409 (`gone`)
+        once it was deleted or removed.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [body]
+              required: [body, editedAt]
               properties:
                 body: { type: string, maxLength: 10000 }
+                editedAt:
+                  description: The comment's editedAt when you opened it; null if it hadn't been edited.
+                  oneOf:
+                    - $ref: "#/components/schemas/Timestamp"
+                    - type: "null"
       responses:
         "200":
           description: The comment, edited.
@@ -1156,7 +1163,7 @@ paths:
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/CommentGone" }
+        "409": { $ref: "#/components/responses/CommentEditConflict" }
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
     delete:
@@ -4786,6 +4793,13 @@ components:
         Nothing was proposed: the file isn't the version `base` named (`changed`, with its
         `sha256` now, null when there is none), or you already have an open proposal for it
         from another thread or change (`openProposal`, its id).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    CommentEditConflict:
+      description: |
+        Nothing was saved: the comment was edited since the text you edited (`changed`), or it
+        was deleted or removed (`gone`).
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
