@@ -6,10 +6,10 @@ Environment:
     CLAUDE_MODEL / ANTHROPIC_MODEL  the model (model.py)
     CHAT_MODELS                    comma-separated additional models users can select
     ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL, ...  read by Claude Code itself
-    KNOWLEDGE_PUBLIC_KEY            api-py's GET /identity/public-key; set it with login on
+    KNOWLEDGE_PUBLIC_KEY            `api`'s GET /identity/public-key; set it with login on
     AGENT_RUN_TIMEOUT_SECONDS       stop a run after this long (default 1800, 0 = never)
-    LOCAL_AGENT_URL                 api-py, which serves the storage API (default http://localhost:8000)
-    MCP_SERVERS                     outside MCP servers and tool chips, the same value as api-py's (mcp.py)
+    LOCAL_AGENT_URL                 `api`, which serves the storage API (default http://localhost:8000)
+    MCP_SERVERS                     outside MCP servers and tool chips, the same value as `api`'s (mcp.py)
     AGENT_PY_WORKDIR                where each user's working folder (with their skills) goes
                                     (default: a new empty temp folder)
     AGENT_WORKDIR                   off: no copy of the workspace in the working folder (workdir.py)
@@ -188,7 +188,7 @@ def main() -> None:
     try:
         app = create_app()
     except LoginConfigError as err:
-        raise SystemExit(f"[agent-py] {err}") from None
+        raise SystemExit(f"[agent] {err}") from None
     uvicorn.run(
         app,
         host=os.environ.get("AGENT_PY_HOST", "127.0.0.1"),

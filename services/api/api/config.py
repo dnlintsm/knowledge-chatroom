@@ -2,7 +2,7 @@
 
 API_PY_HOST / API_PY_PORT
                      where this server listens (default 127.0.0.1:8000, the
-                     address the app and agent-py know as LOCAL_AGENT_URL)
+                     address the app and `agent` know as LOCAL_AGENT_URL)
 DATABASE_URL         Postgres (only this server connects to it); unset: no storage
 AUTH_MODE, AUTH_SECRET
                      login, with the rules of packages/contracts/src/auth-mode.ts
@@ -28,7 +28,7 @@ PLATFORM_ADMINS      who sees the workspace inventory and may add an Owner to a
                      nobody; the local user always may)
 RECOVERY_IDLE_DAYS   how recently a member must have signed in to count as
                      holding Full access in the inventory (default 90)
-SKILL_SCRIPTS        on: skills' scripts run (on the chat agent, agent-py, which
+SKILL_SCRIPTS        on: skills' scripts run (on the chat agent, which
                      runs chats; /skills here says so)
 BUILTIN_SKILLS_DIR   the built-in skills (default services/api/skills in this repository)
 MEMORY               on: each user's memory; this server serves the notes, settings, inbox and activity

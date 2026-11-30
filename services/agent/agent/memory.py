@@ -1,7 +1,7 @@
 """The user's memory in the chat.
 
 For each run the app signs an X-Knowledge-Memory token for that chat (`via`
-"remote"). With it api-py's /memory/agent gives this agent the prompt's
+"remote"). With it `api`'s /memory/agent gives this agent the prompt's
 memory section (with the index of the user's notes) and the memory_* and
 chats_* tools, which run there.
 
@@ -79,7 +79,7 @@ def memory_tools(
     storage: Callable[[], Storage],
     on_event: Callable[[dict[str, Any]], None],
 ) -> list[SdkMcpTool[Any]]:
-    """The tools `spec` lists, each run on api-py with the thread's latest run's memory (`current`)."""
+    """The tools `spec` lists, each run on `api` with the thread's latest run's memory (`current`)."""
 
     def make(name: str):
         async def handler(args: dict[str, Any]) -> ToolResult:

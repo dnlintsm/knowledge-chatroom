@@ -6,7 +6,7 @@
                                   call of a tool in that server's ui.tools, as the
                                   signed-in user
 
-The servers come from MCP_SERVERS, read as agent-py reads it (agent/mcp.py); only
+The servers come from MCP_SERVERS, read as `agent` reads it (`agent/mcp.py`); only
 those with a `ui` block show up here. A call goes to the server as a chat run's
 would: with the user's identity (forwardIdentity, signed for "mcp:<server>") and
 a storage token (storageAccess), so the server sees the same person whether

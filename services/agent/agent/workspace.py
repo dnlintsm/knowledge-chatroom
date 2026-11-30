@@ -81,7 +81,7 @@ INPUTS: dict[str, Any] = {
 
 
 def storage_url(env: Mapping[str, str]) -> str:
-    """Where api-py serves storage, as the app finds it (apps/web/src/lib/agent-target.ts)."""
+    """Where `api` serves storage, as the app finds it (apps/web/src/lib/agent-target.ts)."""
     return (env.get("LOCAL_AGENT_URL") or DEFAULT_STORAGE_URL).rstrip("/")
 
 
@@ -108,7 +108,7 @@ class WorkspaceError(Exception):
 
 # Seconds one call to the storage API may take.
 STORAGE_TIMEOUT = 60
-# The largest file save_file sends: api-py's default cap on one upload (MAX_UPLOAD_BYTES).
+# The largest file save_file sends: `api`'s default cap on one upload (MAX_UPLOAD_BYTES).
 MAX_SAVE_BYTES = 50 * 1024 * 1024
 
 

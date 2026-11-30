@@ -102,7 +102,7 @@ def claims(
     """The claims of a token `key` signed; None when it is malformed, forged or expired.
 
     The one place a token's signature and expiry are checked: verify() below
-    and api-py (api/tokens.py) both go through it. It says nothing about who
+    and `api` (`api/tokens.py`) both go through it. It says nothing about who
     the token is for: callers check `sub` and `aud`.
     """
     parts = (token or "").split(".")

@@ -1,6 +1,6 @@
 """Applies the SQL migrations and exits: `python -m api.migrate`.
 
-For deployments that run api-py with MIGRATIONS=off (several replicas, or a
+For deployments that run api with MIGRATIONS=off (several replicas, or a
 database account for the server that may not change the schema): a deploy
 step runs this once, with DATABASE_URL (and MIGRATIONS_DIR when not the
 repository's), and the servers start serving storage when it is done. It
@@ -26,7 +26,7 @@ async def apply(database_url: str, directory: Path) -> list[str]:
         found = await db.schema(pool, directory)
         if found.state is db.SchemaState.AHEAD:
             raise RuntimeError(
-                f"The database has migrations this version doesn't know ({', '.join(found.unknown)}): update api-py"
+                f"The database has migrations this version doesn't know ({', '.join(found.unknown)}): update api"
             )
         return await db.migrate(pool, directory)
     finally:
@@ -36,12 +36,12 @@ async def apply(database_url: str, directory: Path) -> list[str]:
 def main(env: Mapping[str, str] = os.environ) -> None:
     database_url = (env.get("DATABASE_URL") or "").strip()
     if not database_url:
-        raise SystemExit("[api-py] DATABASE_URL is not set: there is no database to migrate")
+        raise SystemExit("[api] DATABASE_URL is not set: there is no database to migrate")
     directory = Path(env.get("MIGRATIONS_DIR") or DEFAULT_MIGRATIONS_DIR)
     try:
         applied = asyncio.run(apply(database_url, directory))
     except Exception as err:
-        raise SystemExit(f"[api-py] couldn't apply the migrations: {err}") from err
+        raise SystemExit(f"[api] couldn't apply the migrations: {err}") from err
     print(
         f"applied: {', '.join(applied)}"
         if applied

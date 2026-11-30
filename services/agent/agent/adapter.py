@@ -16,7 +16,7 @@ the thread's first run. Three things change that for this app:
 - No built-in Claude Code tools (Bash, Read, Write, ...): the model works on
   the workspace through the browser's tools and this agent's workspace tools
   (workspace.py), which call the storage API with the run's storage token.
-- Skills (skills.py): each run asks api-py for the user's skills in
+- Skills (skills.py): each run asks `api` for the user's skills in
   this chat, starts in the user's own folder holding them, and only /name for
   one of them stays a command. Each skill used goes to the chat as a
   `skill_used` event after RUN_STARTED.
@@ -132,7 +132,7 @@ class _StillBusy(Exception):
 def token_expiry(token: str | None) -> float | None:
     """
     When one of the app's tokens expires (its `exp`), or None when it doesn't
-    say. Read without checking the signature: api-py checks the token on every
+    say. Read without checking the signature: `api` checks the token on every
     call, and here the time only bounds a wait.
     """
     try:
@@ -210,7 +210,7 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         self._folders: WeakValueDictionary[Path, asyncio.Lock] = WeakValueDictionary()
         # thread_id -> its latest run.
         self._runs: OrderedDict[str, Run] = OrderedDict()
-        # Usage records on their way to api-py.
+        # Usage records on their way to `api`.
         self._recording: set[asyncio.Task[Any]] = set()
         # thread_id -> the last <workspace> note the thread's session was given.
         self._notes: OrderedDict[str, str] = OrderedDict()

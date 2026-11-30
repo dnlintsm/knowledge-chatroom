@@ -155,7 +155,7 @@ async def _serve_storage_when_ready(
         found = app.state.schema
         if found and found.state is db.SchemaState.AHEAD:
             logger.error(
-                "the database has migrations this server doesn't know (%s); update api-py",
+                "the database has migrations this server doesn't know (%s); update api",
                 ", ".join(found.unknown),
             )
             return
@@ -240,7 +240,7 @@ def create_app(settings: Settings) -> FastAPI:
                 await pool.close()
                 raise RuntimeError(
                     f"The database has migrations this server doesn't know ({', '.join(found.unknown)}): "
-                    "update api-py to the release that applied them"
+                    "update api to the release that applied them"
                 )
             app.state.schema = found
             if found and found.state is not db.SchemaState.READY:
@@ -317,7 +317,7 @@ def main(env: Mapping[str, str] = os.environ) -> None:
     try:
         settings = settings_from_env(env)
     except ConfigError as err:
-        raise SystemExit(f"[api-py] {err}") from err
+        raise SystemExit(f"[api] {err}") from err
     if warning := remote_recall_warning(settings):
         logger.warning(warning)
     if settings.tools is not None:

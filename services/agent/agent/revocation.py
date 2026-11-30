@@ -15,10 +15,10 @@ workspace tools, memory, skills, outside MCP servers):
   entries in the log), but the run stops there, so the model gets no turn
   after it.
 
-api-py answers 404 {"error": "Workspace not found"} for a workspace the user
+`api` answers 404 {"error": "Workspace not found"} for a workspace the user
 isn't a member of and for an archived one. Anything else is not a revocation:
 storage down, a timeout, or a 404 without that error, from a server that has
-no storage routes (the e2e mock, an api-py without a database). The tools
+no storage routes (the e2e mock, an `api` without a database). The tools
 report those themselves.
 """
 
@@ -30,7 +30,7 @@ from claude_agent_sdk import HookContext, HookInput, HookJSONOutput, HookMatcher
 
 from .workspace import Storage, WorkspaceError
 
-# The error api-py sends with that 404 (NOT_FOUND in api/workspaces.py).
+# The error `api` sends with that 404 (NOT_FOUND in api/workspaces.py).
 WORKSPACE_NOT_FOUND = "Workspace not found"
 
 NO_LONGER_MEMBER = (

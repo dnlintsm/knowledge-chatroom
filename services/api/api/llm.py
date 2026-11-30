@@ -18,7 +18,7 @@ from typing import Any
 
 import httpx
 
-# The defaults for CLAUDE_MODEL and SUGGESTIONS_MODEL; agent-py's model.py has the same first one.
+# The defaults for CLAUDE_MODEL and SUGGESTIONS_MODEL; `agent`'s model.py has the same first one.
 DEFAULT_CLAUDE_MODEL = "claude-sonnet-5"
 DEFAULT_SUGGESTIONS_MODEL = "claude-haiku-5-5"
 API_VERSION = "2023-06-01"

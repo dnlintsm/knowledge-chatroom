@@ -1,6 +1,6 @@
 """The run's skills.
 
-api-py decides
+`api` decides
 which skills a run gets: built-in, hub and workspace skills that aren't off for
 the user in this chat (GET /skills/run, with the run's storage token). Claude
 Code loads skills from <cwd>/.claude/skills/, so each user gets a folder of
@@ -56,7 +56,7 @@ class RunSkill:
 
 
 async def fetch_skills(storage: Storage, thread: str) -> list[RunSkill]:
-    """The skills api-py gives a run for this user in this chat."""
+    """The skills `api` gives a run for this user in this chat."""
     data = await storage.json("GET", "/skills/run", params={"thread": thread})
     skills = []
     for s in data.get("skills", []):
