@@ -1,7 +1,7 @@
-# Runs the storage API conformance suite and api-py's database tests against real
+# Runs the storage API conformance suite and api's database tests against real
 # Postgres and SeaweedFS whenever the storage code changes. Not a required check:
-# api-py's database tests also run in the required `python` check (quality.yml,
-# issue #303); here they add the real embedding model (EMBEDDING_TEST).
+# api's database tests also run in the required `python` check (quality.yml);
+# here they add the real embedding model (EMBEDDING_TEST).
 name: Storage tests
 
 on:
@@ -12,7 +12,7 @@ on:
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "uv.lock"
-      - "services/api-py/**"
+      - "services/api/**"
       - "scripts/ci-*.mjs"
       - "scripts/test-conformance.mjs"
       - "docker-compose.yml"
@@ -45,7 +45,7 @@ jobs:
       S3_ENDPOINT: http://localhost:8333
       S3_ACCESS_KEY_ID: knowledge
       S3_SECRET_ACCESS_KEY: knowledge-secret
-      # Also check the real embedding model (api-py's test_search.py), cached below.
+      # Also check the real embedding model (api's test_search.py), cached below.
       EMBEDDING_TEST: 1
     steps:
       - uses: actions/checkout@v4
@@ -90,29 +90,29 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.11.32"
-          python-version: "3.12"
+          python-version: "3.14"
           enable-cache: true
           # The one lockfile of the uv workspace. The default glob searches the whole
-          # checkout, node_modules included, which took 20-70 s here (issue #219).
+          # checkout, node_modules included.
           cache-dependency-glob: uv.lock
-      - name: Install api-py
+      - name: Install api
         run: uv sync --all-packages --locked
-      # api-py's HTTP answers against packages/contracts/openapi/storage.yaml (issue #169).
+      # api's HTTP answers against packages/contracts/openapi/storage.yaml.
       - name: Storage API conformance
         env:
           # Every request and answer that matched the spec, for the Python models below.
           CONFORMANCE_SAMPLES: ${{ runner.temp }}/api-samples.jsonl
         run: node scripts/ci-tests.mjs run "Storage API conformance" tap -- pnpm test:conformance
-      # The generated pydantic models (packages/knowledge-py) parse that real traffic.
-      - name: Python models parse api-py's traffic
-        working-directory: packages/knowledge-py
+      # The generated pydantic models (packages/knowledge) parse that real traffic.
+      - name: Python models parse api's traffic
+        working-directory: packages/knowledge
         env:
           API_SAMPLES: ${{ runner.temp }}/api-samples.jsonl
         run: uv run --locked pytest -q tests/test_api.py
       # Its migration check and row-security transaction, on real Postgres.
-      - name: api-py against Postgres
+      - name: api against Postgres
         if: always()
-        working-directory: services/api-py
+        working-directory: services/api
         run: uv run --locked pytest -q
       - name: Summarize test suites
         if: always()

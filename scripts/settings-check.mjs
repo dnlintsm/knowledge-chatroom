@@ -15,14 +15,14 @@ export const REFERENCE = "docs/settings.md";
 // A table's heading in the reference, and the code of the process it describes.
 export const PROCESSES = [
   { heading: "Web app", kind: "js", sources: ["apps/web/src", "apps/web/next.config.ts", "packages/contracts/src"] },
-  { heading: "api-py", kind: "py", sources: ["services/api-py/api_py"] },
-  { heading: "agent-py", kind: "py", sources: ["services/agent-py/agent_py"] },
+  { heading: "api", kind: "py", sources: ["services/api/api"] },
+  { heading: "agent", kind: "py", sources: ["services/agent/agent"] },
   { heading: "papers-mcp", kind: "py", sources: ["services/papers-mcp/papers_mcp"] },
   { heading: "lab-tools", kind: "py", sources: ["services/lab-tools/lab_tools"] },
 ];
 // Read on behalf of whichever Python process imports it: each of its settings
 // must be in at least one Python process's table.
-export const SHARED_PYTHON = ["packages/knowledge-py/src"];
+export const SHARED_PYTHON = ["packages/knowledge/src"];
 
 // Environment names the code reads that are not this application's settings.
 export const NOT_SETTINGS = new Set([
@@ -122,7 +122,7 @@ export function problems(root, markdown = readFileSync(join(root, REFERENCE), "u
   }
   for (const name of [...shared.read].sort()) {
     if (!pythonDocumented.has(name)) {
-      found.push(`packages/knowledge-py reads ${name}, which no Python process's table in ${REFERENCE} lists`);
+      found.push(`packages/knowledge reads ${name}, which no Python process's table in ${REFERENCE} lists`);
     }
   }
   return found;

@@ -17,7 +17,7 @@ const STARTING_ACCESS = [
 ] as const;
 type StartingAccess = (typeof STARTING_ACCESS)[number]["value"];
 
-/** A request to the workspaces API (services/api-py/api_py/workspaces.py), with its answer. */
+/** A request to the workspaces API (services/api/api/workspaces.py), with its answer. */
 export async function workspacesApi<T>(path: string, init?: RequestInit): Promise<{ status: number; body: T & { error?: string } }> {
   const res = await apiFetch(`/api/workspaces${path}`, {
     ...init,

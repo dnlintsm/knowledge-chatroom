@@ -32,17 +32,17 @@ statements is a vulnerability; a consequence of one is not.
 - **Only the web app is public.** The Next.js UI (port 3000) checks the login session and
   is the only process a browser should reach. Put it behind HTTPS
   ([Deployment](docs/deployment.md#https)).
-- **The Python services are private.** api-py (8000), agent-py (9300) and any MCP server
+- **The Python services are private.** `services/api` (8000), `services/agent` (9300) and any MCP server
   must be reachable only from the UI and from each other. They do not check a browser
   session. They trust a request because the UI signed who it is for.
 - **Who a request is for** travels as a signed token: the UI signs an identity token
-  (`X-Knowledge-User`) with a key derived from `AUTH_SECRET`, which only the UI and api-py
-  hold. agent-py and MCP servers get the public key (`KNOWLEDGE_PUBLIC_KEY`) and can verify
+  (`X-Knowledge-User`) with a key derived from `AUTH_SECRET`, which only the UI and `services/api`
+  hold. `services/agent` and MCP servers get the public key (`KNOWLEDGE_PUBLIC_KEY`) and can verify
   tokens but not make them. Never give `AUTH_SECRET` to anything else.
 - **The object store** is private by default. With `S3_PUBLIC_URL` set, browsers fetch
   pictures, PDF, audio and video through short-lived signed links; everything else is served
   or downloaded through the app.
-- **PostgreSQL** is reached only by api-py. Access rules are checked in the app, and again
+- **PostgreSQL** is reached only by `services/api`. Access rules are checked in the app, and again
   by Postgres row-level security when the database user may use the restricted role
   (`/health` says `rowSecurity`; `ROW_SECURITY=required` refuses to serve without it).
 
@@ -106,7 +106,7 @@ statements is a vulnerability; a consequence of one is not.
   files download, and markdown does not load images from other servers.
 - **An outside embedding API** (`EMBEDDING_BASE_URL`) receives passages of workspace files
   and, with memory on, the text of users' personal notes when Claude searches them. The
-  default model runs inside api-py and sends nothing out. Only set the address of a
+  default model runs inside `services/api` and sends nothing out. Only set the address of a
   service you would trust with both.
 
 ## Known limits

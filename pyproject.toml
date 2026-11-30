@@ -1,4 +1,4 @@
-# The Python side of the monorepo: one uv workspace with one uv.lock (issue #164).
+# The Python side of the monorepo: one uv workspace with one uv.lock.
 # The TypeScript side is the pnpm workspace (pnpm-workspace.yaml).
 #
 #   uv sync --all-packages                 # every service and package, with dev tools
@@ -6,38 +6,38 @@
 #
 # A new Python service goes in services/<name>/ with its own pyproject.toml.
 [tool.uv.workspace]
-members = ["services/*", "packages/knowledge-py"]
+members = ["services/*", "packages/knowledge"]
 
 [dependency-groups]
 dev = ["ruff==0.17.4", "pyrefly==1.4.1", "coverage==7.17.2"]
 security = ["pip-audit==2.10.1"]
 
 [tool.ruff]
-target-version = "py312"
+target-version = "py314"
 line-length = 100
-extend-exclude = ["packages/knowledge-py/src/knowledge_chatroom/api.py"]
+extend-exclude = ["packages/knowledge/src/knowledge_chatroom/api.py"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "B", "UP", "SIM", "RUF100"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["knowledge_chatroom", "agent_py", "api_py", "lab_tools", "papers_mcp"]
+known-first-party = ["knowledge_chatroom", "agent", "api", "lab_tools", "papers_mcp"]
 
 [tool.pyrefly]
-python-version = "3.12"
+python-version = "3.14"
 project-includes = [
-    "packages/knowledge-py/src",
+    "packages/knowledge/src",
     "examples/python-agent/before",
-    "services/agent-py/agent_py",
-    "services/api-py/api_py",
+    "services/agent/agent",
+    "services/api/api",
     "services/lab-tools/lab_tools",
     "services/papers-mcp/papers_mcp",
 ]
-project-excludes = ["packages/knowledge-py/src/knowledge_chatroom/api.py"]
+project-excludes = ["packages/knowledge/src/knowledge_chatroom/api.py"]
 search-path = [
-    "packages/knowledge-py/src",
-    "services/agent-py",
-    "services/api-py",
+    "packages/knowledge/src",
+    "services/agent",
+    "services/api",
     "services/lab-tools",
     "services/papers-mcp",
 ]
@@ -47,9 +47,9 @@ type-ignore-unknown-tag-behavior = "no-effect"
 
 [tool.coverage.run]
 source = [
-    "packages/knowledge-py/src/knowledge_chatroom",
-    "services/agent-py/agent_py",
-    "services/api-py/api_py",
+    "packages/knowledge/src/knowledge_chatroom",
+    "services/agent/agent",
+    "services/api/api",
     "services/lab-tools/lab_tools",
     "services/papers-mcp/papers_mcp",
 ]

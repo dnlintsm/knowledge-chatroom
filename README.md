@@ -87,7 +87,7 @@ starts over. There is no login: one built-in user owns everything.
 Two optional profiles add sample MCP servers: `--profile papers` (paper search) and
 `--profile python-sample` (the Python agent's tools). Each also needs the `MCP_SERVERS`
 line from the comment above its service in `docker-compose.yml`, copied into `.env`.
-The demo uses the Python chat agent (`services/agent-py`) by default.
+The demo uses the Python chat agent (`services/agent`) by default.
 
 ### Run from source
 
@@ -103,7 +103,7 @@ pnpm dev                       # UI :3000, Python API :8000, Python chat agent :
 ```
 
 `pnpm dev` (also `pnpm dev:python`) needs [uv](https://docs.astral.sh/uv/).
-It starts `api-py` and `agent-py`. Storage, skills and persistent chat history need
+It starts `api` and `agent`. Storage, skills and persistent chat history need
 PostgreSQL and S3 below.
 
 Open <http://localhost:3000>. Without server storage, files stay in your browser. Runs,

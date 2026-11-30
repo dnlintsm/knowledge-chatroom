@@ -8,12 +8,12 @@ The repository root `.env` is shared by the frontend and Python services.
 
 Copy `.env.example` to `.env`, run `uv sync --all-packages --locked`, and set
 `ANTHROPIC_API_KEY` for real chat. `pnpm dev` / `pnpm dev:python` starts the UI on 3000,
-the Python API (`services/api-py`) on 8000, and the Python chat agent
-(`services/agent-py`) on 9300.
+the Python API (`services/api`) on 8000, and the Python chat agent
+(`services/agent`) on 9300.
 Storage, built-in skills and persistent chat history require PostgreSQL and S3;
 without them the UI still supports browser-local files and chat without skills.
 
-`pnpm dev:ui`, `pnpm dev:api` and `pnpm dev:agent-py` run the services separately;
+`pnpm dev:ui`, `pnpm dev:api` and `pnpm dev:agent` run the services separately;
 set `AGENT_URL=http://127.0.0.1:9300` when starting the UI separately.
 `GET http://localhost:8000/health` reports readiness of the Python API and its storage.
 
@@ -25,13 +25,10 @@ with their explanations. `--env` and `--example` point it at other files, e.g.
 `node scripts/env-upgrade.mjs --env /srv/knowledge/.env`. A release that removes or renames a
 setting adds a row to `MIGRATIONS` in `scripts/env-upgrade-plan.mjs`.
 
-## Next runtime target
+## Runtime versions
 
-After the Node 26 migration, the next target is Python 3.14 as the default backend
-runtime. Handle that upgrade in a separate PR: `.python-version`, Python container
-images and the supported-version/type-checking policy need to be considered together.
-The Node 26 migration keeps Python 3.12 as the default and adds no Python 3.14 upgrade tests;
-the existing Python 3.12/3.14 CI matrix is unchanged.
+The frontend runs on Node 26 LTS (`.nvmrc`) and the Python services require Python 3.14
+(`.python-version`). `uv sync --all-packages --locked` uses the version in `.python-version`.
 
 ## Optional server storage
 
@@ -101,7 +98,7 @@ arguments and result); `CHAT_STEPS=detailed` on the UI makes that the default. S
 
 ## Skills
 
-Built-in skills live in `services/api-py/skills/`; with server storage, the API also serves
+Built-in skills live in `services/api/skills/`; with server storage, the API also serves
 workspace skills from `skills/<name>/SKILL.md` and skills installed from the hub. Users choose Auto, Manual, or Off, for
 themselves or one chat; editors of the workspace root set the default for everyone.
 Slash commands run only enabled skills; the status bar shows enabled and used
@@ -139,7 +136,7 @@ configured server runs without asking, as `mcp__<name>__<tool>`; a server that i
 down is left out and the chat carries on. With login on, `forwardIdentity` sends
 the run's signed user as the `X-Knowledge-User` header (`v2.<payload>.<Ed25519
 signature>`, valid for an hour; verify it with the public key from the agent's
-`GET /identity/public-key` as in `packages/knowledge-py/src/knowledge_chatroom/identity.py`,
+`GET /identity/public-key` as in `packages/knowledge/src/knowledge_chatroom/identity.py`,
 and check its `aud` is `mcp:<name>`). Give the server that public key, never
 `AUTH_SECRET`: with the key it can check tokens but not sign them. The token is
 signed for that server only, and the agent refuses it, so a server can't call the
@@ -198,7 +195,7 @@ Incognito chats and memory turned off get no token, and each call checks again.
 a Python agent's prompt moved into a skill and its tools into an MCP server, with
 the forwarded user checked and tests. Start there when bringing a Python agent in.
 Its server is `services/lab-tools`. New Python services go in `services/<name>` as members
-of the repository's uv workspace, and use `knowledge_chatroom` (`packages/knowledge-py`) for
+of the repository's uv workspace, and use `knowledge_chatroom` (`packages/knowledge`) for
 the forwarded user, workspace files and memory instead of copying that code.
 [services/papers-mcp](../services/papers-mcp/README.md) is another one: paper
 search, with workspace writes through `storageAccess`.
@@ -229,11 +226,11 @@ which `pnpm dev` starts), and turns its own chat off. Each run tells the backend
 where they are in `forwardedProps.knowledge_chatroom`. What the backend receives and
 must do is in [Remote agent backend](remote-agent.md).
 
-This repo's own Python backend, `services/agent-py`, runs beside the others with
+This repo's own Python backend, `services/agent`, runs beside the others with
 `pnpm dev:python` (it needs [uv](https://docs.astral.sh/uv/)): the UI, api-py and
 the Python agent on `http://127.0.0.1:9300`, with `AGENT_URL` pointing there. With login
 on, give it api-py's public key from `GET /identity/public-key` as
-`KNOWLEDGE_PUBLIC_KEY` in `.env`. See its [README](../services/agent-py/README.md).
+`KNOWLEDGE_PUBLIC_KEY` in `.env`. See its [README](../services/agent/README.md).
 
 `AGENT_URL` used to be the address of this repo's agent server. If your `.env` still
 has `AGENT_URL=http://localhost:8000`, remove it, or rename it to `LOCAL_AGENT_URL`.

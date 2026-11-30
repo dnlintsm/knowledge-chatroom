@@ -3,19 +3,19 @@
  * .env (variables already set win). Needs uv
  * (https://docs.astral.sh/uv/).
  *
- *   node scripts/dev-py.mjs api-py      # `pnpm dev:api`: the API server on :8000,
- *                                       # serving the API directly
- *   node scripts/dev-py.mjs agent-py    # `pnpm dev:agent-py`: the Python chat agent on :9300
+ *   node scripts/dev-py.mjs api      # `pnpm dev:api`: the API server on :8000,
+ *                                    # serving the API directly
+ *   node scripts/dev-py.mjs agent    # `pnpm dev:agent`: the Python chat agent on :9300
  *
- * `pnpm dev` / `pnpm dev:python` run the UI, api-py and agent-py. No TypeScript
- * agent server is started; AGENT_URL points at agent-py (docs/remote-agent.md).
+ * `pnpm dev` / `pnpm dev:python` run the UI, api and agent. AGENT_URL points
+ * at the chat agent (docs/remote-agent.md).
  */
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 
-const SERVICES = { "api-py": "api_py.app", "agent-py": "agent_py.app" };
+const SERVICES = { api: "api.app", agent: "agent.app" };
 const name = process.argv[2];
 if (!SERVICES[name]) {
   console.error(`usage: node scripts/dev-py.mjs ${Object.keys(SERVICES).join("|")}`);

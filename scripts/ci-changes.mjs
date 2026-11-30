@@ -17,7 +17,7 @@ export const SUITES = ["node", "python", "browser", "storage", "pyagent"];
 export const RULES = [
   // The settings reference is checked against the code (scripts/settings-check.mjs).
   ["docs/settings.md", ["node"]],
-  // Documentation outside the code. Markdown in services/api-py/skills is runtime content.
+  // Documentation outside the code. Markdown in services/api/skills is runtime content.
   ["docs/**", []],
   ["README.md", []],
   ["CHANGELOG.md", []],
@@ -33,16 +33,16 @@ export const RULES = [
   ["services/lab-tools/**", ["python"]],
   ["services/papers-mcp/**", ["python"]],
   ["examples/python-agent/**", ["python"]],
-  // The migrations and built-in skills api-py serves reach every suite: the mock
+  // The migrations and built-in skills api serves reach every suite: the mock
   // agent and the browser specs mirror them.
-  ["services/api-py/migrations/**", SUITES],
-  ["services/api-py/skills/**", SUITES],
-  // api-py sits in front of the agent in the storage and login E2E runs.
-  ["services/api-py/**", ["python", "storage"]],
-  // agent-py serves the chat in the Python agent E2E run.
-  ["services/agent-py/**", ["python", "storage", "pyagent"]],
+  ["services/api/migrations/**", SUITES],
+  ["services/api/skills/**", SUITES],
+  // api sits in front of the agent in the storage and login E2E runs.
+  ["services/api/**", ["python", "storage"]],
+  // agent serves the chat in the Python agent E2E run.
+  ["services/agent/**", ["python", "storage", "pyagent"]],
   // Shared by both Python services, or the whole uv workspace.
-  ["packages/knowledge-py/**", ["python", "storage", "pyagent"]],
+  ["packages/knowledge/**", ["python", "storage", "pyagent"]],
   ["pyproject.toml", ["python", "storage", "pyagent"]],
   ["uv.lock", ["python", "storage", "pyagent"]],
   [".python-version", ["python", "storage", "pyagent"]],

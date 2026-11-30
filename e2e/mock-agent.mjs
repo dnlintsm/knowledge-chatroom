@@ -21,7 +21,7 @@
  * a "skill_used" event (as the real agent does), so the preview shows the
  * skills status bar. Without STORAGE_URL, /skills answers with the built-in
  * skills and keeps their modes in memory, and GET /skills/run hands a remote
- * backend's run (services/agent-py) the skills it gets, with a SKILL.md each.
+ * backend's run (services/agent) the skills it gets, with a SKILL.md each.
  *
  * A message starting with "Remember" saves it as a memory note (reply-style),
  * as Claude would with its memory tools, and reports it with a "memory" event,
@@ -57,7 +57,7 @@ const STORAGE_URL = process.env.STORAGE_URL?.replace(/\/+$/, "");
 /** The input of the last chat run, for GET /last-run. */
 let lastRun = null;
 
-/** The "+" menu, as the agent's GET /tools lists a papers server (services/api-py/api_py/tools.py). */
+/** The "+" menu, as the agent's GET /tools lists a papers server (services/api/api/tools.py). */
 const TOOL_MENU = [
   {
     server: "papers", label: "Search papers", chip: "Papers", description: "Academic papers from OpenAlex and arXiv",
@@ -147,7 +147,7 @@ const TOOL_REPLIES = {
   openRun: "Switched to the other run.",
 };
 
-// The agent's built-in skills (services/api-py/skills/), as GET /skills lists them.
+// The agent's built-in skills (services/api/skills/), as GET /skills lists them.
 const SKILLS = [
   {
     name: "analysis",
@@ -213,7 +213,7 @@ async function handleSkills(req, res, url) {
     const thread = url.searchParams.get("thread");
     return json({ skills: SKILLS.map((s) => skillInfo(s, thread)), canSetDefaults: true });
   }
-  // A remote backend's run (services/agent-py): the skills it gets, with files.
+  // A remote backend's run (services/agent): the skills it gets, with files.
   if (req.method === "GET" && name === "run") {
     const thread = url.searchParams.get("thread");
     const skills = SKILLS.map((s) => skillInfo(s, thread))

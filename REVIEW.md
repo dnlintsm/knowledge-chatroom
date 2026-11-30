@@ -31,7 +31,7 @@ the rights of each actor. Apply the sections below when the diff touches that be
 ## Identity, access and agent authority
 
 - Trace a request through the web proxy, identity verification, workspace resolution and
-  the relevant `Session` operation in api-py. Content queries need scoped access and
+  the relevant `Session` operation in `api`. Content queries need scoped access and
   auditing. For administrative queries, find the explicit role check. Check the
   authorization again under the mutation lock when a concurrent role change matters.
   App-level authorization must hold in supported deployments where row security is off.
@@ -42,12 +42,12 @@ the rights of each actor. Apply the sections below when the diff touches that be
   administrative inventory. Reading the content still requires access. Chats and
   personal memory stay private to their user, including from Owners.
 - In OIDC mode, missing verification material must refuse the request. Only the UI and
-  api-py hold `AUTH_SECRET`. Check that delegated credentials bind the intended user,
+  `api` hold `AUTH_SECRET`. Check that delegated credentials bind the intended user,
   audience and workspace, and that a redirect or diagnostic cannot disclose a credential.
   A login matched by email needs provider verification. Check email visibility against
   the response schema and the caller's role.
 - For a new storage operation, trace both `agent_refusal` and `pipeline_refusal` in
-  `services/api-py/api_py/storage_routes.py`. Knowledge-node edits by either actor are
+  `services/api/api/storage_routes.py`. Knowledge-node edits by either actor are
   proposals. Approval, access management and destructive operations belong to authorized
   humans. Check both the source and destination of a copy. Pipeline access is bounded by
   its owner's current rights, its places and its operations. Experiment upload has an
@@ -88,7 +88,7 @@ the rights of each actor. Apply the sections below when the diff touches that be
 - Trace a changed route, field or status from the handler through
   `packages/contracts/openapi/storage.yaml` to the generated TypeScript and Python
   models (`packages/contracts/src/generated/storage-api.ts` and
-  `packages/knowledge-py/src/knowledge_chatroom/api.py`), the client that consumes it
+  `packages/knowledge/src/knowledge_chatroom/api.py`), the client that consumes it
   and the conformance assertion. Verify the actual wire response, including a relevant
   error or absent field. An unchanged generated file is expected when the generator
   output is identical. The finding should name the mismatch or missing coverage.
@@ -112,7 +112,7 @@ the rights of each actor. Apply the sections below when the diff touches that be
   Look for an existing test that covers it. Report a disabled test or weakened
   assertion when it would let the regression pass. At an access boundary, check a
   denied actor as well as an allowed one. For a race, check the order of events.
-- Inspect the actual suite and outcome on this head. api-py storage tests can skip
+- Inspect the actual suite and outcome on this head. `services/api` storage tests can skip
   without `TEST_DATABASE_URL` and `S3_ENDPOINT`. The `python` gate can exercise those
   tests with both services. API conformance runs in the separate Storage workflow.
   A green gate alone establishes neither result. If evidence is unavailable, say which
@@ -131,7 +131,7 @@ the rights of each actor. Apply the sections below when the diff touches that be
 - **Important** if a pipeline handover updates the owner but keeps a second live key.
   The former key holder's next request would run with the new owner's access. Revoke
   all existing keys in the ownership transaction and check both old keys afterward. The existing regression case is in
-  `services/api-py/tests/test_pipelines.py`.
+  `services/api/tests/test_pipelines.py`.
 - **No finding** when an Owner sees a restricted node's name in the documented inventory.
   Check the content endpoint independently. Returning file bytes there without a grant
   would be Important.

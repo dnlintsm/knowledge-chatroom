@@ -1,7 +1,7 @@
 /**
  * A stand-in for the Anthropic Messages API, so e2e tests can run a real
  * Claude Code engine without an API key or a model. The Python chat agent
- * (services/agent-py) runs Claude Code through the Claude Agent SDK, and
+ * (services/agent) runs Claude Code through the Claude Agent SDK, and
  * python-agent.spec.ts points its ANTHROPIC_BASE_URL here.
  *
  * `POST /v1/messages` streams one scripted assistant turn, chosen by the last
@@ -56,7 +56,7 @@ function answer(request) {
   const blocks = Array.isArray(turn?.content) ? turn.content : [];
   const result = blocks.find((block) => block?.type === "tool_result");
   if (result) {
-    // The browser tool's answer, then (agent_py/place.py) a workspace note.
+    // The browser tool's answer, then (agent/place.py) a workspace note.
     const parts = typeof result.content === "string" ? [result.content] : (result.content ?? []).map((b) => b?.text ?? "");
     const path = parts.map(pathIn).find(Boolean);
     return { text: path ? `Saved ${path} and opened it.` : "Done." };

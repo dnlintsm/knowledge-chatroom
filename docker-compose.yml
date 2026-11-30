@@ -51,11 +51,11 @@ services:
     profiles: [demo]
     build:
       context: .
-      dockerfile: services/api-py/Dockerfile
+      dockerfile: services/api/Dockerfile
     environment:
       AUTH_MODE: local
       DATABASE_URL: postgres://knowledge:knowledge@postgres:5432/knowledge
-      # The same store as the agent: api-py serves /files (issue #190, step 3).
+      # The same store as the agent: the API serves /files.
       S3_ENDPOINT: http://s3:8333
       S3_REGION: us-east-1
       S3_BUCKET: knowledge
@@ -63,23 +63,23 @@ services:
       S3_SECRET_ACCESS_KEY: knowledge-secret
       S3_FORCE_PATH_STYLE: "true"
       S3_PUBLIC_URL: http://localhost:8333
-      # Search and its indexer (issue #190, step 5): the same model settings as the agent.
+      # Search and its indexer: the same model settings as the agent.
       EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-}
       EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
       EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-}
       SEARCH_MIN_SIMILARITY: ${SEARCH_MIN_SIMILARITY:-}
-      # The chat's "+" menu (issue #190, step 7b): the same outside MCP servers as the agent.
+      # The chat's "+" menu: the same outside MCP servers as the agent.
       MCP_SERVERS: ${MCP_SERVERS:-}
-      # Each user's memory notes (step 8): on where the agent has it on.
+      # Each user's memory notes: on where the agent has it on.
       MEMORY: ${MEMORY:-}
-      # Importing plain-text memory asks the same small model as the agent (step 8c).
+      # Importing plain-text memory asks the same small model as the agent.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-https://api.anthropic.com}
       CLAUDE_MODEL: ${CLAUDE_MODEL:-}
       SUGGESTIONS_MODEL: ${SUGGESTIONS_MODEL:-}
       MEMORY_MODEL: ${MEMORY_MODEL:-}
-      # It learns from quiet chats too, in the agent's place (step 8d).
+      # Learns from quiet chats in the background.
       MEMORY_LEARN: ${MEMORY_LEARN:-}
       MEMORY_IDLE_MINUTES: ${MEMORY_IDLE_MINUTES:-10}
     volumes:
@@ -116,7 +116,7 @@ services:
       agent-py:
         condition: service_healthy
 
-  # --- The chat on the Python agent (services/agent-py, issue #176) ---
+  # --- The chat on the Python agent (services/agent) ---
   # With the demo, and the app's chat pointed at it (docs/remote-agent.md):
   #   AGENT_URL=http://agent-py:9300 docker compose --profile demo --profile python-agent up --build
   # It reaches storage, skills and memory through the api service above, and gets
@@ -125,7 +125,7 @@ services:
     profiles: [demo, python-agent]
     build:
       context: .
-      dockerfile: services/agent-py/Dockerfile
+      dockerfile: services/agent/Dockerfile
     environment:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       CLAUDE_MODEL: ${CLAUDE_MODEL:-}
@@ -174,7 +174,7 @@ services:
       AUTH_MODE: local
       KNOWLEDGE_PUBLIC_KEY: ""
 
-  # --- Paper search (services/papers-mcp, issue #151) ---
+  # --- Paper search (services/papers-mcp) ---
   # Add `--profile papers` and, in .env,
   # MCP_SERVERS={"mcpServers":{"papers":{"url":"http://papers:9200/mcp","forwardIdentity":true,"storageAccess":true,"ui":{"label":"Search papers","chip":"Papers","icon":"book-open","tools":["search_papers","get_paper","save_paper"]}}}}
   papers:

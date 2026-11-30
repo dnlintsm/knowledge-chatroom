@@ -1,7 +1,7 @@
 # Sample Python agent
 
 This sample shows how to bring a Python Claude agent into Knowledge Chatroom
-(issue #60). The chatroom runs **one** agent, its chat agent in `services/agent-py/`, which
+(issue #60). The chatroom runs **one** agent, its chat agent in `services/agent/`, which
 already has the workspace, storage, skills and permissions. A Python agent doesn't
 run beside it. Its parts move into that agent instead:
 
@@ -10,7 +10,7 @@ run beside it. Its parts move into that agent instead:
 | System prompt / instructions | A **skill** | [`skills/lab-analyst/SKILL.md`](skills/lab-analyst/SKILL.md) |
 | `@tool` functions | An **MCP server** in Python, connected with `MCP_SERVERS` | [`services/lab-tools/lab_tools/server.py`](../../services/lab-tools/lab_tools/server.py) |
 | The tools' logic | Plain Python, shared by both and unit-tested | [`services/lab-tools/lab_tools/stats.py`](../../services/lab-tools/lab_tools/stats.py) |
-| Who is calling | The signed user forwarded by the agent | [`knowledge_chatroom.identity`](../../packages/knowledge-py/src/knowledge_chatroom/identity.py), shared by every Python service |
+| Who is calling | The signed user forwarded by the agent | [`knowledge_chatroom.identity`](../../packages/knowledge/src/knowledge_chatroom/identity.py), shared by every Python service |
 | `query()` loop, model, allowed tools | Nothing: the chatroom's agent does this | — |
 
 The server's code lives in [`services/lab-tools`](../../services/lab-tools), with the
@@ -28,7 +28,7 @@ and `whoami` shows the forwarded user.
 
 ## Run it
 
-1. Start the tools server (Python 3.12+ and [uv](https://docs.astral.sh/uv/)), from
+1. Start the tools server (Python 3.14+ and [uv](https://docs.astral.sh/uv/)), from
    the repository root:
 
    ```bash
@@ -142,7 +142,7 @@ stops working once the user turns memory off or makes the chat incognito.
 ```bash
 uv sync --all-packages                             # from the repository root
 (cd services/lab-tools && uv run pytest -q)
-(cd packages/knowledge-py && uv run pytest -q)     # the identity tests
+(cd packages/knowledge && uv run pytest -q)     # the identity tests
 ```
 
 The identity tests use tokens the chatroom's signer
