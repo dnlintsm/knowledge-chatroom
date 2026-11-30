@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LogOut, Share2, User, Users, X } from "lucide-react";
+import { LogOut, Moon, Share2, Sun, User, Users, X } from "lucide-react";
+import { useTheme } from "@/hooks/use-theme";
 import { cn } from "@/lib/utils";
 import { apiFetch, type NodeId, type Role } from "./server-files";
 import { useWorkspace } from "./store";
@@ -53,9 +54,10 @@ export async function access<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const personLabel = (p: Person) => p.name ?? p.email ?? p.subject ?? "Unnamed member";
 
-/** The signed-in user, and signing out. Shown only with login on. */
+/** The signed-in user, appearance toggle, and signing out. Shown only with login on. */
 export function AccountMenu() {
   const { account } = useWorkspace();
+  const { setTheme } = useTheme();
   const [open, setOpen] = useState(false);
   if (!account.login || !account.user) return null;
   const { name, email } = account.user;
@@ -78,6 +80,23 @@ export function AccountMenu() {
         <div className="absolute right-0 top-8 z-50 w-56 rounded-md border border-[var(--border)] bg-[var(--background)] p-2 text-xs shadow-lg">
           <p className="truncate font-medium text-[var(--foreground)]">{name ?? email}</p>
           {email && name && <p className="truncate text-[var(--muted-foreground)]">{email}</p>}
+          <div className="mt-2 border-t border-[var(--border)] pt-2">
+            <button
+              type="button"
+              onClick={() =>
+                setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark")
+              }
+              className="flex w-full items-center justify-between rounded px-1.5 py-1 hover:bg-[var(--secondary)] cursor-pointer"
+            >
+              <span className="flex items-center gap-1.5">
+                <Sun className="size-3.5 dark:hidden" />
+                <Moon className="hidden size-3.5 dark:block" />
+                Appearance
+              </span>
+              <span className="text-[var(--muted-foreground)] dark:hidden">Light</span>
+              <span className="hidden text-[var(--muted-foreground)] dark:inline">Dark</span>
+            </button>
+          </div>
           <form method="post" action="/api/auth/logout" className="mt-2 border-t border-[var(--border)] pt-2">
             <button
               type="submit"

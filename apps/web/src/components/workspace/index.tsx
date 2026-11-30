@@ -11,7 +11,6 @@ import {
   HardDrive,
   MessagesSquare,
   Moon,
-  PanelLeft,
   PanelsTopLeft,
   Sun,
 } from "lucide-react";
@@ -47,7 +46,7 @@ export { useWorkbench, type Workbench } from "./workbench";
 /**
  * IDE-style workspace: icon rail + side panel (files, skills, uploads,
  * artifacts) | editor/preview | Claude chat (with its history). Side and chat panes resize
- * by dragging and collapse via the rail / the title bar; sizes are remembered.
+ * by dragging, and the side pane collapses via the rail; sizes are remembered.
  * Below 1024px one pane shows at a time with a bottom switcher. All of it is
  * driven through the workbench contract (workbench.tsx).
  */
@@ -132,11 +131,7 @@ function WorkspaceLayout() {
 const INSPECTOR_SHOWN = process.env.NODE_ENV === "development";
 
 function TitleBar() {
-  const { setTheme } = useTheme();
-  const { panes } = useWorkbench();
-  const sideOpen = panes.isOpen("explorer");
-  const button =
-    "flex size-7 items-center justify-center rounded text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer";
+  const { account } = useWorkspace();
   return (
     // In development, right padding leaves room for the CopilotKit inspector
     // button pinned top-right; CopilotKit shows it only there (on localhost), so
@@ -148,32 +143,28 @@ function TitleBar() {
       <div className="ml-auto flex items-center gap-0.5">
         <ShareButton />
         <AdminButton />
-        <AccountMenu />
-        <button
-          type="button"
-          aria-label="Toggle theme"
-          title="Toggle theme"
-          onClick={() =>
-            setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark")
-          }
-          className={button}
-        >
-          <Sun className="size-4 dark:hidden" />
-          <Moon className="hidden size-4 dark:block" />
-        </button>
-        {/* The chat has no toggle: it stays open beside the editor. */}
-        <button
-          type="button"
-          aria-label={sideOpen ? "Hide sidebar" : "Show sidebar"}
-          title={sideOpen ? "Hide sidebar" : "Show sidebar"}
-          aria-pressed={sideOpen}
-          onClick={() => panes.toggle("explorer")}
-          className={cn(button, "max-lg:hidden")}
-        >
-          <PanelLeft className="size-4" />
-        </button>
+        {account.login && account.user ? <AccountMenu /> : <ThemeToggle />}
       </div>
     </header>
+  );
+}
+
+/** Shown in the title bar only when login is off and AccountMenu isn't rendered. */
+function ThemeToggle() {
+  const { setTheme } = useTheme();
+  return (
+    <button
+      type="button"
+      aria-label="Toggle theme"
+      title="Toggle theme"
+      onClick={() =>
+        setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark")
+      }
+      className="flex size-7 items-center justify-center rounded text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
+    >
+      <Sun className="size-4 dark:hidden" />
+      <Moon className="hidden size-4 dark:block" />
+    </button>
   );
 }
 

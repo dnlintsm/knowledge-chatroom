@@ -369,9 +369,11 @@ test("files and layout survive a reload", async ({ page }) => {
     "title",
     "notes/untitled-1.md",
   );
-  await page.getByRole("button", { name: "Hide sidebar" }).click();
+  const filesButton = page.getByRole("button", { name: "Files", exact: true });
+  await filesButton.click();
   await page.reload();
-  await expect(page.getByRole("button", { name: "Show sidebar" })).toBeVisible();
+  await expect(filesButton).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("treeitem", { name: /untitled-1\.md/ })).toBeHidden();
 });
 
 test("collapsed folders stay collapsed across views and reloads", async ({ page }) => {
@@ -492,6 +494,14 @@ test("dark mode", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await openHome(page);
   await shot(page, "12-dark-mode");
+  // Without login, the title bar keeps a direct theme toggle.
+  const toggle = page.getByRole("button", { name: "Toggle theme" });
+  await expect(toggle).toBeVisible();
+  await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+  await toggle.click();
+  await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
+  await toggle.click();
+  await expect(page.locator("html")).toHaveClass(/\bdark\b/);
 });
 
 test("mobile layout", async ({ page }) => {
