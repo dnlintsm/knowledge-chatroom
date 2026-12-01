@@ -32,20 +32,26 @@ function AssistantMessage(props: CopilotChatAssistantMessageProps) {
   return <AnswerSources value={sources}><StepAssistantMessage {...props} markdownRenderer={markdownRenderer} /></AnswerSources>;
 }
 
-// The toolbar (copy, edit) shows on hover or focus, and always on touch screens,
-// which have no hover. It is CopilotKit's, so it is found by its test ID.
-// `!` wins over CopilotKit's classes on the same element.
-const userRow = [
-  "items-end! pt-4.5!",
-  "[&_[data-testid=copilot-user-toolbar]]:visible! [&_[data-testid=copilot-user-toolbar]]:pointer-events-none! [&_[data-testid=copilot-user-toolbar]]:opacity-0!",
-  "hover:[&_[data-testid=copilot-user-toolbar]]:pointer-events-auto! hover:[&_[data-testid=copilot-user-toolbar]]:opacity-100!",
-  "[&_[data-testid=copilot-user-toolbar]]:focus-within:pointer-events-auto! [&_[data-testid=copilot-user-toolbar]]:focus-within:opacity-100!",
-  "hover-none:[&_[data-testid=copilot-user-toolbar]]:pointer-events-auto! hover-none:[&_[data-testid=copilot-user-toolbar]]:opacity-100!",
+// The toolbar (copy) sits left of the bubble's last line instead of in a row
+// below it, so a sent message is only as tall as its bubble. The row wraps, so
+// attachments (the third-last child, when there are any) keep a line of their
+// own above. `!` wins over CopilotKit's classes on the same elements.
+const userRow = "group/user flex-row! flex-wrap! items-end! justify-end! gap-x-1! pt-4.5! [&>:nth-last-child(3)]:basis-full";
+const userBubble = "order-last max-w-[min(90%,calc(100%-1.75rem))]! wrap-anywhere! bg-brand-tint! text-[var(--foreground)]! rounded-[.875rem_.875rem_.25rem_.875rem]! px-3! py-2!";
+// It shows on hover or focus, and always on touch screens, which have no hover.
+const userToolbar = [
+  "w-auto! m-0! mb-0.5! visible! pointer-events-none opacity-0 transition-opacity",
+  "group-hover/user:pointer-events-auto group-hover/user:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100",
+  "hover-none:pointer-events-auto hover-none:opacity-100",
 ].join(" ");
-const userBubble = "max-w-[90%]! wrap-anywhere! bg-brand-tint! text-[var(--foreground)]! rounded-[.875rem_.875rem_.25rem_.875rem]! px-3! py-2!";
+/** The same size as the other icons in the chat. */
+const messageCopy = "size-6! p-0! rounded-md! [&_svg]:size-3.5!";
 
 function UserMessage(props: CopilotChatUserMessageProps) {
-  return <CopilotChatUserMessage {...props} className={cn(userRow, props.className)} messageRenderer={{ className: userBubble }} />;
+  return (
+    <CopilotChatUserMessage {...props} className={cn(userRow, props.className)}
+      messageRenderer={{ className: userBubble }} toolbar={userToolbar} copyButton={messageCopy} />
+  );
 }
 
 const groupWhileRunning = (messages: Message[]) => stepRows(messages, true);

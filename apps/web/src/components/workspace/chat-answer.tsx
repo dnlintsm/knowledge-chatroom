@@ -116,13 +116,19 @@ export function BrandMark({ icon: Icon }: { icon: LucideIcon }) {
 }
 
 /**
- * Copy and the like, small, at the end of a header row. Keeps CopilotKit's
- * toolbar test id so the buttons are found the same way as before.
+ * Copy and the like, small, at the end of a header row. They show while the
+ * answer is hovered or has focus (the `group/answer` around it), and always on
+ * touch screens, which have no hover. Keeps CopilotKit's toolbar test id so
+ * the buttons are found the same way as before.
  */
 function AnswerActions({ children }: { children: ReactNode }) {
   return (
     <div data-testid="copilot-assistant-toolbar"
-      className="ms-auto flex shrink-0 items-center gap-0.5 font-normal [&_button]:size-6! [&_button]:rounded-md! [&_svg]:size-3.5!">
+      className={cn(
+        "ms-auto flex shrink-0 items-center gap-0.5 font-normal [&_button]:size-6! [&_button]:rounded-md! [&_svg]:size-3.5!",
+        "pointer-events-none opacity-0 transition-opacity group-hover/answer:pointer-events-auto group-hover/answer:opacity-100",
+        "group-focus-within/answer:pointer-events-auto group-focus-within/answer:opacity-100 hover-none:pointer-events-auto hover-none:opacity-100",
+      )}>
       {children}
     </div>
   );
