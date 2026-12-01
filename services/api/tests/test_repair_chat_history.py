@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+import sys
+
 import psycopg
 import pytest
 from support import ALICE, BOB, URL
 
 from api.chats import chat_lines_of, search_chats
-from api.repair_chat_history import _Transcript, repair
+from api.repair_chat_history import _Transcript, main, repair
 
 
 def user(id_: str, content) -> dict:
@@ -227,3 +230,36 @@ async def test_repair_dry_run_batched_apply_and_repeat_across_history_reads(api,
 
     again = await repair(database, apply=True)
     assert (again.chats_scanned, again.chats_changed, again.runs_changed) == (2, 0, 0)
+
+
+@pytest.mark.anyio
+@pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL is not set")
+async def test_repair_cli_warns_only_for_referenced_snapshots_in_its_batch(
+    api, database, monkeypatch, capsys
+):
+    for chat_id in ("a-inline", "b-referenced"):
+        saved = await api.post(
+            f"/chats/{chat_id}/runs",
+            headers=ALICE,
+            json={"agentId": "default", "runId": "r1", "events": [], "messages": []},
+        )
+        assert saved.status_code == 201, saved.text
+
+    async with await psycopg.AsyncConnection.connect(database) as conn:
+        await conn.execute("ALTER TABLE chat_runs ADD COLUMN IF NOT EXISTS snapshot_refs jsonb")
+        await conn.execute(
+            "UPDATE chat_runs SET snapshot_refs = '{}'::jsonb WHERE chat_id = %s",
+            ("b-referenced",),
+        )
+
+    monkeypatch.setenv("DATABASE_URL", database)
+    monkeypatch.setattr(sys, "argv", ["repair_chat_history", "--limit", "1"])
+    await asyncio.to_thread(main)
+    assert capsys.readouterr().err == ""
+
+    for args in ([], ["--apply"]):
+        monkeypatch.setattr(sys, "argv", ["repair_chat_history", "--after", "a-inline", *args])
+        await asyncio.to_thread(main)
+        assert "Some scanned runs reference separately stored snapshot messages" in (
+            capsys.readouterr().err
+        )

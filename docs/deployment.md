@@ -229,7 +229,9 @@ web app, pause chat traffic and let in-flight turns finish. Then add `--apply`
 to the command. Reload any tabs that had a chat open before the upgrade
 before sending another message so the next turn uses the repaired history. If you
 are also upgrading to a version that stores message changes separately from run
-events, apply the repair before the upgraded app accepts new turns.
+events, apply the repair before the upgraded app accepts new turns. The command
+warns when its scan includes runs with separately stored snapshots, since it can
+repair only the copies stored inline.
 
 Each chat is repaired in one transaction. An interrupted run can be rerun. To
 schedule smaller batches, use `--limit 100` and pass the last scanned chat ID to

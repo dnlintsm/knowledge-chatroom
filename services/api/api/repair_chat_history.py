@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import re
+import sys
 from dataclasses import dataclass
 from typing import Any
 
@@ -277,6 +278,7 @@ class RepairResult:
     chats_changed: int = 0
     runs_changed: int = 0
     last_id: str | None = None
+    found_referenced_snapshots: bool = False
 
 
 async def _repair_chat(conn: AsyncConnection, chat_id: str, *, apply: bool) -> int | None:
@@ -325,6 +327,12 @@ async def repair(
     async with await AsyncConnection.connect(database_url, autocommit=True) as conn:
         # Reject a database role that would silently see only some of these rows.
         await conn.execute("SET row_security = off")
+        column = await conn.execute(
+            """SELECT 1 FROM pg_attribute
+               WHERE attrelid = 'chat_runs'::regclass
+                 AND attname = 'snapshot_refs' AND NOT attisdropped"""
+        )
+        supports_snapshot_refs = await column.fetchone() is not None
         while limit is None or result.chats_scanned < limit:
             batch = 100 if limit is None else min(100, limit - result.chats_scanned)
             if result.last_id is None:
@@ -337,6 +345,13 @@ async def repair(
             rows = await ids.fetchall()
             if not rows:
                 break
+            if supports_snapshot_refs and not result.found_referenced_snapshots:
+                referenced = await conn.execute(
+                    """SELECT 1 FROM chat_runs
+                       WHERE chat_id = ANY(%s) AND snapshot_refs IS NOT NULL LIMIT 1""",
+                    ([chat_id for (chat_id,) in rows],),
+                )
+                result.found_referenced_snapshots = await referenced.fetchone() is not None
             for (chat_id,) in rows:
                 changed = await _repair_chat(conn, chat_id, apply=apply)
                 result.last_id = chat_id
@@ -364,6 +379,12 @@ def main() -> None:
     print(
         f"{'Repaired' if args.apply else 'Dry run'}: {result.chats_changed} chat(s), {result.runs_changed} run(s), {result.chats_scanned} chat(s) scanned."
     )
+    if result.found_referenced_snapshots:
+        print(
+            "Warning: Some scanned runs reference separately stored snapshot messages. "
+            "Those snapshot messages were outside the scope of this repair.",
+            file=sys.stderr,
+        )
     if args.limit is not None and result.last_id is not None:
         print(f"Last scanned chat ID: {json.dumps(result.last_id)}")
 
