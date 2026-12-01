@@ -2292,6 +2292,10 @@ class Session:
         async with self.scoped() as conn:
             return await chats.get_chat(conn, self.ws, self.principal.user_id, chat_id)
 
+    async def chat_run_metadata(self, chat_id: str) -> dict[str, Any] | None:
+        async with self.scoped() as conn:
+            return await chats.run_metadata(conn, self.ws, self.principal.user_id, chat_id)
+
     async def chat_runs(self, chat_id: str) -> list[dict[str, Any]] | None:
         async with self.scoped() as conn:
             return await chats.chat_runs(conn, self.ws, self.principal.user_id, chat_id)

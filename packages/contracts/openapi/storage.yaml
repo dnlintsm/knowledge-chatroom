@@ -1933,6 +1933,26 @@ paths:
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
+  /chats/{id}/run-metadata:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [chats]
+      operationId: getChatRunMetadata
+      summary: Metadata required to start the next chat run
+      responses:
+        "200":
+          description: The most recent run ID and the IDs of its messages.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatRunMetadata" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
   /chats/{id}/runs:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -5974,6 +5994,15 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
+
+    ChatRunMetadata:
+      type: object
+      required: [lastRunId, messageIds]
+      properties:
+        lastRunId: { type: [string, "null"] }
+        messageIds:
+          type: array
+          items: { type: string }
 
     ChatRun:
       type: object

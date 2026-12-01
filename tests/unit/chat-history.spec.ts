@@ -5,7 +5,7 @@ import { HttpAgent, type AbstractAgent, type BaseEvent, type Message, type RunAg
 import { IDENTITY_HEADER, identityHeader } from "../../apps/web/src/lib/auth";
 import { handleChatRoute } from "../../apps/web/src/lib/chat-routes";
 import { ChatRunner, chatName } from "../../apps/web/src/lib/chat-runner";
-import { AutoChatStore, ChatTakenError, MemoryChatStore, type ChatStore } from "../../apps/web/src/lib/chat-store";
+import { AgentChatStore, AutoChatStore, ChatTakenError, MemoryChatStore, type ChatStore } from "../../apps/web/src/lib/chat-store";
 
 /** An agent that answers every run with `reply`, as the runtime's per-request clone would. */
 function fakeAgent(reply: string, headers: Record<string, string> = {}, agentId = "default") {
@@ -76,6 +76,40 @@ test("a chat survives a new runner and replays when connected again", async () =
   const { threads } = await store.list(null, { agentId: "default" });
   expect(threads.map((t) => [t.id, t.name])).toEqual([["t1", "Hello there"]]);
   expect((await store.get(null, "t1"))!.messages).toHaveLength(4);
+});
+
+test("sending only reads run metadata and records new messages even when the agent echoes the full input", async () => {
+  const store = new MemoryChatStore();
+  const runner = new ChatRunner(store);
+  const ask: Message = { id: "u1", role: "user", content: "First" };
+  await all(runner.run({ threadId: "t1", agent: fakeAgent("Hello!") as unknown as AbstractAgent, input: input("t1", "r1", [ask]) }));
+
+  const next: Message = { id: "u2", role: "user", content: [{ type: "text", text: "Second" }] };
+  const request = {
+    ...input("t1", "r2", [ask, { id: "a-r1", role: "assistant", content: "Hello!" }, next]),
+    context: [{ description: "example workspace context", value: "model-only text" }],
+  };
+  const backendMessage = { id: "a-side", role: "assistant", content: "Additional message from the agent" };
+  const remoteInput = { ...request, messages: [...request.messages, backendMessage] };
+  const remoteAgent = fakeAgent("World!");
+  const respond = remoteAgent.runAgent;
+  remoteAgent.runAgent = (request, { onEvent }) => respond(request, {
+    onEvent: ({ event }) => {
+      onEvent({ event: event.type === "RUN_STARTED" ? { ...event, input: remoteInput } as BaseEvent : event });
+    },
+  });
+  const view = store.inWorkspace(null);
+  store.inWorkspace = () => view;
+  view.runs = async () => { throw new Error("Sending must not fetch run events"); };
+
+  const live = await all(runner.run({ threadId: "t1", agent: remoteAgent as unknown as AbstractAgent, input: request }));
+  expect(live[0]).toMatchObject({ type: "RUN_STARTED", input: remoteInput });
+  const runs = await store.runs(null, "t1");
+  expect(runs[1].parentRunId).toBe("r1");
+  expect(runs[1].events[0]).toMatchObject({ type: "RUN_STARTED" });
+  expect((runs[1].events[0] as { input: unknown }).input).toEqual({
+    threadId: "t1", runId: "r2", messages: [next, backendMessage],
+  });
 });
 
 test("deleting a chat mid-run doesn't bring it back", async () => {
@@ -189,7 +223,8 @@ test("agent run error mid-stream finalizes unclosed messages and saves partial r
 test("store read failures emit RUN_ERROR and cleanup live state", async () => {
   // Test non-ChatTakenError: returns generic unavailable message and logs error
   const failingStore: ChatStore = {
-    runs: async () => {
+    runs: async () => [],
+    runMetadata: async () => {
       throw new Error("Database connection lost");
     },
     save: async () => {},
@@ -221,7 +256,7 @@ test("store read failures emit RUN_ERROR and cleanup live state", async () => {
   // Test ChatTakenError: returns specific taken message
   const takenStore: ChatStore = {
     ...failingStore,
-    runs: async () => {
+    runMetadata: async () => {
       throw new ChatTakenError();
     },
     inWorkspace: () => takenStore,
@@ -293,6 +328,20 @@ test("without server storage, memory stands in until the agent server says which
   expect((await memory.list(null, {})).threads).toEqual([]);
   status = 404; // remembered: no more asking
   expect((await store.list(null, {})).threads.map((t) => t.id)).toEqual(["later", "early"]);
+});
+
+test("an API that does not serve run metadata cannot be mistaken for an empty chat", async () => {
+  const fetchBefore = globalThis.fetch;
+  try {
+    const store = new AgentChatStore("http://storage.internal");
+    let error = "Chat not found";
+    globalThis.fetch = async () => Response.json({ error }, { status: 404 });
+    await expect(store.runMetadata(null, "new-chat")).resolves.toBeNull();
+    error = "Not found";
+    await expect(store.runMetadata(null, "saved-chat")).rejects.toThrow("Chat run metadata is unavailable");
+  } finally {
+    globalThis.fetch = fetchBefore;
+  }
 });
 
 test.describe("with login on", () => {

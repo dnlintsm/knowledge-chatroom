@@ -76,18 +76,6 @@ export function chatName(messages: Message[]): string | null {
   return null;
 }
 
-/** Message ids a chat's past runs already hold, so a new run's RUN_STARTED only carries new ones. */
-function pastMessageIds(runs: StoredRun[]): Set<string> {
-  const ids = new Set<string>();
-  for (const run of runs) {
-    for (const event of run.events as (BaseEvent & { messageId?: unknown; input?: { messages?: Message[] } })[]) {
-      if (typeof event.messageId === "string") ids.add(event.messageId);
-      if (event.type === EventType.RUN_STARTED) for (const m of event.input?.messages ?? []) ids.add(m.id);
-    }
-  }
-  return ids;
-}
-
 export class ChatRunner extends AgentRunner {
   private readonly live = new Map<string, LiveRun>();
 
@@ -134,17 +122,17 @@ export class ChatRunner extends AgentRunner {
   ) {
     const { agent, events } = live;
     const seen: BaseEvent[] = [];
-    const emit = (original: BaseEvent) => {
+    const emit = (original: BaseEvent, forHistory = original) => {
       // Stamped with the server's time, streamed and saved, so the chat can say
       // how long a turn's steps took, also when it is reopened.
       const event = original.timestamp === undefined ? { ...original, timestamp: Date.now() } : original;
-      seen.push(event);
+      seen.push(forHistory === original ? event : { ...forHistory, timestamp: event.timestamp });
       events.next(event);
     };
     const save = this.saved(agent.agentId ?? "default");
-    let past: StoredRun[] = [];
+    let prior = null;
     try {
-      if (save) past = await store.runs(user, threadId);
+      if (save) prior = await store.runMetadata(user, threadId);
     } catch (err) {
       this.live.delete(threadId);
       const taken = err instanceof ChatTakenError;
@@ -156,17 +144,30 @@ export class ChatRunner extends AgentRunner {
       events.complete();
       return;
     }
-    const known = pastMessageIds(past);
+    const known = new Set(prior?.messageIds);
+    const requestedIds = new Set(input.messages.map((message) => message.id));
     let interruptionMessage: string | undefined;
     try {
       await agent.runAgent(input, {
         onEvent: ({ event }) => {
-          // As InMemoryAgentRunner: the run's start records only the messages it adds.
-          if (event.type === EventType.RUN_STARTED) {
-            const started = event as BaseEvent & { input?: unknown };
-            started.input ??= { ...input, messages: input.messages.filter((m) => !known.has(m.id)) };
+          if (event.type !== EventType.RUN_STARTED) {
+            emit(event);
+            return;
           }
-          emit(event);
+          // Replay needs new messages and the run identity. The request supplies the
+          // original user input. A remote agent can contribute additional messages.
+          const started = event as BaseEvent & { input?: Pick<typeof input, "threadId" | "runId" | "messages"> };
+          const replayInput = {
+            threadId,
+            runId: input.runId,
+            ...(input.parentRunId ? { parentRunId: input.parentRunId } : {}),
+            messages: [
+              ...input.messages.filter((message) => !known.has(message.id)),
+              ...(started.input?.messages ?? []).filter((message) => !known.has(message.id) && !requestedIds.has(message.id)),
+            ],
+          };
+          const recorded = { ...started, input: replayInput };
+          emit(started.input ? started : recorded, recorded);
         },
       });
     } catch (err) {
@@ -185,7 +186,7 @@ export class ChatRunner extends AgentRunner {
         await store.save(user, threadId, {
           agentId: agent.agentId ?? "default",
           runId: input.runId,
-          parentRunId: past[past.length - 1]?.runId ?? null,
+          parentRunId: prior?.lastRunId ?? null,
           events: compactEvents(seen),
           messages: [...agent.messages],
           name: chatName(input.messages),

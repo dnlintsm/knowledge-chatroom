@@ -108,6 +108,7 @@
                                     archived ones), &limit= (at most 200), &cursor=
     GET    /chats/<id>              {chat, messages}: one of your chats, with its
                                     messages as of its latest run
+    GET    /chats/<id>/run-metadata {lastRunId, messageIds}: what the next run needs
     GET    /chats/<id>/runs         {runs}: its runs' AG-UI events, in order
     POST   /chats/<id>/runs         {agentId, runId, parentRunId?, events, messages,
                                     name?} -> the chat (201): saves a finished run,
@@ -713,6 +714,12 @@ async def handle_chats(request: Request, session: Session) -> Response:
                 cursor=first_param(request, "cursor") or None,
             ),
         )
+
+    if sub == "run-metadata":
+        if method != "GET":
+            return error(405, "Method not allowed")
+        metadata = await session.chat_run_metadata(chat_id)
+        return json_response(200, metadata) if metadata else error(404, "Chat not found")
 
     if sub == "runs":
         if method == "GET":
