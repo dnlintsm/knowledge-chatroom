@@ -12,9 +12,9 @@ import { DEFAULT_SLUG, WORKSPACE_HEADER, type WorkspaceInfo } from "./workspace-
  * - missing: there is no such workspace, or it isn't the user's (the same
  *   answer for both, as the API server gives); with the user's own, which
  *   may be none, and whether they may create one.
- * - unavailable: the server has no workspaces (the e2e mock, or api-py without
- *   storage, answers 404), or can't be reached right now. The default
- *   workspace still opens then, as before workspaces; others can't.
+ * - unavailable: the server has no workspaces (`none`: the e2e mock, or api-py
+ *   without storage, answers 404), or can't be reached right now (`down`).
+ *   Only `none` opens a page without a workspace (opensWithoutWorkspace).
  */
 export type WorkspaceLookup =
   | { status: "found"; workspace: WorkspaceInfo }
@@ -60,6 +60,16 @@ export async function listWorkspaces(
   if (!list) return { unavailable: "down" };
   // A server from before the setting says nothing: everyone may.
   return { workspaces: list, canCreate: (body as { canCreate?: unknown }).canCreate !== false };
+}
+
+/**
+ * Whether `/w/<slug>` opens with no workspace id, its requests naming none:
+ * only the default workspace's page, on a server with no workspaces at all.
+ * A server that has them but didn't answer (`down`, e.g. while it restarts)
+ * refuses a request that names none, so that page waits for it instead.
+ */
+export function opensWithoutWorkspace(found: WorkspaceLookup, slug: string): boolean {
+  return found.status === "unavailable" && found.reason === "none" && slug.toLowerCase() === DEFAULT_SLUG;
 }
 
 /** The workspace `/w/<slug>` names for `user`. */

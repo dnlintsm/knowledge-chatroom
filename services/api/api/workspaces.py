@@ -588,8 +588,8 @@ class Workspaces:
                 )
                 (current,) = await cur.fetchone()  # pyrefly: ignore[not-iterable]
                 return False, current
-            # Added again after leaving or being removed: signing in may add them
-            # to the default workspace again (024_workspace_departures.sql).
+            # Added again after leaving or being removed: no longer someone who
+            # left (workspace_departures, which 032_sign_in_bootstrap_only.sql reads).
             await conn.execute(
                 "DELETE FROM workspace_departures WHERE workspace_id = %s AND user_id = %s",
                 (workspace_id, user_id),

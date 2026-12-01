@@ -50,7 +50,11 @@ Confirmed on 2026-11-13, refined after the review on #227.
    compatibility period ended in 0.5.0 (#345):
    - URLs without a workspace redirect to the default workspace for its members, and
      otherwise to the user's first workspace, or to the page that says they aren't in one
-     yet (`apps/web/src/app/page.tsx`).
+     yet (`apps/web/src/app/page.tsx`). Someone signed out signs in first and then comes
+     back to `/`, so that choice is made for them too.
+   - The default workspace's page opens without a workspace only on a server that has no
+     workspaces API at all. While the API server doesn't answer (it may be starting), the
+     page says workspaces are unavailable instead of opening without one.
    - A request that names no workspace is refused (400, "Name a workspace").
    - A storage or memory token without a `ws` claim is refused (401), whatever the request
      names (see [Legacy tokens](#legacy-tokens)). Tokens live a day at most, so none minted
