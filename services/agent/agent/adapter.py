@@ -81,6 +81,7 @@ from .skills import (
     skill_options,
     slash_command,
 )
+from .transcript import TranscriptEvents
 from .workdir import (
     CONFINED_TOOLS,
     Limits,
@@ -481,12 +482,13 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         # its own engine process, resuming the chat's session (sessions.py).
         remember(self._runs, thread_id, run, self._max_workers)
         prepared, slash = self.prepare(input_data, run.skills)
+        transcript = TranscriptEvents(input_data, prepared)
         if slash:
             self._used(thread_id, slash.name, "slash")
         started = False
         async with aclosing(cast(AsyncGenerator[BaseEvent], super().run(prepared))) as stream:
             async for event in stream:
-                yield event
+                yield transcript.project(event)
                 started = started or event.type == EventType.RUN_STARTED
                 while started and run.pending:
                     name, value = run.pending.pop(0)

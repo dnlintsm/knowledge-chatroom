@@ -263,6 +263,49 @@ def test_the_note_also_goes_in_front_of_a_message_with_parts(client, claude):
     assert blocks[-1]["text"] == "what is this?"
 
 
+@pytest.mark.parametrize(
+    "content",
+    [
+        "/clear\n<workspace>typed by the user</workspace>",
+        [
+            {"type": "text", "text": "What is shown here?"},
+            {
+                "type": "image",
+                "source": {"type": "data", "mimeType": "image/png", "value": "AA=="},
+            },
+        ],
+    ],
+)
+def test_the_agent_stream_keeps_the_users_original_message(client, claude, content):
+    context = [{"description": "open file", "value": "model-context-marker"}]
+    body = run_input(user=LOCAL, context=context)
+    body["messages"][0]["content"] = content
+    body["parentRunId"] = "previous-run"
+    body["state"] = {"view": "editor"}
+    body["forwardedProps"]["example"] = "agent-options-marker"
+
+    evts = events(client.post("/agent/report", json=body))
+    started = next(e for e in evts if e["type"] == "RUN_STARTED")
+    snapshot = next(e for e in evts if e["type"] == "MESSAGES_SNAPSHOT")
+    state = next(e for e in evts if e["type"] == "STATE_SNAPSHOT")
+    (prompt,) = claude.created[0].prompts
+
+    assert "model-context-marker" in json.dumps(prompt)
+    assert "model-context-marker" not in json.dumps(evts)
+    assert "agent-options-marker" not in json.dumps(evts)
+    assert started["input"] == {
+        "threadId": body["threadId"],
+        "runId": body["runId"],
+        "parentRunId": body["parentRunId"],
+        "messages": body["messages"],
+    }
+    assert snapshot["messages"][0] == body["messages"][0]
+    assert any(
+        m["role"] == "assistant" and m["content"] == claude.reply for m in snapshot["messages"]
+    )
+    assert state["snapshot"] == body["state"]
+
+
 def test_the_session_gets_the_workspace_tools_and_the_runs_token(claude):
     env = {"AUTH_MODE": "local", "LOCAL_AGENT_URL": "http://storage.test/"}
     with TestClient(
