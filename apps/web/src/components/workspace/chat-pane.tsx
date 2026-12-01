@@ -18,6 +18,7 @@ import {
 import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/utils";
 import { ChatStepsProvider, ReasoningStep, StepAssistantMessage, StepsModeButton, stepRows, useChatSteps } from "./agent-steps-view";
+import { useAssistantName } from "./assistant-name";
 import { AnswerSources, BrandMark, useAnswerReferences } from "./chat-answer";
 import { ChatHistory } from "./chat-history";
 import { useMemory } from "./memory";
@@ -135,19 +136,20 @@ function ChatPaneView() {
   );
 }
 
-/** A new chat says what Claude can work with, above the suggestions and the composer. */
+/** A new chat says what the assistant can work with, above the suggestions and the composer. */
 function ChatEmptyState() {
   const { agent } = useAgent({ updates: [UseAgentUpdate.OnMessagesChanged, UseAgentUpdate.OnRunStatusChanged] });
   const { status, mode, incognito } = useMemory();
+  const assistantName = useAssistantName();
   if (agent.messages.length > 0 || agent.isRunning) return null;
   const remembers = status === "ready" && mode !== "off" && !incognito;
   return (
     // Over the empty message list, under CopilotKit's input overlay (z-20).
     <div data-testid="chat-empty"
       className="pointer-events-none absolute inset-x-0 top-0 z-10 grid gap-1.5 px-6 pt-[12%] text-center text-body text-[var(--muted-foreground)]">
-      <p className="text-title font-semibold text-[var(--foreground)]">Ask Claude about your workspace</p>
+      <p className="text-title font-semibold text-[var(--foreground)]">Ask {assistantName} about your workspace</p>
       <p>
-        Claude sees the file you have open and any text you select, and can read, create and edit files here.
+        {assistantName} sees the file you have open and any text you select, and can read, create and edit files here.
         {remembers && " It remembers what helps across chats."}
       </p>
       <p>Pick a suggestion below, or type <kbd className="rounded border border-[var(--border)] px-1.25 font-[family-name:var(--font-code)] text-label">/</kbd> to run a skill.</p>

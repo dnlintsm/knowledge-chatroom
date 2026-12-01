@@ -71,5 +71,5 @@ export function firstRoundSuggestions(place: SuggestionPlace): ChatSuggestion[] 
  * it also sees the conversation and the workspace context.
  */
 export const FOLLOW_UP_INSTRUCTIONS =
-  "Suggest the next steps the user is most likely to want after Claude's last reply, " +
+  "Suggest the next steps the user is most likely to want after the assistant's last reply, " +
   "about the files, experiment, report or other experiments in front of them.";

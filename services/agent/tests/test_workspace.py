@@ -443,6 +443,21 @@ def test_list_experiments_says_what_each_latest_run_ran_as(api):
         "before": None,
     }
 
+    storage = Storage("http://storage.test", "tok", transport=httpx.MockTransport(api.handle))
+    nova_tools = {
+        t.name: t
+        for t in file_tools(
+            lambda: storage, {"chat": "chat-1", "model": "claude-x"}, assistant_name="Nova"
+        )
+    }
+    assert "Nova" in nova_tools["list_experiments"].description
+    nova_result = asyncio.run(nova_tools["list_experiments"].handler({}))
+    nova_ran = {
+        e["id"]: e["ranAs"]
+        for e in json.loads("\n".join(c["text"] for c in nova_result["content"]))
+    }
+    assert nova_ran["by-claude"] == "Nova, for Alice"
+
 
 def _comment(id: str, body: str, **more: Any) -> dict[str, Any]:
     return {

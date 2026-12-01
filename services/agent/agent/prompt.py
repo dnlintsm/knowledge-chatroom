@@ -5,6 +5,33 @@ The workspace and where the user is don't go here: they change between runs of
 one chat, so each run brings them itself (place.py).
 """
 
+from __future__ import annotations
+
+import os
+import re
+from collections.abc import Mapping
+
+DEFAULT_ASSISTANT_NAME = "Claude"
+MAX_ASSISTANT_NAME_LENGTH = 40
+
+
+def assistant_name_from(env: Mapping[str, str] | None = None) -> str:
+    """ASSISTANT_NAME, falling back to Claude when unset or blank."""
+    env = os.environ if env is None else env
+    raw = env.get("ASSISTANT_NAME") or ""
+    cleaned = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]+", " ", raw)).strip()
+    if not cleaned:
+        return DEFAULT_ASSISTANT_NAME
+    return cleaned[:MAX_ASSISTANT_NAME_LENGTH].strip() or DEFAULT_ASSISTANT_NAME
+
+
+def system_prompt_for(assistant_name: str = DEFAULT_ASSISTANT_NAME) -> str:
+    """The system prompt, naming the assistant when customized."""
+    if assistant_name == DEFAULT_ASSISTANT_NAME:
+        return SYSTEM_PROMPT
+    return f"Your name in this workspace is {assistant_name}.\n\n{SYSTEM_PROMPT}"
+
+
 SYSTEM_PROMPT = "\n".join(
     [
         "You are a polished, professional assistant in a knowledge workspace. Keep responses short.",
