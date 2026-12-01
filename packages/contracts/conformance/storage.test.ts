@@ -796,6 +796,8 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("GET", `/chats/${chatId}`, { headers: alice, expect: 200 });
     await call("GET", `/chats/${chatId}`, { headers: bob, expect: 404 });
     await call("GET", `/chats/${chatId}/runs`, { headers: alice, expect: 200 });
+    await call("GET", `/chats/${chatId}/run-metadata`, { headers: alice, expect: 200 });
+    await call("GET", `/chats/${chatId}/run-metadata`, { headers: bob, expect: 404 });
     await call("PATCH", `/chats/${chatId}`, { headers: alice, json: { name: "Renamed", archived: true }, expect: 200 });
     await call("DELETE", `/chats/${chatId}`, { headers: alice, expect: 200 });
   });

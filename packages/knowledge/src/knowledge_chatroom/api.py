@@ -658,6 +658,11 @@ class ChatSummary(BaseModel):
     lastRunAt: Timestamp | None
 
 
+class ChatRunMetadata(BaseModel):
+    lastRunId: str | None
+    messageIds: list[str]
+
+
 class ChatRun(BaseModel):
     runId: str
     parentRunId: str | None
