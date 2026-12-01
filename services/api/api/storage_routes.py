@@ -110,6 +110,7 @@
                                     messages as of its latest run
     GET    /chats/<id>/run-metadata {lastRunId, messageIds}: what the next run needs
     GET    /chats/<id>/runs         {runs}: its runs' AG-UI events, in order
+                                    (?limit=&cursor= returns a page and nextCursor)
     POST   /chats/<id>/runs         {agentId, runId, parentRunId?, events, messages,
                                     name?} -> the chat (201): saves a finished run,
                                     starting the chat on its first; 403 when the id
@@ -143,7 +144,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from . import tokens, uploads
 from .access import ROLES, AccessError, ForbiddenError, LastOwnerError, PipelineScope, is_uuid
-from .chats import ChatError, ChatTakenError
+from .chats import MAX_RUN_PAGE, ChatError, ChatTakenError
 from .comments import CommentChangedError, CommentError, CommentGoneError
 from .experiments import (
     ANYWHERE,
@@ -723,6 +724,17 @@ async def handle_chats(request: Request, session: Session) -> Response:
 
     if sub == "runs":
         if method == "GET":
+            raw_limit = first_param(request, "limit")
+            cursor = first_param(request, "cursor")
+            if raw_limit is not None:
+                if not re.fullmatch(r"[1-9][0-9]?", raw_limit) or int(raw_limit) > MAX_RUN_PAGE:
+                    return error(400, f"Expected a run page limit from 1 to {MAX_RUN_PAGE}")
+                page = await session.chat_run_page(chat_id, int(raw_limit), cursor)
+                return (
+                    json_response(200, page) if page is not None else error(404, "Chat not found")
+                )
+            if cursor is not None:
+                return error(400, "A run cursor requires a limit")
             runs = await session.chat_runs(chat_id)
             return (
                 json_response(200, {"runs": runs})

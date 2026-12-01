@@ -5995,7 +5995,12 @@ export interface operations {
     };
     listChatRuns: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Return at most this many runs, oldest first. Without it the response contains all runs. */
+                limit?: number;
+                /** @description Continue a page returned by the previous request. Requires a limit. */
+                cursor?: string;
+            };
             header?: never;
             path: {
                 id: components["parameters"]["Id"];
@@ -6012,6 +6017,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         runs: components["schemas"]["ChatRun"][];
+                        /** @description Present in paged responses. Use it to request the next page. Null means the end. */
+                        nextCursor?: string | null;
                     };
                 };
             };

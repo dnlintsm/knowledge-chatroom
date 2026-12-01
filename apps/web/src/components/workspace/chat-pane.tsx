@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { History, MessageSquarePlus, MessagesSquare } from "lucide-react";
 import {
   CopilotChat,
+  CopilotChatMessageView,
   CopilotChatUserMessage,
   useAgent,
   useCopilotChatConfiguration,
@@ -11,6 +12,7 @@ import {
   type CopilotChatAssistantMessage,
   type CopilotChatAssistantMessageProps,
   type CopilotChatInput,
+  type CopilotChatMessageViewProps,
   type CopilotChatReasoningMessage,
   type CopilotChatUserMessageProps,
   type Message,
@@ -57,6 +59,56 @@ function UserMessage(props: CopilotChatUserMessageProps) {
 const groupWhileRunning = (messages: Message[]) => stepRows(messages, true);
 const groupWhenIdle = (messages: Message[]) => stepRows(messages, false);
 const composerSuggestions = { children: () => null };
+const HISTORY_TURNS = 12;
+
+/** Start on a user message so the rest of that turn, including its tools, stays together. */
+function recentTurnStart(messages: Message[], turns: number): number {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    if (messages[index].role === "user" && --turns === 0) return index;
+  }
+  return 0;
+}
+
+function ChatMessageView(props: CopilotChatMessageViewProps) {
+  const threadId = useCopilotChatConfiguration()?.threadId;
+  return <ChatMessageWindow key={threadId} {...props} />;
+}
+
+function ChatMessageWindow(props: CopilotChatMessageViewProps) {
+  const { running } = useChatSteps();
+  const [turns, setTurns] = useState(HISTORY_TURNS);
+  const listId = useId();
+  const hasEarlier = props.messages !== undefined && recentTurnStart(props.messages, turns) > 0;
+  // Limit the rendered view, leaving the agent's transcript and tool results
+  // intact for the next message, edits and continuation after browser tools.
+  const recent = useCallback((messages: Message[]) => messages.slice(recentTurnStart(messages, turns)), [turns]);
+
+  return (
+    <>
+      {(hasEarlier || turns > HISTORY_TURNS) && (
+        <div className="mb-2 text-center">
+          <button
+            type="button"
+            aria-controls={listId}
+            className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2"
+            onClick={() => setTurns(hasEarlier ? turns + HISTORY_TURNS : HISTORY_TURNS)}
+          >
+            {hasEarlier ? "Show earlier messages" : "Show recent messages"}
+          </button>
+        </div>
+      )}
+      <CopilotChatMessageView
+        {...props}
+        id={listId}
+        transformMessages={recent}
+        groupMessages={running ? groupWhileRunning : groupWhenIdle}
+        assistantMessage={AssistantMessage as typeof CopilotChatAssistantMessage}
+        userMessage={UserMessage as typeof CopilotChatUserMessage}
+        reasoningMessage={ReasoningStep as typeof CopilotChatReasoningMessage}
+      />
+    </>
+  );
+}
 
 export function ChatPane() {
   return (
@@ -81,19 +133,6 @@ function ChatPaneView() {
     setShownThread(threadId);
     chatConfig?.setDrawerOpen(false);
   }, [threadId, shownThread, chatConfig]);
-  // Each turn's thinking and tool calls fold into one block. The
-  // grouping only changes when a run starts or ends, so the view is rebuilt then.
-  const { running } = useChatSteps();
-  const messageView = useMemo(
-    () => ({
-      // A slot may be any component taking the message's props; the type asks for its statics too.
-      assistantMessage: AssistantMessage as typeof CopilotChatAssistantMessage,
-      userMessage: UserMessage as typeof CopilotChatUserMessage,
-      reasoningMessage: ReasoningStep as typeof CopilotChatReasoningMessage,
-      groupMessages: running ? groupWhileRunning : groupWhenIdle,
-    }),
-    [running],
-  );
   return (
     <section aria-label="Chat" className="flex h-full min-h-0 flex-col bg-[var(--background)]">
       {/* Controls stay left: the CopilotKit inspector button floats at the top-right. */}
@@ -131,7 +170,7 @@ function ChatPaneView() {
           attachments={{ enabled: true }}
           // A slot may be any component taking the input's props; the type asks for its statics too.
           input={SkillChatInput as typeof CopilotChatInput}
-          messageView={messageView}
+          messageView={ChatMessageView as typeof CopilotChatMessageView}
           suggestionView={composerSuggestions}
           welcomeScreen={false}
           className="h-full"
