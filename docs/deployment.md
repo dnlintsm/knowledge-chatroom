@@ -206,6 +206,36 @@ the copy through `api`; binary files `api` serves as store links (`S3_PUBLIC_URL
 that link, so make it reachable from `agent` too, or they are left out. See
 [Working folder](architecture.md#working-folder).
 
+### Repair older saved chat messages
+
+Some older chats include a copy of the model's workspace note in a saved user
+message. The repair command uses the original run events to identify recoverable
+copies. It updates the saved runs and the transcript used by history, search and
+recall. Chats with no matching event evidence keep their existing message text.
+This includes some results normalized by the agent SDK and notes from runs whose
+events were never saved. The repair also keeps any leading space previously
+added to prevent a slash command from running, since that space could have been
+part of the user's input. It removes the separate workspace context field from
+recognized legacy run starts. If you need to investigate text left in an older
+message after repair, the database backup retains the original run events.
+
+Use the API service's `DATABASE_URL` with the database owner or a role that can
+read and update all chat rows. From `services/api`, count the proposed changes
+with `uv run --locked python -m api.repair_chat_history`. In the API container,
+run `python -m api.repair_chat_history`.
+
+Before applying the repair, back up the database, upgrade the chat agent and
+web app, pause chat traffic and let in-flight turns finish. Then add `--apply`
+to the command. Reload any tabs that had a chat open before the upgrade
+before sending another message so the next turn uses the repaired history. If you
+are also upgrading to a version that stores message changes separately from run
+events, apply the repair before the upgraded app accepts new turns.
+
+Each chat is repaired in one transaction. An interrupted run can be rerun. To
+schedule smaller batches, use `--limit 100` and pass the last scanned chat ID to
+the next invocation as `--after CHAT_ID`. The command reports counts and, for a
+limited batch, the last scanned ID. It keeps chat names and timestamps intact.
+
 ### What the chat agent keeps across restarts
 
 Claude remembers a chat because each run resumes the chat's Claude Code session. Two
