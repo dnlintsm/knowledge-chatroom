@@ -16,7 +16,7 @@ import re
 import httpx
 import psycopg
 import pytest
-from support import ALICE, BOB, Client, storage_token
+from support import ALICE, BOB, Client, join, storage_token
 from test_files import S3_ENDPOINT, SECRET, URL, s3
 
 from api import search
@@ -107,8 +107,7 @@ async def test_api_embedder():
 @pytest.fixture
 async def api(database):
     async with Client(database, SECRET, s3=s3()) as (client, app):
-        await client.get("/access", headers=ALICE)
-        await client.get("/access", headers=BOB)
+        await join(client, ALICE, BOB)
         yield client, app
 
 

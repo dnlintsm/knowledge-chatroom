@@ -11,7 +11,7 @@ import json
 
 import psycopg
 import pytest
-from support import ALICE, BOB, Client, storage_token
+from support import ALICE, BOB, Client, join, storage_token
 from test_experiments import bob_id, node
 from test_files import S3_ENDPOINT, SECRET, URL, s3
 
@@ -92,8 +92,7 @@ async def test_a_past_version_reads_as_it_was(api):
 
 @needs_services
 async def test_a_version_never_opens_another_place(api):
-    await api.get("/access", headers=ALICE)
-    await api.get("/access", headers=BOB)
+    await join(api, ALICE, BOB)
     private = await node(api, "Private")
     etch = await node(api, "Etch")
     await api.put(f"/files/data/a.csv?node={private}", headers=ALICE, content=b"x\n1\n")
@@ -187,8 +186,7 @@ async def test_an_agent_reading_the_rules_is_recorded_once_per_version(api):
 
 @needs_services
 async def test_reads_need_someone_who_works_on_the_run(api):
-    await api.get("/access", headers=ALICE)
-    await api.get("/access", headers=BOB)
+    await join(api, ALICE, BOB)
     run = await start(api)
     rules = f"{RULES}?experiment={run['id']}"
     await api.put(rules, headers=ALICE, content=b"R1")

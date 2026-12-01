@@ -39,8 +39,8 @@ exist. Storage tokens can't use these routes: Claude doesn't manage workspaces.
 Every other storage request runs in one workspace, which resolve() finds from
 the X-Knowledge-Workspace header, the ?workspace= parameter (for EventSource
 and plain links) and the `ws` claim of a storage or memory token. They must
-agree; none at all means the default workspace, during the compatibility
-period. Membership is checked on every request.
+agree, and a request that names none is refused: there is no default
+workspace to fall back to. Membership is checked on every request.
 """
 
 from __future__ import annotations
@@ -73,6 +73,8 @@ MEMBER_ROLES = ("owner", "admin", "member")
 # A new workspace's knowledge levels, unless the request names others.
 DEFAULT_LEVELS = ("tech", "module", "loop", "process")
 NOT_FOUND = "Workspace not found"
+UNNAMED = "Name a workspace: send the X-Knowledge-Workspace header or ?workspace=<id>"
+UNBOUND_TOKEN = "This token names no workspace: mint a new one"
 CANNOT_CREATE = "Creating workspaces is limited on this server. Ask its administrator, or an Owner or Admin to add you to theirs."
 SLUG_TAKEN = "Another workspace already has this address"
 # A slug asked for: what slugify() makes, lower-case letters and digits in dash-separated runs.
@@ -95,8 +97,9 @@ NOT_A_MEMBER = "Not a member of this workspace"
 
 class WorkspaceError(Exception):
     """
-    A request's workspace can't be used: 400 (selectors disagree) or 404 (not
-    yours, or no such workspace); or one can't be created (400, 409).
+    A request's workspace can't be used: 400 (none named, or selectors
+    disagree), 401 (a token bound to no workspace) or 404 (not yours, or no such
+    workspace); or one can't be created (400, 409).
     """
 
     def __init__(self, status: int, message: str) -> None:
@@ -642,15 +645,20 @@ async def resolve(
     """
     The workspace this request runs in and the user's role there (docs/workspaces.md,
     "How a request finds its workspace"), membership checked: the header, the
-    query parameter and a token's `ws` claim (`bound`; LEGACY_TOKEN for a token
-    without one) must agree, and none of them means the default workspace.
+    query parameter and a token's `ws` claim (`bound`) must agree. A request
+    that names no workspace is refused (400), and so is a token minted without
+    a `ws` claim (401, LEGACY_TOKEN): neither means the default workspace any more.
     """
+    if bound == LEGACY_TOKEN:
+        raise WorkspaceError(401, UNBOUND_TOKEN)
     chosen = set(named_selectors(request))
     if bound is not None:
-        chosen.add(await workspaces.default_id() if bound == LEGACY_TOKEN else bound.lower())
+        chosen.add(bound.lower())
     if len(chosen) > 1:
         raise WorkspaceError(400, "The request names more than one workspace")
-    ws = chosen.pop() if chosen else await workspaces.default_id()
+    if not chosen:
+        raise WorkspaceError(400, UNNAMED)
+    ws = chosen.pop()
     role = await workspaces.role(ws, user_id)
     if role is None:
         raise WorkspaceError(404, NOT_FOUND)

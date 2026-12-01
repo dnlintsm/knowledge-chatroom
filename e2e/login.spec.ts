@@ -1,4 +1,5 @@
-import { test, expect, type Browser, type Page } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
+import { test, expect, homeWorkspace, inWorkspace } from "./fixtures";
 import { expectStoredNote } from "./storage-assertions";
 import { showPlaces } from "./places";
 
@@ -22,8 +23,19 @@ async function shot(page: Page, name: string) {
 
 const TECH = "Lithography";
 
-/** A browser of its own for one person, signed in through the test provider. */
-async function signIn(browser: Browser, who: "Alice Admin" | "Bob Builder") {
+/**
+ * The default workspace, which Alice owns as the first to sign in. The tests'
+ * own API calls name it (`api`) unless they name another, as the app's do.
+ */
+let home: string | null = null;
+const api = (page: Page) => inWorkspace(page.request, home);
+
+/**
+ * A browser of its own for one person, signed in through the test provider.
+ * Signing in joins no workspace: someone who isn't in one yet (`joined` false)
+ * lands on the page that says so.
+ */
+async function signIn(browser: Browser, who: "Alice Admin" | "Bob Builder", { joined = true } = {}) {
   const context = await browser.newContext({
     viewport: { width: 1440, height: 900 },
     recordVideo: { dir: test.info().outputPath("videos"), size: { width: 1440, height: 900 } },
@@ -32,8 +44,13 @@ async function signIn(browser: Browser, who: "Alice Admin" | "Bob Builder") {
   await page.goto("/");
   // Not signed in: the app sends the browser to the login provider.
   await page.getByRole("button", { name: `Sign in as ${who}` }).click();
+  if (!joined) {
+    await expect(page.getByTestId("workspace-onboarding")).toBeVisible();
+    return page;
+  }
   await expect(page.getByRole("button", { name: "Account" })).toContainText(who);
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  home ??= await homeWorkspace(page.request);
   return page;
 }
 
@@ -57,8 +74,21 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   await expectStoredNote(alice, TECH, "# Overlay\n\nAlignment marks moved to the scribe line.");
   await expect(alice.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
 
-  // Bob signs in: nothing is shared with him yet.
-  const bob = await signIn(browser, "Bob Builder");
+  // Bob signs in: that joins him to no workspace, so he is told how to get into one.
+  const bob = await signIn(browser, "Bob Builder", { joined: false });
+  await expect(bob.getByTestId("workspace-onboarding")).toContainText("bob@example.com");
+
+  // Alice adds him to hers, with no access: nothing is shared with him yet.
+  await alice.getByRole("button", { name: "Admin", exact: true }).click();
+  const joining = alice.getByRole("dialog", { name: "Admin" });
+  const addBob = joining.getByRole("form", { name: "Add a member" });
+  await addBob.getByLabel("Email").fill("bob@example.com");
+  await addBob.getByLabel("Starting access").selectOption("none");
+  await addBob.getByRole("button", { name: "Add" }).click();
+  await expect(addBob.getByRole("status")).toContainText("Added Bob Builder as Member");
+  await joining.getByRole("button", { name: "Close" }).click();
+  await bob.goto("/");
+  await expect(bob.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
   await showPlaces(bob);
   await expect(bob.getByRole("tree", { name: "Knowledge tree" })).toContainText(
     "Nothing in the knowledge tree is shared with you yet.",
@@ -93,16 +123,16 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   // Actions follow the role where the run lives: Alice adds a run to the
   // tech; Bob, a viewer there, can open it and start a chat but not generate
   // its rules, while Alice, the owner, can.
-  const { nodes } = (await (await alice.request.get("/api/nodes")).json()) as {
+  const { nodes } = (await (await api(alice).get("/api/nodes")).json()) as {
     nodes: { id: string; name: string }[];
   };
   const techId = nodes.find((n) => n.name === TECH)!.id;
-  const created = await alice.request.post("/api/experiments", { data: { nodeId: techId, title: "r1" } });
+  const created = await api(alice).post("/api/experiments", { data: { nodeId: techId, title: "r1" } });
   expect(created.ok()).toBe(true);
   const run = (await created.json()) as { id: string };
   // A run is private to its author until shared.
-  expect((await alice.request.patch(`/api/experiments/${run.id}`, { data: { status: "shared" } })).ok()).toBe(true);
-  const report = await alice.request.put(`/api/files/report.md?experiment=${run.id}`, {
+  expect((await api(alice).patch(`/api/experiments/${run.id}`, { data: { status: "shared" } })).ok()).toBe(true);
+  const report = await api(alice).put(`/api/files/report.md?experiment=${run.id}`, {
     headers: { "Content-Type": "text/markdown" },
     data: "# xDOE report\n\nOverlay run.",
   });
@@ -140,9 +170,9 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   const bobRules = bob.getByRole("treeitem", { name: /general_rules\.md/ });
   await expect(bobRules.getByRole("button", { name: /Delete|Rename/ })).toHaveCount(0);
   const rulesUrl = `/api/files/models/general_rules.md?experiment=${run.id}`;
-  expect((await bob.request.put(rulesUrl, { headers: { "Content-Type": "text/markdown" }, data: "# Bob's rules" })).status()).toBe(403);
-  expect((await bob.request.delete(rulesUrl)).status()).toBe(403);
-  expect((await alice.request.get(rulesUrl)).ok()).toBe(true);
+  expect((await api(bob).put(rulesUrl, { headers: { "Content-Type": "text/markdown" }, data: "# Bob's rules" })).status()).toBe(403);
+  expect((await api(bob).delete(rulesUrl)).status()).toBe(403);
+  expect((await api(alice).get(rulesUrl)).ok()).toBe(true);
 
   // The experiment says why Bob can't change it and offers the step he can
   // take: rerun it as his own. Restore is Alice's alone.
@@ -234,19 +264,19 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   await expect(alice.getByRole("navigation", { name: "Location" }).getByRole("button", { name: lab, exact: true })).toBeVisible();
 
   // She shares an experiment there by its link.
-  const labWs = ((await (await alice.request.get("/api/workspaces")).json()).workspaces as { id: string; slug: string }[]).find(
+  const labWs = ((await (await api(alice).get("/api/workspaces")).json()).workspaces as { id: string; slug: string }[]).find(
     (w) => labUrl === `/w/${w.slug}`,
   )!;
   const inLab = { "X-Knowledge-Workspace": labWs.id };
   const finding = (await (
-    await alice.request.post("/api/experiments", { headers: inLab, data: { nodeId: null, title: "Lab finding" } })
+    await api(alice).post("/api/experiments", { headers: inLab, data: { nodeId: null, title: "Lab finding" } })
   ).json()) as { id: string };
-  expect((await alice.request.patch(`/api/experiments/${finding.id}`, { headers: inLab, data: { status: "shared" } })).ok()).toBe(true);
+  expect((await api(alice).patch(`/api/experiments/${finding.id}`, { headers: inLab, data: { status: "shared" } })).ok()).toBe(true);
   const findingUrl = `${labUrl}?experiment_id=${finding.id}`;
   await alice.goto(findingUrl);
   await expect(alice.getByRole("navigation", { name: "Location" })).toContainText("Lab finding");
   // In the default workspace there is no such experiment.
-  expect((await alice.request.get(`/api/experiments/${finding.id}`)).status()).toBe(404);
+  expect((await api(alice).get(`/api/experiments/${finding.id}`)).status()).toBe(404);
 
   // Bob isn't a member yet: the link opens the no-access page, which names nothing.
   await bob.goto(findingUrl);
@@ -328,7 +358,7 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   await removal.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(removal).toHaveCount(0);
   await expect(bobAdmin.getByRole("table", { name: "People" })).not.toContainText("Alice Admin");
-  expect((await alice.request.get("/api/files", { headers: inLab })).status()).toBe(404);
+  expect((await api(alice).get("/api/files", { headers: inLab })).status()).toBe(404);
   await bobAdmin.getByRole("button", { name: "Close" }).click();
 
   // Her shared experiment says she has gone, and Bob, an Owner, hands it over
@@ -401,7 +431,7 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   await expect(leaving).toContainText("come back if you are");
   await leaving.getByRole("button", { name: "Leave", exact: true }).click();
   await expect(alice).toHaveURL(/\/w\/default$/);
-  expect((await alice.request.get("/api/files", { headers: inLab })).status()).toBe(404);
+  expect((await api(alice).get("/api/files", { headers: inLab })).status()).toBe(404);
   await bob.getByRole("button", { name: "Switch workspace" }).click();
   await bob.getByRole("menuitem", { name: "Leave workspace" }).click();
   const bobLeaving = bob.getByRole("dialog", { name: `Leave ${lab}?` });
@@ -424,7 +454,7 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   // Signing out ends the session.
   await bob.getByRole("button", { name: "Sign out" }).click();
   await expect(bob.getByText("You're signed out.")).toBeVisible();
-  expect((await bob.request.get("/api/files")).status()).toBe(401);
+  expect((await api(bob).get("/api/files")).status()).toBe(401);
 
   await alice.context().close();
   await bob.context().close();
@@ -435,7 +465,7 @@ test("the workspace inventory is for the deployment's admins, who add Owners but
   const alice = await signIn(browser, "Alice Admin");
   const bob = await signIn(browser, "Bob Builder");
   const name = `Inventory lab ${Date.now()}`;
-  const created = await alice.request.post("/api/workspaces", { data: { name } });
+  const created = await api(alice).post("/api/workspaces", { data: { name } });
   expect(created.status()).toBe(201);
 
   // Bob isn't an admin: no menu item, and the page refuses him.
@@ -478,7 +508,7 @@ test("the workspace inventory is for the deployment's admins, who add Owners but
   await shot(alice, "35-workspace-inventory");
 
   // Bob now has it, as an Owner.
-  const mine = (await (await bob.request.get("/api/workspaces")).json()) as { workspaces: { name: string; role: string }[] };
+  const mine = (await (await api(bob).get("/api/workspaces")).json()) as { workspaces: { name: string; role: string }[] };
   expect(mine.workspaces.find((w) => w.name === name)?.role).toBe("owner");
 
   await alice.context().close();
@@ -489,34 +519,34 @@ test("restricting a node: the preview, the lock, and who keeps it", async ({ bro
   const alice = await signIn(browser, "Alice Admin");
   const bob = await signIn(browser, "Bob Builder");
   // A workspace of Alice's (PLATFORM_ADMINS names her), with Bob a Member who can view everything.
-  const created = await alice.request.post("/api/workspaces", { data: { name: `Restricted lab ${Date.now()}` } });
+  const created = await api(alice).post("/api/workspaces", { data: { name: `Restricted lab ${Date.now()}` } });
   expect(created.status()).toBe(201);
   const ws = (await created.json()) as { id: string; slug: string };
   const inWs = { "X-Knowledge-Workspace": ws.id };
-  const bobId = ((await (await bob.request.get("/api/access")).json()) as { me: { id: string } }).me.id;
-  const joined = await alice.request.post(`/api/workspaces/${ws.id}/members`, {
+  const bobId = ((await (await api(bob).get("/api/access")).json()) as { me: { id: string } }).me.id;
+  const joined = await api(alice).post(`/api/workspaces/${ws.id}/members`, {
     data: { userId: bobId, role: "member", access: "viewer" },
   });
   expect(joined.status()).toBe(201);
   const node = async (parentId: string | null, name: string) => {
-    const made = await alice.request.post("/api/nodes", { headers: inWs, data: { parentId, name } });
+    const made = await api(alice).post("/api/nodes", { headers: inWs, data: { parentId, name } });
     expect(made.status()).toBe(201);
     return ((await made.json()) as { id: string }).id;
   };
   const processId = await node(null, "Process");
   const recipes = await node(processId, "Customer recipes");
-  const wrote = await alice.request.put(`/api/files/recipe.md?node=${recipes}`, {
+  const wrote = await api(alice).put(`/api/files/recipe.md?node=${recipes}`, {
     headers: { ...inWs, "Content-Type": "text/markdown" },
     data: "# Recipe\n\nChamber pressure 4 mTorr.",
   });
   expect(wrote.status()).toBe(200);
 
   // A group of Bob's can view Process too.
-  const group = await alice.request.post("/api/access/groups", { headers: inWs, data: { parentId: null, name: "Process team" } });
+  const group = await api(alice).post("/api/access/groups", { headers: inWs, data: { parentId: null, name: "Process team" } });
   expect(group.status()).toBe(201);
   const teamId = ((await group.json()) as { id: string }).id;
-  expect((await alice.request.put(`/api/access/groups/${teamId}/members/${bobId}`, { headers: inWs })).ok()).toBe(true);
-  const teamGrant = await alice.request.post("/api/access/grants", {
+  expect((await api(alice).put(`/api/access/groups/${teamId}/members/${bobId}`, { headers: inWs })).ok()).toBe(true);
+  const teamGrant = await api(alice).post("/api/access/grants", {
     headers: inWs,
     data: { node: processId, principalType: "group", principalId: teamId, role: "viewer" },
   });
@@ -569,11 +599,11 @@ test("restricting a node: the preview, the lock, and who keeps it", async ({ bro
   // Bob loses it from his open tree, and a link to it finds nothing.
   await expect(bobTree.getByTestId("knowledge-node").filter({ hasText: "Customer recipes" })).toHaveCount(0);
   await expect(bobTree.getByTestId("knowledge-node").filter({ hasText: "Process" })).toBeVisible();
-  expect((await bob.request.get(`/api/files/recipe.md?node=${recipes}`, { headers: inWs })).status()).toBe(404);
+  expect((await api(bob).get(`/api/files/recipe.md?node=${recipes}`, { headers: inWs })).status()).toBe(404);
 
   // As an Admin he sees that it exists and who has access, not its content.
   const promote = (role: string) =>
-    alice.request.patch(`/api/workspaces/${ws.id}/members/${bobId}`, { data: { role } });
+    api(alice).patch(`/api/workspaces/${ws.id}/members/${bobId}`, { data: { role } });
   expect((await promote("admin")).status()).toBe(200);
   await bob.reload();
   await showPlaces(bob);
@@ -621,26 +651,26 @@ test("restricting a node: the preview, the lock, and who keeps it", async ({ bro
  * Etch, and Alice's shared Experiment "Overnight sweep" with a finished Run.
  */
 async function discussionLab(alice: Page, bob: Page) {
-  const created = await alice.request.post("/api/workspaces", { data: { name: `Discussion lab ${Date.now()}` } });
+  const created = await api(alice).post("/api/workspaces", { data: { name: `Discussion lab ${Date.now()}` } });
   expect(created.status()).toBe(201);
   const ws = (await created.json()) as { id: string; slug: string };
   const inWs = { "X-Knowledge-Workspace": ws.id };
-  const bobId = ((await (await bob.request.get("/api/access")).json()) as { me: { id: string } }).me.id;
+  const bobId = ((await (await api(bob).get("/api/access")).json()) as { me: { id: string } }).me.id;
   expect(
-    (await alice.request.post(`/api/workspaces/${ws.id}/members`, { data: { userId: bobId, role: "member", access: "viewer" } })).status(),
+    (await api(alice).post(`/api/workspaces/${ws.id}/members`, { data: { userId: bobId, role: "member", access: "viewer" } })).status(),
   ).toBe(201);
-  const made = await alice.request.post("/api/nodes", { headers: inWs, data: { parentId: null, name: "Etch" } });
+  const made = await api(alice).post("/api/nodes", { headers: inWs, data: { parentId: null, name: "Etch" } });
   expect(made.status()).toBe(201);
   const etch = ((await made.json()) as { id: string }).id;
-  const exp = await alice.request.post("/api/experiments", { headers: inWs, data: { nodeId: etch, title: "Overnight sweep" } });
+  const exp = await api(alice).post("/api/experiments", { headers: inWs, data: { nodeId: etch, title: "Overnight sweep" } });
   expect(exp.status()).toBe(201);
   const x = ((await exp.json()) as { id: string }).id;
-  expect((await alice.request.patch(`/api/experiments/${x}`, { headers: inWs, data: { status: "shared" } })).ok()).toBe(true);
-  const started = await alice.request.post(`/api/experiments/${x}/runs`, { headers: inWs, data: { params: { power: 300 } } });
+  expect((await api(alice).patch(`/api/experiments/${x}`, { headers: inWs, data: { status: "shared" } })).ok()).toBe(true);
+  const started = await api(alice).post(`/api/experiments/${x}/runs`, { headers: inWs, data: { params: { power: 300 } } });
   expect(started.status()).toBe(201);
   const run = ((await started.json()) as { id: string }).id;
   expect(
-    (await alice.request.post(`/api/runs/${run}/finish`, { headers: inWs, data: { results: { rate: 42.5 }, state: "done" } })).ok(),
+    (await api(alice).post(`/api/runs/${run}/finish`, { headers: inWs, data: { results: { rate: 42.5 }, state: "done" } })).ok(),
   ).toBe(true);
   return { ws, inWs, etch, x, run };
 }
@@ -716,7 +746,7 @@ test("two people discuss a Run, resolve the thread, and its conclusion is accept
   await expect(card).toHaveCount(0);
 
   // The node has the file, linked back to the thread; the thread says it was accepted.
-  const file = await alice.request.get(`/api/files/${encodeURIComponent("conclusions/Overnight sweep.md")}?node=${etch}`, { headers: inWs });
+  const file = await api(alice).get(`/api/files/${encodeURIComponent("conclusions/Overnight sweep.md")}?node=${etch}`, { headers: inWs });
   expect(file.status()).toBe(200);
   const text = await file.text();
   expect(text).toContain("Etch rate rises with RF power");
@@ -748,7 +778,7 @@ test("the discussion keeps what you are writing, and follows changes made elsewh
   const alicesNote = await post(alice, "Chamber pressure held at 4 mTorr.");
   const bobsAside = await post(bob, "First draft of an aside.");
   expect(
-    (await bob.request.patch(`/api/comments/${bobsAside}`, { headers: inWs, data: { body: "An aside, reworded.", editedAt: null } })).ok(),
+    (await api(bob).patch(`/api/comments/${bobsAside}`, { headers: inWs, data: { body: "An aside, reworded.", editedAt: null } })).ok(),
   ).toBe(true);
 
   // A conclusion's thread link opens the Experiment's panel at that thread, not its report.
@@ -763,7 +793,7 @@ test("the discussion keeps what you are writing, and follows changes made elsewh
   const note = bobPanel.locator(`#thread-${alicesNote}`);
   await note.getByRole("button", { name: "Reply" }).click();
   await note.getByRole("textbox", { name: "Reply to Alice Admin" }).fill("Half-written thought");
-  expect((await alice.request.post(`/api/comments/${alicesNote}/resolve`, { headers: inWs })).ok()).toBe(true);
+  expect((await api(alice).post(`/api/comments/${alicesNote}/resolve`, { headers: inWs })).ok()).toBe(true);
   await expect.soft(note).toContainText("Resolved by Alice Admin");
   await expect.soft(note.getByRole("textbox", { name: "Reply to Alice Admin" })).toHaveValue("Half-written thought");
 
@@ -785,13 +815,13 @@ test("the discussion keeps what you are writing, and follows changes made elsewh
   const aside = bobPanel.locator(`#thread-${bobsAside}`);
   await aside.getByRole("button", { name: "· edited" }).click();
   await expect(aside.getByRole("region", { name: "Earlier versions" })).toContainText("First draft of an aside.");
-  expect((await alice.request.delete(`/api/comments/${bobsAside}`, { headers: inWs })).ok()).toBe(true);
+  expect((await api(alice).delete(`/api/comments/${bobsAside}`, { headers: inWs })).ok()).toBe(true);
   await expect(aside).toContainText("Removed by Alice Admin");
   await expect.soft(aside.getByRole("region", { name: "Earlier versions" })).toHaveCount(0);
   await expect.soft(aside).not.toContainText("First draft of an aside.");
 
   // A reviewer reading a conclusion's thread sees it as it is now.
-  const concluded = await bob.request.post(`/api/comments/${alicesNote}/conclusion`, {
+  const concluded = await api(bob).post(`/api/comments/${alicesNote}/conclusion`, {
     headers: inWs,
     data: { text: "Pressure was held constant.", mode: "new", base: null },
   });
@@ -804,7 +834,7 @@ test("the discussion keeps what you are writing, and follows changes made elsewh
   const from = alice.getByRole("region", { name: "From a discussion on Overnight sweep" });
   await expect(from).toContainText("Chamber pressure held at 4 mTorr.");
   expect(
-    (await alice.request.patch(`/api/comments/${alicesNote}`, { headers: inWs, data: { body: "Chamber pressure held at 5 mTorr.", editedAt: null } })).ok(),
+    (await api(alice).patch(`/api/comments/${alicesNote}`, { headers: inWs, data: { body: "Chamber pressure held at 5 mTorr.", editedAt: null } })).ok(),
   ).toBe(true);
   await expect.soft(from).toContainText("Chamber pressure held at 5 mTorr.", { timeout: 10_000 });
 
@@ -817,19 +847,19 @@ test("a link you can't open shows a page that names nothing, and opens once it i
   const bob = await signIn(browser, "Bob Builder");
   const { ws, inWs, etch, x } = await discussionLab(alice, bob);
   // A draft of Alice's, which only she sees for now.
-  const made = await alice.request.post("/api/experiments", { headers: inWs, data: { nodeId: etch, title: "Unreleased recipe" } });
+  const made = await api(alice).post("/api/experiments", { headers: inWs, data: { nodeId: etch, title: "Unreleased recipe" } });
   expect(made.status()).toBe(201);
   const draft = ((await made.json()) as { id: string }).id;
-  const report = await alice.request.put(`/api/files/report.md?experiment=${draft}`, {
+  const report = await api(alice).put(`/api/files/report.md?experiment=${draft}`, {
     headers: { ...inWs, "Content-Type": "text/markdown" },
     data: "# Unreleased recipe\n\nChamber pressure 4 mTorr.",
   });
   expect(report.status()).toBe(200);
   // And a restricted node, which Bob can't see at all.
-  const node = await alice.request.post("/api/nodes", { headers: inWs, data: { parentId: null, name: "Customer secrets" } });
+  const node = await api(alice).post("/api/nodes", { headers: inWs, data: { parentId: null, name: "Customer secrets" } });
   expect(node.status()).toBe(201);
   const secrets = ((await node.json()) as { id: string }).id;
-  expect((await alice.request.put(`/api/nodes/${secrets}/restriction`, { headers: inWs, data: { restricted: true } })).ok()).toBe(true);
+  expect((await api(alice).put(`/api/nodes/${secrets}/restriction`, { headers: inWs, data: { restricted: true } })).ok()).toBe(true);
 
   // Bob opens the draft's link: the page says he can't, and names nothing of it.
   const draftLink = `/w/${ws.slug}?experiment_id=${draft}&comment_id=${draft}`;
@@ -847,7 +877,7 @@ test("a link you can't open shows a page that names nothing, and opens once it i
   await bob.goto(`/w/${ws.slug}?experiment_id=00000000-0000-4000-8000-000000000000`);
   await expect(noAccess).toContainText("You can't open this experiment");
 
-  expect((await alice.request.patch(`/api/experiments/${draft}`, { headers: inWs, data: { status: "shared" } })).ok()).toBe(true);
+  expect((await api(alice).patch(`/api/experiments/${draft}`, { headers: inWs, data: { status: "shared" } })).ok()).toBe(true);
   await bob.goto(draftLink);
   await expect(bob.getByRole("navigation", { name: "Location" })).toContainText("Unreleased recipe");
   await expect(noAccess).toHaveCount(0);

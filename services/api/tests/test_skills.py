@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator
 
 import httpx
 import pytest
-from support import ALICE, BOB, SECRET, URL, Client, storage_token
+from support import ALICE, BOB, SECRET, URL, Client, join, storage_token
 from test_files import s3
 
 from api.collation import collation_key
@@ -231,7 +231,7 @@ async def test_skills_modes_runs_and_zips(skills_api):
     assert (
         await api.put("/files/skills/tidy/SKILL.md", headers=ALICE, content=md("tidy"))
     ).status_code == 200
-    await api.get("/access", headers=BOB)  # Bob signs in, with no role at the root
+    await join(api, ALICE, BOB)  # Bob joins, with no role at the root
     listed = await api.get("/skills", headers=ALICE)
     assert listed.headers["cache-control"] == "no-store"
     body = listed.json()
@@ -356,7 +356,7 @@ async def test_the_hub(skills_api, database):
     await api.put(
         "/files/skills/tidy/SKILL.md", headers=ALICE, content=md("tidy", "First version.")
     )
-    await api.get("/access", headers=BOB)
+    await join(api, ALICE, BOB)
     assert (await api.get("/hub", headers=BOB)).json() == {
         "error": "The hub needs access to the workspace"
     }

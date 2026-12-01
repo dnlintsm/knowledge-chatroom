@@ -1,4 +1,5 @@
-import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { test, expect } from "./fixtures";
 // The agent's database client: provenance is only written by Claude's tools,
 // which the mock agent doesn't run, so this test writes one directly.
 import { createHash } from "node:crypto";

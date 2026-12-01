@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import psycopg
 import pytest
-from support import ALICE, BOB, URL, Client, storage_token
+from support import ALICE, BOB, URL, Client, join, storage_token
 
 from api.chats import (
     ChatError,
@@ -138,6 +138,7 @@ async def test_a_chat_from_first_run_to_delete(api):
 
 @needs_database
 async def test_chats_are_their_users_alone(api, database):
+    await join(api, ALICE, BOB)
     await api.post(
         "/chats/mine/runs",
         headers=ALICE,

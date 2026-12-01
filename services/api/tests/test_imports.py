@@ -10,7 +10,7 @@ import uuid
 
 import psycopg
 import pytest
-from support import ALICE, BOB, Client, storage_token, user
+from support import ALICE, BOB, Client, join, storage_token, user
 from test_experiment_restore import user_id
 from test_files import S3_ENDPOINT, SECRET, URL, s3
 from test_restricted_nodes import grant, make_node, restrict
@@ -27,8 +27,7 @@ needs_services = pytest.mark.skipif(
 @pytest.fixture
 async def api_and_app(database):
     async with Client(database, SECRET, s3=s3()) as (client, app):
-        for who in (ALICE, BOB, CAROL):
-            await client.get("/access", headers=who)
+        await join(client, ALICE, BOB, CAROL)
         yield client, app
 
 

@@ -21,7 +21,7 @@ import httpx
 import psycopg
 import pytest
 import uvicorn
-from support import ALICE, BOB, SECRET, URL, Client, storage_token
+from support import ALICE, BOB, DEFAULT_WS, SECRET, URL, WS_HEADER, Client, join, storage_token
 
 from api.blobs import S3Settings
 from api.storage import EVENTS_CHANNEL
@@ -156,8 +156,7 @@ async def test_paths_bodies_and_methods(files):
 
 
 async def test_files_in_a_node_follow_its_access(files):
-    await files.get("/access", headers=ALICE)
-    await files.get("/access", headers=BOB)
+    await join(files, ALICE, BOB)
     node = (
         await files.post("/nodes", headers=ALICE, json={"parentId": None, "name": "Etch"})
     ).json()["id"]
@@ -351,9 +350,10 @@ async def events(response: httpx.Response, found: list[str]) -> None:
 
 async def test_watch_tells_each_user_what_they_may_see(database):
     async with Client(database, SECRET, s3=s3()) as (api, app), served(app) as base:
-        await api.get("/access", headers=ALICE)
-        await api.get("/access", headers=BOB)
-        async with httpx.AsyncClient(base_url=base, timeout=10) as http:
+        await join(api, ALICE, BOB)
+        async with httpx.AsyncClient(
+            base_url=base, timeout=10, headers={WS_HEADER: DEFAULT_WS}
+        ) as http:
             alice: list[str] = []
             bob: list[str] = []
             async with (
@@ -425,7 +425,9 @@ async def test_a_watch_stream_ends_rather_than_skip_a_change(database, monkeypat
 
     async with Client(database, SECRET, s3=s3()) as (api, app), served(app) as base:
         await api.get("/access", headers=ALICE)
-        async with httpx.AsyncClient(base_url=base, timeout=10) as http:
+        async with httpx.AsyncClient(
+            base_url=base, timeout=10, headers={WS_HEADER: DEFAULT_WS}
+        ) as http:
             # 1. The check itself fails (as when no database connection comes in time).
             lines: list[str] = []
             stream = await watching(http, lines)

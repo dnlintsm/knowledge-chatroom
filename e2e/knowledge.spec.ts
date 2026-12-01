@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { test, expect, pageRequest } from "./fixtures";
 import { expectStoredNote } from "./storage-assertions";
 import { showPlaces } from "./places";
 
@@ -78,10 +79,11 @@ test("knowledge tree", async ({ page }) => {
   await page.getByRole("textbox", { name: "New name for notes/untitled-1.md" }).fill("recipe.md");
   await page.keyboard.press("Enter");
   await expect(tree.getByRole("treeitem", { name: /recipe\.md/ })).toBeVisible();
-  const { nodes } = await (await page.request.get("/api/nodes")).json();
+  const api = await pageRequest(page);
+  const { nodes } = await (await api.get("/api/nodes")).json();
   const moduleId = nodes.find((n: { name: string }) => n.name === MODULE).id;
-  await expect.poll(async () => (await page.request.get(`/api/files/notes/recipe.md?node=${moduleId}`)).status()).toBe(200);
-  expect((await page.request.get(`/api/files/notes/untitled-1.md?node=${moduleId}`)).status()).toBe(404);
+  await expect.poll(async () => (await api.get(`/api/files/notes/recipe.md?node=${moduleId}`)).status()).toBe(200);
+  expect((await api.get(`/api/files/notes/untitled-1.md?node=${moduleId}`)).status()).toBe(404);
   await shot(page, "15b-knowledge-file-rename");
 
   // Back at the root, the module's note is not listed.

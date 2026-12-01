@@ -44,9 +44,9 @@ info:
     - the `X-Knowledge-Workspace` header (the app's requests),
     - the `workspace` query parameter (EventSource and plain links, which can't set headers),
     - the `ws` claim of a storage or memory token, set when the token is minted.
-    All that are present must name the same workspace, or the answer is 400. None at all
-    means the default workspace, until a cut-off release named in the CHANGELOG; a token
-    without a `ws` claim counts as naming the default workspace. A workspace that doesn't
+    All that are present must name the same workspace, or the answer is 400. A request that
+    names none answers 400, and a storage or memory token without a `ws` claim answers 401
+    (since 0.5.0; before, both meant the default workspace). A workspace that doesn't
     exist, isn't a UUID or that the user isn't a member of answers 404, the same for all
     three; so does any node, experiment, file, grant, group, proposal or chat of another
     workspace. Membership is checked on every request, and a watch stream ends once it is
@@ -2262,8 +2262,7 @@ paths:
         leave. Nobody removes the last Owner, themselves included (409). In one
         transaction it deletes the membership, the person's direct grants in the
         workspace, their memberships of its groups and their places as an Experiment
-        collaborator, and records the departure, so the
-        default workspace doesn't add them back when they sign in. Their own drafts,
+        collaborator, and records the departure. Their own drafts,
         chats and memory stay, private as before. From then on their requests, tokens and
         streams in the workspace get 404, and their runs there stop at the next tool call.
       responses:
@@ -2751,6 +2750,9 @@ paths:
       tags: [access]
       operationId: getMyAccess
       summary: Who the user is and their role at the workspace root
+      description: |
+        In the workspace the request names: none named answers 400, and one the user
+        isn't a member of 404, as signing in joins no workspace.
       responses:
         "200":
           description: The user and their root role.
@@ -2765,7 +2767,9 @@ paths:
                       - $ref: "#/components/schemas/User"
                       - type: "null"
                   rootRole: { $ref: "#/components/schemas/RoleOrNull" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/SignIn" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 

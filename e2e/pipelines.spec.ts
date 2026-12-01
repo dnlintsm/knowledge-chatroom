@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { test, expect } from "./fixtures";
 
 /**
  * Pipelines (docs/pipeline-identities.md, "Screens"): made from the workspace

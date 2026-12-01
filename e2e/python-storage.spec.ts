@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 
 // Real Python API + Python chat agent + production Next.js. Only the model is
 // scripted; no TypeScript agent or mock API server is started for this mode.

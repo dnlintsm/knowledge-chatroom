@@ -148,7 +148,7 @@ unchanged. It is
 the same token format with `aud` `storage` and `via` `remote`, valid for
 `STORAGE_TOKEN_SECONDS` (default an hour) so a long run keeps access. Requests with it act as
 Claude for the signed-in user, in the workspace the run started in (its `ws` claim, issue #226;
-without one, the default workspace):
+a token without one is refused, 401):
 
 - Only what that user can read or edit.
 - Writes in a knowledge node (and to skills at the workspace root) need `&propose`, as below.

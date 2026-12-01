@@ -46,19 +46,32 @@ const sign = (claims: IdentityClaims) => signIdentityToken(claims, SECRET!);
 /** Signed only when the suite runs: without AUTH_SECRET the suites report skipped, as storage.test.ts's do. */
 const user = (sub: string, name: string): Headers =>
   enabled ? { "X-Knowledge-User": sign({ sub, name, email: `${name}@example.com`, exp: now() + 600 }) } : {};
-/** A storage token, with a `ws` claim when `ws` is given; without one it is a legacy token. */
-const storageToken = (sub: string, ws?: string): Headers => ({
+/**
+ * The default workspace's id, once setup has found it. A user's request that
+ * names no workspace (no header, no ?workspace=) is sent for it, as the app's
+ * always name the page's workspace; tokens name theirs in their `ws` claim.
+ */
+let home = "";
+/** A storage token for workspace `ws` (default: the default workspace); `null` makes a legacy one, without a `ws` claim. */
+const storageToken = (sub: string, ws: string | null = home): Headers => ({
   "X-Knowledge-Storage": sign({ sub, exp: now() + 600, aud: "storage", via: "mcp:workspaces", ...(ws && { ws }) }),
 });
-const memoryToken = (sub: string, thread: string, ws?: string): Headers => ({
+const memoryToken = (sub: string, thread: string, ws: string | null = home): Headers => ({
   "X-Knowledge-Memory": sign({ sub, exp: now() + 600, aud: "memory", via: "mcp:workspaces", thread, ...(ws && { ws }) }),
 });
 const inWs = (id: string): Headers => ({ [WS_HEADER]: id });
+const TOKENS = ["X-Knowledge-Storage", "X-Knowledge-Memory", "X-Knowledge-Pipeline"];
+/** `headers`, naming the default workspace when nothing in the request names one. */
+const named = (path: string, headers: Headers = {}): Headers =>
+  !home || /[?&]workspace=/.test(path) || Object.keys(headers).some((h) => h === WS_HEADER || TOKENS.includes(h))
+    ? headers
+    : { ...headers, ...inWs(home) };
 
 type Answer<T> = { status: number; data: T; text: string };
 
-async function req<T = Json>(method: string, path: string, opts: { headers?: Headers; json?: unknown; body?: BodyInit } = {}): Promise<Answer<T>> {
-  const headers: Headers = { Accept: "application/json", ...opts.headers };
+/** One request; `bare` sends it as given, without naming the default workspace. */
+async function req<T = Json>(method: string, path: string, opts: { headers?: Headers; json?: unknown; body?: BodyInit; bare?: boolean } = {}): Promise<Answer<T>> {
+  const headers: Headers = { Accept: "application/json", ...(opts.bare ? opts.headers : named(path, opts.headers)) };
   let body = opts.body;
   if (opts.json !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -81,7 +94,7 @@ async function ok<T = Json>(status: number, method: string, path: string, opts: 
 /** A ?watch stream: the events that arrive while it is open. */
 async function watch(path: string, headers: Headers) {
   const ctrl = new AbortController();
-  const res = await fetch(BASE + path, { headers, signal: ctrl.signal });
+  const res = await fetch(BASE + path, { headers: named(path, headers), signal: ctrl.signal });
   const events: Json[] = [];
   let closed = false;
   if (res.status === 200) {
@@ -133,10 +146,20 @@ async function grant(node: string, principalId: string, role: string, headers = 
 }
 
 describe("workspaces: setup", { skip: !enabled && "STORAGE_URL and AUTH_SECRET not set" }, () => {
-  test("the owner and three signed-in users", async () => {
+  test("the owner and three signed-in users, whom the owner adds", async () => {
+    const { workspaces } = await ok<{ workspaces: { id: string; slug: string }[] }>(200, "GET", "/workspaces", { headers: owner });
+    home = workspaces.find((w) => w.slug === "default")!.id;
     const me = await ok<{ rootRole: string | null }>(200, "GET", "/access", { headers: owner });
     assert.equal(me.rootRole, "owner", `${OWNER} must own the default workspace: run after storage.test.ts, or on a fresh database`);
-    for (const who of [carol, dave, erin]) await ok(200, "GET", "/access", { headers: who });
+    for (const name of ["carol", "dave", "erin"] as const) {
+      const who = user(`workspaces|${name}`, name);
+      // Signing in joins no workspace.
+      assert.deepEqual((await ok<{ workspaces: unknown[] }>(200, "GET", "/workspaces", { headers: who })).workspaces, []);
+      await ok(404, "GET", "/access", { headers: who });
+      const { user: found } = await ok<{ user: { id: string } }>(200, "GET", `/workspaces/${home}/lookup?email=${name}@example.com`, { headers: owner });
+      await ok(201, "POST", `/workspaces/${home}/members`, { headers: owner, json: { userId: found.id, role: "member", access: "none" } });
+      await ok(200, "GET", "/access", { headers: who });
+    }
     // The Owner gets emails with the names; nobody gets login subjects.
     const { users } = await ok<{ users: { id: string; email?: string | null }[] }>(200, "GET", "/access/users", { headers: owner });
     assert.ok(users.every((u) => !("subject" in u)), "no login subjects in the member list");
@@ -230,14 +253,15 @@ describe("workspaces: multi-workspace", { skip: !enabled && "STORAGE_URL and AUT
     assert.equal(access.rootRole, "owner");
   });
 
-  test("the header, the query parameter and no selector each pick a workspace", async () => {
+  test("the header and the query parameter pick a workspace, and a request must name one", async () => {
     need();
     ws2Node = (await ok<{ id: string }>(201, "POST", "/nodes", { headers: { ...carol, ...inWs(ws2) }, json: { parentId: null, name: `Only in ws2 ${stamp}` } })).id;
     await ok(200, "PUT", `/files/notes/secret.md?node=${ws2Node}`, { headers: { ...carol, ...inWs(ws2) }, body: `zebra-${stamp}` });
     const named = (nodes: { id: string }[]) => nodes.some((n) => n.id === ws2Node);
     assert.ok(named((await ok<{ nodes: { id: string }[] }>(200, "GET", "/nodes", { headers: { ...carol, ...inWs(ws2) } })).nodes));
     assert.ok(named((await ok<{ nodes: { id: string }[] }>(200, "GET", `/nodes?workspace=${ws2}`, { headers: carol })).nodes));
-    assert.ok(!named((await ok<{ nodes: { id: string }[] }>(200, "GET", "/nodes", { headers: owner })).nodes), "no selector means the default workspace");
+    await ok(400, "GET", "/nodes", { headers: carol, bare: true });
+    await ok(400, "GET", "/nodes", { headers: owner, bare: true });
     assert.ok(!named((await ok<{ nodes: { id: string }[] }>(200, "GET", "/nodes", { headers: { ...owner, ...inWs(defaultWs) } })).nodes));
   });
 
@@ -336,27 +360,27 @@ describe("workspaces: multi-workspace", { skip: !enabled && "STORAGE_URL and AUT
     }
   });
 
-  test("storage tokens carry their workspace, and a legacy token stays in the default workspace", async () => {
+  test("storage tokens carry their workspace, and a legacy token is refused", async () => {
     need();
     // carol can read in both workspaces (the editor grant in default from an earlier test).
     const scoped = storageToken("workspaces|carol", ws2);
     await ok(200, "GET", `/files?node=${ws2Node}`, { headers: scoped });
     await ok(400, "GET", "/nodes", { headers: { ...scoped, ...inWs(defaultWs) } });
 
-    const legacy = storageToken("workspaces|carol");
-    await ok(200, "GET", "/nodes", { headers: legacy });
-    await ok(200, "GET", "/nodes", { headers: { ...legacy, ...inWs(defaultWs) } });
-    await ok(400, "GET", "/nodes", { headers: { ...legacy, ...inWs(ws2) } });
-    await ok(400, "GET", `/nodes?workspace=${ws2}`, { headers: legacy });
-    // After the compatibility cut-off, tokens without `ws` are refused (401). That is
-    // a release switch, tested when the cut-off is set.
+    // A token minted without a `ws` claim names no workspace, whatever the request names.
+    const legacy = storageToken("workspaces|carol", null);
+    await ok(401, "GET", "/nodes", { headers: legacy });
+    await ok(401, "GET", "/nodes", { headers: { ...legacy, ...inWs(defaultWs) } });
+    await ok(401, "GET", "/nodes", { headers: { ...legacy, ...inWs(ws2) } });
+    await ok(401, "GET", `/nodes?workspace=${ws2}`, { headers: legacy });
   });
 
   test("memory tokens carry their workspace too", async () => {
     need();
     const thread = `ws-thread-${stamp}`;
     await ok(200, "GET", "/memory/agent", { headers: memoryToken("workspaces|carol", thread, ws2) });
-    await ok(400, "GET", "/memory/agent", { headers: { ...memoryToken("workspaces|carol", thread), ...inWs(ws2) } });
+    await ok(400, "GET", "/memory/agent", { headers: { ...memoryToken("workspaces|carol", thread, defaultWs), ...inWs(ws2) } });
+    await ok(401, "GET", "/memory/agent", { headers: memoryToken("workspaces|carol", thread, null) });
   });
 
   test("an agent run keeps the workspace it started in", async () => {
@@ -685,7 +709,7 @@ describe("workspaces: Experiment handover (#255)", { skip: !enabled && "STORAGE_
 describe("workspaces: inventory and Owner recovery (#255)", { skip: !enabled && "STORAGE_URL and AUTH_SECRET not set" }, () => {
   // A deployment admin (PLATFORM_ADMINS names workspaces|platform), and gina, who creates a
   // workspace and can then no longer sign in: her direct root Full access grant is its only one.
-  const admin = user("workspaces|platform", "platform");
+  const admin = user("workspaces|platform", "wsplatform");
   const gina = user("workspaces|gina", "gina");
   let ws = "";
   let ginaId = "";
@@ -706,11 +730,11 @@ describe("workspaces: inventory and Owner recovery (#255)", { skip: !enabled && 
   };
 
   test("setup: gina's workspace, with carol and dave as Members without access, and some content", async () => {
-    for (const who of [admin, gina]) await ok(200, "GET", "/access", { headers: who });
-    // Each asks for their own id: the member list has no login subjects to find them by.
-    ginaId = (await ok<{ me: { id: string } }>(200, "GET", "/access", { headers: gina })).me.id;
-    adminId = (await ok<{ me: { id: string } }>(200, "GET", "/access", { headers: admin })).me.id;
+    // Signing in joins no workspace: gina makes her own, and finds the admin by email.
+    for (const who of [admin, gina]) await ok(200, "GET", "/workspaces", { headers: who });
     ws = (await ok<{ id: string }>(201, "POST", "/workspaces", { headers: gina, json: { name: `Gina's lab ${stamp}` } })).id;
+    ginaId = (await ok<{ me: { id: string } }>(200, "GET", "/access", { headers: as(gina) })).me.id;
+    adminId = (await ok<{ user: { id: string } }>(200, "GET", `/workspaces/${ws}/lookup?email=wsplatform@example.com`, { headers: gina })).user.id;
     for (const id of [ids.carol, ids.dave]) await ok(201, "POST", `/workspaces/${ws}/members`, { headers: gina, json: { userId: id, role: "member", access: "none" } });
     const node = (await ok<{ id: string }>(201, "POST", "/nodes", { headers: as(gina), json: { parentId: null, name: `Gina's secret node ${stamp}` } })).id;
     await ok(200, "PUT", `/files/notes/gina-secret-${stamp}.md?node=${node}`, { headers: as(gina), body: "private" });
@@ -826,7 +850,7 @@ describe("workspaces: pipelines", { skip: !enabled && "STORAGE_URL and AUTH_SECR
     ok<{ pipeline: Pipeline; key: Key }>(201, "POST", "/pipelines", { headers: as(who), json: { name: "Nightly import", ...body } });
 
   test("setup: a workspace, two Members and two nodes", async () => {
-    for (const who of [hana, ivan, jo]) await ok(200, "GET", "/access", { headers: who });
+    for (const who of [hana, ivan, jo]) await ok(200, "GET", "/workspaces", { headers: who });
     ws = (await ok<{ id: string }>(201, "POST", "/workspaces", { headers: hana, json: { name: `Hana's pipelines ${stamp}` } })).id;
     for (const name of ["hana", "ivan", "jo"] as const) {
       ids[name] = (await ok<{ user: { id: string } }>(200, "GET", `/workspaces/${ws}/lookup?email=${name}@example.com`, { headers: hana })).user.id;

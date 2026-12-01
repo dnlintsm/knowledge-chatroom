@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator
 import httpx
 import psycopg
 import pytest
-from support import ALICE, BOB, SECRET, URL, Client
+from support import ALICE, BOB, SECRET, URL, Client, join
 
 from api.config import idle_minutes, settings_from_env
 from api.memory_learn import LEARN_TOOL, SYSTEM, TOOL, MemoryLearner, propose_changes, transcript
@@ -161,6 +161,7 @@ async def test_the_model_call():
 @pytest.fixture
 async def memory_api(database) -> AsyncIterator[tuple[httpx.AsyncClient, object]]:
     async with Client(database, SECRET, memory=True) as (client, app):
+        await join(client, ALICE, BOB)
         yield client, app
 
 

@@ -8,15 +8,26 @@ before and after the migration, or many sign-ins at once.
 from __future__ import annotations
 
 import asyncio
+import time
 import uuid
 from collections.abc import AsyncIterator
 
 import psycopg
 import pytest
 from psycopg import conninfo
-from support import SECRET, URL, Client, user
+from support import (
+    DEFAULT_WS,
+    SECRET,
+    URL,
+    WS_HEADER,
+    Client,
+    join,
+    signed_in_id,
+    storage_token,
+    user,
+)
 
-from api import db
+from api import db, tokens
 from api import session as session_module
 from api import workspaces as workspaces_module
 from api.access import AccessError, AccessService, Principal
@@ -28,6 +39,7 @@ pytestmark = [
     pytest.mark.anyio,
 ]
 MEMBERSHIPS = "023_workspace_members.sql"
+CUT_OFF = "032_sign_in_bootstrap_only.sql"
 
 
 async def _apply(conn: psycopg.AsyncConnection, name: str) -> None:
@@ -215,6 +227,102 @@ async def test_a_database_only_the_local_user_owns_stays_open_for_the_first_sign
         await pool.close()
 
 
+async def test_after_the_cut_off_only_the_first_sign_in_joins(before):
+    url, conn = before
+    for migration in db.known_migrations(DEFAULT_MIGRATIONS_DIR):
+        if migration >= MEMBERSHIPS:
+            await _apply(conn, migration)
+    ws = str(await _one(conn, "SELECT id FROM workspaces WHERE slug = 'default'"))
+    pool = db.open_pool(url)
+    await pool.open()
+    try:
+        access = AccessService(pool, ws)
+        # Concurrent first sign-ins: exactly one becomes the owner, and nobody else joins.
+        ids = await asyncio.gather(*(access.user_for_subject(f"test|first-{i}") for i in range(8)))
+        cur = await conn.execute(
+            """
+            SELECT m.role, effective_role(m.workspace_id, m.user_id, NULL)
+            FROM workspace_members m WHERE m.workspace_id = %s AND m.user_id = ANY(%s::uuid[])""",
+            (ws, ids),
+        )
+        assert await cur.fetchall() == [("owner", "owner")]
+        later = await access.user_for_subject("test|later")
+        assert (
+            await _one(conn, "SELECT count(*) FROM workspace_members WHERE user_id = %s", later)
+            == 0
+        )
+    finally:
+        await pool.close()
+
+
+async def test_the_cut_off_keeps_members_who_joined_by_signing_in(before):
+    url, conn = before
+    for migration in db.known_migrations(DEFAULT_MIGRATIONS_DIR):
+        if MEMBERSHIPS <= migration < CUT_OFF:
+            await _apply(conn, migration)
+    ws = str(await _one(conn, "SELECT id FROM workspaces WHERE slug = 'default'"))
+    pool = db.open_pool(url)
+    await pool.open()
+    try:
+        access = AccessService(pool, ws)
+        owner = await access.user_for_subject("test|owner")
+        joined = await access.user_for_subject("test|joined")
+        await _apply(conn, CUT_OFF)
+        # A new process: nothing cached, so these sign-ins run sign_in_memberships again.
+        access = AccessService(pool, ws)
+        assert await access.user_for_subject("test|joined") == joined
+        later = await access.user_for_subject("test|later")
+        cur = await conn.execute(
+            "SELECT user_id::text, role FROM workspace_members WHERE workspace_id = %s "
+            "AND user_id = ANY(%s::uuid[]) ORDER BY role DESC",
+            (ws, [owner, joined, later]),
+        )
+        assert await cur.fetchall() == [(owner, "owner"), (joined, "member")]
+    finally:
+        await pool.close()
+
+
+async def test_a_request_or_token_that_names_no_workspace_is_refused(database):
+    unnamed = {"error": workspaces_module.UNNAMED}
+    unbound = {"error": workspaces_module.UNBOUND_TOKEN}
+    async with Client(database, SECRET, workspace=None, memory=True) as (api, _app):
+        alice = user("test|alice", "Alice")
+        assert (await api.get("/workspaces", headers=alice)).status_code == 200
+        for path in ("/access", "/nodes", "/memory"):
+            answer = await api.get(path, headers=alice)
+            assert (answer.status_code, answer.json()) == (400, unnamed), path
+            named = await api.get(path, headers={**alice, WS_HEADER: DEFAULT_WS})
+            assert named.status_code == 200, (path, named.text)
+        assert (await api.get(f"/nodes?workspace={DEFAULT_WS}", headers=alice)).status_code == 200
+        # A token bound to the workspace names it on its own.
+        bound = storage_token("test|alice", via="remote")
+        assert (await api.get("/nodes", headers=bound)).status_code == 200
+        # A storage or memory token without a `ws` claim is refused, whatever else names one.
+        legacy = storage_token("test|alice", via="remote", ws=None)
+        memory = {
+            tokens.MEMORY_HEADER: tokens.sign(
+                {
+                    "sub": "test|alice",
+                    "aud": tokens.MEMORY_AUDIENCE,
+                    "via": "remote",
+                    "thread": "t-1",
+                    "node": None,
+                    "exp": int(time.time()) + 600,
+                },
+                SECRET,
+            )
+        }
+        for headers, path in ((legacy, "/nodes"), (memory, "/memory/agent")):
+            for named in ({}, {WS_HEADER: DEFAULT_WS}):
+                answer = await api.get(path, headers={**headers, **named})
+                assert (answer.status_code, answer.json()) == (401, unbound), (path, named)
+    # Without login too: the local user names a workspace like anyone.
+    async with Client(database, None, workspace=None) as (api, _app):
+        answer = await api.get("/nodes")
+        assert (answer.status_code, answer.json()) == (400, unnamed)
+        assert (await api.get("/nodes", headers={WS_HEADER: DEFAULT_WS})).status_code == 200
+
+
 async def test_the_last_owner_stays(before):
     _, conn = before
     await _apply(conn, MEMBERSHIPS)
@@ -225,7 +333,7 @@ async def test_the_last_owner_stays(before):
         )
 
 
-async def test_a_new_workspace_never_bootstraps_and_signing_in_joins_nothing_else(database):
+async def test_a_new_workspace_never_bootstraps_and_signing_in_joins_nothing(database):
     async with Client(database, SECRET) as (api, _app):
         alice, bob = user("test|alice", "Alice"), user("test|bob", "Bob")
         assert (await api.get("/access", headers=alice)).json()["rootRole"] == "owner"
@@ -233,11 +341,11 @@ async def test_a_new_workspace_never_bootstraps_and_signing_in_joins_nothing_els
         assert lab["slug"] == "lab" and lab["role"] == "owner"
         again = (await api.post("/workspaces", headers=alice, json={"name": "Lab"})).json()
         assert again["slug"] == "lab-2"
-        mine = (await api.get("/workspaces", headers=bob)).json()["workspaces"]
-        assert [w["slug"] for w in mine] == ["default"]
-        assert (
-            await api.get("/nodes", headers={**bob, "X-Knowledge-Workspace": lab["id"]})
-        ).status_code == 404
+        assert (await api.get("/workspaces", headers=bob)).json()["workspaces"] == []
+        for ws in (DEFAULT_WS, lab["id"]):
+            assert (
+                await api.get("/nodes", headers={**bob, "X-Knowledge-Workspace": ws})
+            ).status_code == 404
         # The new workspace has its levels, and its creator Full access on its root.
         here = {**alice, "X-Knowledge-Workspace": lab["id"]}
         tree = (await api.get("/nodes", headers=here)).json()
@@ -306,7 +414,7 @@ async def test_grants_and_groups_are_for_members(database):
     async with Client(database, SECRET) as (api, _app):
         alice, bob = user("test|alice", "Alice"), user("test|bob", "Bob")
         await api.get("/access", headers=alice)
-        bob_id = (await api.get("/access", headers=bob)).json()["me"]["id"]
+        bob_id = await signed_in_id(api, alice, bob)
         lab = (await api.post("/workspaces", headers=alice, json={"name": "Lab"})).json()
         here = {**alice, "X-Knowledge-Workspace": lab["id"]}
         share = {"node": None, "principalType": "user", "principalId": bob_id, "role": "viewer"}
@@ -349,11 +457,10 @@ async def test_grants_and_groups_are_for_members(database):
         assert renamed["target"]["name"] == "Team"
 
 
-async def test_someone_removed_from_the_default_workspace_isnt_added_back_at_sign_in(database):
+async def test_someone_removed_from_the_default_workspace_stays_out(database):
     async with Client(database, SECRET) as (api, _app):
         alice, bob = user("test|alice", "Alice"), user("test|bob", "Bob")
-        await api.get("/access", headers=alice)
-        bob_id = (await api.get("/access", headers=bob)).json()["me"]["id"]
+        [bob_id] = await join(api, alice, bob)
         default = (await api.get("/workspaces", headers=alice)).json()["workspaces"][0]
         assert default["slug"] == "default" and default["status"] == "active"
         removed = await api.delete(f"/workspaces/{default['id']}/members/{bob_id}", headers=alice)
@@ -417,8 +524,7 @@ async def test_the_local_user_doesnt_count_as_an_owner_for_someone_who_signs_in(
 async def test_signing_in_while_being_removed_doesnt_add_them_back(database):
     async with Client(database, SECRET) as (api, _app):
         alice, bob = user("test|alice", "Alice"), user("test|bob", "Bob")
-        await api.get("/access", headers=alice)
-        bob_id = (await api.get("/access", headers=bob)).json()["me"]["id"]
+        [bob_id] = await join(api, alice, bob)
         default = (await api.get("/workspaces", headers=alice)).json()["workspaces"][0]
     async with (
         await psycopg.AsyncConnection.connect(database) as removing,
@@ -455,7 +561,7 @@ async def test_two_owners_removing_each_other_at_once_keep_one(database):
     async with Client(database, SECRET) as (api, _app):
         alice, bob = user("test|alice", "Alice"), user("test|bob", "Bob")
         await api.get("/access", headers=alice)
-        bob_id = (await api.get("/access", headers=bob)).json()["me"]["id"]
+        bob_id = await signed_in_id(api, alice, bob)
         alice_id = (await api.get("/access", headers=alice)).json()["me"]["id"]
         lab = (await api.post("/workspaces", headers=alice, json={"name": "Lab"})).json()
         await api.post(
@@ -481,7 +587,7 @@ async def test_the_trigger_keeps_an_owner_when_the_routes_are_bypassed(database)
     async with Client(database, SECRET) as (api, _app):
         alice, bob = user("test|alice", "Alice"), user("test|bob", "Bob")
         alice_id = (await api.get("/access", headers=alice)).json()["me"]["id"]
-        bob_id = (await api.get("/access", headers=bob)).json()["me"]["id"]
+        bob_id = await signed_in_id(api, alice, bob)
         lab = (await api.post("/workspaces", headers=alice, json={"name": "Lab"})).json()
         await api.post(
             f"/workspaces/{lab['id']}/members",
@@ -516,7 +622,7 @@ async def test_two_owners_demoting_each_other_at_once_keep_one(database):
     async with Client(database, SECRET) as (api, _app):
         alice, bob = user("test|alice", "Alice"), user("test|bob", "Bob")
         alice_id = (await api.get("/access", headers=alice)).json()["me"]["id"]
-        bob_id = (await api.get("/access", headers=bob)).json()["me"]["id"]
+        bob_id = await signed_in_id(api, alice, bob)
         lab = (await api.post("/workspaces", headers=alice, json={"name": "Lab"})).json()
         await api.post(
             f"/workspaces/{lab['id']}/members",
@@ -543,7 +649,7 @@ async def test_two_owners_demoting_each_other_at_once_keep_one(database):
 async def _lab_with_a_privileged_group(api, alice, bob):
     """alice's workspace with bob a Member without access, and a group with Full access on its root."""
     alice_id = (await api.get("/access", headers=alice)).json()["me"]["id"]
-    bob_id = (await api.get("/access", headers=bob)).json()["me"]["id"]
+    bob_id = await signed_in_id(api, alice, bob)
     lab = (await api.post("/workspaces", headers=alice, json={"name": "Lab"})).json()["id"]
     in_lab = {**alice, "X-Knowledge-Workspace": lab}
     await api.post(
@@ -646,7 +752,7 @@ async def test_a_permission_write_after_a_removal_finds_no_member(database, kind
 async def _lab_with_an_experiment(database, api, alice, bob):
     """alice's workspace with bob a Member who can view its root, and alice's Experiment there."""
     alice_id = (await api.get("/access", headers=alice)).json()["me"]["id"]
-    bob_id = (await api.get("/access", headers=bob)).json()["me"]["id"]
+    bob_id = await signed_in_id(api, alice, bob)
     lab = (await api.post("/workspaces", headers=alice, json={"name": "Lab"})).json()["id"]
     in_lab = {**alice, "X-Knowledge-Workspace": lab}
     await api.post(

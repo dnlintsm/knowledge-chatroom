@@ -12,7 +12,8 @@
  * from the old workspace lands in the new one.
  *
  * Without a workspace (no workspaces API: the e2e mock, or api-py without
- * storage) requests name none, which means the default workspace.
+ * storage) requests name none. The API server refuses those (400): a page on
+ * a real workspace always has one.
  */
 
 export const WORKSPACE_HEADER = "X-Knowledge-Workspace";
@@ -20,7 +21,7 @@ export const WORKSPACE_PARAM = "workspace";
 
 let current: { id: string | null; controller: AbortController } = { id: null, controller: new AbortController() };
 
-/** The workspace requests are sent for now; null for none (the default workspace). */
+/** The workspace requests are sent for now; null for none. */
 export function requestWorkspace(): string | null {
   return current.id;
 }

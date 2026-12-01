@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 // The agent's database client, to check where the chat was kept.
 import postgres from "postgres";
 

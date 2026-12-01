@@ -325,7 +325,8 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         """Runs `input_data` for `user` (their id).
 
         `storage_token` is its X-Knowledge-Storage header (with login), `memory_token` its
-        X-Knowledge-Memory, `workspace` its X-Knowledge-Workspace (None: the default workspace).
+        X-Knowledge-Memory, `workspace` its X-Knowledge-Workspace (None: none, which the API
+        server refuses).
         """
         requested = chatroom_props(input_data).get("model")
         if (

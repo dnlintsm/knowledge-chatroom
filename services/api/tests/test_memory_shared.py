@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 
 import httpx
 import pytest
-from support import ALICE, BOB, SECRET, URL, Client, user
+from support import ALICE, BOB, SECRET, URL, Client, join, user
 
 from api.memory import MEMORY_TYPES
 from api.shared_memory import shared_ref
@@ -25,9 +25,8 @@ def note(body: str, description: str = "Lab conventions", **more) -> dict:
 async def place(database) -> AsyncIterator[tuple[httpx.AsyncClient, dict]]:
     """Alice owns the workspace; Bob views it, edits node Etch lab and is in group Etch team; Carol has no grants."""
     async with Client(database, SECRET, memory=True, hub_admins="kc|alice") as (api, _app):
-        await api.get("/access", headers=ALICE)  # the first to sign in owns the workspace
-        bob = (await api.get("/access", headers=BOB)).json()["me"]["id"]
-        await api.get("/access", headers=CAROL)
+        # The first to sign in owns the workspace, and adds the others.
+        bob, _carol = await join(api, ALICE, BOB, CAROL)
         lab = (
             await api.post("/nodes", headers=ALICE, json={"parentId": None, "name": "Etch lab"})
         ).json()["id"]

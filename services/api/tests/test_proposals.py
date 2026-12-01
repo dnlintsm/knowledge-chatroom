@@ -10,7 +10,7 @@ import json
 import uuid
 
 import pytest
-from support import ALICE, BOB, Client, storage_token
+from support import ALICE, BOB, Client, join, storage_token
 from test_files import S3_ENDPOINT, SECRET, URL, s3
 
 pytestmark = [
@@ -26,7 +26,7 @@ MAX_UPLOAD = 4096
 async def api(database):
     async with Client(database, SECRET, s3=s3(), max_upload_bytes=MAX_UPLOAD) as (client, _app):
         await client.get("/access", headers=ALICE)  # the first to sign in owns the workspace
-        await client.get("/access", headers=BOB)
+        await join(client, ALICE, BOB)
         yield client
 
 

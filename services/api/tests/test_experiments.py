@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 import pytest
-from support import ALICE, BOB, Client, storage_token
+from support import ALICE, BOB, Client, join, storage_token
 from test_files import S3_ENDPOINT, SECRET, URL, s3
 
 from api.experiments import ExperimentError, clean_input, same_json
@@ -101,8 +101,7 @@ def test_report_front_matter():
 
 @needs_services
 async def test_experiments_fork_list_change_and_delete(api):
-    await api.get("/access", headers=ALICE)
-    await api.get("/access", headers=BOB)
+    await join(api, ALICE, BOB)
     etch = await node(api)
     await api.put(f"/files/notes/a.md?node={etch}", headers=ALICE, content=b"node copy")
 

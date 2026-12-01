@@ -11,7 +11,7 @@ import json
 import httpx
 import psycopg
 import pytest
-from support import ALICE, BOB, Client, storage_token, user
+from support import ALICE, BOB, DEFAULT_WS, WS_HEADER, Client, join, storage_token, user
 from test_experiment_restore import user_id
 from test_files import S3_ENDPOINT, SECRET, URL, events, s3, served
 
@@ -28,8 +28,7 @@ CAROL = user("kc|carol", "Carol")
 @pytest.fixture
 async def api(database):
     async with Client(database, SECRET, s3=s3()) as (client, _app):
-        for who in (ALICE, BOB, CAROL):
-            await client.get("/access", headers=who)
+        await join(client, ALICE, BOB, CAROL)
         yield client
 
 
@@ -37,8 +36,7 @@ async def api(database):
 async def either(database, request):
     """The API with row security on, and with only the app's own checks."""
     async with Client(database, SECRET, s3=s3()) as (client, app):
-        for who in (ALICE, BOB, CAROL):
-            await client.get("/access", headers=who)
+        await join(client, ALICE, BOB, CAROL)
         assert await app.state.storage_ready()
         assert app.state.storage.row_security is True
         app.state.storage.row_security = request.param
@@ -499,7 +497,10 @@ async def test_a_former_author_loses_their_proposal(either, database):
         await conn.rollback()
 
     # Someone who can view the node still sees it and decides it; Bob hears nothing of that.
-    async with served(app) as base, httpx.AsyncClient(base_url=base, timeout=10) as http:
+    async with (
+        served(app) as base,
+        httpx.AsyncClient(base_url=base, timeout=10, headers={WS_HEADER: DEFAULT_WS}) as http,
+    ):
         alice: list[str] = []
         bob: list[str] = []
         async with (
