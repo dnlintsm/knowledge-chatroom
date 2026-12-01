@@ -101,6 +101,7 @@ test("workspace walkthrough", async ({ page }) => {
   await expect(page.getByTestId("copilot-assistant-message").first()).toBeVisible(reply);
   await expect(page.getByTestId("copilot-suggestion").first()).toBeVisible(reply);
   await expectCopyBesideBubble(page);
+  await page.getByTestId("copilot-user-message").first().hover();
   await shot(page, "03-claude-writes-artifact");
 
   await page.locator(`[role="treeitem"][title="${REPORT}"]`).click();
