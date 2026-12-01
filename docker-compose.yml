@@ -106,6 +106,7 @@ services:
       # Chat uses the Python agent by default; AGENT_URL can select another backend.
       AGENT_URL: ${AGENT_URL:-http://agent-py:9300}
       AUTH_MODE: local
+      ASSISTANT_NAME: ${ASSISTANT_NAME:-}
       CHAT_SUGGESTIONS: ${CHAT_SUGGESTIONS:-}
       CHAT_STEPS: ${CHAT_STEPS:-}
     ports:
@@ -127,6 +128,7 @@ services:
       context: .
       dockerfile: services/agent/Dockerfile
     environment:
+      ASSISTANT_NAME: ${ASSISTANT_NAME:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       CLAUDE_MODEL: ${CLAUDE_MODEL:-}
       CHAT_MODELS: ${CHAT_MODELS:-}

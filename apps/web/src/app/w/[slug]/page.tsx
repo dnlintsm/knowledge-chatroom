@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { stepsModeFrom } from "@/components/workspace/agent-steps";
+import { assistantNameFrom } from "@/lib/assistant-name";
 import { SESSION_COOKIE, authSecret, readSession } from "@/lib/auth";
 import { MEMBER_ROLE_LABEL, workspacePath } from "@/lib/workspace-choice";
 import { DEFAULT_SLUG, type WorkspaceInfo } from "@/lib/workspace-request";
@@ -45,15 +46,18 @@ export default async function WorkspacePage({
   }
   // How much of each turn's steps the chat shows until a user picks.
   const chatSteps = stepsModeFrom(process.env.CHAT_STEPS);
+  const assistantName = assistantNameFrom(process.env.ASSISTANT_NAME);
   const userKey = user?.sub ?? "local";
 
   const found = await findWorkspace(user, slug);
-  if (found.status === "found") return <Home chatSteps={chatSteps} workspace={found.workspace} userKey={userKey} />;
+  if (found.status === "found") {
+    return <Home chatSteps={chatSteps} assistantName={assistantName} workspace={found.workspace} userKey={userKey} />;
+  }
   // No workspaces on this server (it has no storage), or no answer: the
   // default workspace, as before them. Requests then name none, which means
   // the default workspace, and without any server the files stay in the browser.
   if (found.status === "unavailable" && slug.toLowerCase() === DEFAULT_SLUG) {
-    return <Home chatSteps={chatSteps} workspace={null} userKey={userKey} />;
+    return <Home chatSteps={chatSteps} assistantName={assistantName} workspace={null} userKey={userKey} />;
   }
   if (found.status === "unavailable") return <Unavailable />;
   if (found.mine.length === 0) {

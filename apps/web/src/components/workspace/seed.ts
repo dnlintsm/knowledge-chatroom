@@ -1,38 +1,40 @@
+import { DEFAULT_ASSISTANT_NAME } from "../../lib/assistant-name";
 import type { WorkspaceFile } from "./types";
 
 /** Sample files shown on first visit, so every section has something in it. */
 const t = Date.UTC(2026, 9, 6);
 
-export const SEED_FILES: WorkspaceFile[] = [
-  {
-    path: "notes/welcome.md",
-    kind: "note",
-    mime: "text/markdown",
-    author: "user",
-    updatedAt: t,
-    content: `# Welcome to Knowledge Chatroom
+export function seedFiles(assistantName = DEFAULT_ASSISTANT_NAME): WorkspaceFile[] {
+  return [
+    {
+      path: "notes/welcome.md",
+      kind: "note",
+      mime: "text/markdown",
+      author: "user",
+      updatedAt: t,
+      content: `# Welcome to Knowledge Chatroom
 
 This is your personal knowledge container.
 
-- **Left:** your notes, skills, uploads and anything Claude generates.
+- **Left:** your notes, skills, uploads and anything ${assistantName} generates.
 - **Middle:** preview or edit the open file. Markdown has a *Preview / Edit* toggle.
-- **Right:** chat with Claude. It can see the file you have open (and any text
+- **Right:** chat with ${assistantName}. It can see the file you have open (and any text
   you select), and it can read, create and edit files here.
 
 ## Try it
 
-1. Select a paragraph and ask Claude to rewrite it.
-2. Ask Claude to *"summarize all my notes into artifacts/summary.md"*.
+1. Select a paragraph and ask ${assistantName} to rewrite it.
+2. Ask ${assistantName} to *"summarize all my notes into artifacts/summary.md"*.
 3. Drop a file onto the left pane to upload it.
 `,
-  },
-  {
-    path: "notes/reading-list.md",
-    kind: "note",
-    mime: "text/markdown",
-    author: "user",
-    updatedAt: t,
-    content: `# Reading list
+    },
+    {
+      path: "notes/reading-list.md",
+      kind: "note",
+      mime: "text/markdown",
+      author: "user",
+      updatedAt: t,
+      content: `# Reading list
 
 | Title | Topic | Status |
 | --- | --- | --- |
@@ -40,9 +42,9 @@ This is your personal knowledge container.
 | How to Take Smart Notes | Knowledge work | Done |
 | The Pragmatic Programmer | Craft | Next |
 
-> Ask Claude: "Which of these should I read next, and why?"
+> Ask ${assistantName}: "Which of these should I read next, and why?"
 `,
-  },
+    },
   {
     path: "skills/summarize/SKILL.md",
     kind: "skill",
@@ -138,6 +140,7 @@ Run \`litho-2026-10-03\`, 3×3 dose/focus matrix.
 Best focus is 0.0 µm; CD falls about 1 nm per mJ/cm² of dose.
 `,
   },
-];
+  ];
+}
 
 export const DEFAULT_OPEN = "notes/welcome.md";

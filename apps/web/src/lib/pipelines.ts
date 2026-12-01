@@ -4,6 +4,7 @@
  * and what a Run ran as. Pure, so the wording is tested on its own.
  */
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
+import { DEFAULT_ASSISTANT_NAME } from "./assistant-name";
 
 type Schema = components["schemas"];
 export type Pipeline = Schema["Pipeline"];
@@ -138,19 +139,23 @@ export function newPipelineBody(form: {
 }
 
 /** What a Run ran as, for its "Ran as" row; null for a Run from before it was recorded. */
-export function ranAsText(execution: RunExecution | undefined): string | null {
+export function ranAsText(execution: RunExecution | undefined, assistantName = DEFAULT_ASSISTANT_NAME): string | null {
   if (!execution) return null;
-  return identityText(execution.ranAs, execution.initiatedBy.name);
+  return identityText(execution.ranAs, execution.initiatedBy.name, assistantName);
 }
 
 /** Whose access a Run used and how, for its "Authorized by" row. */
-export function authorizedByText(execution: RunExecution | undefined, names: PlaceNames): string | null {
+export function authorizedByText(
+  execution: RunExecution | undefined,
+  names: PlaceNames,
+  assistantName = DEFAULT_ASSISTANT_NAME,
+): string | null {
   if (!execution) return null;
-  return authorityText(execution.authorizedBy, execution.initiatedBy.name, names);
+  return authorityText(execution.authorizedBy, execution.initiatedBy.name, names, assistantName);
 }
 
 /** Who finished a Run, when it wasn't who started it the same way; null otherwise. */
-export function finishedByText(execution: RunExecution | undefined): string | null {
+export function finishedByText(execution: RunExecution | undefined, assistantName = DEFAULT_ASSISTANT_NAME): string | null {
   const finished = execution?.finishedBy;
   if (!execution || !finished) return null;
   const same =
@@ -158,13 +163,13 @@ export function finishedByText(execution: RunExecution | undefined): string | nu
     finished.ranAs.kind === execution.ranAs.kind &&
     (finished.ranAs.key ?? null) === (execution.ranAs.key ?? null) &&
     (finished.ranAs.via ?? null) === (execution.ranAs.via ?? null);
-  return same ? null : identityText(finished.ranAs, finished.user.name);
+  return same ? null : identityText(finished.ranAs, finished.user.name, assistantName);
 }
 
 type Identity = RunExecution["ranAs"];
 type Authority = RunExecution["authorizedBy"];
 
-function identityText(ranAs: Identity, person: string | null | undefined): string {
+function identityText(ranAs: Identity, person: string | null | undefined, assistantName: string): string {
   const who = person || "someone";
   if (ranAs.kind === "pipeline") {
     const key = ranAs.hint ? `, key …${ranAs.hint}` : "";
@@ -172,19 +177,24 @@ function identityText(ranAs: Identity, person: string | null | undefined): strin
   }
   if (ranAs.kind === "agent") {
     const via = ranAs.via ?? "";
-    if (via.startsWith("mcp:")) return `Claude, through ${via.slice(4)}, for ${who}`;
-    return `Claude, in ${possessive(who)} chat`;
+    if (via.startsWith("mcp:")) return `${assistantName}, through ${via.slice(4)}, for ${who}`;
+    return `${assistantName}, in ${possessive(who)} chat`;
   }
   return who;
 }
 
-function authorityText(authority: Authority, person: string | null | undefined, names: PlaceNames): string {
+function authorityText(
+  authority: Authority,
+  person: string | null | undefined,
+  names: PlaceNames,
+  assistantName: string,
+): string {
   const whose = `${possessive(person || "someone")} access`;
   if (authority.kind === "pipeline-key") {
     const where = authority.places == null ? "the whole workspace" : placesText(authority.places, names);
     return `${whose}, narrowed to ${where}: ${operationsText(authority.operations) || "no operations"}`;
   }
-  if (authority.kind === "storage-token") return `${whose}, through Claude`;
+  if (authority.kind === "storage-token") return `${whose}, through ${assistantName}`;
   return `${whose}, signed in`;
 }
 

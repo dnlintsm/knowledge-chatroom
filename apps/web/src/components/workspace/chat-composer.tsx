@@ -6,6 +6,7 @@ import { useAgent, useSuggestions, UseAgentUpdate } from "@copilotkit/react-core
 import { Chip, chipVariants } from "@/components/ui/chip";
 import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/utils";
+import { useAssistantName } from "./assistant-name";
 import { ChatModelPicker } from "./chat-model";
 import { ChatMemoryControl } from "./memory";
 import { useWorkspace } from "./store";
@@ -38,10 +39,11 @@ export function ChatSuggestions() {
 
 export function ChatDraftContext() {
   const { activeFile, selection, experiment } = useWorkspace();
+  const assistantName = useAssistantName();
   return (
     <div data-testid="chat-context" className="flex min-w-0 flex-wrap items-center gap-1">
-      {/* Labelled, so the chips read as what Claude sees rather than attachments to remove. */}
-      <Chip variant="label"><Eye aria-hidden="true" /> Claude sees</Chip>
+      {/* Labelled, so the chips read as what the assistant sees rather than attachments to remove. */}
+      <Chip variant="label"><Eye aria-hidden="true" /> {assistantName} sees</Chip>
       {experiment && (
         <Chip data-testid="chat-context-run" title={`Experiment: ${experiment.title}`}>
           <FlaskConical aria-hidden="true" /><span className="truncate">{experiment.title}</span>

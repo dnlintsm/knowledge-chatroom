@@ -132,6 +132,9 @@ test("a Run says what it ran as and whose access it used", () => {
   expect(ranAsText(chat)).toBe("Claude, in Alice's chat");
   expect(authorizedByText(chat, names)).toBe("Alice's access, through Claude");
   expect(ranAsText({ ...chat, ranAs: { kind: "agent", via: "mcp:lab" } })).toBe("Claude, through lab, for Alice");
+  expect(ranAsText(chat, "Nova")).toBe("Nova, in Alice's chat");
+  expect(authorizedByText(chat, names, "Nova")).toBe("Alice's access, through Nova");
+  expect(ranAsText({ ...chat, ranAs: { kind: "agent", via: "mcp:lab" } }, "Nova")).toBe("Nova, through lab, for Alice");
 
   const browser: RunExecution = { initiatedBy: alice, ranAs: { kind: "user" }, authorizedBy: { kind: "session" } };
   expect(ranAsText(browser)).toBe("Alice");

@@ -5,7 +5,9 @@ import { Archive, Bot, Brain, Check, Download, EyeOff, History, Inbox, Plus, Rot
 import { useAgent, useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { buttonVariants } from "@/components/ui/button";
 import { PopoverMenu, PopoverMenuItem, closePopoverMenu } from "@/components/ui/popover-menu";
+import { assistantPossessive } from "@/lib/assistant-name";
 import { cn } from "@/lib/utils";
+import { useAssistantName } from "./assistant-name";
 import { ImportMemory, InstalledPacks, PACKS, PackBrowser } from "./memory-packs";
 import { SharedNoteEditor, SharedSection, ShareCopy } from "./shared-memory";
 import { useWorkspace } from "./store";
@@ -83,13 +85,28 @@ export interface MemoryInput {
   body: string;
 }
 
-export const TYPES: { type: MemoryType; label: string; hint: string }[] = [
-  { type: "preference", label: "Preference", hint: "How you like to work" },
-  { type: "profile", label: "Profile", hint: "Who you are, your role" },
-  { type: "project", label: "Project", hint: "Ongoing work and its decisions" },
-  { type: "feedback", label: "Feedback", hint: "Corrections you gave Claude" },
-  { type: "reference", label: "Reference", hint: "Where things are" },
+export const TYPES: { type: MemoryType; label: string }[] = [
+  { type: "preference", label: "Preference" },
+  { type: "profile", label: "Profile" },
+  { type: "project", label: "Project" },
+  { type: "feedback", label: "Feedback" },
+  { type: "reference", label: "Reference" },
 ];
+
+function typeHint(type: MemoryType, assistantName: string): string {
+  switch (type) {
+    case "preference":
+      return "How you like to work";
+    case "profile":
+      return "Who you are, your role";
+    case "project":
+      return "Ongoing work and its decisions";
+    case "feedback":
+      return `Corrections you gave ${assistantName}`;
+    case "reference":
+      return "Where things are";
+  }
+}
 
 /** In the editor, a note not saved yet. */
 export const NEW_NOTE = "";
@@ -501,9 +518,10 @@ const SOURCE_LABEL: Record<MemoryActivity["source"], string> = {
 /** Claude's recent changes, with Undo while each is the note's latest. */
 function ActivityList() {
   const { activity, undoChange, notes } = useMemory();
+  const assistantName = useAssistantName();
   const [items, setItems] = useState<MemoryActivity[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Reloads when the notes change (Claude saved, you undid).
+  // Reloads when the notes change (the assistant saved, you undid).
   const stamp = notes.map((n) => `${n.name}:${n.version}:${n.archived}`).join("|");
   useEffect(() => {
     let live = true;
@@ -515,7 +533,7 @@ function ActivityList() {
     };
   }, [activity, stamp]);
   if (!items) return <p className="px-3 py-1 text-xs text-[var(--muted-foreground)]">Loading…</p>;
-  if (!items.length) return <p className="px-3 py-1 text-xs text-[var(--muted-foreground)]">No changes by Claude yet.</p>;
+  if (!items.length) return <p className="px-3 py-1 text-xs text-[var(--muted-foreground)]">No changes by {assistantName} yet.</p>;
   return (
     <div data-testid="memory-activity">
       {error && <p role="alert" className="px-3 text-xs text-red-600">{error}</p>}
@@ -547,6 +565,7 @@ function ActivityList() {
 
 function NoteRow({ note }: { note: MemorySummary }) {
   const { selected, openNote } = useMemory();
+  const assistantName = useAssistantName();
   return (
     <button
       type="button"
@@ -568,7 +587,7 @@ function NoteRow({ note }: { note: MemorySummary }) {
           </span>
         )}
         {note.updatedBy === "agent" && (
-          <span title="Claude changed it last">
+          <span title={`${assistantName} changed it last`}>
             <Bot className="size-3.5 text-[var(--muted-foreground)]" />
           </span>
         )}
@@ -584,9 +603,10 @@ function NoteRow({ note }: { note: MemorySummary }) {
 /** The Memory view of the side panel. */
 export function MemoryPanel() {
   const { status, mode, searchSentTo, notes, inbox, setMode, openNote, reload } = useMemory();
+  const assistantName = useAssistantName();
   const [showArchived, setShowArchived] = useState(false);
   const [showActivity, setShowActivity] = useState(false);
-  // Claude also learns from past chats in the background: catch up when the
+  // The assistant also learns from past chats in the background: catch up when the
   // panel opens and when you come back to the tab.
   useEffect(() => {
     void reload();
@@ -637,14 +657,14 @@ export function MemoryPanel() {
       </div>
       <p className="px-3 pb-2 text-xs text-[var(--muted-foreground)]">
         {mode === "off"
-          ? "Memory is off: Claude doesn't read or save notes in any chat. Your notes stay here."
-          : `Notes Claude keeps about you across chats, also learned from chats after they go quiet. Only you can see them; edit or delete any. Incognito chats leave them alone.${
-              mode === "ask" ? " Claude's changes wait below for you to accept." : ""
+          ? `Memory is off: ${assistantName} doesn't read or save notes in any chat. Your notes stay here.`
+          : `Notes ${assistantName} keeps about you across chats, also learned from chats after they go quiet. Only you can see them; edit or delete any. Incognito chats leave them alone.${
+              mode === "ask" ? ` ${assistantPossessive(assistantName)} changes wait below for you to accept.` : ""
             }`}
       </p>
       {searchSentTo && mode !== "off" && (
         <p data-testid="memory-search-sent" className="px-3 pb-2 text-xs text-[var(--muted-foreground)]">
-          When Claude searches your notes by meaning, their text is sent to {searchSentTo}, the embedding service this
+          When {assistantName} searches your notes by meaning, their text is sent to {searchSentTo}, the embedding service this
           deployment uses.
         </p>
       )}
@@ -660,7 +680,7 @@ export function MemoryPanel() {
       )}
       {active.length === 0 && (
         <p className="px-3 py-2 text-[var(--muted-foreground)]">
-          No memories yet. Tell Claude &ldquo;remember that…&rdquo;, or add one with +.
+          No memories yet. Tell {assistantName} &ldquo;remember that…&rdquo;, or add one with +.
         </p>
       )}
       {active.map((note) => (
@@ -688,7 +708,7 @@ export function MemoryPanel() {
         onClick={() => setShowActivity((s) => !s)}
         className="mt-2 flex items-center gap-1.5 px-3 py-1.5 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
       >
-        <History className="size-3.5" /> Recent changes by Claude
+        <History className="size-3.5" /> Recent changes by {assistantName}
       </button>
       {showActivity && <ActivityList />}
     </div>
@@ -715,6 +735,7 @@ export function MemoryEditor() {
 
 function NoteEditor({ name }: { name: string }) {
   const { detail, save, remove, archive, restore, openNote, notes } = useMemory();
+  const assistantName = useAssistantName();
   const creating = name === NEW_NOTE;
   const [note, setNote] = useState<MemoryNote | null>(null);
   const [versions, setVersions] = useState<MemoryVersion[]>([]);
@@ -791,12 +812,12 @@ function NoteEditor({ name }: { name: string }) {
       </div>
       {note && (
         <p className="text-xs text-[var(--muted-foreground)]">
-          Version {note.version} · {note.updatedBy === "agent" ? "Claude" : "You"} · {when(note.updatedAt)}
-          {note.lastUsedAt && ` · Claude last read it ${when(note.lastUsedAt)}`}
+          Version {note.version} · {note.updatedBy === "agent" ? assistantName : "You"} · {when(note.updatedAt)}
+          {note.lastUsedAt && ` · ${assistantName} last read it ${when(note.lastUsedAt)}`}
         </p>
       )}
       <label className="flex flex-col gap-1 text-xs font-medium">
-        Description (one line, in Claude&apos;s index)
+        Description (one line, in {assistantPossessive(assistantName)} index)
         <input
           aria-label="Description"
           value={draft.description}
@@ -814,7 +835,7 @@ function NoteEditor({ name }: { name: string }) {
         >
           {TYPES.map((t) => (
             <option key={t.type} value={t.type}>
-              {t.label}: {t.hint}
+              {t.label}: {typeHint(t.type, assistantName)}
             </option>
           ))}
         </select>
@@ -882,7 +903,7 @@ function NoteEditor({ name }: { name: string }) {
                 onClick={() => setViewing(viewing === v.version ? null : v.version)}
                 className="flex-1 text-left hover:underline cursor-pointer"
               >
-                v{v.version} · {v.changedBy === "agent" ? "Claude" : "You"} · {when(v.createdAt)}
+                v{v.version} · {v.changedBy === "agent" ? assistantName : "You"} · {when(v.createdAt)}
               </button>
               {note && v.version !== note.version && (
                 <button
