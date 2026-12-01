@@ -42,6 +42,31 @@ test.beforeEach(async ({ page }) => {
 // Long timeouts leave room for a real Claude reply when ANTHROPIC_API_KEY is set.
 const reply = { timeout: 90_000 };
 
+/**
+ * A sent message's copy button sits left of the bubble, not in a row of its
+ * own below it, and shows on hover. An answer's copy shows on hover too.
+ */
+async function expectCopyBesideBubble(page: Page) {
+  const message = page.getByTestId("copilot-user-message").first();
+  const copy = message.getByTestId("copilot-user-copy-button");
+  const toolbar = message.getByTestId("copilot-user-toolbar");
+  const toolbarHeight = await toolbar.evaluate((el) => el.getBoundingClientRect().height);
+  const [row, bubble, button] = await Promise.all([message.boundingBox(), message.locator(":scope > :nth-last-child(2)").boundingBox(), copy.boundingBox()]);
+  if (!row || !bubble || !button) throw new Error("The sent message, its bubble or its copy button has no box.");
+  expect(row.y + row.height - (bubble.y + bubble.height)).toBeLessThan(1);
+  expect(button.x + button.width).toBeLessThanOrEqual(bubble.x);
+  expect(button.width).toBe(24);
+  expect(toolbarHeight).toBeLessThanOrEqual(bubble.height);
+  await expect(toolbar).toHaveCSS("opacity", "0");
+  await message.hover();
+  await expect(toolbar).toHaveCSS("opacity", "1");
+  const answer = page.getByTestId("copilot-assistant-message").first();
+  const answerTools = answer.getByTestId("copilot-assistant-toolbar");
+  await expect(answerTools).toHaveCSS("opacity", "0");
+  await answer.hover();
+  await expect(answerTools).toHaveCSS("opacity", "1");
+}
+
 async function send(page: Page, text: string) {
   await page.getByTestId("copilot-chat-textarea").fill(text);
   await page.getByTestId("copilot-send-button").click();
@@ -75,6 +100,7 @@ test("workspace walkthrough", async ({ page }) => {
   // The suggestion chips hide while a run streams and come back once it ends.
   await expect(page.getByTestId("copilot-assistant-message").first()).toBeVisible(reply);
   await expect(page.getByTestId("copilot-suggestion").first()).toBeVisible(reply);
+  await expectCopyBesideBubble(page);
   await shot(page, "03-claude-writes-artifact");
 
   await page.locator(`[role="treeitem"][title="${REPORT}"]`).click();
