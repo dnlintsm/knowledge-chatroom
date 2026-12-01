@@ -28,6 +28,7 @@ from typing import Any
 import httpx
 from claude_agent_sdk import SdkMcpTool, create_sdk_mcp_server, tool
 
+from .prompt import DEFAULT_ASSISTANT_NAME
 from .text import MAX_READ_CHARS, EditError, apply_edit, read_lines
 
 # The MCP server name the tools are under: the app's tool cards and saved chats
@@ -262,7 +263,9 @@ def schema(properties: dict[str, Any], *required: str) -> dict[str, Any]:
     return {"type": "object", "properties": properties, "required": list(required)}
 
 
-def ran_as(execution: dict[str, Any] | None) -> str | None:
+def ran_as(
+    execution: dict[str, Any] | None, assistant_name: str = DEFAULT_ASSISTANT_NAME
+) -> str | None:
     """What a run ran as, in the app's words; None when it wasn't recorded."""
     if not execution:
         return None
@@ -272,7 +275,7 @@ def ran_as(execution: dict[str, Any] | None) -> str | None:
         key = f", key …{ran['hint']}" if ran.get("hint") else ""
         return f"Pipeline {ran.get('name') or '(unnamed)'}{key}, for {person}"
     if ran.get("kind") == "agent":
-        return f"Claude, for {person}"
+        return f"{assistant_name}, for {person}"
     return person
 
 
@@ -299,6 +302,7 @@ def file_tools(
     storage: Callable[[], Storage],
     meta: Mapping[str, Any] | None = None,
     workdir: Path | None = None,
+    assistant_name: str = DEFAULT_ASSISTANT_NAME,
 ) -> list[SdkMcpTool[Any]]:
     """The workspace tools; `storage` gives the current run's storage API.
 
@@ -689,7 +693,7 @@ def file_tools(
         "List the experiments the user can see, on one knowledge node or (without node) anywhere: id, "
         "title, node (null = at the workspace root), status (draft = only its author sees it, shared, archived), "
         "state (ready, running, done, failed), author, hypothesis, params, results and ranAs (what its "
-        "latest run ran as: a person, Claude, or a pipeline acting for a person). Use it to compare "
+        f"latest run ran as: a person, {assistant_name}, or a pipeline acting for a person). Use it to compare "
         "experiments on a node.",
         schema({"node": NODE}),
     )
@@ -715,7 +719,7 @@ def file_tools(
                     "results": e["results"],
                     "files": e["fileCount"],
                     "forkedAt": e["forkedAt"],
-                    "ranAs": ran_as((e.get("provenance") or {}).get("execution")),
+                    "ranAs": ran_as((e.get("provenance") or {}).get("execution"), assistant_name),
                 }
                 for e in found
             ]

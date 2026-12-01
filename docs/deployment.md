@@ -99,6 +99,7 @@ another. Check them after every deployment that changes configuration.
 | `SKILL_SCRIPTS` | `api` and `agent` | Skill pages say scripts run when they don't, or the reverse |
 | `CLAUDE_MODEL`, `ANTHROPIC_*` | `api` and `agent`, unless you mean them to differ | Follow-up chips and memory use another model or key than the chat |
 | `STORAGE_TOKEN_SECONDS` | the UI and `api` | Tokens for outside tools expire sooner or later than intended |
+| `ASSISTANT_NAME` | the UI and `agent` | The UI shows one name while the assistant introduces itself with another |
 
 Addresses point one way: the UI's `LOCAL_AGENT_URL` and `agent`'s `LOCAL_AGENT_URL` at
 `api`, the UI's `AGENT_URL` at `agent`, each MCP server's `KNOWLEDGE_STORAGE_URL` at

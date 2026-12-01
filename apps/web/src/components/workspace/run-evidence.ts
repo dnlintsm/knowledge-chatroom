@@ -1,4 +1,5 @@
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
+import { DEFAULT_ASSISTANT_NAME } from "../../lib/assistant-name";
 import { RULES_FILE } from "./rules";
 import { apiFetch, fileUrl, type PlaceId, type RunProvenance } from "./server-files";
 
@@ -82,9 +83,9 @@ export function recordedVersion(path: string, place: PlaceId, sha256: string, no
 
 export type RecordedInput = NonNullable<RunProvenance["inputs"]>[number];
 
-/** Who read it: Claude in the chat, or the tool server that did. */
-export function reader(via: string): string {
-  if (via === "remote") return "Claude";
+/** Who read it: the chat assistant, or the tool server that did. */
+export function reader(via: string, assistantName = DEFAULT_ASSISTANT_NAME): string {
+  if (via === "remote") return assistantName;
   return via.startsWith("mcp:") ? via.slice(4) : via;
 }
 

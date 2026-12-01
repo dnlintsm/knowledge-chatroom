@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Bot, Check, FileDiff, FlaskConical, TriangleAlert, Undo2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAssistantName } from "./assistant-name";
 import { diffRows } from "./diff-rows";
 import { showThreadNext } from "./discussion";
 import { ConclusionThread } from "./discussion-section";
@@ -17,6 +18,7 @@ import { EXPERIMENT_TAB, isTextFile } from "./types";
  */
 export function ReviewPanel() {
   const ws = useWorkspace();
+  const assistantName = useAssistantName();
   const here = ws.experiment
     ? ws.proposals.filter((p) => p.experiment === ws.experiment!.id)
     : ws.proposals.filter((p) => p.node === ws.node);
@@ -33,7 +35,7 @@ export function ReviewPanel() {
         <p className="text-xs text-[var(--muted-foreground)]">
           {ws.experiment
             ? `What this experiment proposed to its node. Someone who can edit the node accepts or rejects each one.`
-            : `Changes to ${placeName}'s files from Claude and from experiments. Nothing changes until someone who can edit here accepts them.`}
+            : `Changes to ${placeName}'s files from ${assistantName} and from experiments. Nothing changes until someone who can edit here accepts them.`}
         </p>
       </header>
       {here.length === 0 ? (
@@ -49,6 +51,7 @@ export function ReviewPanel() {
 
 function ProposalCard({ proposal: p }: { proposal: Proposal }) {
   const ws = useWorkspace();
+  const assistantName = useAssistantName();
   const [before, setBefore] = useState<string | null>(null);
   const [after, setAfter] = useState<string | null>(null);
   // Which versions the diff shows, for the accept to name: the
@@ -132,7 +135,7 @@ function ProposalCard({ proposal: p }: { proposal: Proposal }) {
   // Nothing to accept until the diff it would be judged by is on screen.
   const loaded = !text || (before !== null && after !== null);
 
-  const who = p.author === "agent" ? `Claude${p.authorName ? ` for ${p.authorName}` : ""}` : (p.authorName ?? "Someone");
+  const who = p.author === "agent" ? `${assistantName}${p.authorName ? ` for ${p.authorName}` : ""}` : (p.authorName ?? "Someone");
 
   return (
     <article

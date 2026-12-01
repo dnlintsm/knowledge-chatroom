@@ -5,6 +5,7 @@ import { Archive, FileDiff, FlaskConical, Lock, Repeat, RotateCcw, Send, Share2,
 import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/utils";
 import { workspaceUrl } from "@/lib/workspace-request";
+import { useAssistantName } from "./assistant-name";
 import { ExperimentPeople } from "./experiment-people";
 import { ActionButton, KeyValues, Section, show } from "./panel-parts";
 import { RunsAndDiscussion } from "./discussion-section";
@@ -706,6 +707,7 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
  */
 function RulesEvidence({ experiment, onView }: { experiment: Experiment; onView: (v: Viewing) => void }) {
   const ws = useWorkspace();
+  const assistantName = useAssistantName();
   const place = experimentPlace(experiment.id);
   const now = ws.serverHash(RULES_FILE);
   const [found, setFound] = useState<{ versions: FileVersion[] | null; record: RulesRecord } | null>(null);
@@ -730,7 +732,7 @@ function RulesEvidence({ experiment, onView }: { experiment: Experiment; onView:
     ...experiment.collaborators.map((c) => [c.id, c.name] as [string, string | null]),
   ]);
   const writer = (v: FileVersion) =>
-    v.author === "agent" ? "Claude" : ((v.authorId && people.get(v.authorId)) ?? "someone");
+    v.author === "agent" ? assistantName : ((v.authorId && people.get(v.authorId)) ?? "someone");
   const version = (id: string, sha256: string, label: string) => {
     const live = versions?.find((v) => v.id === id);
     const short = sha256.slice(0, 8);
@@ -769,7 +771,7 @@ function RulesEvidence({ experiment, onView }: { experiment: Experiment; onView:
           {record.read.map((r, i) => (
             <span key={r.version}>
               {i > 0 && "; "}
-              {version(r.version, r.sha256, "Rules as read")} by {reader(r.via)}, {when(r.readAt)}
+              {version(r.version, r.sha256, "Rules as read")} by {reader(r.via, assistantName)}, {when(r.readAt)}
             </span>
           ))}
         </span>
@@ -857,6 +859,7 @@ function Compare({ current, nodeName }: { current: Experiment; nodeName: string 
  */
 export function RunsPanel() {
   const ws = useWorkspace();
+  const assistantName = useAssistantName();
   // The same scope as the sidebar's list.
   const [listScope] = useListScope();
   const scope = shownScope(listScope, ws.nodes);
@@ -883,7 +886,7 @@ export function RunsPanel() {
       </header>
       {!experiments.length ? (
         <p className="text-[var(--muted-foreground)]">
-          No experiments here yet. Start one from the Experiments view, or ask Claude to run an analysis on your files.
+          No experiments here yet. Start one from the Experiments view, or ask {assistantName} to run an analysis on your files.
         </p>
       ) : runs === null ? (
         <p className="text-xs text-[var(--muted-foreground)]">Loading runs…</p>

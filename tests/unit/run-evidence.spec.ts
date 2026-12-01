@@ -63,8 +63,9 @@ test("the Rules row keeps to what was written while the run ran, what was read, 
   expect(rulesRecord(null, [], { ...finished, files: { "models/general_rules.md": null } })).toEqual({ written: [], read: [], atFinish: null });
 });
 
-test("a read names Claude or the tool server", () => {
+test("a read names the assistant or the tool server", () => {
   expect(reader("remote")).toBe("Claude");
+  expect(reader("remote", "Nova")).toBe("Nova");
   expect(reader("mcp:lab")).toBe("lab");
   expect(reader("other")).toBe("other");
 });

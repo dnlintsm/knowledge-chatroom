@@ -27,8 +27,9 @@ import { useCurrentWorkspace } from "./current-workspace";
 import { useWorkspaceCatalog } from "./use-workspace-catalog";
 import { lineageOf, resolvePlaceContext } from "./workspace-context";
 export { lineageOf } from "./workspace-context";
+import { useAssistantName } from "./assistant-name";
 import { SaveScheduler, type SaveConflict, type StorageMode } from "./save-scheduler";
-import { DEFAULT_OPEN, SEED_FILES } from "./seed";
+import { DEFAULT_OPEN, seedFiles } from "./seed";
 import { reduceWorkspace, type PersistedWorkspace as Persisted } from "./workspace-state";
 import { NODE_KEY, SERVER_SEEDED_KEY, readPlaceUi, restoreWorkspace, persistWorkspace, savedState } from "./local-persistence";
 import {
@@ -289,12 +290,13 @@ export function useHydrated() {
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   // Only the default workspace takes in this browser's files from before storage.
   const current = useCurrentWorkspace();
+  const assistantName = useAssistantName();
   const seedsHere = current === null || current.slug === DEFAULT_SLUG;
-  const [state, setState] = useState<Persisted>({
-    files: SEED_FILES,
+  const [state, setState] = useState<Persisted>(() => ({
+    files: seedFiles(assistantName),
     tabs: [DEFAULT_OPEN],
     active: DEFAULT_OPEN,
-  });
+  }));
   const {
     selection, openCount, reveal, setSelection,
     open: openFocus, edit: editFocus, reset: resetFocus,

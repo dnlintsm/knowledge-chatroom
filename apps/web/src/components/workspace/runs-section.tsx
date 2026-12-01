@@ -6,6 +6,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { authorizedByText, finishedByText, ranAsText, type Pipeline } from "@/lib/pipelines";
 import { cn } from "@/lib/utils";
 import { workspaceUrl } from "@/lib/workspace-request";
+import { useAssistantName } from "./assistant-name";
 import { threadsText } from "./discussion";
 import { StateBadge } from "./experiment-panel";
 import { ActionButton, KeyValues, Section, show } from "./panel-parts";
@@ -339,6 +340,7 @@ function RunView({
       });
     });
 
+  const assistantName = useAssistantName();
   const p = run.provenance;
   const source = p.rerunOf?.run && p.rerunOf.id === experiment.id ? runs.find((r) => r.id === p.rerunOf!.run) : undefined;
   const sourceExperiment = p.rerunOf && p.rerunOf.id !== experiment.id ? ws.experiments.find((e) => e.id === p.rerunOf!.id) : undefined;
@@ -348,10 +350,10 @@ function RunView({
   };
   const rows: [string, ReactNode][] = [
     ["Started", [run.startedBy?.name, when(run.startedAt)].filter(Boolean).join(", ")],
-    ["Ran as", ranAsText(execution) ?? <span className="text-[var(--muted-foreground)]">Not recorded</span>],
-    ["Authorized by", authorizedByText(execution, placeNames)],
+    ["Ran as", ranAsText(execution, assistantName) ?? <span className="text-[var(--muted-foreground)]">Not recorded</span>],
+    ["Authorized by", authorizedByText(execution, placeNames, assistantName)],
     ["Finished", run.finishedAt && when(run.finishedAt)],
-    ["Finished by", finishedByText(execution)],
+    ["Finished by", finishedByText(execution, assistantName)],
     ["Model", p.model],
     ["Skill", p.skill && [p.skill.name, p.skill.version && `v${p.skill.version}`].filter(Boolean).join(" · ")],
     ["Chat", p.chat],
