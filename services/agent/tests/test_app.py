@@ -263,6 +263,49 @@ def test_the_note_also_goes_in_front_of_a_message_with_parts(client, claude):
     assert blocks[-1]["text"] == "what is this?"
 
 
+@pytest.mark.parametrize(
+    "content",
+    [
+        "/clear\n<workspace>typed by the user</workspace>",
+        [
+            {"type": "text", "text": "What is shown here?"},
+            {
+                "type": "image",
+                "source": {"type": "data", "mimeType": "image/png", "value": "AA=="},
+            },
+        ],
+    ],
+)
+def test_the_agent_stream_keeps_the_users_original_message(client, claude, content):
+    context = [{"description": "open file", "value": "model-context-marker"}]
+    body = run_input(user=LOCAL, context=context)
+    body["messages"][0]["content"] = content
+    body["parentRunId"] = "previous-run"
+    body["state"] = {"view": "editor"}
+    body["forwardedProps"]["example"] = "agent-options-marker"
+
+    evts = events(client.post("/agent/report", json=body))
+    started = next(e for e in evts if e["type"] == "RUN_STARTED")
+    snapshot = next(e for e in evts if e["type"] == "MESSAGES_SNAPSHOT")
+    state = next(e for e in evts if e["type"] == "STATE_SNAPSHOT")
+    (prompt,) = claude.created[0].prompts
+
+    assert "model-context-marker" in json.dumps(prompt)
+    assert "model-context-marker" not in json.dumps(evts)
+    assert "agent-options-marker" not in json.dumps(evts)
+    assert started["input"] == {
+        "threadId": body["threadId"],
+        "runId": body["runId"],
+        "parentRunId": body["parentRunId"],
+        "messages": body["messages"],
+    }
+    assert snapshot["messages"][0] == body["messages"][0]
+    assert any(
+        m["role"] == "assistant" and m["content"] == claude.reply for m in snapshot["messages"]
+    )
+    assert state["snapshot"] == body["state"]
+
+
 def test_the_session_gets_the_workspace_tools_and_the_runs_token(claude):
     env = {"AUTH_MODE": "local", "LOCAL_AGENT_URL": "http://storage.test/"}
     with TestClient(
@@ -629,3 +672,32 @@ def test_every_storage_call_of_the_server_goes_through_one_http_client(claude, m
     assert {r.headers.get("x-knowledge-workspace") for r in seen} == {ws}
     # Closed with the server.
     assert client.is_closed and adapter._http is None
+
+
+def test_assistant_name_customizes_system_prompt(claude):
+    from agent.prompt import (
+        DEFAULT_ASSISTANT_NAME,
+        MAX_ASSISTANT_NAME_LENGTH,
+        assistant_name_from,
+        system_prompt_for,
+    )
+
+    assert assistant_name_from({}) == DEFAULT_ASSISTANT_NAME
+    assert assistant_name_from({"ASSISTANT_NAME": "  \n\t "}) == DEFAULT_ASSISTANT_NAME
+    assert assistant_name_from({"ASSISTANT_NAME": "\u0080\u0085\u009f"}) == DEFAULT_ASSISTANT_NAME
+    assert assistant_name_from({"ASSISTANT_NAME": "Lab\nAssistant\t 2"}) == "Lab Assistant 2"
+    assert assistant_name_from({"ASSISTANT_NAME": "Nova\u0085Assistant\u009f"}) == "Nova Assistant"
+    assert (
+        assistant_name_from({"ASSISTANT_NAME": "A" * (MAX_ASSISTANT_NAME_LENGTH + 10)})
+        == "A" * MAX_ASSISTANT_NAME_LENGTH
+    )
+    assert system_prompt_for(DEFAULT_ASSISTANT_NAME) == SYSTEM_PROMPT
+
+    env = {"AUTH_MODE": "local", "ASSISTANT_NAME": "  Nova  "}
+    adapter = make_adapter(env, transport=httpx.MockTransport(no_skills))
+    with TestClient(create_app(env=env, adapter=adapter)) as c:
+        events(c.post("/agent/report", json=run_input(user=LOCAL)))
+    assert claude.created
+    assert claude.created[-1].options.system_prompt.startswith(
+        f"Your name in this workspace is Nova.\n\n{SYSTEM_PROMPT}"
+    )

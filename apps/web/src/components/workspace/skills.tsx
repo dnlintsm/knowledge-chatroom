@@ -14,6 +14,7 @@ import {
 import { AlertTriangle, Sparkles, SquareTerminal } from "lucide-react";
 import { CopilotChatInput, useAgent, useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { cn } from "@/lib/utils";
+import { useAssistantName } from "./assistant-name";
 import { ChatDraftContext, ChatSendButton, ChatSuggestions } from "./chat-composer";
 import { HubBrowser, SkillActions, SkillsToolbar, TrustBadges, type Notice } from "./skill-hub";
 import { useWorkspace } from "./store";
@@ -217,11 +218,17 @@ export function ScriptsBadge() {
   );
 }
 
-const MODES: { mode: SkillMode; label: string; title: string }[] = [
-  { mode: "auto", label: "Auto", title: "Claude may use it on its own; /name runs it too" },
-  { mode: "manual", label: "Manual", title: "Only when you type /name" },
-  { mode: "off", label: "Off", title: "Not available to Claude" },
+const MODES: { mode: SkillMode; label: string }[] = [
+  { mode: "auto", label: "Auto" },
+  { mode: "manual", label: "Manual" },
+  { mode: "off", label: "Off" },
 ];
+
+function skillModeTitle(mode: SkillMode, assistantName: string): string {
+  if (mode === "auto") return `${assistantName} may use it on its own; /name runs it too`;
+  if (mode === "manual") return "Only when you type /name";
+  return `Not available to ${assistantName}`;
+}
 
 const MODE_LABEL: Record<SkillMode, string> = { auto: "Auto", manual: "Manual", off: "Off" };
 
@@ -268,6 +275,7 @@ function ModeSelect({
 export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
   const { skills, status, canSetDefaults, setMode } = useSkills();
   const ws = useWorkspace();
+  const assistantName = useAssistantName();
   const atRoot = ws.node === null && !ws.experiment;
   const [browsing, setBrowsing] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -304,17 +312,17 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
       <SkillsToolbar onBrowse={() => { setNotice(null); setBrowsing(true); }} notify={setNotice} />
       {noticeLine}
       <p className="px-3 pb-2 text-xs text-[var(--muted-foreground)]">
-        Auto: Claude uses it when it fits. Manual: only when you type /name in the chat. Your choice
+        Auto: {assistantName} uses it when it fits. Manual: only when you type /name in the chat. Your choice
         applies to all your chats; the bar under the chat sets one chat's own.
       </p>
       {ws.storageMode === "server" && !atRoot && (
         <p className="mx-3 mb-2 rounded bg-[var(--secondary)] px-2 py-1.5 text-xs text-[var(--muted-foreground)]">
-          Claude uses the skills at the workspace root, listed here.
+          {assistantName} uses the skills at the workspace root, listed here.
         </p>
       )}
       {skills.length === 0 && (
         <p className="px-3 py-2 text-[var(--muted-foreground)]">
-          No skills yet. Skills are SKILL.md files that teach Claude a workflow.
+          No skills yet. Skills are SKILL.md files that teach {assistantName} a workflow.
         </p>
       )}
       {skills.map((skill) => {
@@ -357,7 +365,7 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
                 aria-label={`${skill.name} mode`}
                 className="inline-flex overflow-hidden rounded border border-[var(--border)]"
               >
-                {MODES.map(({ mode, label, title }) => {
+                {MODES.map(({ mode, label }) => {
                   const disabled = !allows(skill, mode);
                   const active = yours === mode;
                   return (
@@ -367,7 +375,7 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
                       role="radio"
                       aria-checked={active}
                       disabled={disabled}
-                      title={disabled ? "This skill's SKILL.md doesn't allow this" : title}
+                      title={disabled ? "This skill's SKILL.md doesn't allow this" : skillModeTitle(mode, assistantName)}
                       onClick={() => void setMode(skill.name, mode, "user")}
                       className={cn(
                         "px-2 py-0.5 border-r border-[var(--border)] last:border-r-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40",
@@ -417,7 +425,7 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
       {ws.storageMode === "local" && (
         <>
           <p className="mx-3 mt-3 mb-1 rounded bg-[var(--secondary)] px-2 py-1.5 text-xs text-[var(--muted-foreground)]">
-            Skill files in this browser. Claude can use them once the workspace is stored on the server.
+            Skill files in this browser. {assistantName} can use them once the workspace is stored on the server.
           </p>
           {fallback}
         </>
@@ -604,6 +612,7 @@ export function SkillChatInput(props: ChatInputProps) {
 /** One line under the input: the skills that are on, then what this turn used; and this chat's own choices. */
 function SkillStatusBar({ skills, turn, open, setOpen }: { skills: SkillInfo[]; turn: Turn; open: boolean; setOpen: (open: boolean) => void }) {
   const { setMode } = useSkills();
+  const assistantName = useAssistantName();
   const auto = skills.filter((s) => s.mode === "auto").length;
   const manual = skills.filter((s) => s.mode === "manual").length;
   const changed = skills.filter((s) => s.chatMode !== null).length;
@@ -644,7 +653,7 @@ function SkillStatusBar({ skills, turn, open, setOpen }: { skills: SkillInfo[]; 
               <span
                 key={use.skill}
                 data-testid="skill-used"
-                title={use.trigger === "slash" ? "You ran it with /" : "Claude chose it"}
+                title={use.trigger === "slash" ? "You ran it with /" : `${assistantName} chose it`}
                 className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[var(--accent-foreground)]"
               >
                 {use.trigger === "slash" ? "/" : ""}
@@ -654,7 +663,7 @@ function SkillStatusBar({ skills, turn, open, setOpen }: { skills: SkillInfo[]; 
             ))}
           </>
         ) : (
-          <span title="Auto: Claude may use them. Manual: only with /name.">
+          <span title={`Auto: ${assistantName} may use them. Manual: only with /name.`}>
             {turn.running ? "No skills used yet" : `${auto} auto · ${manual} manual skills`}
             {" · type / to run one"}
           </span>

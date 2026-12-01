@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Download, ExternalLink, Maximize2, Minimize2, TriangleAlert } from "lucide-react";
 import { Streamdown } from "streamdown";
 import { cn } from "@/lib/utils";
+import { useAssistantName } from "./assistant-name";
 import { codeLanguage, fileName, type PreviewKind, type WorkspaceFile } from "./types";
 
 /**
@@ -151,9 +152,10 @@ function LoadError({ file, url, kind }: { file: WorkspaceFile; url: string; kind
 /** Files with no viewer: say so, and offer the file itself. */
 export function NoPreview({ file }: { file: WorkspaceFile }) {
   const url = useOpenableUrl(file.content);
+  const assistantName = useAssistantName();
   return (
     <Centered>
-      <p className="mb-4">No preview for this file type yet. Claude can still see that it exists.</p>
+      <p className="mb-4">No preview for this file type yet. {assistantName} can still see that it exists.</p>
       {url && (
         <div className="flex justify-center">
           <DownloadLink file={file} url={url} />

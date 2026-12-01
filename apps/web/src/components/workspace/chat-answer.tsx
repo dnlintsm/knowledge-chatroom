@@ -8,6 +8,7 @@ import type { CopilotChatAssistantMessageProps } from "@copilotkit/react-core/v2
 import { buttonVariants } from "@/components/ui/button";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { cn } from "@/lib/utils";
+import { useAssistantName } from "./assistant-name";
 import { lineOffsets, localImagesOnly, parseFileRef, rootRelativeLinks, workspaceNoteImages, type FileRef } from "./file-refs";
 import { useWorkspace } from "./store";
 import { fileName, isTextFile } from "./types";
@@ -115,13 +116,19 @@ export function BrandMark({ icon: Icon }: { icon: LucideIcon }) {
 }
 
 /**
- * Copy and the like, small, at the end of a header row. Keeps CopilotKit's
- * toolbar test id so the buttons are found the same way as before.
+ * Copy and the like, small, at the end of a header row. They show while the
+ * answer is hovered or has focus (the `group/answer` around it), and always on
+ * touch screens, which have no hover. Keeps CopilotKit's toolbar test id so
+ * the buttons are found the same way as before.
  */
 function AnswerActions({ children }: { children: ReactNode }) {
   return (
     <div data-testid="copilot-assistant-toolbar"
-      className="ms-auto flex shrink-0 items-center gap-0.5 font-normal [&_button]:size-6! [&_button]:rounded-md! [&_svg]:size-3.5!">
+      className={cn(
+        "ms-auto flex shrink-0 items-center gap-0.5 font-normal [&_button]:size-6! [&_button]:rounded-md! [&_svg]:size-3.5!",
+        "pointer-events-none opacity-0 transition-opacity group-hover/answer:pointer-events-auto group-hover/answer:opacity-100",
+        "group-focus-within/answer:pointer-events-auto group-focus-within/answer:opacity-100 hover-none:pointer-events-auto hover-none:opacity-100",
+      )}>
       {children}
     </div>
   );
@@ -129,13 +136,14 @@ function AnswerActions({ children }: { children: ReactNode }) {
 
 export function ChatAnswer({ children, isRunning, actions }: { children: ReactNode; isRunning?: boolean; actions?: ReactNode }) {
   const sources = useContext(SourcesContext);
+  const assistantName = useAssistantName();
   const [view, setView] = useState<"answer" | "sources">("answer");
   const showSources = sources.length > 0 && view === "sources";
   const tools = actions ? <AnswerActions>{actions}</AnswerActions> : null;
   return (
     <>
       <div className="mb-2.5 flex items-center gap-2 text-body font-semibold">
-        <BrandMark icon={MessagesSquare} /> Claude
+        <BrandMark icon={MessagesSquare} /> {assistantName}
         {sources.length === 0 && tools}
       </div>
       {sources.length > 0 && (

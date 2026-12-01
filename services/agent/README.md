@@ -48,6 +48,7 @@ for a gateway) in this server's environment.
 
 | Variable | Meaning |
 | --- | --- |
+| `ASSISTANT_NAME` | Display name of the chat assistant in its system prompt and run attribution (default `Claude`). Give the web app the same value. |
 | `CLAUDE_MODEL`, `ANTHROPIC_MODEL` | The model: `CLAUDE_MODEL`, else `ANTHROPIC_MODEL` (default `claude-sonnet-5`). |
 | `CHAT_MODELS` | Additional model IDs that this deployment allows in the chat picker, comma-separated. `GET /agent/models` advertises these IDs and the default. |
 | `AUTH_MODE` | `local` for no login, `oidc` for login. Required unless `KNOWLEDGE_PUBLIC_KEY` is set: with neither, the agent refuses to start (`pnpm dev` passes `local` when `.env` sets no login). |

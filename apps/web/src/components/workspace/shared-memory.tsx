@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Building2, Check, FolderTree, History, Package, Share2, Trash2, Undo2, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAssistantName } from "./assistant-name";
 import {
   TYPES,
   field,
@@ -29,11 +30,11 @@ import {
  */
 
 const MODE_LABEL: Record<SharedMode, string> = { auto: "Auto", manual: "Manual", off: "Off" };
-const MODE_HINT: Record<SharedMode, string> = {
-  auto: "In every chat's memory index",
-  manual: "Claude finds it only by searching",
-  off: "Claude never reads it",
-};
+function modeHint(mode: SharedMode, assistantName: string): string {
+  if (mode === "auto") return "In every chat's memory index";
+  if (mode === "manual") return `${assistantName} finds it only by searching`;
+  return `${assistantName} never reads it`;
+}
 
 export function PlaceIcon({ place, className }: { place: SharedPlace; className?: string }) {
   const Icon = place.scope === "workspace" ? Building2 : place.scope === "node" ? FolderTree : Users;
@@ -44,6 +45,7 @@ export const placeKey = (p: Pick<SharedPlace, "scope" | "nodeId" | "groupId">) =
 
 function SharedRow({ note }: { note: SharedSummary }) {
   const { selected, openNote, setSharedMode } = useMemory();
+  const assistantName = useAssistantName();
   const key = sharedSelection(note.id);
   return (
     <div
@@ -69,7 +71,7 @@ function SharedRow({ note }: { note: SharedSummary }) {
       </button>
       <select
         aria-label={`Mode for ${note.name}`}
-        title={MODE_HINT[note.mode]}
+        title={modeHint(note.mode, assistantName)}
         value={note.mode}
         onChange={(e) => void setSharedMode(note.id, e.target.value as SharedMode, false)}
         className="rounded border border-[var(--border)] bg-[var(--background)] px-1 py-0.5 text-xs"
@@ -88,6 +90,7 @@ const OP_LABEL: Record<SharedProposal["op"], string> = { add: "new", update: "ch
 
 function ProposalRow({ proposal }: { proposal: SharedProposal }) {
   const { decideShared } = useMemory();
+  const assistantName = useAssistantName();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -98,7 +101,7 @@ function ProposalRow({ proposal }: { proposal: SharedProposal }) {
       .catch((err: Error) => setError(err.message))
       .finally(() => setBusy(false));
   };
-  const by = proposal.authorType === "agent" ? `Claude, for ${proposal.mine ? "you" : (proposal.author ?? "someone")}` : proposal.mine ? "You" : (proposal.author ?? "Someone");
+  const by = proposal.authorType === "agent" ? `${assistantName}, for ${proposal.mine ? "you" : (proposal.author ?? "someone")}` : proposal.mine ? "You" : (proposal.author ?? "Someone");
   return (
     <div data-testid="shared-proposal" data-memory={proposal.name} className="border-b border-[var(--border)] px-3 py-2 last:border-b-0">
       <div className="flex items-center gap-1.5">
@@ -164,6 +167,7 @@ function ProposalRow({ proposal }: { proposal: SharedProposal }) {
 /** The Memory view's shared part: notes by place, and proposals. */
 export function SharedSection() {
   const { shared, sharedProposals } = useMemory();
+  const assistantName = useAssistantName();
   if (!shared.length && !sharedProposals.length) return null;
   const places = new Map<string, { place: SharedPlace; notes: SharedSummary[] }>();
   for (const note of shared) {
@@ -177,7 +181,7 @@ export function SharedSection() {
         <Share2 className="size-3.5 text-sky-600" /> Shared with you ({shared.length})
       </h3>
       <p className="px-3 pb-1 text-xs text-[var(--muted-foreground)]">
-        Notes your workspace, groups and knowledge nodes share. Claude only proposes changes to them.
+        Notes your workspace, groups and knowledge nodes share. {assistantName} only proposes changes to them.
       </p>
       {sharedProposals.length > 0 && (
         <div aria-label="Shared proposals" className="mx-3 my-1 rounded border border-[var(--border)] bg-[var(--secondary)]/40">
@@ -204,6 +208,7 @@ export function SharedSection() {
 /** The middle pane for a shared note: read it, and edit it where you can. */
 export function SharedNoteEditor({ id }: { id: string }) {
   const { sharedDetail, updateShared, removeShared, setSharedMode, shared } = useMemory();
+  const assistantName = useAssistantName();
   const [note, setNote] = useState<SharedNote | null>(null);
   const [versions, setVersions] = useState<SharedVersion[]>([]);
   const [draft, setDraft] = useState<MemoryInput>({ description: "", type: "reference", body: "" });
@@ -259,7 +264,7 @@ export function SharedNoteEditor({ id }: { id: string }) {
         Version {note.version} · {when(note.updatedAt)}
         {note.pack
           ? " · From a memory pack: update the pack, or fork it under Memory packs to edit its notes here."
-          : readOnly && " · Only its editors change it; Claude can propose changes."}
+          : readOnly && ` · Only its editors change it; ${assistantName} can propose changes.`}
       </p>
       <div className="flex flex-wrap items-center gap-3 text-xs">
         <label className="flex items-center gap-1.5">
@@ -273,7 +278,7 @@ export function SharedNoteEditor({ id }: { id: string }) {
             <option value="">Default ({MODE_LABEL[note.everyoneMode]})</option>
             {(Object.keys(MODE_LABEL) as SharedMode[]).map((m) => (
               <option key={m} value={m}>
-                {MODE_LABEL[m]}: {MODE_HINT[m]}
+                {MODE_LABEL[m]}: {modeHint(m, assistantName)}
               </option>
             ))}
           </select>
@@ -369,7 +374,7 @@ export function SharedNoteEditor({ id }: { id: string }) {
           </h3>
           {versions.map((v) => (
             <p key={v.version} className="py-0.5 text-xs">
-              v{v.version} · {v.changedAs === "agent" ? `Claude, for ${v.changedBy ?? "someone"}` : (v.changedBy ?? "Someone")} · {when(v.createdAt)}
+              v{v.version} · {v.changedAs === "agent" ? `${assistantName}, for ${v.changedBy ?? "someone"}` : (v.changedBy ?? "Someone")} · {when(v.createdAt)}
             </p>
           ))}
         </section>

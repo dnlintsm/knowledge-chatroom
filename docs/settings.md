@@ -27,6 +27,7 @@ The Next.js UI (`apps/web`, with `packages/contracts`).
 | --- | --- | --- |
 | `AGENT_URL` | `http://127.0.0.1:9300` | Chat backend: runs are posted to `<AGENT_URL>/agent/report`; `local` sends the chat to `LOCAL_AGENT_URL` instead (only the e2e mock agent serves that). |
 | `APP_URL` | the origin of the incoming request | Public address of the app, used for the sign-in redirect and secure cookies; with login in production the app refuses to start without it. |
+| `ASSISTANT_NAME` | `Claude` | Display name of the chat assistant shown in the workspace UI; blank or control-only values fall back to `Claude`, and values over 40 characters are truncated. Give agent-py the same value so the assistant uses the same name. |
 | `AUTH_ALLOW_HTTP` | unset | Only `true`, and only outside production, lets `OIDC_ISSUER` and `APP_URL` use plain http on hosts other than localhost. |
 | `AUTH_MODE` | oidc when AUTH_SECRET is set, otherwise local; a production build with neither refuses to start | Whether people sign in: `oidc` or `local`; any other value stops startup. Must be the same on api-py, agent-py and every MCP server. |
 | `AUTH_SECRET` | required | Signs the session cookie and identity tokens; needed with `AUTH_MODE=oidc`, at least 32 characters, refused with `AUTH_MODE=local`. api-py must have the same value. |
@@ -117,6 +118,7 @@ The chat agent (`services/agent`).
 | `ANTHROPIC_AUTH_TOKEN` | unset | Bearer token the key proxy uses when `ANTHROPIC_API_KEY` is unset; otherwise only Claude Code reads it. |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Where the key proxy sends script runs' model requests; otherwise only Claude Code reads it. |
 | `ANTHROPIC_MODEL` | unset | Default chat model when `CLAUDE_MODEL` is unset. |
+| `ASSISTANT_NAME` | `Claude` | Display name of the chat assistant used in its system prompt and run attribution; blank or control-only values fall back to `Claude`, and values over 40 characters are truncated. Give the web app the same value. |
 | `AUTH_MODE` | required | `oidc` (login) or `local` (no login); startup is refused unless this, `KNOWLEDGE_PUBLIC_KEY` or `AUTH_SECRET` is set; same value as api-py. |
 | `AUTH_SECRET` | unset | Only its presence is read: with no `AUTH_MODE` and no key it counts as login on, so every run is refused. |
 | `CHAT_MODELS` | unset | Comma-separated extra model names users may pick in the chat, listed after the default. |
@@ -193,7 +195,7 @@ Read only by the developer scripts, the test runners, the mock servers in `e2e/`
 | `TEST_DATABASE_URL` | required | Disposable Postgres for `pnpm test:conformance`, which refuses to run without it and drops its public schema first. |
 
 `docker-compose.yml` also hands these from `.env` to the containers that read them, as
-described in the tables above: `ANTHROPIC_BASE_URL`, `CHAT_MODELS`, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, `CLAUDE_MODEL`, `EMBEDDING_API_KEY`, `EMBEDDING_BASE_URL`, `EMBEDDING_DIMENSIONS`, `EMBEDDING_MODEL`, `MCP_SERVERS`, `MEMORY`, `MEMORY_IDLE_MINUTES`, `MEMORY_LEARN`, `MEMORY_MODEL`, `OPENALEX_API_KEY`, `OPENALEX_MAILTO`, `SEARCH_MIN_SIMILARITY`, `SUGGESTIONS_MODEL`. Its own default
+described in the tables above: `ANTHROPIC_BASE_URL`, `ASSISTANT_NAME`, `CHAT_MODELS`, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, `CLAUDE_MODEL`, `EMBEDDING_API_KEY`, `EMBEDDING_BASE_URL`, `EMBEDDING_DIMENSIONS`, `EMBEDDING_MODEL`, `MCP_SERVERS`, `MEMORY`, `MEMORY_IDLE_MINUTES`, `MEMORY_LEARN`, `MEMORY_MODEL`, `OPENALEX_API_KEY`, `OPENALEX_MAILTO`, `SEARCH_MIN_SIMILARITY`, `SUGGESTIONS_MODEL`. Its own default
 for the app's `AGENT_URL` is `http://agent-py:9300`.
 
 GitHub Actions sets these itself and the scripts only read them: `CI`, `GITHUB_EVENT_NAME`,

@@ -429,6 +429,8 @@ question; each can be opened again, renamed, archived or deleted.
   batches. The chat displays the latest 12 turns first. **Show earlier messages**
   reveals older turns in groups of 12. The runtime keeps the complete conversation
   for edits, tools and later replies, so the total replay still grows with the history.
+- The Python chat agent adds workspace context to the model's input. Its AG-UI events
+  echo the original user text and attachments so the chat history preserves what the user sent.
 - `apps/web/src/lib/chat-store.ts` saves them through the API server's `/chats` API
   (`services/api/api/chats.py`) when
   it has storage, else in this process's memory (lost on restart, still one history per
