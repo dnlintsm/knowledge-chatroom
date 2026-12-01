@@ -8,6 +8,7 @@ import type { CopilotChatAssistantMessageProps } from "@copilotkit/react-core/v2
 import { buttonVariants } from "@/components/ui/button";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { cn } from "@/lib/utils";
+import { useAssistantName } from "./assistant-name";
 import { lineOffsets, localImagesOnly, parseFileRef, rootRelativeLinks, workspaceNoteImages, type FileRef } from "./file-refs";
 import { useWorkspace } from "./store";
 import { fileName, isTextFile } from "./types";
@@ -135,13 +136,14 @@ function AnswerActions({ children }: { children: ReactNode }) {
 
 export function ChatAnswer({ children, isRunning, actions }: { children: ReactNode; isRunning?: boolean; actions?: ReactNode }) {
   const sources = useContext(SourcesContext);
+  const assistantName = useAssistantName();
   const [view, setView] = useState<"answer" | "sources">("answer");
   const showSources = sources.length > 0 && view === "sources";
   const tools = actions ? <AnswerActions>{actions}</AnswerActions> : null;
   return (
     <>
       <div className="mb-2.5 flex items-center gap-2 text-body font-semibold">
-        <BrandMark icon={MessagesSquare} /> Claude
+        <BrandMark icon={MessagesSquare} /> {assistantName}
         {sources.length === 0 && tools}
       </div>
       {sources.length > 0 && (

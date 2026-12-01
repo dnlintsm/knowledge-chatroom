@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pencil, Plus, Trash2, UserCog, X } from "lucide-react";
 import { ago, cn } from "@/lib/utils";
+import { useAssistantName } from "./assistant-name";
 import type { Role } from "./server-files";
 import { access, personLabel, ROLES, type Group } from "./sharing";
 import { useWorkspace } from "./store";
@@ -574,6 +575,7 @@ function ActivityTab({
   pipelines: Pipeline[];
 }) {
   const { nodes, experiments } = useWorkspace();
+  const assistantName = useAssistantName();
   if (!entries) return <p className="text-[var(--muted-foreground)]">Loading…</p>;
   if (entries.length === 0) return <p className="text-[var(--muted-foreground)]">No activity yet.</p>;
 
@@ -642,7 +644,7 @@ function ActivityTab({
             <span className="font-medium">
               {e.action === "platform.owner" || e.target.recovery === true ? "A deployment admin" : person(e.actorId)}
             </span>
-            {e.actorType === "agent" && <span className="text-[var(--muted-foreground)]"> (via Claude)</span>}
+            {e.actorType === "agent" && <span className="text-[var(--muted-foreground)]"> (via {assistantName})</span>}
             {e.actorType === "pipeline" && (
               <span className="text-[var(--muted-foreground)]">
                 {" "}

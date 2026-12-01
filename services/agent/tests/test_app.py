@@ -629,3 +629,32 @@ def test_every_storage_call_of_the_server_goes_through_one_http_client(claude, m
     assert {r.headers.get("x-knowledge-workspace") for r in seen} == {ws}
     # Closed with the server.
     assert client.is_closed and adapter._http is None
+
+
+def test_assistant_name_customizes_system_prompt(claude):
+    from agent.prompt import (
+        DEFAULT_ASSISTANT_NAME,
+        MAX_ASSISTANT_NAME_LENGTH,
+        assistant_name_from,
+        system_prompt_for,
+    )
+
+    assert assistant_name_from({}) == DEFAULT_ASSISTANT_NAME
+    assert assistant_name_from({"ASSISTANT_NAME": "  \n\t "}) == DEFAULT_ASSISTANT_NAME
+    assert assistant_name_from({"ASSISTANT_NAME": "\u0080\u0085\u009f"}) == DEFAULT_ASSISTANT_NAME
+    assert assistant_name_from({"ASSISTANT_NAME": "Lab\nAssistant\t 2"}) == "Lab Assistant 2"
+    assert assistant_name_from({"ASSISTANT_NAME": "Nova\u0085Assistant\u009f"}) == "Nova Assistant"
+    assert (
+        assistant_name_from({"ASSISTANT_NAME": "A" * (MAX_ASSISTANT_NAME_LENGTH + 10)})
+        == "A" * MAX_ASSISTANT_NAME_LENGTH
+    )
+    assert system_prompt_for(DEFAULT_ASSISTANT_NAME) == SYSTEM_PROMPT
+
+    env = {"AUTH_MODE": "local", "ASSISTANT_NAME": "  Nova  "}
+    adapter = make_adapter(env, transport=httpx.MockTransport(no_skills))
+    with TestClient(create_app(env=env, adapter=adapter)) as c:
+        events(c.post("/agent/report", json=run_input(user=LOCAL)))
+    assert claude.created
+    assert claude.created[-1].options.system_prompt.startswith(
+        f"Your name in this workspace is Nova.\n\n{SYSTEM_PROMPT}"
+    )

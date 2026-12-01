@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
+import { useAssistantName } from "./assistant-name";
 import {
   DEFAULT_KEY_DAYS,
   KEY_LIFETIMES,
@@ -463,6 +464,7 @@ function NewPipeline({
   onMade: (made: { pipeline: Pipeline; key: NewPipelineKey }) => Promise<void>;
 }) {
   const { nodes, experiments } = useWorkspace();
+  const assistantName = useAssistantName();
   const ids = useId();
   const [name, setName] = useState("");
   const [whole, setWhole] = useState(true);
@@ -553,7 +555,7 @@ function NewPipeline({
           </label>
         ))}
         <p className="mt-1 text-[var(--muted-foreground)]">
-          Never more than you can do yourself. Like Claude, it can&apos;t share, delete, accept proposals or manage people.
+          Never more than you can do yourself. Like {assistantName}, it can&apos;t share, delete, accept proposals or manage people.
         </p>
       </fieldset>
       <div>

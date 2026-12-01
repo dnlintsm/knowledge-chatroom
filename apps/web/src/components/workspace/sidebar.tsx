@@ -29,6 +29,7 @@ import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmente
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { ActionsBlock } from "./actions";
+import { useAssistantName } from "./assistant-name";
 import { FileIcon } from "./file-icon";
 import { ImportFolderDialog } from "./import-folder-dialog";
 import {
@@ -128,6 +129,7 @@ export function ActivityBar({
 
 export function SidePanel({ view }: { view: SidebarView }) {
   const { files, write, canEdit: mayEdit, storageMode } = useWorkspace();
+  const assistantName = useAssistantName();
   const { editor, notify } = useWorkbench();
   const { open } = editor;
   // Until storage answers, the files here may be this browser's copy rather
@@ -149,7 +151,7 @@ export function SidePanel({ view }: { view: SidebarView }) {
     const taken = new Set(files.map((f) => f.path));
     let n = 1;
     while (taken.has(`skills/new-skill-${n}/SKILL.md`)) n++;
-    const content = `---\nname: new-skill-${n}\ndescription: When Claude should use this skill.\n---\n\n# New skill\n\nSteps Claude should follow.\n`;
+    const content = `---\nname: new-skill-${n}\ndescription: When ${assistantName} should use this skill.\n---\n\n# New skill\n\nSteps ${assistantName} should follow.\n`;
     open(write(`skills/new-skill-${n}/SKILL.md`, content).path);
   };
 
@@ -238,7 +240,7 @@ export function SidePanel({ view }: { view: SidebarView }) {
                   <FlatList
                     files={files.filter((f) => f.kind === "skill")}
                     label={(f) => f.path.split("/")[1] ?? fileName(f.path)}
-                    empty="No skills yet. Skills are SKILL.md files that teach Claude a workflow."
+                    empty={`No skills yet. Skills are SKILL.md files that teach ${assistantName} a workflow.`}
                   />
                 }
               />
@@ -384,6 +386,7 @@ function FileRow({
   depth?: number;
 }) {
   const { active, remove, rename, canEdit } = useWorkspace();
+  const assistantName = useAssistantName();
   const { open } = useWorkbench().editor;
   const [renaming, setRenaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -460,7 +463,7 @@ function FileRow({
       <FileIcon file={file} />
       <span className="min-w-0 flex-1 truncate">{label ?? name}</span>
       {file.author === "agent" && (
-        <Bot className="size-3.5 shrink-0 text-[var(--muted-foreground)]" aria-label="Written by Claude" />
+        <Bot className="size-3.5 shrink-0 text-[var(--muted-foreground)]" aria-label={`Written by ${assistantName}`} />
       )}
       {canEdit && (
         <button
@@ -988,6 +991,7 @@ function FileTreeView({
  */
 function RunList() {
   const ws = useWorkspace();
+  const assistantName = useAssistantName();
   const { editor, notify } = useWorkbench();
   const [adding, setAdding] = useState(false);
   const [listScope, setListScope] = useListScope();
@@ -1068,7 +1072,7 @@ function RunList() {
       ) : (
         !adding && (
           <p className="px-3 py-2 text-[var(--muted-foreground)]">
-            No experiments {scope.node === null ? "yet" : "here yet"}. Start one with +, or ask Claude to
+            No experiments {scope.node === null ? "yet" : "here yet"}. Start one with +, or ask {assistantName} to
             analyze your uploads.
           </p>
         )
