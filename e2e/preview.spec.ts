@@ -43,6 +43,31 @@ test.beforeEach(async ({ page }) => {
 // Long timeouts leave room for a real Claude reply when ANTHROPIC_API_KEY is set.
 const reply = { timeout: 90_000 };
 
+/**
+ * A sent message's copy button sits left of the bubble, not in a row of its
+ * own below it, and shows on hover. An answer's copy shows on hover too.
+ */
+async function expectCopyBesideBubble(page: Page) {
+  const message = page.getByTestId("copilot-user-message").first();
+  const copy = message.getByTestId("copilot-user-copy-button");
+  const toolbar = message.getByTestId("copilot-user-toolbar");
+  const toolbarHeight = await toolbar.evaluate((el) => el.getBoundingClientRect().height);
+  const [row, bubble, button] = await Promise.all([message.boundingBox(), message.locator(":scope > :nth-last-child(2)").boundingBox(), copy.boundingBox()]);
+  if (!row || !bubble || !button) throw new Error("The sent message, its bubble or its copy button has no box.");
+  expect(row.y + row.height - (bubble.y + bubble.height)).toBeLessThan(1);
+  expect(button.x + button.width).toBeLessThanOrEqual(bubble.x);
+  expect(button.width).toBe(24);
+  expect(toolbarHeight).toBeLessThanOrEqual(bubble.height);
+  await expect(toolbar).toHaveCSS("opacity", "0");
+  await message.hover();
+  await expect(toolbar).toHaveCSS("opacity", "1");
+  const answer = page.getByTestId("copilot-assistant-message").first();
+  const answerTools = answer.getByTestId("copilot-assistant-toolbar");
+  await expect(answerTools).toHaveCSS("opacity", "0");
+  await answer.hover();
+  await expect(answerTools).toHaveCSS("opacity", "1");
+}
+
 async function send(page: Page, text: string) {
   await page.getByTestId("copilot-chat-textarea").fill(text);
   await page.getByTestId("copilot-send-button").click();
@@ -76,6 +101,8 @@ test("workspace walkthrough", async ({ page }) => {
   // The suggestion chips hide while a run streams and come back once it ends.
   await expect(page.getByTestId("copilot-assistant-message").first()).toBeVisible(reply);
   await expect(page.getByTestId("copilot-suggestion").first()).toBeVisible(reply);
+  await expectCopyBesideBubble(page);
+  await page.getByTestId("copilot-user-message").first().hover();
   await shot(page, "03-claude-writes-artifact");
 
   await page.locator(`[role="treeitem"][title="${REPORT}"]`).click();
@@ -346,6 +373,46 @@ test("chats come back after the page reloads", async ({ page }) => {
   await expect(page.getByText(question)).toBeVisible();
   await expect(page.getByTestId("copilot-assistant-message").first()).toBeVisible();
   await shot(page, "28b-chat-reopened");
+});
+
+test("long chats show recent turns while keeping the whole conversation for the agent", async ({ page, request }) => {
+  const threadId = `history-window-${Date.now()}`;
+  const runPath = "/api/copilotkit/agent/default/run";
+  const questions = Array.from({ length: 14 }, (_, i) => ({
+    id: `${threadId}-q${i}`,
+    role: "user",
+    content: i === 0 ? `First history question ${threadId}` : `Saved history question ${i + 1}`,
+  }));
+  const run = await request.post(runPath, {
+    data: { threadId, runId: `${threadId}-seed`, messages: questions, state: {}, tools: [], context: [] },
+  });
+  expect(run.ok()).toBeTruthy();
+  expect(await run.text()).toContain("RUN_FINISHED");
+
+  await page.goto("/");
+  await expect(page.getByTestId("copilot-suggestion").first()).toBeVisible();
+  await page.getByRole("button", { name: "Chat history" }).click();
+  await page.getByTestId("chat-history").getByRole("option", { name: questions[0].content, exact: true }).click();
+  const first = page.getByText(questions[0].content, { exact: true });
+  const last = page.getByText(questions.at(-1)!.content, { exact: true });
+  await expect(last).toBeVisible();
+  await expect(first).toHaveCount(0);
+  const earlier = page.getByRole("button", { name: "Show earlier messages" });
+  await earlier.scrollIntoViewIfNeeded();
+  await shot(page, "28c-chat-earlier-messages");
+
+  const posted = page.waitForRequest((req) => new URL(req.url()).pathname === runPath);
+  await send(page, "Continue the long history");
+  expect((await posted).postDataJSON().messages).toContainEqual(questions[0]);
+  await expect(first).toHaveCount(0);
+
+  await earlier.focus();
+  await earlier.press("Enter");
+  await expect(first).toBeVisible();
+  const recent = page.getByRole("button", { name: "Show recent messages" });
+  await expect(recent).toBeFocused();
+  await recent.press("Enter");
+  await expect(first).toHaveCount(0);
 });
 
 test("selection is dropped when its file closes", async ({ page }) => {

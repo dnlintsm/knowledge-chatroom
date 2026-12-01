@@ -967,6 +967,25 @@ export interface paths {
         patch: operations["updateChat"];
         trace?: never;
     };
+    "/chats/{id}/run-metadata": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Metadata required to start the next chat run */
+        get: operations["getChatRunMetadata"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chats/{id}/runs": {
         parameters: {
             query?: never;
@@ -3151,6 +3170,10 @@ export interface components {
             createdAt: components["schemas"]["Timestamp"];
             updatedAt: components["schemas"]["Timestamp"];
             lastRunAt: components["schemas"]["Timestamp"] | null;
+        };
+        ChatRunMetadata: {
+            lastRunId: string | null;
+            messageIds: string[];
         };
         ChatRun: {
             runId: string;
@@ -5945,9 +5968,42 @@ export interface operations {
             503: components["responses"]["Starting"];
         };
     };
-    listChatRuns: {
+    getChatRunMetadata: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The most recent run ID and the IDs of its messages. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatRunMetadata"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    listChatRuns: {
+        parameters: {
+            query?: {
+                /** @description Return at most this many runs, oldest first. Without it the response contains all runs. */
+                limit?: number;
+                /** @description Continue a page returned by the previous request. Requires a limit. */
+                cursor?: string;
+            };
             header?: never;
             path: {
                 id: components["parameters"]["Id"];
@@ -5964,6 +6020,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         runs: components["schemas"]["ChatRun"][];
+                        /** @description Present in paged responses. Use it to request the next page. Null means the end. */
+                        nextCursor?: string | null;
                     };
                 };
             };

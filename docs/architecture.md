@@ -425,11 +425,23 @@ question; each can be opened again, renamed, archived or deleted.
 
 - `apps/web/src/lib/chat-runner.ts` is the CopilotKit runtime's runner. A live run streams from memory
   (so reconnecting mid-run works); when it finishes, its compacted AG-UI events and the
-  messages after it are saved. Opening a chat replays its saved runs.
+  messages after it are saved. Opening a chat replays its saved runs in chronological
+  batches. The chat displays the latest 12 turns first. **Show earlier messages**
+  reveals older turns in groups of 12. The runtime keeps the complete conversation
+  for edits, tools and later replies, so the total replay still grows with the history.
+- The Python chat agent adds workspace context to the model's input. Its AG-UI events
+  echo the original user text and attachments so the chat history preserves what the user sent.
 - `apps/web/src/lib/chat-store.ts` saves them through the API server's `/chats` API
-  (`services/api/api/chats.py`, tables `chats` and `chat_runs` from `017_chats.sql`) when
+  (`services/api/api/chats.py`) when
   it has storage, else in this process's memory (lost on restart, still one history per
   user).
+- Starting a run reads the last run ID and current message IDs. Its saved `RUN_STARTED`
+  event holds the new messages. In PostgreSQL, each distinct snapshot message is kept once
+  per chat, in `chat_snapshot_messages`. The API restores each snapshot's message order
+  and membership before replay. Older runs with complete events are also readable.
+  Upgrade all API instances before sending chats from the updated web app. The
+  migration is additive. Once the upgraded API writes snapshot references, run
+  history needs an API version that can read them.
 - `apps/web/src/lib/chat-routes.ts` answers the runtime's thread routes (`/api/copilotkit/threads…`)
   for the signed-in user; `apps/web/src/components/workspace/chat-history.tsx` is the list.
 - A chat belongs to the user who started it. Nobody else lists, opens, continues or stops it,

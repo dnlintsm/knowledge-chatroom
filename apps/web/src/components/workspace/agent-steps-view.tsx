@@ -278,7 +278,7 @@ export function StepAssistantMessage(props: CopilotChatAssistantMessageProps) {
             data-copilotkit
             data-testid="copilot-assistant-message"
             data-message-id={message.id}
-            className={cn("copilotKitMessage copilotKitAssistantMessage", props.className)}
+            className={cn("copilotKitMessage copilotKitAssistantMessage group/answer", props.className)}
           >
             {text && (
               // The answer's actions sit in its header row rather than a toolbar row of their own.

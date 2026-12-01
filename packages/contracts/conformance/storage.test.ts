@@ -820,6 +820,20 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("GET", `/chats/${chatId}`, { headers: alice, expect: 200 });
     await call("GET", `/chats/${chatId}`, { headers: bob, expect: 404 });
     await call("GET", `/chats/${chatId}/runs`, { headers: alice, expect: 200 });
+    await call("GET", `/chats/${chatId}/run-metadata`, { headers: alice, expect: 200 });
+    await call("GET", `/chats/${chatId}/run-metadata`, { headers: bob, expect: 404 });
+    const firstRuns = await call<{ runs: Schema["ChatRun"][]; nextCursor: string }>(
+      "GET", `/chats/${chatId}/runs?limit=1`, { headers: alice, expect: 200 },
+    );
+    assert.deepEqual(firstRuns.data.runs.map((run) => run.runId), ["r1"]);
+    const lastRuns = await call<{ runs: Schema["ChatRun"][]; nextCursor: null }>(
+      "GET", `/chats/${chatId}/runs?limit=1&cursor=${encodeURIComponent(firstRuns.data.nextCursor)}`,
+      { headers: alice, expect: 200 },
+    );
+    assert.deepEqual(lastRuns.data.runs.map((run) => run.runId), ["r2"]);
+    assert.equal(lastRuns.data.nextCursor, null);
+    await call("GET", `/chats/${chatId}/runs?limit=1`, { headers: bob, expect: 404 });
+    await call("GET", `/chats/${chatId}/runs?limit=1&cursor=invalid`, { headers: alice, expect: 400 });
     await call("PATCH", `/chats/${chatId}`, { headers: alice, json: { name: "Renamed", archived: true }, expect: 200 });
     await call("DELETE", `/chats/${chatId}`, { headers: alice, expect: 200 });
   });

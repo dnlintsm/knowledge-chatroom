@@ -5,9 +5,11 @@ import { useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { Workspace, WorkspaceProvider } from "@/components/workspace";
 import type { StepsMode } from "@/components/workspace/agent-steps";
 import { StepsDefaultContext } from "@/components/workspace/agent-steps-view";
+import { AssistantNameContext } from "@/components/workspace/assistant-name";
 import { CurrentWorkspaceContext, RenameWorkspaceContext } from "@/components/workspace/current-workspace";
 import { setSavedStateScope } from "@/components/workspace/local-persistence";
 import { useGenerativeUIExamples } from "@/hooks";
+import { DEFAULT_ASSISTANT_NAME } from "@/lib/assistant-name";
 import { recordVisit } from "@/lib/workspace-choice";
 import { DEFAULT_SLUG, WORKSPACE_HEADER, setRequestWorkspace, type WorkspaceInfo } from "@/lib/workspace-request";
 
@@ -25,10 +27,12 @@ function Demos() {
  */
 export function Home({
   chatSteps = "compact",
+  assistantName = DEFAULT_ASSISTANT_NAME,
   workspace = null,
   userKey = "local",
 }: {
   chatSteps?: StepsMode;
+  assistantName?: string;
   workspace?: WorkspaceInfo | null;
   /** Whose saved browser state this is: the login subject, "local" without login. */
   userKey?: string;
@@ -82,12 +86,14 @@ export function Home({
           block "New chat" from resetting the conversation.
         */}
         <CopilotChatConfigurationProvider agentId="default">
-          <StepsDefaultContext.Provider value={chatSteps}>
-            <WorkspaceProvider>
-              <Demos />
-              <Workspace />
-            </WorkspaceProvider>
-          </StepsDefaultContext.Provider>
+          <AssistantNameContext.Provider value={assistantName}>
+            <StepsDefaultContext.Provider value={chatSteps}>
+              <WorkspaceProvider>
+                <Demos />
+                <Workspace />
+              </WorkspaceProvider>
+            </StepsDefaultContext.Provider>
+          </AssistantNameContext.Provider>
         </CopilotChatConfigurationProvider>
         </RenameWorkspaceContext.Provider>
       </CurrentWorkspaceContext.Provider>

@@ -658,6 +658,11 @@ class ChatSummary(BaseModel):
     lastRunAt: Timestamp | None
 
 
+class ChatRunMetadata(BaseModel):
+    lastRunId: str | None
+    messageIds: list[str]
+
+
 class ChatRun(BaseModel):
     runId: str
     parentRunId: str | None
@@ -1567,6 +1572,10 @@ class DeleteChatResponse(BaseModel):
 
 class ListChatRunsResponse(BaseModel):
     runs: list[ChatRun]
+    nextCursor: str | None = None
+    """
+    Present in paged responses. Use it to request the next page. Null means the end.
+    """
 
 
 class SaveChatRunRequest(BaseModel):

@@ -129,6 +129,7 @@ async def prepare_row_security(conn: AsyncConnection) -> bool:
             f"GRANT SELECT, INSERT, DELETE ON experiment_comment_versions TO {role}",
             f"GRANT USAGE ON SEQUENCE audit_log_id_seq TO {role}",
             f"GRANT SELECT, INSERT, UPDATE, DELETE ON chats, chat_runs TO {role}",
+            f"GRANT SELECT, INSERT ON chat_snapshot_messages TO {role}",
             f"GRANT SELECT, INSERT, UPDATE, DELETE ON {_MEMORY} TO {role}",
             f"GRANT SELECT ON memory_pack_installs, hub_memory_packs, hub_memory_pack_versions TO {role}",
         ]

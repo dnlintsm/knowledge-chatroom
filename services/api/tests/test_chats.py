@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import json
+import random
+import string
+
 import psycopg
 import pytest
+from psycopg.types.json import Jsonb
 from support import ALICE, BOB, URL, Client, join, storage_token
 
 from api.chats import (
@@ -75,7 +80,7 @@ def test_which_chats_read_outside_content():
 
 
 @needs_database
-async def test_a_chat_from_first_run_to_delete(api):
+async def test_a_chat_from_first_run_to_delete(api, database):
     saved = await api.post(
         "/chats/t1/runs",
         headers=ALICE,
@@ -95,6 +100,14 @@ async def test_a_chat_from_first_run_to_delete(api):
         False,
     )
     assert chat["lastRunAt"].endswith("Z") and len(chat["createdAt"]) == 24
+    metadata = await api.get("/chats/t1/run-metadata", headers=ALICE)
+    assert metadata.status_code == 200, metadata.text
+    assert metadata.json() == {"lastRunId": "r1", "messageIds": ["m1"]}
+    # Existing rows still have their transcript but no separate message IDs.
+    async with await psycopg.AsyncConnection.connect(database) as conn:
+        await conn.execute("UPDATE chats SET message_ids = NULL WHERE id = 't1'")
+    metadata = await api.get("/chats/t1/run-metadata", headers=ALICE)
+    assert metadata.json() == {"lastRunId": "r1", "messageIds": ["m1"]}
     # Later runs keep the first name and replace the messages.
     second = run(
         "r2",
@@ -105,6 +118,9 @@ async def test_a_chat_from_first_run_to_delete(api):
     assert (await api.post("/chats/t1/runs", headers=ALICE, json=second)).json()[
         "name"
     ] == "What is the etch rate?"
+    metadata = await api.get("/chats/t1/run-metadata", headers=ALICE)
+    assert metadata.json() == {"lastRunId": "r2", "messageIds": ["m2"]}
+    assert (await api.get("/chats/t1/run-metadata", headers=BOB)).status_code == 404
 
     got = (await api.get("/chats/t1", headers=ALICE)).json()
     assert got["chat"]["id"] == "t1" and got["messages"] == [
@@ -134,6 +150,107 @@ async def test_a_chat_from_first_run_to_delete(api):
     ):
         assert (answer.status_code, answer.json()) == (404, {"error": "Chat not found"})
     assert (await api.delete("/chats/t1", headers=ALICE)).status_code == 404
+
+
+@needs_database
+async def test_snapshot_storage_keeps_the_events_exact(api, database):
+    path = "/chats/snapshots/runs"
+    ask = {"id": "u1", "role": "user", "content": [{"type": "text", "text": "question"}]}
+    tool = {"id": "t1", "role": "tool", "toolCallId": "call-1", "content": "tool result"}
+    first = {"type": "MESSAGES_SNAPSHOT", "messages": [ask, tool], "timestamp": 10}
+    assert (await api.post(path, headers=ALICE, json=run("r1", events=[first]))).status_code == 201
+
+    # An old run has the same public format with no separate message references.
+    async with await psycopg.AsyncConnection.connect(database) as conn:
+        await conn.execute(
+            "UPDATE chat_runs SET events = %s, snapshot_refs = NULL WHERE chat_id = %s",
+            (Jsonb([first]), "snapshots"),
+        )
+
+    edit = {**ask, "content": "edited question"}
+    snapshots = [
+        {"type": "MESSAGES_SNAPSHOT", "messages": [tool, edit]},
+        {"type": "MESSAGES_SNAPSHOT", "messages": [edit, edit]},
+        {"type": "MESSAGES_SNAPSHOT", "messages": []},
+    ]
+    data = run("r2", events=snapshots, messages=[])
+    assert (await api.post(path, headers=ALICE, json=data)).status_code == 201
+    assert (await api.get(path, headers=BOB)).status_code == 404
+    saved = (await api.get(path, headers=ALICE)).json()["runs"]
+    assert [item["events"] for item in saved] == [[first], snapshots]
+
+    assert (await api.delete("/chats/snapshots", headers=ALICE)).status_code == 200
+    async with await psycopg.AsyncConnection.connect(database) as conn:
+        cur = await conn.execute(
+            "SELECT count(*) FROM chat_snapshot_messages WHERE chat_id = %s", ("snapshots",)
+        )
+        assert await cur.fetchone() == (0,)
+
+
+@needs_database
+async def test_long_chat_stores_each_snapshot_message_once(api, database):
+    path = "/chats/long/runs"
+    history = []
+    original_bytes = 0
+    randomizer = random.Random(123)
+    for turn in range(20):
+        content = "".join(randomizer.choices(string.ascii_letters, k=20_000))
+        history.append(
+            {"id": str(turn), "role": "tool", "toolCallId": str(turn), "content": content}
+        )
+        events = [{"type": "MESSAGES_SNAPSHOT", "messages": history}]
+        original_bytes += len(json.dumps(events))
+        answer = await api.post(
+            path, headers=ALICE, json=run(f"r{turn}", events=events, messages=history)
+        )
+        assert answer.status_code == 201, answer.text
+    async with await psycopg.AsyncConnection.connect(database) as conn:
+        cur = await conn.execute(
+            """
+            SELECT
+              (SELECT count(*) FROM chat_snapshot_messages WHERE chat_id = 'long'),
+              (SELECT sum(octet_length(message::text)) FROM chat_snapshot_messages
+               WHERE chat_id = 'long') +
+              (SELECT sum(octet_length(events::text) + octet_length(snapshot_refs::text))
+               FROM chat_runs WHERE chat_id = 'long')
+            """
+        )
+        unique_messages, stored_bytes = await cur.fetchone()
+        assert unique_messages == len(history)
+        assert stored_bytes < original_bytes / 8
+    runs = (await api.get(path, headers=ALICE)).json()["runs"]
+    assert [saved["events"][0]["messages"] for saved in runs] == [
+        history[:end] for end in range(1, len(history) + 1)
+    ]
+
+
+@needs_database
+async def test_run_page_has_a_fixed_end_and_keeps_chat_ownership(api):
+    path = "/chats/paged/runs"
+    snapshot = {
+        "type": "MESSAGES_SNAPSHOT",
+        "messages": [{"id": "m1", "role": "user", "content": "question"}],
+    }
+    for i in range(1, 4):
+        saved = await api.post(path, headers=ALICE, json=run(f"r{i}", events=[snapshot]))
+        assert saved.status_code == 201
+
+    first = await api.get(f"{path}?limit=2", headers=ALICE)
+    assert first.status_code == 200, first.text
+    assert [item["runId"] for item in first.json()["runs"]] == ["r1", "r2"]
+    cursor = first.json()["nextCursor"]
+    assert cursor
+
+    # A run that finishes while the client is replaying has its own live stream.
+    assert (await api.post(path, headers=ALICE, json=run("r4"))).status_code == 201
+    last = await api.get(f"{path}?limit=2&cursor={cursor}", headers=ALICE)
+    assert [item["runId"] for item in last.json()["runs"]] == ["r3"]
+    assert last.json()["runs"][0]["events"] == [snapshot]
+    assert last.json()["nextCursor"] is None
+    assert (await api.get(f"{path}?limit=2&cursor={cursor}", headers=BOB)).status_code == 404
+
+    for query in ("?limit=0", "?limit=21", "?limit=2&cursor=2:1", f"?cursor={cursor}"):
+        assert (await api.get(f"{path}{query}", headers=ALICE)).status_code == 400
 
 
 @needs_database

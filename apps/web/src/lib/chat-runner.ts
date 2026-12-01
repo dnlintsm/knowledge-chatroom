@@ -10,7 +10,7 @@ import { finalizeRunEvents } from "@copilotkit/shared";
 import { Observable, ReplaySubject } from "rxjs";
 
 import { IDENTITY_HEADER, authSecret, readIdentityHeader } from "./auth";
-import { ChatTakenError, type ChatStore, type ChatUser, type StoredRun } from "./chat-store";
+import { ChatTakenError, type ChatStore, type ChatUser } from "./chat-store";
 import { workspaceFromHeaders } from "./workspace-request";
 
 /**
@@ -55,6 +55,7 @@ export function chatUserFrom(headers: Record<string, string> | undefined): ChatU
 }
 
 const NAME_LENGTH = 80;
+const RUN_PAGE_SIZE = 8;
 
 /** A chat's name: the first thing the user asked, shortened. */
 export function chatName(messages: Message[]): string | null {
@@ -74,18 +75,6 @@ export function chatName(messages: Message[]): string | null {
     return clean.length > NAME_LENGTH ? `${clean.slice(0, NAME_LENGTH - 1).trimEnd()}…` : clean;
   }
   return null;
-}
-
-/** Message ids a chat's past runs already hold, so a new run's RUN_STARTED only carries new ones. */
-function pastMessageIds(runs: StoredRun[]): Set<string> {
-  const ids = new Set<string>();
-  for (const run of runs) {
-    for (const event of run.events as (BaseEvent & { messageId?: unknown; input?: { messages?: Message[] } })[]) {
-      if (typeof event.messageId === "string") ids.add(event.messageId);
-      if (event.type === EventType.RUN_STARTED) for (const m of event.input?.messages ?? []) ids.add(m.id);
-    }
-  }
-  return ids;
 }
 
 export class ChatRunner extends AgentRunner {
@@ -134,17 +123,17 @@ export class ChatRunner extends AgentRunner {
   ) {
     const { agent, events } = live;
     const seen: BaseEvent[] = [];
-    const emit = (original: BaseEvent) => {
+    const emit = (original: BaseEvent, forHistory = original) => {
       // Stamped with the server's time, streamed and saved, so the chat can say
       // how long a turn's steps took, also when it is reopened.
       const event = original.timestamp === undefined ? { ...original, timestamp: Date.now() } : original;
-      seen.push(event);
+      seen.push(forHistory === original ? event : { ...forHistory, timestamp: event.timestamp });
       events.next(event);
     };
     const save = this.saved(agent.agentId ?? "default");
-    let past: StoredRun[] = [];
+    let prior = null;
     try {
-      if (save) past = await store.runs(user, threadId);
+      if (save) prior = await store.runMetadata(user, threadId);
     } catch (err) {
       this.live.delete(threadId);
       const taken = err instanceof ChatTakenError;
@@ -156,17 +145,30 @@ export class ChatRunner extends AgentRunner {
       events.complete();
       return;
     }
-    const known = pastMessageIds(past);
+    const known = new Set(prior?.messageIds);
+    const requestedIds = new Set(input.messages.map((message) => message.id));
     let interruptionMessage: string | undefined;
     try {
       await agent.runAgent(input, {
         onEvent: ({ event }) => {
-          // As InMemoryAgentRunner: the run's start records only the messages it adds.
-          if (event.type === EventType.RUN_STARTED) {
-            const started = event as BaseEvent & { input?: unknown };
-            started.input ??= { ...input, messages: input.messages.filter((m) => !known.has(m.id)) };
+          if (event.type !== EventType.RUN_STARTED) {
+            emit(event);
+            return;
           }
-          emit(event);
+          // Replay needs new messages and the run identity. The request supplies the
+          // original user input. A remote agent can contribute additional messages.
+          const started = event as BaseEvent & { input?: Pick<typeof input, "threadId" | "runId" | "messages"> };
+          const replayInput = {
+            threadId,
+            runId: input.runId,
+            ...(input.parentRunId ? { parentRunId: input.parentRunId } : {}),
+            messages: [
+              ...input.messages.filter((message) => !known.has(message.id)),
+              ...(started.input?.messages ?? []).filter((message) => !known.has(message.id) && !requestedIds.has(message.id)),
+            ],
+          };
+          const recorded = { ...started, input: replayInput };
+          emit(started.input ? started : recorded, recorded);
         },
       });
     } catch (err) {
@@ -185,7 +187,7 @@ export class ChatRunner extends AgentRunner {
         await store.save(user, threadId, {
           agentId: agent.agentId ?? "default",
           runId: input.runId,
-          parentRunId: past[past.length - 1]?.runId ?? null,
+          parentRunId: prior?.lastRunId ?? null,
           events: compactEvents(seen),
           messages: [...agent.messages],
           name: chatName(input.messages),
@@ -199,45 +201,49 @@ export class ChatRunner extends AgentRunner {
   }
 
   connect({ threadId, headers }: AgentRunnerConnectRequest): Observable<BaseEvent> {
-    const out = new ReplaySubject<BaseEvent>(Infinity);
     const user = chatUserFrom(headers);
     const ws = workspaceFromHeaders(headers);
-    if (user === undefined || ws === undefined) {
-      out.complete();
-      return out.asObservable();
-    }
-    // Looked up before reading the store: a run that finishes in between is
-    // then replayed from memory rather than missed.
-    const live = this.live.get(threadId);
-    const mine = live && live.owner === runOwner(user, ws) ? live : undefined;
-    this.store
-      .inWorkspace(ws)
-      .runs(user, threadId)
-      .catch((err) => {
-        if (!(err instanceof ChatTakenError)) console.error("[chat] reading chat history failed:", err);
-        return [] as StoredRun[];
-      })
-      .then((runs) => {
-        if (live && !mine) return out.complete();
-        const stored = runs.filter((run) => run.runId !== mine?.runId);
-        const emitted = new Set<string>();
-        for (const event of compactEvents(stored.flatMap((run) => run.events as BaseEvent[]))) {
-          out.next(event);
-          const id = (event as { messageId?: unknown }).messageId;
-          if (typeof id === "string") emitted.add(id);
-        }
-        if (!mine) return out.complete();
-        mine.events.subscribe({
+    return new Observable((out) => {
+      if (user === undefined || ws === undefined) return out.complete();
+      // Take the live run before the first async read. If it finishes during
+      // that read, the history page and live buffer may both contain it.
+      const live = this.live.get(threadId);
+      if (live && live.owner !== runOwner(user, ws)) return out.complete();
+      const store = this.store.inWorkspace(ws);
+      const emitted = new Set<string>();
+      const replay = async () => {
+        let cursor: string | null = null;
+        do {
+          const page = await store.runPage(user, threadId, RUN_PAGE_SIZE, cursor);
+          if (out.closed) return;
+          cursor = page.nextCursor;
+          for (const run of page.runs) {
+            if (run.runId === live?.runId) continue;
+            for (const event of compactEvents(run.events as BaseEvent[])) {
+              const id = (event as { messageId?: unknown }).messageId;
+              if (live && typeof id === "string") emitted.add(id);
+              out.next(event);
+            }
+          }
+        } while (cursor !== null && !out.closed);
+        if (out.closed) return;
+        if (!live) return out.complete();
+        out.add(live.events.subscribe({
           next: (event) => {
             const id = (event as { messageId?: unknown }).messageId;
-            if (typeof id === "string" && emitted.has(id)) return;
-            out.next(event);
+            if (typeof id !== "string" || !emitted.has(id)) out.next(event);
           },
           complete: () => out.complete(),
           error: (err) => out.error(err),
-        });
+        }));
+      };
+      void replay().catch((err) => {
+        if (out.closed) return;
+        if (err instanceof ChatTakenError) return out.complete();
+        console.error("[chat] reading chat history failed:", err);
+        out.error(new Error("Chat history is unavailable right now; try again shortly."));
       });
-    return out.asObservable();
+    });
   }
 
   /** Before `user` deletes the chat in workspace `ws`: stops its live run, which then isn't saved. */

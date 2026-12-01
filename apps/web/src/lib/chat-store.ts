@@ -1,3 +1,4 @@
+import type { components, operations } from "@knowledge-chatroom/contracts/generated/storage-api";
 import { localAgentUrl } from "./agent-target";
 import { IDENTITY_HEADER, authSecret, identityHeader, type SessionUser } from "./auth";
 import { WORKSPACE_HEADER } from "./workspace-request";
@@ -34,6 +35,15 @@ export interface StoredRun {
   events: unknown[];
 }
 
+export type ChatRunMetadata = components["schemas"]["ChatRunMetadata"];
+
+interface RunPage {
+  runs: StoredRun[];
+  nextCursor: string | null;
+}
+
+type ListChatRunsResponse = operations["listChatRuns"]["responses"][200]["content"]["application/json"];
+
 export interface NewRun extends Omit<StoredRun, "parentRunId"> {
   agentId: string;
   parentRunId: string | null;
@@ -58,6 +68,10 @@ export class ChatTakenError extends Error {
 export interface ChatStore {
   /** The chat's runs in order: [] when there is no such chat yet; ChatTakenError when it's someone else's. */
   runs(user: ChatUser, id: string): Promise<StoredRun[]>;
+  /** The last run and current message IDs, without replaying the chat. */
+  runMetadata(user: ChatUser, id: string): Promise<ChatRunMetadata | null>;
+  /** A chronological batch up to the last run known when the first batch was read. */
+  runPage(user: ChatUser, id: string, limit: number, cursor: string | null): Promise<RunPage>;
   /** Saves a finished run, starting the chat on its first. */
   save(user: ChatUser, id: string, run: NewRun): Promise<void>;
   list(user: ChatUser, options: ListOptions): Promise<{ threads: ChatSummary[]; nextCursor: string | null }>;
@@ -116,6 +130,28 @@ export class AgentChatStore implements ChatStore {
     if (res.status === 404) return [];
     if (!res.ok) return AgentChatStore.fail(res);
     return ((await res.json()) as { runs: StoredRun[] }).runs;
+  }
+
+  async runMetadata(user: ChatUser, id: string): Promise<ChatRunMetadata | null> {
+    const res = await this.call(user, `/${encodeURIComponent(id)}/run-metadata`);
+    if (res.status === 404) {
+      const body = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (body?.error === "Chat not found") return null;
+      // Older API servers return 404 for this route, including for saved chats.
+      throw new ChatStoreError("Chat run metadata is unavailable");
+    }
+    if (!res.ok) return AgentChatStore.fail(res);
+    return (await res.json()) as ChatRunMetadata;
+  }
+
+  async runPage(user: ChatUser, id: string, limit: number, cursor: string | null): Promise<RunPage> {
+    const query = new URLSearchParams({ limit: String(limit) });
+    if (cursor !== null) query.set("cursor", cursor);
+    const res = await this.call(user, `/${encodeURIComponent(id)}/runs?${query}`);
+    if (res.status === 404) return { runs: [], nextCursor: null };
+    if (!res.ok) return AgentChatStore.fail(res);
+    const { runs, nextCursor } = (await res.json()) as ListChatRunsResponse;
+    return { runs, nextCursor: nextCursor ?? null };
   }
 
   async save(user: ChatUser, id: string, run: NewRun) {
@@ -204,6 +240,26 @@ export class MemoryChatStore implements ChatStore {
 
   async runs(user: ChatUser, id: string) {
     return this.mine(user, id)?.runs ?? [];
+  }
+
+  async runMetadata(user: ChatUser, id: string): Promise<ChatRunMetadata | null> {
+    const chat = this.mine(user, id);
+    if (!chat) return null;
+    const messageIds = chat.messages.flatMap((message) => {
+      const messageId = (message as { id?: unknown } | null)?.id;
+      return typeof messageId === "string" ? [messageId] : [];
+    });
+    return { lastRunId: chat.runs.at(-1)?.runId ?? null, messageIds };
+  }
+
+  async runPage(user: ChatUser, id: string, limit: number, cursor: string | null): Promise<RunPage> {
+    const runs = this.mine(user, id)?.runs ?? [];
+    const [after, through] = cursor === null ? [0, runs.length] : cursor.split(":").map(Number);
+    const end = Math.min(through, after + limit, runs.length);
+    return {
+      runs: runs.slice(after, end),
+      nextCursor: end < through && end < runs.length ? `${end}:${through}` : null,
+    };
   }
 
   async save(user: ChatUser, id: string, run: NewRun) {
@@ -340,6 +396,12 @@ export class AutoChatStore implements ChatStore {
 
   async runs(user: ChatUser, id: string) {
     return (await this.store()).runs(user, id);
+  }
+  async runMetadata(user: ChatUser, id: string) {
+    return (await this.store()).runMetadata(user, id);
+  }
+  async runPage(user: ChatUser, id: string, limit: number, cursor: string | null) {
+    return (await this.store()).runPage(user, id, limit, cursor);
   }
   async save(user: ChatUser, id: string, run: NewRun) {
     return (await this.store()).save(user, id, run);

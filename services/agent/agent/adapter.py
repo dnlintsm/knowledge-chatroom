@@ -69,6 +69,7 @@ from .keyproxy import KeyProxy, KeyRoute
 from .mcp import McpServer, RunServers, chips_from, run_servers, trade_tokens
 from .memory import RunMemory, fetch_memory, memory_tools, taint_hook
 from .place import carries_content, chatroom_props, workspace_note
+from .prompt import DEFAULT_ASSISTANT_NAME
 from .revocation import membership_hooks
 from .scripts import Scripts, needs_scripts, script_options
 from .sessions import SessionStore, no_profile
@@ -81,6 +82,7 @@ from .skills import (
     skill_options,
     slash_command,
 )
+from .transcript import TranscriptEvents
 from .workdir import (
     CONFINED_TOOLS,
     Limits,
@@ -166,6 +168,7 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         self,
         *args: Any,
         system_prompt: str = "",
+        assistant_name: str = DEFAULT_ASSISTANT_NAME,
         models: tuple[str, ...] = (),
         storage_url: str | None = None,
         skills_root: Path | None = None,
@@ -183,6 +186,7 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         super().__init__(*args, **kwargs)
         self._sessions = sessions
         self._system_prompt = system_prompt
+        self._assistant_name = assistant_name
         self._models = models
         # Serialize preparation with the SDK query so a model change can't race a run on this thread.
         self._admissions: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
@@ -261,6 +265,7 @@ class ChatroomAdapter(ClaudeAgentAdapter):
                 lambda: self._storage(thread_id or ""),
                 {"chat": thread_id, "model": options.model},
                 workdir,
+                assistant_name=self._assistant_name,
             )
             if memory:
                 tools += memory_tools(
@@ -482,12 +487,13 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         # its own engine process, resuming the chat's session (sessions.py).
         remember(self._runs, thread_id, run, self._max_workers)
         prepared, slash = self.prepare(input_data, run.skills)
+        transcript = TranscriptEvents(input_data, prepared)
         if slash:
             self._used(thread_id, slash.name, "slash")
         started = False
         async with aclosing(cast(AsyncGenerator[BaseEvent], super().run(prepared))) as stream:
             async for event in stream:
-                yield event
+                yield transcript.project(event)
                 started = started or event.type == EventType.RUN_STARTED
                 while started and run.pending:
                     name, value = run.pending.pop(0)

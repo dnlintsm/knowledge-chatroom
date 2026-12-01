@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { BadgeCheck, Ban, GitFork, Package, RefreshCw, Search, Trash2, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAssistantName } from "./assistant-name";
 import {
   call,
   field,
@@ -47,6 +48,7 @@ const button =
 /** Pastes or picks another assistant's memory; it all lands in the inbox. */
 export function ImportMemory() {
   const { reload } = useMemory();
+  const assistantName = useAssistantName();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -96,7 +98,7 @@ export function ImportMemory() {
     <section aria-label="Import memory" data-testid="memory-import" className="mx-3 mt-2 flex flex-col gap-2 rounded border border-violet-300 bg-violet-50/50 p-2 dark:border-violet-800 dark:bg-violet-950/30">
       <p className="text-xs text-[var(--muted-foreground)]">
         Paste what another assistant remembers about you (ask ChatGPT or Claude to list it), or pick a file: notes in
-        markdown, or a .zip exported here. Claude sorts it into notes; each waits for you to accept.
+        markdown, or a .zip exported here. {assistantName} sorts it into notes; each waits for you to accept.
       </p>
       <textarea
         aria-label="Memory to import"

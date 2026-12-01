@@ -22,6 +22,7 @@ from psycopg import AsyncConnection, sql
 from psycopg.types.json import Jsonb
 
 from .access import iso
+from .chat_snapshot_events import expand_snapshots, split_snapshots
 from .memory import _js_string, like_pattern, query_words
 from .paths import JS_SPACE, js_trim
 from .run_report import js_json
@@ -34,6 +35,9 @@ SNIPPET = 160
 _ELLIPSIS = "\u2026"
 _SPACES = re.compile(f"[{JS_SPACE}]+")
 _COLUMNS = "id, name, agent_id, archived, created_at, updated_at, last_run_at"
+_MAX_RUN_SEQ = 2**31 - 1
+MAX_RUN_PAGE = 20
+_RUN_CURSOR = re.compile(r"([1-9][0-9]{0,9}):([1-9][0-9]{0,9})")
 
 
 class ChatError(ValueError):
@@ -196,22 +200,121 @@ async def chat_runs(
     conn: AsyncConnection, workspace_id: str, user_id: str, chat_id: str
 ) -> list[dict[str, Any]] | None:
     """The chat's runs in order; None when it isn't the user's, in this workspace."""
+    if not await _owns_chat(conn, workspace_id, user_id, chat_id):
+        return None
+    cur = await conn.execute(
+        "SELECT run_id, parent_run_id, events, created_at, snapshot_refs FROM chat_runs WHERE chat_id = %s ORDER BY seq",
+        (chat_id,),
+    )
+    return await resolve_runs(conn, chat_id, await cur.fetchall())
+
+
+async def resolve_runs(
+    conn: AsyncConnection, chat_id: str, rows: list[tuple[Any, ...]]
+) -> list[dict[str, Any]]:
+    """Resolve snapshots in one batch for the selected rows of a chat checked by the caller."""
+    digests = {
+        digest
+        for _, _, _, _, refs in rows
+        if refs
+        for snapshot in refs.values()
+        for digest in snapshot
+    }
+    values = {}
+    if digests:
+        cur = await conn.execute(
+            "SELECT digest, message FROM chat_snapshot_messages WHERE chat_id = %s AND digest = ANY(%s)",
+            (chat_id, list(digests)),
+        )
+        values = dict(await cur.fetchall())
+    return [
+        {
+            "runId": run_id,
+            "parentRunId": parent,
+            "events": expand_snapshots(events, refs, values),
+            "createdAt": iso(created_at),
+        }
+        for run_id, parent, events, created_at, refs in rows
+    ]
+
+
+async def _owns_chat(conn: AsyncConnection, workspace_id: str, user_id: str, chat_id: str) -> bool:
+    if not valid_chat_id(chat_id):
+        return False
+    # Keep deletion and reuse of the ID from racing the run and snapshot reads.
+    cur = await conn.execute(
+        "SELECT 1 FROM chats WHERE id = %s AND user_id = %s AND workspace_id = %s FOR KEY SHARE",
+        (chat_id, user_id, workspace_id),
+    )
+    return await cur.fetchone() is not None
+
+
+async def chat_run_page(
+    conn: AsyncConnection,
+    workspace_id: str,
+    user_id: str,
+    chat_id: str,
+    limit: int,
+    cursor: str | None,
+) -> dict[str, Any] | None:
+    """A chronological page, bounded by the last run when the first page was read."""
+    after, through = 0, None
+    if cursor is not None:
+        match = _RUN_CURSOR.fullmatch(cursor)
+        if match is None:
+            raise ChatError("Invalid run cursor")
+        after, through = int(match[1]), int(match[2])
+        if not after <= through <= _MAX_RUN_SEQ:
+            raise ChatError("Invalid run cursor")
+    if not await _owns_chat(conn, workspace_id, user_id, chat_id):
+        return None
+    # The extra sequence number tells us there is another page. Limit the
+    # index scan before joining the run payload, so those events stay unread.
+    cur = await conn.execute(
+        """
+        WITH boundary AS (
+            SELECT coalesce(%s, (SELECT max(seq) FROM chat_runs WHERE chat_id = %s)) AS last_seq
+        ), page AS MATERIALIZED (
+            SELECT seq FROM chat_runs, boundary
+            WHERE chat_id = %s AND seq > %s AND seq <= last_seq
+            ORDER BY seq LIMIT %s
+        )
+        SELECT run_id, parent_run_id, events, created_at, snapshot_refs, r.seq, boundary.last_seq,
+               EXISTS (SELECT 1 FROM page WHERE seq > r.seq)
+        FROM (SELECT seq FROM page ORDER BY seq LIMIT %s) p
+        JOIN chat_runs r USING (seq)
+        CROSS JOIN boundary
+        WHERE r.chat_id = %s
+        ORDER BY r.seq
+        """,
+        (through, chat_id, chat_id, after, limit + 1, limit, chat_id),
+    )
+    rows = await cur.fetchall()
+    last = rows[-1] if rows else None
+    return {
+        "runs": await resolve_runs(conn, chat_id, [row[:5] for row in rows]),
+        "nextCursor": f"{last[5]}:{last[6]}" if last and last[7] else None,
+    }
+
+
+async def run_metadata(
+    conn: AsyncConnection, workspace_id: str, user_id: str, chat_id: str
+) -> dict[str, Any] | None:
+    """The latest run and message IDs, without reading or sending its event bodies."""
     if not valid_chat_id(chat_id):
         return None
     cur = await conn.execute(
-        "SELECT 1 FROM chats WHERE id = %s AND user_id = %s AND workspace_id = %s",
+        """
+        SELECT
+          (SELECT r.run_id FROM chat_runs r WHERE r.chat_id = c.id ORDER BY r.seq DESC LIMIT 1),
+          COALESCE(c.message_ids, ARRAY(SELECT m->>'id' FROM jsonb_array_elements(c.messages) m
+                                       WHERE jsonb_typeof(m->'id') = 'string'))
+        FROM chats c WHERE c.id = %s AND c.user_id = %s AND c.workspace_id = %s
+        """,
         (chat_id, user_id, workspace_id),
     )
-    if await cur.fetchone() is None:
-        return None
-    cur = await conn.execute(
-        "SELECT run_id, parent_run_id, events, created_at FROM chat_runs WHERE chat_id = %s ORDER BY seq",
-        (chat_id,),
-    )
-    return [
-        {"runId": run_id, "parentRunId": parent, "events": events, "createdAt": iso(created_at)}
-        for run_id, parent, events, created_at in await cur.fetchall()
-    ]
+    row = await cur.fetchone()
+    return {"lastRunId": row[0], "messageIds": row[1]} if row else None
 
 
 async def append_run(
@@ -226,22 +329,52 @@ async def append_run(
     # user's chat isn't found (row security hides it, the user_id test too),
     # nor one in another workspace: a chat lives in one.
     cur = await conn.execute(
-        "SELECT 1 FROM chats WHERE id = %s AND user_id = %s AND workspace_id = %s FOR UPDATE",
+        "SELECT 1 FROM chats WHERE id = %s AND user_id = %s AND workspace_id = %s FOR NO KEY UPDATE",
         (chat_id, user_id, workspace_id),
     )
     if await cur.fetchone() is None:
         raise ChatTakenError
+    events, refs, values = split_snapshots(run["events"])
+    if values:
+        cur = await conn.execute(
+            "SELECT digest FROM chat_snapshot_messages WHERE chat_id = %s AND digest = ANY(%s)",
+            (chat_id, list(values)),
+        )
+        for (digest,) in await cur.fetchall():
+            del values[digest]
+    if values:
+        await conn.execute(
+            """
+            INSERT INTO chat_snapshot_messages (chat_id, digest, message)
+            SELECT %s, entry.key, entry.value FROM jsonb_each(%s) entry
+            """,
+            (chat_id, _to_json(values)),
+        )
     await conn.execute(
         """
-        INSERT INTO chat_runs (chat_id, seq, run_id, parent_run_id, events)
-        SELECT %s, coalesce(max(seq), 0) + 1, %s, %s, %s FROM chat_runs WHERE chat_id = %s""",
-        (chat_id, run["runId"], run.get("parentRunId"), _to_json(run["events"]), chat_id),
+        INSERT INTO chat_runs (chat_id, seq, run_id, parent_run_id, events, snapshot_refs)
+        SELECT %s, coalesce(max(seq), 0) + 1, %s, %s, %s, %s FROM chat_runs WHERE chat_id = %s""",
+        (
+            chat_id,
+            run["runId"],
+            run.get("parentRunId"),
+            _to_json(events),
+            _to_json(refs) if refs else None,
+            chat_id,
+        ),
     )
+    messages = run["messages"]
+    message_ids = [
+        message["id"]
+        for message in messages
+        if isinstance(message, dict) and isinstance(message.get("id"), str)
+    ]
     cur = await conn.execute(
         f"""
-        UPDATE chats SET messages = %s, name = coalesce(name, %s), updated_at = now(), last_run_at = now()
+        UPDATE chats SET messages = %s, message_ids = %s, name = coalesce(name, %s),
+                        updated_at = now(), last_run_at = now()
         WHERE id = %s RETURNING {_COLUMNS}""",
-        (_to_json(run["messages"]), clean_name(run.get("name")), chat_id),
+        (_to_json(messages), message_ids, clean_name(run.get("name")), chat_id),
     )
     return _summary(await cur.fetchone())  # pyrefly: ignore[bad-argument-type]
 

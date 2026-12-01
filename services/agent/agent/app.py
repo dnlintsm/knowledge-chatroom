@@ -3,6 +3,7 @@
     uv run python -m agent.app    # http://127.0.0.1:9300, then AGENT_URL=http://127.0.0.1:9300
 
 Environment:
+    ASSISTANT_NAME                 display name of the chat assistant (default Claude)
     CLAUDE_MODEL / ANTHROPIC_MODEL  the model (model.py)
     CHAT_MODELS                    comma-separated additional models users can select
     ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL, ...  read by Claude Code itself
@@ -44,7 +45,7 @@ from .mcp import servers_from_env
 from .memory import MEMORY_HEADER
 from .model import chat_models
 from .place import chatroom_props
-from .prompt import SYSTEM_PROMPT
+from .prompt import assistant_name_from, system_prompt_for
 from .scripts import scripts_from_env
 from .sessions import SessionStore
 from .workdir import idle_seconds_from_env, limits_from_env, workdir_enabled
@@ -63,6 +64,7 @@ def make_adapter(
     # checks all build on it.
     root = str(Path(env.get("AGENT_PY_WORKDIR") or tempfile.mkdtemp(prefix="agent-py-")).resolve())
     models = chat_models(env)
+    assistant_name = assistant_name_from(env)
     return ChatroomAdapter(
         name="report",
         description="The chatroom's chat agent",
@@ -75,7 +77,8 @@ def make_adapter(
             "tools": [],
             "cwd": root,
         },
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=system_prompt_for(assistant_name),
+        assistant_name=assistant_name,
         models=models,
         storage_url=storage_url(env),
         skills_root=Path(root),

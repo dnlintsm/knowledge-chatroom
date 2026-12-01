@@ -2292,9 +2292,21 @@ class Session:
         async with self.scoped() as conn:
             return await chats.get_chat(conn, self.ws, self.principal.user_id, chat_id)
 
+    async def chat_run_metadata(self, chat_id: str) -> dict[str, Any] | None:
+        async with self.scoped() as conn:
+            return await chats.run_metadata(conn, self.ws, self.principal.user_id, chat_id)
+
     async def chat_runs(self, chat_id: str) -> list[dict[str, Any]] | None:
         async with self.scoped() as conn:
             return await chats.chat_runs(conn, self.ws, self.principal.user_id, chat_id)
+
+    async def chat_run_page(
+        self, chat_id: str, limit: int, cursor: str | None
+    ) -> dict[str, Any] | None:
+        async with self.scoped() as conn:
+            return await chats.chat_run_page(
+                conn, self.ws, self.principal.user_id, chat_id, limit, cursor
+            )
 
     async def append_chat_run(self, chat_id: str, run: dict[str, Any]) -> dict[str, Any]:
         if not chats.valid_chat_id(chat_id):

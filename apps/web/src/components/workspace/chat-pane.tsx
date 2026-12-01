@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { History, MessageSquarePlus, MessagesSquare } from "lucide-react";
 import {
   CopilotChat,
+  CopilotChatMessageView,
   CopilotChatUserMessage,
   useAgent,
   useCopilotChatConfiguration,
@@ -11,6 +12,7 @@ import {
   type CopilotChatAssistantMessage,
   type CopilotChatAssistantMessageProps,
   type CopilotChatInput,
+  type CopilotChatMessageViewProps,
   type CopilotChatReasoningMessage,
   type CopilotChatUserMessageProps,
   type Message,
@@ -18,6 +20,7 @@ import {
 import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/utils";
 import { ChatStepsProvider, ReasoningStep, StepAssistantMessage, StepsModeButton, stepRows, useChatSteps } from "./agent-steps-view";
+import { useAssistantName } from "./assistant-name";
 import { AnswerSources, BrandMark, useAnswerReferences } from "./chat-answer";
 import { ChatHistory } from "./chat-history";
 import { useMemory } from "./memory";
@@ -31,25 +34,81 @@ function AssistantMessage(props: CopilotChatAssistantMessageProps) {
   return <AnswerSources value={sources}><StepAssistantMessage {...props} markdownRenderer={markdownRenderer} /></AnswerSources>;
 }
 
-// The toolbar (copy, edit) shows on hover or focus, and always on touch screens,
-// which have no hover. It is CopilotKit's, so it is found by its test ID.
-// `!` wins over CopilotKit's classes on the same element.
-const userRow = [
-  "items-end! pt-4.5!",
-  "[&_[data-testid=copilot-user-toolbar]]:visible! [&_[data-testid=copilot-user-toolbar]]:pointer-events-none! [&_[data-testid=copilot-user-toolbar]]:opacity-0!",
-  "hover:[&_[data-testid=copilot-user-toolbar]]:pointer-events-auto! hover:[&_[data-testid=copilot-user-toolbar]]:opacity-100!",
-  "[&_[data-testid=copilot-user-toolbar]]:focus-within:pointer-events-auto! [&_[data-testid=copilot-user-toolbar]]:focus-within:opacity-100!",
-  "hover-none:[&_[data-testid=copilot-user-toolbar]]:pointer-events-auto! hover-none:[&_[data-testid=copilot-user-toolbar]]:opacity-100!",
+// The toolbar (copy) sits left of the bubble's last line instead of in a row
+// below it, so a sent message is only as tall as its bubble. The row wraps, so
+// attachments (the third-last child, when there are any) keep a line of their
+// own above. `!` wins over CopilotKit's classes on the same elements.
+const userRow = "group/user flex-row! flex-wrap! items-end! justify-end! gap-x-1! pt-4.5! [&>:nth-last-child(3)]:basis-full";
+const userBubble = "order-last max-w-[min(90%,calc(100%-1.75rem))]! wrap-anywhere! bg-brand-tint! text-[var(--foreground)]! rounded-[.875rem_.875rem_.25rem_.875rem]! px-3! py-2!";
+// It shows on hover or focus, and always on touch screens, which have no hover.
+const userToolbar = [
+  "w-auto! m-0! mb-0.5! visible! pointer-events-none opacity-0 transition-opacity",
+  "group-hover/user:pointer-events-auto group-hover/user:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100",
+  "hover-none:pointer-events-auto hover-none:opacity-100",
 ].join(" ");
-const userBubble = "max-w-[90%]! wrap-anywhere! bg-brand-tint! text-[var(--foreground)]! rounded-[.875rem_.875rem_.25rem_.875rem]! px-3! py-2!";
+/** The same size as the other icons in the chat. */
+const messageCopy = "size-6! p-0! rounded-md! [&_svg]:size-3.5!";
 
 function UserMessage(props: CopilotChatUserMessageProps) {
-  return <CopilotChatUserMessage {...props} className={cn(userRow, props.className)} messageRenderer={{ className: userBubble }} />;
+  return (
+    <CopilotChatUserMessage {...props} className={cn(userRow, props.className)}
+      messageRenderer={{ className: userBubble }} toolbar={userToolbar} copyButton={messageCopy} />
+  );
 }
 
 const groupWhileRunning = (messages: Message[]) => stepRows(messages, true);
 const groupWhenIdle = (messages: Message[]) => stepRows(messages, false);
 const composerSuggestions = { children: () => null };
+const HISTORY_TURNS = 12;
+
+/** Start on a user message so the rest of that turn, including its tools, stays together. */
+function recentTurnStart(messages: Message[], turns: number): number {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    if (messages[index].role === "user" && --turns === 0) return index;
+  }
+  return 0;
+}
+
+function ChatMessageView(props: CopilotChatMessageViewProps) {
+  const threadId = useCopilotChatConfiguration()?.threadId;
+  return <ChatMessageWindow key={threadId} {...props} />;
+}
+
+function ChatMessageWindow(props: CopilotChatMessageViewProps) {
+  const { running } = useChatSteps();
+  const [turns, setTurns] = useState(HISTORY_TURNS);
+  const listId = useId();
+  const hasEarlier = props.messages !== undefined && recentTurnStart(props.messages, turns) > 0;
+  // Limit the rendered view, leaving the agent's transcript and tool results
+  // intact for the next message, edits and continuation after browser tools.
+  const recent = useCallback((messages: Message[]) => messages.slice(recentTurnStart(messages, turns)), [turns]);
+
+  return (
+    <>
+      {(hasEarlier || turns > HISTORY_TURNS) && (
+        <div className="mb-2 text-center">
+          <button
+            type="button"
+            aria-controls={listId}
+            className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2"
+            onClick={() => setTurns(hasEarlier ? turns + HISTORY_TURNS : HISTORY_TURNS)}
+          >
+            {hasEarlier ? "Show earlier messages" : "Show recent messages"}
+          </button>
+        </div>
+      )}
+      <CopilotChatMessageView
+        {...props}
+        id={listId}
+        transformMessages={recent}
+        groupMessages={running ? groupWhileRunning : groupWhenIdle}
+        assistantMessage={AssistantMessage as typeof CopilotChatAssistantMessage}
+        userMessage={UserMessage as typeof CopilotChatUserMessage}
+        reasoningMessage={ReasoningStep as typeof CopilotChatReasoningMessage}
+      />
+    </>
+  );
+}
 
 export function ChatPane() {
   return (
@@ -74,19 +133,6 @@ function ChatPaneView() {
     setShownThread(threadId);
     chatConfig?.setDrawerOpen(false);
   }, [threadId, shownThread, chatConfig]);
-  // Each turn's thinking and tool calls fold into one block. The
-  // grouping only changes when a run starts or ends, so the view is rebuilt then.
-  const { running } = useChatSteps();
-  const messageView = useMemo(
-    () => ({
-      // A slot may be any component taking the message's props; the type asks for its statics too.
-      assistantMessage: AssistantMessage as typeof CopilotChatAssistantMessage,
-      userMessage: UserMessage as typeof CopilotChatUserMessage,
-      reasoningMessage: ReasoningStep as typeof CopilotChatReasoningMessage,
-      groupMessages: running ? groupWhileRunning : groupWhenIdle,
-    }),
-    [running],
-  );
   return (
     <section aria-label="Chat" className="flex h-full min-h-0 flex-col bg-[var(--background)]">
       {/* Controls stay left: the CopilotKit inspector button floats at the top-right. */}
@@ -124,7 +170,7 @@ function ChatPaneView() {
           attachments={{ enabled: true }}
           // A slot may be any component taking the input's props; the type asks for its statics too.
           input={SkillChatInput as typeof CopilotChatInput}
-          messageView={messageView}
+          messageView={ChatMessageView as typeof CopilotChatMessageView}
           suggestionView={composerSuggestions}
           welcomeScreen={false}
           className="h-full"
@@ -135,19 +181,20 @@ function ChatPaneView() {
   );
 }
 
-/** A new chat says what Claude can work with, above the suggestions and the composer. */
+/** A new chat says what the assistant can work with, above the suggestions and the composer. */
 function ChatEmptyState() {
   const { agent } = useAgent({ updates: [UseAgentUpdate.OnMessagesChanged, UseAgentUpdate.OnRunStatusChanged] });
   const { status, mode, incognito } = useMemory();
+  const assistantName = useAssistantName();
   if (agent.messages.length > 0 || agent.isRunning) return null;
   const remembers = status === "ready" && mode !== "off" && !incognito;
   return (
     // Over the empty message list, under CopilotKit's input overlay (z-20).
     <div data-testid="chat-empty"
       className="pointer-events-none absolute inset-x-0 top-0 z-10 grid gap-1.5 px-6 pt-[12%] text-center text-body text-[var(--muted-foreground)]">
-      <p className="text-title font-semibold text-[var(--foreground)]">Ask Claude about your workspace</p>
+      <p className="text-title font-semibold text-[var(--foreground)]">Ask {assistantName} about your workspace</p>
       <p>
-        Claude sees the file you have open and any text you select, and can read, create and edit files here.
+        {assistantName} sees the file you have open and any text you select, and can read, create and edit files here.
         {remembers && " It remembers what helps across chats."}
       </p>
       <p>Pick a suggestion below, or type <kbd className="rounded border border-[var(--border)] px-1.25 font-[family-name:var(--font-code)] text-label">/</kbd> to run a skill.</p>

@@ -7,6 +7,7 @@ import { ExampleCanvas } from "@/components/example-canvas";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
+import { useAssistantName } from "./assistant-name";
 import { parseCsv } from "./csv";
 import { ExperimentPanel, placeName, RunsPanel } from "./experiment-panel";
 import { FileIcon } from "./file-icon";
@@ -59,6 +60,7 @@ function canPreview(file: WorkspaceFile) {
 
 export function EditorPane() {
   const ws = useWorkspace();
+  const assistantName = useAssistantName();
   const { tabs, active, activeFile, getFile, open, close, canEdit, proposals, node, experiment, storageMode } = ws;
   const unopened = useUnopenedLink();
   // Why this place's files can't change, when they can't.
@@ -143,7 +145,7 @@ export function EditorPane() {
           <span className="truncate font-[family-name:var(--font-code)]">{activeFile.path}</span>
           {activeFile.author === "agent" && (
             <span className="flex items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[var(--accent-foreground)]">
-              <Bot className="size-3" /> Written by Claude
+              <Bot className="size-3" /> Written by {assistantName}
             </span>
           )}
           {!canEdit && (
@@ -163,7 +165,7 @@ export function EditorPane() {
             >
               <FileDiff className="size-3" />
               {pending.length === 1
-                ? `${pending[0].author === "agent" ? "Claude proposed a change" : "1 proposed change"} · Review`
+                ? `${pending[0].author === "agent" ? `${assistantName} proposed a change` : "1 proposed change"} · Review`
                 : `${pending.length} proposed changes · Review`}
             </button>
           )}
@@ -596,10 +598,11 @@ function LinkNoAccess({ link }: { link: UnopenedLink }) {
 }
 
 function EmptyState() {
+  const assistantName = useAssistantName();
   return (
     <Centered>
       <p className="mb-1 text-base font-semibold text-[var(--foreground)]">No file open</p>
-      Pick a file on the left, drop one in to upload, or ask Claude to write something.
+      Pick a file on the left, drop one in to upload, or ask {assistantName} to write something.
     </Centered>
   );
 }

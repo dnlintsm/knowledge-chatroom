@@ -12,6 +12,7 @@ import {
 } from "react";
 import { BookOpen, Database, Globe, Search, Wrench, X, type LucideIcon } from "lucide-react";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
+import { useAssistantName } from "./assistant-name";
 import { chipsOn, readChips, setChip, writeChips, type ChipsByChat, type ToolMenuItem } from "./tool-chips";
 import { workspaceFetch } from "@/lib/workspace-request";
 
@@ -148,6 +149,7 @@ export function toolsMenuItems({ menu, chips, setChip }: Pick<ToolMenu, "menu" |
 /** The chips that are on, above the message box; × turns one off. */
 export function ToolChipRow() {
   const { menu, chips, setChip } = useToolMenu();
+  const assistantName = useAssistantName();
   if (!chips.length) return null;
   return (
     <div data-testid="tool-chips" className="pointer-events-none relative z-20 flex max-w-3xl flex-wrap gap-1.5">
@@ -158,7 +160,7 @@ export function ToolChipRow() {
           <span
             key={server}
             data-tool-chip={server}
-            title={`${item.label} is on for this chat: Claude answers with it`}
+            title={`${item.label} is on for this chat: ${assistantName} answers with it`}
             className="pointer-events-auto flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--accent)] py-0.5 pl-2 pr-1 text-xs font-medium text-[var(--accent-foreground)] shadow-sm"
           >
             <Icon className="size-3.5 shrink-0" />
