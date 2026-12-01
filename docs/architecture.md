@@ -426,6 +426,8 @@ question; each can be opened again, renamed, archived or deleted.
 - `apps/web/src/lib/chat-runner.ts` is the CopilotKit runtime's runner. A live run streams from memory
   (so reconnecting mid-run works); when it finishes, its compacted AG-UI events and the
   messages after it are saved. Opening a chat replays its saved runs.
+- The Python chat agent adds workspace context to the model's input. Its AG-UI events
+  echo the original user text and attachments so the chat history preserves what the user sent.
 - `apps/web/src/lib/chat-store.ts` saves them through the API server's `/chats` API
   (`services/api/api/chats.py`) when
   it has storage, else in this process's memory (lost on restart, still one history per

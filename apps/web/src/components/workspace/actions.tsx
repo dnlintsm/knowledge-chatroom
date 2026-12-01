@@ -13,6 +13,7 @@ import {
 import { ChevronDown, ChevronRight, MessageSquarePlus, type LucideIcon } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
+import { useAssistantName } from "./assistant-name";
 import { generateRules } from "./rules-action";
 import { hasRole, roleName } from "./roles";
 import type { Experiment, Role } from "./server-files";
@@ -109,6 +110,7 @@ export function ActionsProvider({
 }) {
   const workbench = useWorkbench();
   const workspace = useWorkspace();
+  const assistantName = useAssistantName();
   const role = workspace.placeRole;
   const experiment = workspace.experiment;
   const ctx = useMemo<ActionContext | null>(
@@ -153,7 +155,7 @@ export function ActionsProvider({
       const def = actions.find((a) => a.id === id);
       if (!def) return { ok: false, error: `No action "${id}"` };
       if (!c) return { ok: false, error: "Actions need an experiment: open one first" };
-      if (by === "agent" && !def.agentInvocable) return { ok: false, error: `Claude can't run "${id}"` };
+      if (by === "agent" && !def.agentInvocable) return { ok: false, error: `${assistantName} can't run "${id}"` };
       const required = roleFor(def, c);
       if (!hasRole(c.role, required)) {
         return {
@@ -181,7 +183,7 @@ export function ActionsProvider({
         setBusy(new Set(running.current));
       }
     },
-    [actions, viewOf],
+    [actions, assistantName, viewOf],
   );
 
   const value = useMemo(() => ({ items, run }), [items, run]);
