@@ -641,7 +641,9 @@ def test_assistant_name_customizes_system_prompt(claude):
 
     assert assistant_name_from({}) == DEFAULT_ASSISTANT_NAME
     assert assistant_name_from({"ASSISTANT_NAME": "  \n\t "}) == DEFAULT_ASSISTANT_NAME
+    assert assistant_name_from({"ASSISTANT_NAME": "\u0080\u0085\u009f"}) == DEFAULT_ASSISTANT_NAME
     assert assistant_name_from({"ASSISTANT_NAME": "Lab\nAssistant\t 2"}) == "Lab Assistant 2"
+    assert assistant_name_from({"ASSISTANT_NAME": "Nova\u0085Assistant\u009f"}) == "Nova Assistant"
     assert (
         assistant_name_from({"ASSISTANT_NAME": "A" * (MAX_ASSISTANT_NAME_LENGTH + 10)})
         == "A" * MAX_ASSISTANT_NAME_LENGTH

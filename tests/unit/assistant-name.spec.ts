@@ -13,11 +13,13 @@ test("assistantNameFrom falls back to Claude when unset or blank", () => {
   expect(assistantNameFrom("")).toBe(DEFAULT_ASSISTANT_NAME);
   expect(assistantNameFrom("   \n\t  ")).toBe(DEFAULT_ASSISTANT_NAME);
   expect(assistantNameFrom("\u0000\u0007\u001f")).toBe(DEFAULT_ASSISTANT_NAME);
+  expect(assistantNameFrom("\u0080\u0085\u009f")).toBe(DEFAULT_ASSISTANT_NAME);
 });
 
 test("assistantNameFrom trims, collapses whitespace and control chars, and caps length", () => {
   expect(assistantNameFrom("  Nova  ")).toBe("Nova");
   expect(assistantNameFrom("Lab\nAssistant\t 2")).toBe("Lab Assistant 2");
+  expect(assistantNameFrom("Nova\u0085Assistant\u009f")).toBe("Nova Assistant");
   expect(assistantNameFrom("小助手")).toBe("小助手");
 
   const long = "A".repeat(MAX_ASSISTANT_NAME_LENGTH + 15);

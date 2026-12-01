@@ -143,6 +143,4 @@ Best focus is 0.0 µm; CD falls about 1 nm per mJ/cm² of dose.
   ];
 }
 
-export const SEED_FILES: WorkspaceFile[] = seedFiles();
-
 export const DEFAULT_OPEN = "notes/welcome.md";

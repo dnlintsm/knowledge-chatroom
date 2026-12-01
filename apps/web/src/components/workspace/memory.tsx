@@ -85,13 +85,28 @@ export interface MemoryInput {
   body: string;
 }
 
-export const TYPES: { type: MemoryType; label: string; hint: string }[] = [
-  { type: "preference", label: "Preference", hint: "How you like to work" },
-  { type: "profile", label: "Profile", hint: "Who you are, your role" },
-  { type: "project", label: "Project", hint: "Ongoing work and its decisions" },
-  { type: "feedback", label: "Feedback", hint: "Corrections you gave Claude" },
-  { type: "reference", label: "Reference", hint: "Where things are" },
+export const TYPES: { type: MemoryType; label: string }[] = [
+  { type: "preference", label: "Preference" },
+  { type: "profile", label: "Profile" },
+  { type: "project", label: "Project" },
+  { type: "feedback", label: "Feedback" },
+  { type: "reference", label: "Reference" },
 ];
+
+function typeHint(type: MemoryType, assistantName: string): string {
+  switch (type) {
+    case "preference":
+      return "How you like to work";
+    case "profile":
+      return "Who you are, your role";
+    case "project":
+      return "Ongoing work and its decisions";
+    case "feedback":
+      return `Corrections you gave ${assistantName}`;
+    case "reference":
+      return "Where things are";
+  }
+}
 
 /** In the editor, a note not saved yet. */
 export const NEW_NOTE = "";
@@ -820,7 +835,7 @@ function NoteEditor({ name }: { name: string }) {
         >
           {TYPES.map((t) => (
             <option key={t.type} value={t.type}>
-              {t.label}: {t.type === "feedback" ? `Corrections you gave ${assistantName}` : t.hint}
+              {t.label}: {typeHint(t.type, assistantName)}
             </option>
           ))}
         </select>
