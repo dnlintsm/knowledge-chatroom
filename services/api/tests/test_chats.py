@@ -225,6 +225,35 @@ async def test_long_chat_stores_each_snapshot_message_once(api, database):
 
 
 @needs_database
+async def test_run_page_has_a_fixed_end_and_keeps_chat_ownership(api):
+    path = "/chats/paged/runs"
+    snapshot = {
+        "type": "MESSAGES_SNAPSHOT",
+        "messages": [{"id": "m1", "role": "user", "content": "question"}],
+    }
+    for i in range(1, 4):
+        saved = await api.post(path, headers=ALICE, json=run(f"r{i}", events=[snapshot]))
+        assert saved.status_code == 201
+
+    first = await api.get(f"{path}?limit=2", headers=ALICE)
+    assert first.status_code == 200, first.text
+    assert [item["runId"] for item in first.json()["runs"]] == ["r1", "r2"]
+    cursor = first.json()["nextCursor"]
+    assert cursor
+
+    # A run that finishes while the client is replaying has its own live stream.
+    assert (await api.post(path, headers=ALICE, json=run("r4"))).status_code == 201
+    last = await api.get(f"{path}?limit=2&cursor={cursor}", headers=ALICE)
+    assert [item["runId"] for item in last.json()["runs"]] == ["r3"]
+    assert last.json()["runs"][0]["events"] == [snapshot]
+    assert last.json()["nextCursor"] is None
+    assert (await api.get(f"{path}?limit=2&cursor={cursor}", headers=BOB)).status_code == 404
+
+    for query in ("?limit=0", "?limit=21", "?limit=2&cursor=2:1", f"?cursor={cursor}"):
+        assert (await api.get(f"{path}{query}", headers=ALICE)).status_code == 400
+
+
+@needs_database
 async def test_chats_are_their_users_alone(api, database):
     await api.post(
         "/chats/mine/runs",

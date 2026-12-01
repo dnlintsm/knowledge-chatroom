@@ -1960,6 +1960,15 @@ paths:
       tags: [chats]
       operationId: listChatRuns
       summary: A chat's runs, in order
+      parameters:
+        - name: limit
+          in: query
+          description: Return at most this many runs, oldest first. Without it the response contains all runs.
+          schema: { type: integer, minimum: 1, maximum: 20 }
+        - name: cursor
+          in: query
+          description: Continue a page returned by the previous request. Requires a limit.
+          schema: { type: string }
       responses:
         "200":
           description: The runs.
@@ -1972,6 +1981,9 @@ paths:
                   runs:
                     type: array
                     items: { $ref: "#/components/schemas/ChatRun" }
+                  nextCursor:
+                    description: Present in paged responses. Use it to request the next page. Null means the end.
+                    type: [string, "null"]
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }

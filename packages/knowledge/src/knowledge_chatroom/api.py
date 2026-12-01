@@ -1572,6 +1572,10 @@ class DeleteChatResponse(BaseModel):
 
 class ListChatRunsResponse(BaseModel):
     runs: list[ChatRun]
+    nextCursor: str | None = None
+    """
+    Present in paged responses. Use it to request the next page. Null means the end.
+    """
 
 
 class SaveChatRunRequest(BaseModel):

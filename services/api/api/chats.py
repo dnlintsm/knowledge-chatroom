@@ -35,6 +35,9 @@ SNIPPET = 160
 _ELLIPSIS = "\u2026"
 _SPACES = re.compile(f"[{JS_SPACE}]+")
 _COLUMNS = "id, name, agent_id, archived, created_at, updated_at, last_run_at"
+_MAX_RUN_SEQ = 2**31 - 1
+MAX_RUN_PAGE = 20
+_RUN_CURSOR = re.compile(r"([1-9][0-9]{0,9}):([1-9][0-9]{0,9})")
 
 
 class ChatError(ValueError):
@@ -197,14 +200,7 @@ async def chat_runs(
     conn: AsyncConnection, workspace_id: str, user_id: str, chat_id: str
 ) -> list[dict[str, Any]] | None:
     """The chat's runs in order; None when it isn't the user's, in this workspace."""
-    if not valid_chat_id(chat_id):
-        return None
-    # Keep deletion and reuse of the ID from racing the run and snapshot reads.
-    cur = await conn.execute(
-        "SELECT 1 FROM chats WHERE id = %s AND user_id = %s AND workspace_id = %s FOR KEY SHARE",
-        (chat_id, user_id, workspace_id),
-    )
-    if await cur.fetchone() is None:
+    if not await _owns_chat(conn, workspace_id, user_id, chat_id):
         return None
     cur = await conn.execute(
         "SELECT run_id, parent_run_id, events, created_at, snapshot_refs FROM chat_runs WHERE chat_id = %s ORDER BY seq",
@@ -240,6 +236,65 @@ async def resolve_runs(
         }
         for run_id, parent, events, created_at, refs in rows
     ]
+
+
+async def _owns_chat(conn: AsyncConnection, workspace_id: str, user_id: str, chat_id: str) -> bool:
+    if not valid_chat_id(chat_id):
+        return False
+    # Keep deletion and reuse of the ID from racing the run and snapshot reads.
+    cur = await conn.execute(
+        "SELECT 1 FROM chats WHERE id = %s AND user_id = %s AND workspace_id = %s FOR KEY SHARE",
+        (chat_id, user_id, workspace_id),
+    )
+    return await cur.fetchone() is not None
+
+
+async def chat_run_page(
+    conn: AsyncConnection,
+    workspace_id: str,
+    user_id: str,
+    chat_id: str,
+    limit: int,
+    cursor: str | None,
+) -> dict[str, Any] | None:
+    """A chronological page, bounded by the last run when the first page was read."""
+    after, through = 0, None
+    if cursor is not None:
+        match = _RUN_CURSOR.fullmatch(cursor)
+        if match is None:
+            raise ChatError("Invalid run cursor")
+        after, through = int(match[1]), int(match[2])
+        if not after <= through <= _MAX_RUN_SEQ:
+            raise ChatError("Invalid run cursor")
+    if not await _owns_chat(conn, workspace_id, user_id, chat_id):
+        return None
+    # The extra sequence number tells us there is another page. Limit the
+    # index scan before joining the run payload, so those events stay unread.
+    cur = await conn.execute(
+        """
+        WITH boundary AS (
+            SELECT coalesce(%s, (SELECT max(seq) FROM chat_runs WHERE chat_id = %s)) AS last_seq
+        ), page AS MATERIALIZED (
+            SELECT seq FROM chat_runs, boundary
+            WHERE chat_id = %s AND seq > %s AND seq <= last_seq
+            ORDER BY seq LIMIT %s
+        )
+        SELECT run_id, parent_run_id, events, created_at, snapshot_refs, r.seq, boundary.last_seq,
+               EXISTS (SELECT 1 FROM page WHERE seq > r.seq)
+        FROM (SELECT seq FROM page ORDER BY seq LIMIT %s) p
+        JOIN chat_runs r USING (seq)
+        CROSS JOIN boundary
+        WHERE r.chat_id = %s
+        ORDER BY r.seq
+        """,
+        (through, chat_id, chat_id, after, limit + 1, limit, chat_id),
+    )
+    rows = await cur.fetchall()
+    last = rows[-1] if rows else None
+    return {
+        "runs": await resolve_runs(conn, chat_id, [row[:5] for row in rows]),
+        "nextCursor": f"{last[5]}:{last[6]}" if last and last[7] else None,
+    }
 
 
 async def run_metadata(

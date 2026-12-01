@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { firstValueFrom, toArray, type Observable } from "rxjs";
+import { firstValueFrom, tap, toArray, type Observable } from "rxjs";
 import { HttpAgent, type AbstractAgent, type BaseEvent, type Message, type RunAgentInput } from "@ag-ui/client";
 
 import { IDENTITY_HEADER, identityHeader } from "../../apps/web/src/lib/auth";
@@ -110,6 +110,83 @@ test("sending only reads run metadata and records new messages even when the age
   expect((runs[1].events[0] as { input: unknown }).input).toEqual({
     threadId: "t1", runId: "r2", messages: [next, backendMessage],
   });
+});
+
+test("connect emits a batch before fetching the rest of its history", async () => {
+  const secondPage = Promise.withResolvers<void>();
+  const continueRead = Promise.withResolvers<void>();
+  class SlowStore extends MemoryChatStore {
+    override inWorkspace() {
+      return this;
+    }
+
+    override async runPage(...args: Parameters<MemoryChatStore["runPage"]>) {
+      if (args[3] !== null) {
+        secondPage.resolve();
+        await continueRead.promise;
+      }
+      return super.runPage(...args);
+    }
+  }
+
+  const store = new SlowStore();
+  const save = (number: number) => store.save(null, "long", {
+    agentId: "default",
+    runId: `r${number}`,
+    parentRunId: null,
+    events: [{ type: "CUSTOM", name: "run-number", value: number, timestamp: number }],
+    messages: [],
+    name: null,
+  });
+  for (let number = 1; number <= 12; number++) await save(number);
+
+  const received: (number | undefined)[] = [];
+  const connected = all(new ChatRunner(store).connect({ threadId: "long" }).pipe(tap((event) => {
+    received.push(event.timestamp);
+  })));
+  await secondPage.promise;
+  const firstBatch = [...received];
+  await save(13);
+  continueRead.resolve();
+  await connected;
+  expect(firstBatch).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(received).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+});
+
+test("connect replays a live run once when it is saved while reading history", async () => {
+  const reading = Promise.withResolvers<void>();
+  const finishRead = Promise.withResolvers<void>();
+  class DelayedStore extends MemoryChatStore {
+    override inWorkspace() {
+      return this;
+    }
+
+    override async runPage(...args: Parameters<MemoryChatStore["runPage"]>) {
+      reading.resolve();
+      await finishRead.promise;
+      return super.runPage(...args);
+    }
+  }
+  const runner = new ChatRunner(new DelayedStore());
+  const ask: Message = { id: "u1", role: "user", content: "Hello" };
+  await all(runner.run({ threadId: "t", agent: fakeAgent("First") as unknown as AbstractAgent, input: input("t", "r1", [ask]) }));
+
+  const finishRun = Promise.withResolvers<void>();
+  const slow = fakeAgent("Second");
+  const respond = slow.runAgent;
+  slow.runAgent = async (i, observer) => {
+    await finishRun.promise;
+    await respond(i, observer);
+  };
+  const live = all(runner.run({
+    threadId: "t", agent: slow as unknown as AbstractAgent, input: input("t", "r2", [ask]),
+  }));
+  const connected = all(runner.connect({ threadId: "t" }));
+  await reading.promise;
+  finishRun.resolve();
+  await live;
+  finishRead.resolve();
+  expect(texts(await connected)).toEqual(["First", "Second"]);
 });
 
 test("deleting a chat mid-run doesn't bring it back", async () => {
@@ -227,6 +304,7 @@ test("store read failures emit RUN_ERROR and cleanup live state", async () => {
     runMetadata: async () => {
       throw new Error("Database connection lost");
     },
+    runPage: async () => ({ runs: [], nextCursor: null }),
     save: async () => {},
     list: async () => ({ threads: [], nextCursor: null }),
     get: async () => null,
