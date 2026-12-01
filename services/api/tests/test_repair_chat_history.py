@@ -7,6 +7,7 @@ import sys
 
 import psycopg
 import pytest
+from psycopg.types.json import Jsonb
 from support import ALICE, BOB, URL
 
 from api.chats import chat_lines_of, search_chats
@@ -150,6 +151,7 @@ async def test_repair_dry_run_batched_apply_and_repeat_across_history_reads(api,
     echoed = {**sent, "content": note + "\n\nQuestion text"}
     later = user("q2", "Next question")
     chat_id = "b-history"
+    legacy_runs = []
     for name, header, runs in (
         ("a-other", BOB, [("r1", [], [echoed])]),
         (
@@ -168,12 +170,21 @@ async def test_repair_dry_run_batched_apply_and_repeat_across_history_reads(api,
                 json={
                     "agentId": "default",
                     "runId": run_id,
-                    "events": [*events, {"type": "MESSAGES_SNAPSHOT", "messages": messages}],
+                    "events": events,
                     "messages": messages,
                     "name": "Chat title",
                 },
             )
             assert saved.status_code == 201, saved.text
+            snapshot = {"type": "MESSAGES_SNAPSHOT", "messages": messages}
+            legacy_runs.append((Jsonb([*events, snapshot]), name, run_id))
+
+    # Seed the inline snapshots from before the storage format changed.
+    async with await psycopg.AsyncConnection.connect(database) as conn, conn.cursor() as cursor:
+        await cursor.executemany(
+            "UPDATE chat_runs SET events = %s WHERE chat_id = %s AND run_id = %s",
+            legacy_runs,
+        )
 
     async def current():
         return (await api.get(f"/chats/{chat_id}", headers=ALICE)).json()
