@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator
 
 import httpx
 import pytest
-from support import ALICE, BOB, SECRET, URL, Client
+from support import ALICE, BOB, SECRET, URL, Client, join
 
 from api import llm
 from api.memory import MemoryError_, slugify
@@ -129,6 +129,7 @@ async def test_the_messages_api_call():
 @pytest.fixture
 async def memory_api(database) -> AsyncIterator[tuple[httpx.AsyncClient, object]]:
     async with Client(database, SECRET, memory=True) as (client, app):
+        await join(client, ALICE, BOB)
         yield client, app
 
 

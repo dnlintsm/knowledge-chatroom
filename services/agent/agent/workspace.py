@@ -115,7 +115,11 @@ MAX_SAVE_BYTES = 50 * 1024 * 1024
 
 @dataclass
 class Storage:
-    """The storage API for one run: its base URL, the run's token and its workspace (None: the default one)."""
+    """The storage API for one run: its base URL, the run's token and its workspace.
+
+    With `workspace` None, calls name only the workspace the token carries; the
+    API server refuses a call that names none (docs/workspaces.md).
+    """
 
     base_url: str
     token: str | None

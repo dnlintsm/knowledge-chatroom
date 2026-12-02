@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+The legacy workspace fallback ends in this release, 0.5.0 (#345), as 0.3.0 and 0.4.0
+announced: requests and tokens name their workspace, and signing in joins nobody to the
+default workspace.
+
+### Upgrading from 0.4.0
+
+- Requests that name no workspace are refused (400, "Name a workspace"). The app always
+  names one; a script or client of your own that calls the storage, memory, skills or
+  pipelines routes must send `X-Knowledge-Workspace: <workspace id>` (or
+  `?workspace=<id>`). `GET /workspaces` lists the ids. Pipeline keys and the app's
+  storage and memory tokens already name theirs.
+- A storage or memory token without a `ws` claim is refused (401), and
+  `POST /identity/mcp-tokens` makes nothing from one. Every token the app has minted since
+  0.3.0 carries `ws`, and none lives longer than a day, so only a token you sign yourself
+  is affected: sign it again with the workspace's id as `ws`.
+- Migration `032_sign_in_bootstrap_only.sql` runs on start: signing in no longer makes
+  anyone a Member of the default workspace. The first person to sign in on a new deployment
+  still becomes its Owner. Anyone else sees a page saying they aren't in a workspace yet
+  until an Owner or Admin adds them (Admin, People, "Add a member", by the email they signed
+  in with), so add people before you share with them. Members who joined by signing in
+  before this keep their membership, which gives no content access; remove them in People
+  if they shouldn't be there.
+- Saved browser state from before workspaces still moves into the default workspace once;
+  that move goes in 0.6.0.
+
 ## 0.4.0
 
 Experiments grow up: an Experiment is the question and each Run one execution of it, with

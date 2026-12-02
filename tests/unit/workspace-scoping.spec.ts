@@ -14,7 +14,7 @@ import {
 import { handleChatRoute } from "../../apps/web/src/lib/chat-routes";
 import { ChatRunner } from "../../apps/web/src/lib/chat-runner";
 import { AgentChatStore, AutoChatStore, MemoryChatStore } from "../../apps/web/src/lib/chat-store";
-import { defaultWorkspacePath, findWorkspace, homeWorkspacePath } from "../../apps/web/src/lib/workspaces";
+import { defaultWorkspacePath, findWorkspace, homeWorkspacePath, opensWithoutWorkspace } from "../../apps/web/src/lib/workspaces";
 
 /** Saved state, chats and the page's workspace, per workspace (docs/workspaces.md). */
 
@@ -118,6 +118,23 @@ test.describe("the page's workspace", () => {
       throw new TypeError("fetch failed");
     }) as typeof fetch;
     expect(await findWorkspace(null, "default", "http://agent.test")).toEqual({ status: "unavailable", reason: "down" });
+  });
+
+  test("only a server without workspaces opens the default page with no workspace", async () => {
+    // A server with workspaces refuses requests that name none, so a page
+    // opened while it starts (503) or can't be reached must not send them.
+    answer(503, { error: "Storage is starting" });
+    const starting = await findWorkspace(null, "default", "http://agent.test");
+    expect(opensWithoutWorkspace(starting, "default")).toBe(false);
+    globalThis.fetch = (async () => {
+      throw new TypeError("fetch failed");
+    }) as typeof fetch;
+    expect(opensWithoutWorkspace(await findWorkspace(null, "default", "http://agent.test"), "default")).toBe(false);
+    answer(404, { error: "Not found" });
+    const none = await findWorkspace(null, "default", "http://agent.test");
+    expect(opensWithoutWorkspace(none, "default")).toBe(true);
+    expect(opensWithoutWorkspace(none, "Default")).toBe(true);
+    expect(opensWithoutWorkspace(none, "research")).toBe(false);
   });
 
   test("URLs without one go to the default workspace, keeping their query", () => {

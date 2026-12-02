@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator
 
 import httpx
 import pytest
-from support import ALICE, BOB, SECRET, URL, Client, storage_token
+from support import ALICE, BOB, SECRET, URL, Client, join, storage_token
 
 from api.access import Principal
 from api.config import settings_from_env
@@ -60,6 +60,7 @@ def test_input_is_cleaned_like_check_input():
 @pytest.fixture
 async def memory_api(database) -> AsyncIterator[tuple[httpx.AsyncClient, object]]:
     async with Client(database, SECRET, memory=True) as (client, app):
+        await join(client, ALICE, BOB)
         yield client, app
 
 

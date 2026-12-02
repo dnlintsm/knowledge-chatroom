@@ -45,17 +45,26 @@ Confirmed on 2026-11-13, refined after the review on #227.
    it (`WORKSPACE_CREATORS` on api-py: the emails or login subjects that may). The
    default is open. The creator becomes Owner with Full access on the root, in the
    same transaction that creates the workspace.
-5. **Old links, tokens and saved state keep working** while no workspace is named:
-   - URLs without a workspace redirect to the default workspace.
-   - Requests that name no workspace count as the default workspace until a release named
-     in the CHANGELOG, and are refused after that.
-   - A token without a `ws` claim is **bound to the default workspace** for that period. A
-     header or query parameter can't point it anywhere else (see
-     [Legacy tokens](#legacy-tokens)). After the cut-off, such tokens are refused.
-   - Saved browser state moves into the default workspace once.
-   - Every signed-in user is a Member of the default workspace (which gives no content
-     access), as everyone could open it before memberships existed, so the app keeps
-     working until people can be added from the UI. New workspaces never work this way.
+5. **Old links keep working; requests and tokens name their workspace.** Until 0.5.0 a
+   request or token that named no workspace counted as the default workspace. That
+   compatibility period ended in 0.5.0 (#345):
+   - URLs without a workspace redirect to the default workspace for its members, and
+     otherwise to the user's first workspace, or to the page that says they aren't in one
+     yet (`apps/web/src/app/page.tsx`). Someone signed out signs in first and then comes
+     back to `/`, so that choice is made for them too.
+   - The default workspace's page opens without a workspace only on a server that has no
+     workspaces API at all. While the API server doesn't answer (it may be starting), the
+     page says workspaces are unavailable instead of opening without one.
+   - A request that names no workspace is refused (400, "Name a workspace").
+   - A storage or memory token without a `ws` claim is refused (401), whatever the request
+     names (see [Legacy tokens](#legacy-tokens)). Tokens live a day at most, so none minted
+     before workspace-bound tokens is still valid.
+   - Signing in joins no workspace. Before 0.5.0 every signed-in user became a Member of
+     the default workspace (with no content access), as everyone could open it before
+     memberships existed. Those memberships stay; Owners and Admins can remove them in
+     People. Only the one-time [bootstrap](#authenticated-bootstrap) still adds anyone.
+   - Saved browser state from before workspaces moves into the default workspace once.
+     That move goes in 0.6.0, once no browser can still hold such state.
 
    A workspace that is named but unknown, invalid or not yours is refused. It never falls
    back to the default workspace.
@@ -235,24 +244,25 @@ Rules on the server:
    If they differ, the request is refused with 400.
 2. An id that doesn't exist, isn't a UUID, or names a workspace the user isn't a member of
    gets 404, the same answer for all three, so it doesn't reveal which workspaces exist.
-3. Only when **no** selector is present does the legacy default apply (decision 5). A token
-   without a `ws` claim counts as a selector for the default workspace (next section).
+3. A request with **no** selector is refused (400), and so is a token without a `ws` claim
+   (401, next section). Neither means the default workspace any more (decision 5).
 4. Every node, Experiment, file, grant, group, proposal and chat id in the request must
    belong to that workspace, or the answer is 404.
 5. A header or parameter is never proof of access. Membership is checked every time.
 
 ### Legacy tokens
 
-A storage or memory token minted before this change has no `ws` claim. During the
-compatibility period its workspace **is** the default workspace, as if it carried
-`ws: <default id>`, and the normal rules apply to it:
+A storage or memory token minted before workspace-bound tokens has no `ws` claim. Until
+0.5.0 its workspace **was** the default workspace, as if it carried `ws: <default id>`.
+Since 0.5.0 it is refused:
 
-| Legacy token with | Result |
-| --- | --- |
-| No header or query parameter | Default workspace, with current membership and access checked |
-| A selector naming the default workspace | Default workspace, the same |
-| A selector naming any other workspace | Refused (400), even if the user belongs to both workspaces |
-| Anything, after the cut-off release | Refused (401) |
+| Legacy token with | Before 0.5.0 | Since 0.5.0 |
+| --- | --- | --- |
+| No header or query parameter | Default workspace, with current membership and access checked | Refused (401) |
+| A selector naming the default workspace | Default workspace, the same | Refused (401) |
+| A selector naming any other workspace | Refused (400), even if the user belongs to both workspaces | Refused (401) |
+
+`POST /identity/mcp-tokens` makes nothing from a run's storage token without `ws` (401).
 
 A header or query parameter only chooses the workspace for a request that has no
 workspace-bound token, such as a signed-in browser request, and then membership in the chosen
@@ -313,7 +323,7 @@ access, not just from grant rows. No grant changes.
 | Node grants only, direct or through a group | Member |
 | The built-in `local` user | Owner of every existing workspace, as today |
 | No grant, but chats, memory notes, memory settings, skill settings or incognito chats in the workspace | Member, so their own data stays reachable |
-| Signed-in users with nothing in the workspace | Not a member (but see decision 5: until the cut-off, signing in makes them a Member of the default workspace) |
+| Signed-in users with nothing in the workspace | Not a member (before 0.5.0, signing in made them a Member of the default workspace; see decision 5) |
 
 ### Authenticated bootstrap
 
@@ -407,11 +417,10 @@ too for an Owner or Admin, and never subjects. A user gets their own subject fro
     rights, and bootstrap doesn't reopen.
   - In local mode, creating and using several workspaces still works.
 - Legacy tokens: storage and memory tokens without `ws`, each with no selector, a selector
-  for the default workspace, and a selector for another workspace. The last is refused even
-  when the user belongs to both. After the cut-off, all are refused.
+  for the default workspace, and a selector for another workspace. All are refused (401).
 - Two workspaces and two users across UI, API and agent: every surface in the isolation table.
 - Selectors: two tabs on two workspaces at once, a header that disagrees with the token,
-  unknown and malformed ids, a non-member's id, no selector (legacy default), and a switch
+  unknown and malformed ids, a non-member's id, no selector (refused), and a switch
   while requests and an agent run are pending.
 - Viewer workflows: a Viewer can still create an Experiment, start a run and propose, and
   can't see someone else's draft.
@@ -526,9 +535,9 @@ In one transaction, it:
    starts from the starting grant, as for anyone new: nothing someone else gave them comes
    back on its own (grants and group memberships are already refused for non-members,
    and collaborators have to be members);
-3. records a **departure**, so the default workspace doesn't add them back at their next
-   sign-in during the compatibility period (decision 5), also when that sign-in happens
-   while the removal is still committing. Adding them again clears it;
+3. records a **departure**: who went, and who removed them. Before 0.5.0 it also kept
+   signing in from adding them back to the default workspace (decision 5), and someone
+   who left is never its bootstrap Owner. Adding them again clears it;
 4. writes one audit entry, `member.remove` or `member.leave`, with how many grants and
    group memberships went.
 
@@ -725,7 +734,7 @@ In the conformance suite, against the same backend as before:
 
 In `services/api/tests` (they need the database): the migration sets every maintainer to
 the author and changes nobody's access to any Experiment, a member removed from the
-default workspace isn't added back at sign-in, and a group membership or grant written
+default workspace stays out when they sign in again, and a group membership or grant written
 while its user is being removed, in either order, doesn't come back when they're added
 again.
 
@@ -777,5 +786,4 @@ rules.
    nobody active holds it. The workspace switcher links to it for the deployment's
    admins. The app forwards `/api/platform` to the API server.
 
-Each backend step brings its tests. The legacy fallback's cut-off release gets its own
-issue.
+Each backend step brings its tests. The legacy fallback ended in 0.5.0 (#345, decision 5).

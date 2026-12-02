@@ -1109,8 +1109,7 @@ export interface paths {
          *     leave. Nobody removes the last Owner, themselves included (409). In one
          *     transaction it deletes the membership, the person's direct grants in the
          *     workspace, their memberships of its groups and their places as an Experiment
-         *     collaborator, and records the departure, so the
-         *     default workspace doesn't add them back when they sign in. Their own drafts,
+         *     collaborator, and records the departure. Their own drafts,
          *     chats and memory stay, private as before. From then on their requests, tokens and
          *     streams in the workspace get 404, and their runs there stop at the next tool call.
          */
@@ -1368,7 +1367,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Who the user is and their role at the workspace root */
+        /**
+         * Who the user is and their role at the workspace root
+         * @description In the workspace the request names: none named answers 400, and one the user
+         *     isn't a member of 404, as signing in joins no workspace.
+         */
         get: operations["getMyAccess"];
         put?: never;
         post?: never;
@@ -6860,7 +6863,9 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["SignIn"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["StorageError"];
             503: components["responses"]["Starting"];
         };

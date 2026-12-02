@@ -114,7 +114,7 @@ export function identityHeader(user: SessionUser): string {
  * the backend use the storage API as Claude acting for this user for as long
  * as a run may take (STORAGE_TOKEN_SECONDS), where X-Knowledge-User lasts
  * minutes. With `ws` it is bound to that workspace: the run's;
- * without, to the default one. docs/remote-agent.md.
+ * without, to none, and the API server refuses it. docs/remote-agent.md.
  */
 export function storageHeader(user: SessionUser, via: string, ws: string | null = null): string {
   return signIdentityToken(
@@ -129,7 +129,7 @@ export function storageHeader(user: SessionUser, via: string, ws: string | null 
  * server's /memory/agent, as Claude has it there. The API server checks on
  * each call that memory is on and the chat isn't incognito. Without login
  * (`user` null) it is the unsigned local form. With `ws`, the chat's
- * workspace; without, the default one. docs/remote-agent.md.
+ * workspace; without, none, and the API server refuses it. docs/remote-agent.md.
  */
 export function memoryHeader(user: SessionUser | null, thread: string, node: string | null, ws: string | null = null): string {
   const claims = { via: REMOTE_VIA, thread, node, ...(ws ? { ws } : {}) };

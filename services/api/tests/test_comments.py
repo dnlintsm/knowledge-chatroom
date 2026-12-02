@@ -11,7 +11,7 @@ import json
 import httpx
 import psycopg
 import pytest
-from support import ALICE, BOB, Client, storage_token, user
+from support import ALICE, BOB, DEFAULT_WS, WS_HEADER, Client, join, storage_token, user
 from test_experiment_restore import make, user_id
 from test_files import S3_ENDPOINT, SECRET, URL, events, s3, served
 from test_restricted_nodes import grant, make_node, restrict
@@ -30,8 +30,7 @@ DAN = user("kc|dan", "Dan")
 async def api_and_app(database, request):
     """The API with row security on, and with only the app's own checks."""
     async with Client(database, SECRET, s3=s3(), pipelines=True) as (client, app):
-        for who in (ALICE, BOB, CAROL, DAN):
-            await client.get("/access", headers=who)
+        await join(client, ALICE, BOB, CAROL, DAN)
         assert await app.state.storage_ready()
         app.state.storage.row_security = request.param
         yield client, app
@@ -501,12 +500,13 @@ async def test_whoever_sees_the_experiment_hears_of_its_comments(database):
         Client(database, SECRET, s3=s3(), pipelines=True) as (api, app),
         served(app) as base,
     ):
-        for who in (ALICE, BOB, CAROL):
-            await api.get("/access", headers=who)
+        await join(api, ALICE, BOB, CAROL)
         node = await etch(api)
         shared = await make(api, node, "Sweep", status="shared")
         draft = await make(api, node, "Scratch")
-        async with httpx.AsyncClient(base_url=base, timeout=10) as http:
+        async with httpx.AsyncClient(
+            base_url=base, timeout=10, headers={WS_HEADER: DEFAULT_WS}
+        ) as http:
             bob: list[str] = []
             carol: list[str] = []
             async with (
@@ -649,8 +649,7 @@ async def test_a_collaborator_who_loses_the_node_stops_hearing_its_comments(data
         Client(database, SECRET, s3=s3(), pipelines=True) as (api, app),
         served(app) as base,
     ):
-        for who in (ALICE, BOB):
-            await api.get("/access", headers=who)
+        await join(api, ALICE, BOB)
         node = await make_node(api, "Etch")
         bob = await user_id(api, "Bob")
         made = await api.post(
@@ -663,7 +662,9 @@ async def test_a_collaborator_who_loses_the_node_stops_hearing_its_comments(data
         assert (
             await api.put(f"/experiments/{draft}/collaborators/{bob}", headers=ALICE)
         ).status_code in (200, 201)
-        async with httpx.AsyncClient(base_url=base, timeout=10) as http:
+        async with httpx.AsyncClient(
+            base_url=base, timeout=10, headers={WS_HEADER: DEFAULT_WS}
+        ) as http:
             alice: list[str] = []
             heard: list[str] = []
             async with (

@@ -86,7 +86,7 @@ async def identify(
 
 
 def token_ws(claims: dict[str, Any]) -> str:
-    """The workspace a token is bound to: its `ws` claim, or the default one for a legacy token."""
+    """The workspace a token is bound to: its `ws` claim, or LEGACY_TOKEN (refused) for a token without one."""
     ws = claims.get("ws")
     return ws if isinstance(ws, str) else LEGACY_TOKEN
 

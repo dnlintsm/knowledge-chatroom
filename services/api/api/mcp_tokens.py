@@ -135,7 +135,13 @@ def mcp_tokens(
         if storage_header
         else None
     )
-    if not storage or storage.get("via") != tokens.REMOTE_VIA:
+    # A storage token minted without a `ws` claim names no workspace, and the
+    # storage routes refuse it (workspaces.resolve), so nothing is made from it.
+    if (
+        not storage
+        or storage.get("via") != tokens.REMOTE_VIA
+        or not isinstance(storage.get("ws"), str)
+    ):
         return 401, {"error": NEEDS_STORAGE}
     memory_header = headers.get(tokens.MEMORY_HEADER)
     memory = (
@@ -152,9 +158,8 @@ def mcp_tokens(
         and memory.get("ws") == storage.get("ws")
         else None
     )
-    # The run's workspace stays with every token made from its own:
-    # the same `ws` claim, or none for a token minted without one.
-    ws = {"ws": storage["ws"]} if isinstance(storage.get("ws"), str) else {}
+    # The run's workspace stays with every token made from its own.
+    ws = {"ws": storage["ws"]}
     # { sub, email, name } from the storage token: missing ones are left out, as undefined is.
     user = {k: storage[k] for k in ("sub", "email", "name") if k in storage}
 

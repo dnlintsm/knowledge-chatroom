@@ -12,7 +12,10 @@
  * from the old workspace lands in the new one.
  *
  * Without a workspace (no workspaces API: the e2e mock, or api-py without
- * storage) requests name none, which means the default workspace.
+ * storage) requests name none. The API server refuses those (400), so the
+ * page opens without one only on a server that has no workspaces
+ * (opensWithoutWorkspace in src/lib/workspaces.ts); when a server that has
+ * them doesn't answer, it waits instead.
  */
 
 export const WORKSPACE_HEADER = "X-Knowledge-Workspace";
@@ -20,7 +23,7 @@ export const WORKSPACE_PARAM = "workspace";
 
 let current: { id: string | null; controller: AbortController } = { id: null, controller: new AbortController() };
 
-/** The workspace requests are sent for now; null for none (the default workspace). */
+/** The workspace requests are sent for now; null for none. */
 export function requestWorkspace(): string | null {
   return current.id;
 }
@@ -112,8 +115,9 @@ export const isWorkspaceId = (id: string) => UUID.test(id);
 
 /**
  * The workspace a request to this app's server names in its
- * X-Knowledge-Workspace header (lower-cased): null for none (the default
- * workspace), undefined when what it names can't be a workspace.
+ * X-Knowledge-Workspace header (lower-cased): null for none (which the API
+ * server refuses, unless it has no workspaces), undefined when what it names
+ * can't be a workspace.
  */
 export function workspaceFromHeaders(headers: Headers | Record<string, string> | undefined): string | null | undefined {
   const raw =

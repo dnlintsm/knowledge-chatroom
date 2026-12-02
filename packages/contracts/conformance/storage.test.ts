@@ -122,19 +122,31 @@ const now = () => Math.floor(Date.now() / 1000);
 const user = (sub: string, name: string) => ({
   "X-Knowledge-User": signIdentityToken({ sub, name, email: `${name}@example.com`, exp: now() + 600 }, SECRET!),
 });
+const WS_HEADER = "X-Knowledge-Workspace";
+/**
+ * The default workspace's id, once the first step has found it. Every request
+ * names it (the header, or a token's `ws` claim), as the app's always name the
+ * page's workspace: a request that names none is refused.
+ */
+let workspace = "";
 const memoryToken = (sub: string, thread: string, via = "mcp:conformance") => ({
-  "X-Knowledge-Memory": signIdentityToken({ sub, exp: now() + 600, aud: "memory", via, thread }, SECRET!),
+  "X-Knowledge-Memory": signIdentityToken({ sub, exp: now() + 600, aud: "memory", via, thread, ws: workspace }, SECRET!),
 });
-const storageToken = (sub: string) => ({
-  "X-Knowledge-Storage": signIdentityToken({ sub, exp: now() + 600, aud: "storage", via: "mcp:conformance" }, SECRET!),
+const storageToken = (sub: string, via = "mcp:conformance") => ({
+  "X-Knowledge-Storage": signIdentityToken({ sub, exp: now() + 600, aud: "storage", via, ws: workspace }, SECRET!),
 });
 
-type CallOptions = { headers?: Record<string, string>; json?: unknown; body?: BodyInit; expect?: number };
+/** `bare`: no X-Knowledge-Workspace header unless `headers` has one. */
+type CallOptions = { headers?: Record<string, string>; json?: unknown; body?: BodyInit; expect?: number; bare?: boolean };
 
 /** One request: checks the status is the expected one and the answer matches the spec. */
 async function call<T = Json>(method: string, path: string, opts: CallOptions = {}) {
   // AG-UI streams answer in protobuf to Accept: */*; ask for the SSE form the app uses.
-  const headers: Record<string, string> = { Accept: "application/json, text/event-stream", ...opts.headers };
+  const headers: Record<string, string> = {
+    Accept: "application/json, text/event-stream",
+    ...(workspace && !opts.bare ? { [WS_HEADER]: workspace } : {}),
+    ...opts.headers,
+  };
   let body = opts.body;
   if (opts.json !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -212,8 +224,20 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
 
   step("identity and access", async () => {
     await call("GET", "/nodes", { expect: 401 });
+    // Signing in joins no workspace, except the first user's: the default one, as its Owner.
+    const mine = await call<{ workspaces: Schema["Workspace"][] }>("GET", "/workspaces", { headers: alice, expect: 200 });
+    workspace = mine.data.workspaces.find((w) => w.slug === "default")!.id;
+    // A request must name its workspace, and a token without a `ws` claim names none.
+    await call("POST", "/nodes", { headers: alice, json: { parentId: null, name: "Unnamed" }, bare: true, expect: 400 });
+    const legacy = signIdentityToken({ sub: "conformance|alice", exp: now() + 600, aud: "storage", via: "mcp:conformance" }, SECRET!);
+    await call("POST", "/nodes", { headers: { "X-Knowledge-Storage": legacy }, json: { parentId: null, name: "Legacy" }, expect: 401 });
     const me = await call<{ rootRole: string | null }>("GET", "/access", { headers: alice, expect: 200 });
     assert.equal(me.data?.rootRole, "owner", "the first user must become the workspace owner: run against a fresh database");
+    // Bob signs in, joining nothing, and Alice adds him as a Member with no access.
+    await call("GET", "/workspaces", { headers: bob, expect: 200 });
+    await call("GET", "/access", { headers: bob, expect: 404 });
+    const found = await call<{ user: { id: string } }>("GET", `/workspaces/${workspace}/lookup?email=bob@example.com`, { headers: alice, expect: 200 });
+    await call("POST", `/workspaces/${workspace}/members`, { headers: alice, json: { userId: found.data.user.id, role: "member", access: "none" }, expect: 201 });
     await call("GET", "/access", { headers: bob, expect: 200 });
     await call("GET", "/access/people", { headers: alice, expect: 200 });
     await call("GET", "/access/people", { headers: bob, expect: 403 });
@@ -634,7 +658,7 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
 
   step("watch streams a WorkspaceEvent after a write", async () => {
     const ctrl = new AbortController();
-    const res = await fetch(`${BASE}/files?watch`, { headers: alice, signal: ctrl.signal });
+    const res = await fetch(`${BASE}/files?watch`, { headers: { ...alice, [WS_HEADER]: workspace }, signal: ctrl.signal });
     assert.equal(res.status, 200);
     assert.equal(res.headers.get("content-type")?.split(";")[0], "text/event-stream");
     covered.add(`listFiles ${res.status}`);
@@ -682,7 +706,7 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
 
     const exported = await call("GET", "/memory/export", { headers: alice, expect: 200 });
     assert.equal(exported.res.headers.get("content-type"), "application/zip");
-    const zip = new Uint8Array(await (await fetch(`${BASE}/memory/export`, { headers: alice })).arrayBuffer());
+    const zip = new Uint8Array(await (await fetch(`${BASE}/memory/export`, { headers: { ...alice, [WS_HEADER]: workspace } })).arrayBuffer());
     await call("POST", "/memory/import", { headers: { ...alice, "Content-Type": "application/zip" }, body: zip, expect: 200 });
     const text = (name: string) => `---\nname: ${name}\ndescription: Imported for the conformance suite\ntype: reference\n---\nA note.\n`;
     const imported = await call<Schema["MemoryImport"]>("POST", "/memory/import", { headers: alice, json: { text: text("conformance-kept") + text("conformance-dropped"), label: "suite" }, expect: 200 });
@@ -833,7 +857,7 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     assert.ok(key.data.key, "a public key");
     // A remote backend trades its run's tokens for its MCP servers'.
     const remote = {
-      "X-Knowledge-Storage": signIdentityToken({ sub: "conformance|alice", exp: now() + 600, aud: "storage", via: "remote" }, SECRET!),
+      ...storageToken("conformance|alice", "remote"),
       ...memoryToken("conformance|alice", `conformance-${stamp}`, "remote"),
     };
     const traded = await call<{ tokens: Record<string, Record<string, string>> }>("POST", "/identity/mcp-tokens", {
@@ -889,7 +913,7 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("PUT", "/skills/no-such-skill", { headers: alice, json: { mode: "off" }, expect: 404 });
     const zip = await call("GET", `/skills/${skill}/export`, { headers: alice, expect: 200 });
     assert.equal(zip.res.headers.get("content-type"), "application/zip");
-    const bytes = new Uint8Array(await (await fetch(`${BASE}/skills/${skill}/export`, { headers: alice })).arrayBuffer());
+    const bytes = new Uint8Array(await (await fetch(`${BASE}/skills/${skill}/export`, { headers: { ...alice, [WS_HEADER]: workspace } })).arrayBuffer());
     const asZip = { ...alice, "Content-Type": "application/zip" };
     await call("POST", "/skills/import", { headers: asZip, body: bytes, expect: 409 });
     await call("POST", "/skills/import?replace=1", { headers: asZip, body: bytes, expect: 201 });

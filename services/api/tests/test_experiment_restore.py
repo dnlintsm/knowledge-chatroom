@@ -7,7 +7,7 @@ Needs TEST_DATABASE_URL and S3_ENDPOINT, as test_files.py. docs/run-evidence.md,
 from __future__ import annotations
 
 import pytest
-from support import ALICE, BOB, Client, storage_token, user
+from support import ALICE, BOB, Client, join, storage_token, user
 from test_experiments import audit, bob_id, node
 from test_files import S3_ENDPOINT, SECRET, URL, s3
 
@@ -96,9 +96,7 @@ async def test_a_maintainer_restores_their_draft_with_its_files(api):
 
 @needs_services
 async def test_an_admin_restores_shared_ones_but_never_sees_drafts(api):
-    await api.get("/access", headers=ALICE)
-    await api.get("/access", headers=BOB)
-    await api.get("/access", headers=CAROL)
+    await join(api, ALICE, BOB, CAROL)
     bob, carol = await bob_id(api), await user_id(api, "Carol")
     for who in (bob, carol):
         await view_everything(api, who)
@@ -146,8 +144,7 @@ async def test_one_deleted_with_its_node_cant_come_back_alone(api):
 
 @needs_services
 async def test_a_departed_maintainers_experiment_goes_to_whoever_restores_it(api):
-    await api.get("/access", headers=ALICE)
-    await api.get("/access", headers=BOB)
+    await join(api, ALICE, BOB)
     bob = await bob_id(api)
     await view_everything(api, bob)
     shared = await make(api, None, "Bob's", headers=BOB, status="shared")

@@ -80,10 +80,13 @@ too: `api` without login answers 401 to a request the UI signed for a user, inst
 treating it as the built-in owner, and so do `agent` and the MCP servers. After deploying
 with login, check that `api` answers a request without an identity with 401.
 
-The first person to sign in owns the default workspace. Owners see an **Admin** button next
-to Share: people who have signed in and when they were last active, workspace roles,
-groups and their members, and recent access changes. A removed role applies on the
-user's next request; their login session stays valid until it expires.
+The first person to sign in owns the default workspace. Signing in joins nobody else to a
+workspace: everyone after that sees a page saying they aren't in one yet (and can create
+their own, unless `WORKSPACE_CREATORS` limits who may) until an Owner or Admin adds them by
+their email. Owners see an **Admin** button next to Share: the workspace's members and when
+they were last active, workspace roles, groups and their members, and recent access
+changes. A removed role applies on the user's next request; their login session stays
+valid until it expires.
 
 ## After deploying: settings that must agree
 

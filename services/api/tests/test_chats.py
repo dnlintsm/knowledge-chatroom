@@ -9,7 +9,7 @@ import string
 import psycopg
 import pytest
 from psycopg.types.json import Jsonb
-from support import ALICE, BOB, URL, Client, storage_token
+from support import ALICE, BOB, URL, Client, join, storage_token
 
 from api.chats import (
     ChatError,
@@ -255,6 +255,7 @@ async def test_run_page_has_a_fixed_end_and_keeps_chat_ownership(api):
 
 @needs_database
 async def test_chats_are_their_users_alone(api, database):
+    await join(api, ALICE, BOB)
     await api.post(
         "/chats/mine/runs",
         headers=ALICE,

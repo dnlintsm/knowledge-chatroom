@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator
 import psycopg
 import pytest
 from psycopg import conninfo
-from support import ALICE, BOB, Client, storage_token, user
+from support import ALICE, BOB, Client, join, storage_token, user
 from test_experiment_restore import user_id, view_everything
 from test_files import S3_ENDPOINT, SECRET, URL, s3
 
@@ -32,8 +32,7 @@ RUNS = "029_runs.sql"
 async def either(database, request):
     """The API with row security on, and with only the app's own checks."""
     async with Client(database, SECRET, s3=s3()) as (client, app):
-        for who in (ALICE, BOB, CAROL):
-            await client.get("/access", headers=who)
+        await join(client, ALICE, BOB, CAROL)
         assert await app.state.storage_ready()
         app.state.storage.row_security = request.param
         yield client

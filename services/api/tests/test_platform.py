@@ -12,7 +12,7 @@ import time
 
 import psycopg
 import pytest
-from support import SECRET, URL, Client, storage_token, user
+from support import SECRET, URL, Client, join, storage_token, user
 
 from api import tokens
 from api.config import ConfigError, settings_from_env
@@ -30,7 +30,11 @@ BOB = user("test|bob", "Bob")
 
 
 async def _id(api, who) -> str:
-    return (await api.get("/access", headers=who)).json()["me"]["id"]
+    """Their user id. Alice signs in first and owns the default workspace; she adds anyone else to it."""
+    if who is ALICE:
+        return (await api.get("/access", headers=who)).json()["me"]["id"]
+    [found] = await join(api, ALICE, who)
+    return found
 
 
 async def _lab(api) -> tuple[str, str, str]:
@@ -113,7 +117,7 @@ async def test_an_email_two_accounts_share_names_nobody(database):
         assert found.status_code == 200 and found.json()["user"]["id"] == bob_id
         # A second account signs in with Bob's address.
         assert (
-            await api.get("/access", headers=_app_token("test|bob2", "Bob@example.com"))
+            await api.get("/workspaces", headers=_app_token("test|bob2", "Bob@example.com"))
         ).status_code == 200
         for path, headers in (
             (f"/workspaces/{lab}/lookup?email=bob@example.com", ALICE),

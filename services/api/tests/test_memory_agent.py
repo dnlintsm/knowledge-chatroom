@@ -19,7 +19,7 @@ from pathlib import Path
 import httpx
 import psycopg
 import pytest
-from support import ALICE, SECRET, URL, Client, user
+from support import ALICE, DEFAULT_WS, SECRET, URL, Client, join, user
 
 from api import tokens
 from api.app import remote_recall_warning
@@ -53,6 +53,7 @@ def token(**claims) -> dict[str, str]:
         "via": "remote",
         "thread": "t-1",
         "node": None,
+        "ws": DEFAULT_WS,
         "exp": int(time.time()) + 600,
     }
     base.update(claims)
@@ -62,7 +63,9 @@ def token(**claims) -> dict[str, str]:
 
 
 def local_token(**claims) -> dict[str, str]:
-    data = json.dumps({"via": "remote", "thread": "t-9", "node": None, **claims}).encode()
+    data = json.dumps(
+        {"via": "remote", "thread": "t-9", "node": None, "ws": DEFAULT_WS, **claims}
+    ).encode()
     return {tokens.MEMORY_HEADER: "local." + base64.urlsafe_b64encode(data).decode().rstrip("=")}
 
 
@@ -204,7 +207,8 @@ async def test_recall_embeds_each_text_once():
 @pytest.fixture
 async def memory_api(database) -> AsyncIterator[tuple[httpx.AsyncClient, object]]:
     async with Client(database, SECRET, memory=True) as (client, app):
-        await client.get("/access", headers=ALICE)  # the first to sign in owns the workspace
+        # The first to sign in owns the workspace, and adds Bob.
+        await join(client, ALICE, BOB)
         await client.put(
             "/memory/notes/reply-style",
             headers=ALICE,

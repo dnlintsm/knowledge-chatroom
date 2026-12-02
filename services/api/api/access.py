@@ -90,14 +90,14 @@ class Principal:
     actor: Literal["user", "agent", "pipeline"] = "user"
     via: str | None = None
     # The workspace a token is bound to: its `ws` claim, or LEGACY_TOKEN for a
-    # token minted without one (the default workspace). None for a signed-in
-    # user, whose request chooses (workspaces.py).
+    # token minted without one, which workspaces.resolve refuses. None for a
+    # signed-in user, whose request chooses (workspaces.py).
     bound_ws: str | None = None
     pipeline: PipelineScope | None = None
 
 
-# A storage or memory token without a `ws` claim: bound to the default workspace
-# until the compatibility cut-off (docs/workspaces.md, "Legacy tokens").
+# A storage or memory token without a `ws` claim. It names no workspace, and is
+# refused (401) since the compatibility cut-off (docs/workspaces.md, "Legacy tokens").
 LEGACY_TOKEN = "legacy:default"
 
 
@@ -203,8 +203,8 @@ class AccessService:
             )
             (user_id,) = await cur.fetchone()  # pyrefly: ignore[not-iterable]
             user_id = str(user_id)
-            # The one-time owner bootstrap and the default workspace's open
-            # membership (sign_in_memberships in 023_workspace_members.sql).
+            # The default workspace's one-time owner bootstrap; signing in joins
+            # nothing else (sign_in_memberships in 032_sign_in_bootstrap_only.sql).
             await conn.execute("SELECT sign_in_memberships(%s)", (user_id,))
         app_email = email if from_app else cached[2] if cached else _UNSYNCED
         self._subjects[subject] = (user_id, time.monotonic(), app_email)

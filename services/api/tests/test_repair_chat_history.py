@@ -8,7 +8,7 @@ import sys
 import psycopg
 import pytest
 from psycopg.types.json import Jsonb
-from support import ALICE, BOB, URL
+from support import ALICE, BOB, URL, join
 
 from api.chats import chat_lines_of, search_chats
 from api.repair_chat_history import _Transcript, main, repair
@@ -145,6 +145,7 @@ def test_recovers_browser_only_slash_and_tool_continuation_notes():
 @pytest.mark.anyio
 @pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL is not set")
 async def test_repair_dry_run_batched_apply_and_repeat_across_history_reads(api, database):
+    await join(api, ALICE, BOB)
     not_a_query = "syntheticcontextmarker"
     note = f"<workspace>\nOpen file\n{not_a_query}\n</workspace>"
     sent = user("q1", "Question text")

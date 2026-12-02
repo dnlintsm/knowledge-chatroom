@@ -10,9 +10,10 @@ import dataclasses
 import hashlib
 import uuid
 
+import httpx
 import psycopg
 import pytest
-from support import ALICE, BOB, Client, storage_token, user
+from support import ALICE, BOB, DEFAULT_WS, WS_HEADER, Client, join, storage_token, user
 from test_experiment_restore import user_id
 from test_files import S3_ENDPOINT, SECRET, URL, s3
 from test_proposals import meta, upload
@@ -28,8 +29,7 @@ needs_services = pytest.mark.skipif(
 @pytest.fixture
 async def api_and_app(database):
     async with Client(database, SECRET, s3=s3(), pipelines=True) as (client, app):
-        for who in (ALICE, BOB, CAROL):
-            await client.get("/access", headers=who)
+        await join(client, ALICE, BOB, CAROL)
         yield client, app
 
 
@@ -38,9 +38,13 @@ def api(api_and_app):
     return api_and_app[0]
 
 
-def key(secret: str) -> dict[str, str]:
-    """A pipeline's key as the web app forwards it."""
-    return {"X-Knowledge-Pipeline": secret}
+def key(secret: str, ws: str = DEFAULT_WS) -> dict[str, str]:
+    """
+    A pipeline's key as the web app forwards it, naming the key's workspace
+    `ws`: the test client names the default one on every request, and a header
+    that disagrees with the key is refused.
+    """
+    return {"X-Knowledge-Pipeline": secret, WS_HEADER: ws}
 
 
 async def make(api, headers=ALICE, **body) -> dict:
@@ -383,12 +387,20 @@ async def test_run_inputs_are_checked_at_their_source(api):
 
 
 @needs_services
-async def test_an_archived_workspace_suspends_its_pipelines_until_restored(api):
+async def test_an_archived_workspace_suspends_its_pipelines_until_restored(api_and_app):
+    api, app = api_and_app
     lab = (await api.post("/workspaces", headers=ALICE, json={"name": "Lab"})).json()["id"]
     in_lab = {**ALICE, "X-Knowledge-Workspace": lab}
     made = await make(api, headers=in_lab)
-    pipeline, secret = made["pipeline"]["id"], key(made["key"]["secret"])
+    pipeline, secret = made["pipeline"]["id"], key(made["key"]["secret"], lab)
     assert await files_in(api, None, secret) == 200
+    # The key alone names its workspace; another one named beside it is refused.
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://api"
+    ) as bare:
+        alone = {"X-Knowledge-Pipeline": made["key"]["secret"]}
+        assert await files_in(bare, None, alone) == 200
+        assert await files_in(bare, None, {**alone, WS_HEADER: DEFAULT_WS}) == 400
     archived = await api.patch(f"/workspaces/{lab}", headers=ALICE, json={"status": "archived"})
     assert archived.status_code == 200, archived.text
     answer = await api.get("/files", headers=secret)

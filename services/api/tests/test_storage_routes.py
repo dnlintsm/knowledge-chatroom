@@ -15,7 +15,7 @@ import uuid
 import psycopg
 import pytest
 from psycopg import conninfo
-from support import ALICE, BOB, SECRET, URL, Client, storage_token
+from support import ALICE, BOB, SECRET, URL, Client, join, storage_token
 
 from api import tokens
 from api.storage import EVENTS_CHANNEL
@@ -37,8 +37,13 @@ async def test_without_login_everything_is_the_local_user(database):
 async def test_sign_in_first_owner_and_refusals(api):
     assert (await api.get("/nodes")).status_code == 401
     assert (await api.get("/nodes")).json() == {"error": "Sign in to use the workspace"}
-    # The first person to sign in owns the workspace; the next has no access.
+    # The first person to sign in owns the workspace; the next joins nothing.
     assert (await api.get("/access", headers=ALICE)).json()["rootRole"] == "owner"
+    assert (await api.get("/access", headers=BOB)).json() == {"error": "Workspace not found"}
+    people = (await api.get("/access/people", headers=ALICE)).json()["people"]
+    assert [p["name"] for p in people] == ["Alice"]
+    # Added by an Owner, as a Member with no access, he has none.
+    await join(api, ALICE, BOB)
     bob = (await api.get("/access", headers=BOB)).json()
     assert bob["rootRole"] is None and bob["me"]["name"] == "Bob"
     assert (await api.get("/access/people", headers=BOB)).status_code == 403
@@ -104,7 +109,7 @@ async def test_knowledge_tree_and_sharing(api, database):
     assert renamed.json()["name"] == "Module X"
 
     # Bob sees nothing until Alice shares, and then only what she shared, as a viewer.
-    bob_id = (await api.get("/access", headers=BOB)).json()["me"]["id"]
+    [bob_id] = await join(api, ALICE, BOB)
     assert (await api.get(f"/nodes/{mod['id']}", headers=BOB)).status_code == 404
     assert (await api.get("/nodes", headers=BOB)).json()["nodes"] == []
     grant = await api.post(
@@ -145,10 +150,11 @@ async def test_knowledge_tree_and_sharing(api, database):
         e["action"]
         for e in (await api.get("/access/audit?limit=20", headers=ALICE)).json()["entries"]
     ]
-    assert actions[:6] == [
+    assert actions[:7] == [
         "node.delete",
         "grant.revoke",
         "grant.set",
+        "member.add",
         "node.rename",
         "node.create",
         "node.create",
@@ -171,7 +177,7 @@ async def test_paths_methods_and_bodies(api):
 
 async def test_groups_and_the_last_owner(api):
     alice = (await api.get("/access", headers=ALICE)).json()["me"]["id"]
-    bob = (await api.get("/access", headers=BOB)).json()["me"]["id"]
+    [bob] = await join(api, ALICE, BOB)
     made = await api.post(
         "/access/groups", headers=ALICE, json={"parentId": None, "name": "Etch team"}
     )
@@ -270,8 +276,7 @@ async def test_storage_is_unavailable_until_the_database_is_migrated():
 async def test_whoever_adds_a_node_owns_it(database, row_security):
     """By the trigger as the restricted role, or by own_new_node() without row security."""
     async with Client(database, SECRET) as (api, app):
-        await api.get("/access", headers=ALICE)
-        bob = (await api.get("/access", headers=BOB)).json()["me"]["id"]
+        [bob] = await join(api, ALICE, BOB)
         assert await app.state.storage_ready()
         app.state.storage.row_security = row_security
         root = {"node": None, "principalType": "user", "principalId": bob, "role": "editor"}

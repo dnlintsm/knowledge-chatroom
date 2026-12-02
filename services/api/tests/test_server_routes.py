@@ -26,17 +26,19 @@ pytestmark = pytest.mark.anyio
 NOW = 1893456000  # 2030-01-01, in seconds
 ALICE_CLAIMS = {"sub": "kc|alice", "email": "alice@example.com", "name": "Alice"}
 ALL = {"servers": {"lab": ["identity", "storage", "memory"]}}
+WS = "11111111-2222-4333-8444-555555555555"
+DROP = object()
 
 
 def storage(**claims: Any) -> str:
-    return tokens.sign(
-        {**ALICE_CLAIMS, "aud": "storage", "via": "remote", "exp": NOW + 1800, **claims}, SECRET
-    )
+    base = {"aud": "storage", "via": "remote", "ws": WS, "exp": NOW + 1800}
+    signed = {**ALICE_CLAIMS, **base, **claims}
+    return tokens.sign({k: v for k, v in signed.items() if v is not DROP}, SECRET)
 
 
 def memory(**claims: Any) -> str:
-    base = {"aud": "memory", "via": "remote", "thread": "t1", "node": None, "exp": NOW + 900}
-    return tokens.sign({**ALICE_CLAIMS, **base, **claims}, SECRET)
+    base = {"aud": "memory", "via": "remote", "thread": "t1", "node": None, "ws": WS}
+    return tokens.sign({**ALICE_CLAIMS, **base, "exp": NOW + 900, **claims}, SECRET)
 
 
 def made(answer: tuple[int, dict[str, Any]]) -> dict[str, dict[str, str]]:
@@ -57,6 +59,7 @@ def test_each_kind_is_made_for_the_server():
         **ALICE_CLAIMS,
         "aud": "storage",
         "via": "mcp:lab",
+        "ws": WS,
         "exp": NOW + 1800,
     }
     # The chat's memory, expiring with the run's memory token.
@@ -66,6 +69,7 @@ def test_each_kind_is_made_for_the_server():
         "via": "mcp:lab",
         "thread": "t1",
         "node": None,
+        "ws": WS,
         "exp": NOW + 900,
     }
     # An identity token lasts an hour at most, and none outlives the run's.
@@ -87,12 +91,19 @@ def test_refused_without_the_runs_remote_storage_token():
         {"x-knowledge-storage": storage(via="mcp:lab")},
         {"x-knowledge-storage": storage(exp=NOW - 1)},
         {"x-knowledge-storage": memory()},
+        # A run's token minted without a workspace names none for its servers either.
+        {"x-knowledge-storage": storage(ws=DROP)},
     ]:
         assert mcp_tokens(headers, ALL, SECRET, NOW)[0] == 401
 
 
 def test_someone_elses_memory_token_or_a_servers_gives_no_memory_token():
-    for other in [memory(sub="kc|bob"), memory(via="mcp:other"), memory(thread="")]:
+    for other in [
+        memory(sub="kc|bob"),
+        memory(via="mcp:other"),
+        memory(thread=""),
+        memory(ws="11111111-2222-4333-8444-666666666666"),
+    ]:
         headers = {"x-knowledge-storage": storage(), "x-knowledge-memory": other}
         assert "memory" not in made(mcp_tokens(headers, ALL, SECRET, NOW))["lab"]
 

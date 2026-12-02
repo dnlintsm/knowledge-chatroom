@@ -6,7 +6,7 @@ import { assistantNameFrom } from "@/lib/assistant-name";
 import { SESSION_COOKIE, authSecret, readSession } from "@/lib/auth";
 import { MEMBER_ROLE_LABEL, workspacePath } from "@/lib/workspace-choice";
 import { DEFAULT_SLUG, type WorkspaceInfo } from "@/lib/workspace-request";
-import { findWorkspace } from "@/lib/workspaces";
+import { findWorkspace, opensWithoutWorkspace } from "@/lib/workspaces";
 import { Home } from "../../home";
 import { NoWorkspaceYet } from "./no-workspace";
 
@@ -53,13 +53,13 @@ export default async function WorkspacePage({
   if (found.status === "found") {
     return <Home chatSteps={chatSteps} assistantName={assistantName} workspace={found.workspace} userKey={userKey} />;
   }
-  // No workspaces on this server (it has no storage), or no answer: the
-  // default workspace, as before them. Requests then name none, which means
-  // the default workspace, and without any server the files stay in the browser.
-  if (found.status === "unavailable" && slug.toLowerCase() === DEFAULT_SLUG) {
+  // No workspaces on this server (it has no storage): the default workspace's
+  // page opens without an id, and its requests name none. A server that has
+  // workspaces but didn't answer refuses such requests, so it waits for it.
+  if (opensWithoutWorkspace(found, slug)) {
     return <Home chatSteps={chatSteps} assistantName={assistantName} workspace={null} userKey={userKey} />;
   }
-  if (found.status === "unavailable") return <Unavailable />;
+  if (found.status === "unavailable") return <Unavailable slug={slug} />;
   if (found.mine.length === 0) {
     return <NoWorkspaceYet email={user?.email ?? null} login={Boolean(user)} canCreate={found.canCreate} />;
   }
@@ -106,16 +106,17 @@ function NoAccess({ mine }: { mine: WorkspaceInfo[] }) {
   );
 }
 
-/** The server that keeps the workspaces didn't answer. */
-function Unavailable() {
+/** The server that keeps the workspaces didn't answer (it may be starting). */
+function Unavailable({ slug }: { slug: string }) {
+  const here = slug.toLowerCase() === DEFAULT_SLUG;
   return (
     <Centered testId="workspace-unavailable">
       <h1 className="mb-2 text-lg font-semibold">Workspaces are unavailable right now</h1>
       <p className="mb-4 text-sm text-[var(--muted-foreground)]">
         The server that keeps your workspaces didn&apos;t answer. Try again in a moment.
       </p>
-      <a href={workspacePath(DEFAULT_SLUG)} className="text-sm underline underline-offset-2">
-        Go to the default workspace
+      <a href={workspacePath(here ? slug : DEFAULT_SLUG)} className="text-sm underline underline-offset-2">
+        {here ? "Try again" : "Go to the default workspace"}
       </a>
     </Centered>
   );
