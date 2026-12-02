@@ -11,7 +11,7 @@
 // The rules follow what each Dockerfile copies:
 // - app (Dockerfile): the pnpm manifests, packages/contracts, apps/web.
 // - api: the uv workspace, packages/knowledge, services/api (with its
-//   migrations and built-in skills).
+//   migrations and built-in plugins).
 // - agent, lab-tools, papers-mcp: the uv workspace, packages/knowledge, their service.
 // `compose` is the `docker compose config` check of docker-compose.yml.
 //

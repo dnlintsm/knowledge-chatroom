@@ -1,0 +1,210 @@
+"""Plugins: skills and MCP servers grouped into the one thing people switch on.
+
+A plugin is a folder in Claude Code's plugin layout:
+
+    .claude-plugin/plugin.json   {name, version?, description?, chatroom?}
+    skills/<name>/SKILL.md       its skills (skill_catalog.py reads them)
+
+`chatroom.servers` names the MCP servers the plugin's skills use, as
+{"<server>": {}}. For now these are the deployment's own servers (MCP_SERVERS,
+tools.py), named here and never defined here, so a plugin can't bring a server
+URL or ask for the user's tokens. The built-in plugins ship in
+services/api/plugins/ (BUILTIN_PLUGINS_DIR).
+
+GET /plugins lists what a user has, grouped:
+
+- built-in plugins, with their skills (a hub or workspace skill of the same name
+  hides a built-in one, as before) and the servers they name; a server
+  MCP_SERVERS doesn't have is listed as not configured;
+- each installed hub skill, as a one-skill plugin;
+- the workspace's skills/ folder, as one plugin named "skills";
+- each server in MCP_SERVERS that no built-in plugin names, as a one-server plugin.
+
+The modes are still each skill's (skills.py) and each server's `ui.mode`, and
+runs get the same skills and servers as before.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from .skill_catalog import Skill, code_unit_key, folder_skills, is_skill_name, plugin_id
+
+if TYPE_CHECKING:
+    from .tools import ExternalServer
+
+logger = logging.getLogger("api")
+
+MANIFEST = Path(".claude-plugin") / "plugin.json"
+# Plugin names follow skill names: lowercase letters, digits and dashes.
+_SERVER_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_MAX_DESCRIPTION = 500
+_MAX_VERSION = 64
+# Listing order: what ships with the app, then the deployment's, then the workspace's.
+_SOURCE_ORDER = {"builtin": 0, "deployment": 1, "hub": 2, "workspace": 3}
+
+
+@dataclass(frozen=True)
+class PluginManifest:
+    name: str
+    description: str
+    version: str | None
+    # MCP servers (MCP_SERVERS names) its skills use.
+    servers: tuple[str, ...]
+
+
+def parse_manifest(raw: Any, folder: str) -> PluginManifest:
+    """plugin.json as this app reads it; ValueError says what is wrong."""
+    if not isinstance(raw, dict):
+        raise ValueError("plugin.json must be an object")
+    name = raw.get("name", folder)
+    if not is_skill_name(name):
+        raise ValueError("name must be lowercase letters, digits and dashes, at most 64")
+    description = raw.get("description", "")
+    if not isinstance(description, str) or len(description) > _MAX_DESCRIPTION:
+        raise ValueError(f"description must be a string of at most {_MAX_DESCRIPTION} characters")
+    version = raw.get("version")
+    if version is not None and (not isinstance(version, str) or len(version) > _MAX_VERSION):
+        raise ValueError(f"version must be a string of at most {_MAX_VERSION} characters")
+    extra = raw.get("chatroom", {})
+    if not isinstance(extra, dict):
+        raise ValueError("chatroom must be an object")
+    servers = extra.get("servers", {})
+    if not isinstance(servers, dict) or not all(
+        isinstance(k, str) and _SERVER_NAME.fullmatch(k) and v == {} for k, v in servers.items()
+    ):
+        raise ValueError(
+            'chatroom.servers must name MCP_SERVERS servers, as {"<name>": {}}; '
+            "a plugin can't define a server yet"
+        )
+    return PluginManifest(
+        name=name, description=description.strip(), version=version, servers=tuple(servers)
+    )
+
+
+def builtin_plugins(directory: Path) -> tuple[list[PluginManifest], list[Skill]]:
+    """The plugins in `directory` and their skills; a folder without a usable plugin.json is left out.
+
+    Two plugins with a skill of the same name: the first (by folder) keeps it.
+    """
+    try:
+        with os.scandir(directory) as entries:
+            folders = sorted((e.name for e in entries if e.is_dir()), key=code_unit_key)
+    except OSError:
+        return [], []
+    plugins: list[PluginManifest] = []
+    skills: list[Skill] = []
+    for folder in folders:
+        path = directory / folder / MANIFEST
+        try:
+            manifest = parse_manifest(json.loads(path.read_text(encoding="utf-8")), folder)
+        except (OSError, ValueError) as err:
+            logger.error("[plugins] skipping built-in plugin %s: %s", json.dumps(folder), err)
+            continue
+        if any(p.name == manifest.name for p in plugins):
+            logger.error("[plugins] skipping %s: another plugin is named %s", folder, manifest.name)
+            continue
+        plugins.append(manifest)
+        for skill in folder_skills(directory / folder / "skills", "builtin", manifest.name):
+            if not any(s.name == skill.name for s in skills):
+                skills.append(skill)
+    return plugins, skills
+
+
+def _server(name: str, servers: Mapping[str, ExternalServer]) -> dict[str, Any]:
+    found = servers.get(name)
+    ui = found.ui if found else None
+    return {
+        "name": name,
+        "configured": found is not None,
+        "label": ui.label if ui else None,
+        "chip": ui.chip if ui else None,
+        # In the chat's "+" menu: auto, its tools are in every run; manual, only with its chip on.
+        "mode": ui.mode if ui else None,
+    }
+
+
+def catalog(
+    builtins: Iterable[PluginManifest],
+    skills: Iterable[Skill],
+    servers: Mapping[str, ExternalServer],
+) -> list[dict[str, Any]]:
+    """The plugins for GET /plugins, from the built-in manifests, the user's skills (merged) and MCP_SERVERS."""
+    skills = list(skills)
+    by_plugin: dict[str, list[str]] = {}
+    for skill in skills:
+        by_plugin.setdefault(plugin_id(skill), []).append(skill.name)
+
+    plugins: list[dict[str, Any]] = []
+    named: set[str] = set()
+    for manifest in builtins:
+        own = by_plugin.get(f"builtin:{manifest.name}", [])
+        # Every skill hidden by a hub or workspace one, and no server: nothing left to show.
+        if not own and not manifest.servers:
+            continue
+        named.update(manifest.servers)
+        plugins.append(
+            {
+                "id": f"builtin:{manifest.name}",
+                "name": manifest.name,
+                "title": manifest.name,
+                "description": manifest.description,
+                "version": manifest.version,
+                "source": "builtin",
+                "skills": own,
+                "servers": [_server(s, servers) for s in manifest.servers],
+            }
+        )
+    for name, server in servers.items():
+        if name in named:
+            continue
+        ui = server.ui
+        plugins.append(
+            {
+                "id": f"deployment:{name}",
+                "name": name,
+                "title": ui.label if ui else name,
+                "description": (ui.description if ui else None) or "",
+                "version": None,
+                "source": "deployment",
+                "skills": [],
+                "servers": [_server(name, servers)],
+            }
+        )
+    for skill in skills:
+        if skill.source != "hub":
+            continue
+        version = skill.hub.get("version") if skill.hub else None
+        plugins.append(
+            {
+                "id": plugin_id(skill),
+                "name": skill.name,
+                "title": skill.name,
+                "description": skill.description,
+                "version": str(version) if version is not None else None,
+                "source": "hub",
+                "skills": [skill.name],
+                "servers": [],
+            }
+        )
+    if own := by_plugin.get("workspace:skills"):
+        plugins.append(
+            {
+                "id": "workspace:skills",
+                "name": "skills",
+                "title": "Workspace skills",
+                "description": "The skills in this workspace's skills/ folder.",
+                "version": None,
+                "source": "workspace",
+                "skills": own,
+                "servers": [],
+            }
+        )
+    return sorted(plugins, key=lambda p: (_SOURCE_ORDER[p["source"]], code_unit_key(p["name"])))

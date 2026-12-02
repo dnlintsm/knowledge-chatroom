@@ -1784,6 +1784,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/plugins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your skills and the deployment's MCP servers, grouped as plugins
+         * @description Built-in plugins (services/api/plugins) with their skills and the MCP_SERVERS servers they
+         *     name, each MCP_SERVERS server no built-in plugin names, each installed hub skill, and the
+         *     workspace's skills/ folder (services/api/api/plugin_catalog.py). Modes stay per skill
+         *     (GET /skills).
+         */
+        get: operations["listPlugins"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hub": {
         parameters: {
             query?: never;
@@ -3306,6 +3329,40 @@ export interface components {
             userMode: components["schemas"]["SkillModeOrNull"];
             chatMode: components["schemas"]["SkillModeOrNull"];
             hub: components["schemas"]["HubPin"] | null;
+            /** @description The plugin it belongs to, as PluginInfo's id (e.g. builtin:papers, hub:report, workspace:skills). */
+            plugin: string;
+        };
+        PluginInfo: {
+            /** @description <source>:<name>, unique among your plugins. */
+            id: string;
+            name: string;
+            /** @description What the app shows. */
+            title: string;
+            description: string;
+            /** @description From plugin.json; a hub skill's installed version. */
+            version: string | null;
+            /** @enum {string} */
+            source: "builtin" | "deployment" | "hub" | "workspace";
+            /** @description Names of its skills, as in GET /skills. */
+            skills: string[];
+            servers: components["schemas"]["PluginServer"][];
+        };
+        PluginServer: {
+            /** @description Its name in MCP_SERVERS. */
+            name: string;
+            /** @description MCP_SERVERS has it; false: the plugin names a server this deployment lacks. */
+            configured: boolean;
+            /** @description Its "+" menu entry; null when it isn't in the menu. */
+            label: string | null;
+            chip: string | null;
+            /**
+             * @description In the "+" menu: auto, its tools are in every run; manual, only in chats with its chip on.
+             * @enum {string|null}
+             */
+            mode: "auto" | "manual" | null;
+        };
+        PluginList: {
+            plugins: components["schemas"]["PluginInfo"][];
         };
         RunSkill: {
             name: string;
@@ -7682,6 +7739,29 @@ export interface operations {
             401: components["responses"]["SignIn"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    listPlugins: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plugins. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginList"];
+                };
+            };
+            401: components["responses"]["SignIn"];
             500: components["responses"]["StorageError"];
             503: components["responses"]["Starting"];
         };

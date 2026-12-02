@@ -1,8 +1,9 @@
 """Skills Claude can use: how SKILL.md folders are read, limited and checked.
 
 SKILL.md folders in the Claude Code / Agent Skills layout, from three sources:
-built-in ones shipped with the agent (services/api/skills/), skills installed
-from the hub (skills.py), and the workspace's own skills/<name>/ files. Each
+built-in ones shipped in the app's plugins (services/api/plugins/<plugin>/skills/,
+plugin_catalog.py), skills installed from the hub (skills.py), and the
+workspace's own skills/<name>/ files. Each
 has a mode: auto (Claude may use it on its own, and /name runs it), manual
 (only /name runs it) or off.
 
@@ -87,6 +88,8 @@ class Skill:
     files: tuple[SkillFile, ...]
     # For a hub skill: {version, latest, verified, yanked, yankReason}.
     hub: dict[str, Any] | None = field(default=None, compare=False)
+    # The built-in plugin it ships in; None for hub and workspace skills (plugin_catalog.py).
+    plugin: str | None = field(default=None, compare=False)
 
     def with_hub(self, name: str, hub: dict[str, Any]) -> Skill:
         return replace(self, name=name, hub=hub)
@@ -184,18 +187,17 @@ def _read_tree(directory: Path, prefix: str = "") -> list[SkillFile]:
     return found
 
 
-def builtin_skills(directory: Path) -> list[Skill]:
-    """The skills shipped in services/api/skills/."""
+def folder_skills(directory: Path, source: str, plugin: str | None = None) -> list[Skill]:
+    """The skills in a folder of skill folders (<directory>/<name>/SKILL.md), by folder name."""
     try:
         with os.scandir(directory) as entries:
             folders = sorted((e.name for e in entries if e.is_dir()), key=code_unit_key)
     except OSError:
         return []
     skills = [
-        skill_from_files(folder, _read_tree(directory / folder), "builtin", None)
-        for folder in folders
+        skill_from_files(folder, _read_tree(directory / folder), source, None) for folder in folders
     ]
-    return [s for s in skills if s is not None]
+    return [replace(s, plugin=plugin) for s in skills if s is not None]
 
 
 def merge_skills(*lists: list[Skill]) -> list[Skill]:
@@ -246,7 +248,21 @@ def describe(skill: Skill, layers: dict[str, str] | None = None) -> dict[str, An
         "userMode": layers.get("user"),
         "chatMode": layers.get("chat"),
         "hub": skill.hub,
+        "plugin": plugin_id(skill),
     }
+
+
+def plugin_id(skill: Skill) -> str:
+    """The plugin a skill belongs to, as GET /plugins names it: <source>:<name>.
+
+    A built-in skill is in its plugin's folder; each hub skill is a plugin of its own;
+    the workspace's skills/ folder is one plugin, "skills".
+    """
+    if skill.source == "builtin":
+        return f"builtin:{skill.plugin or skill.name}"
+    if skill.source == "hub":
+        return f"hub:{skill.name}"
+    return "workspace:skills"
 
 
 def manifest_of(skill: Skill) -> dict[str, Any]:

@@ -1,0 +1,9 @@
+{
+  "name": "papers",
+  "description": "Find, read, cite and save academic papers.",
+  "chatroom": {
+    "servers": {
+      "papers": {}
+    }
+  }
+}

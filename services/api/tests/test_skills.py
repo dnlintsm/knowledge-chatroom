@@ -14,10 +14,10 @@ from support import ALICE, BOB, SECRET, URL, Client, join, storage_token
 from test_files import s3
 
 from api.collation import collation_key
-from api.config import DEFAULT_BUILTIN_SKILLS_DIR
+from api.config import DEFAULT_BUILTIN_PLUGINS_DIR
+from api.plugin_catalog import builtin_plugins
 from api.skill_catalog import (
     SkillFile,
-    builtin_skills,
     describe,
     merge_skills,
     parse_front_matter,
@@ -144,7 +144,7 @@ def test_workspace_and_merged_skills_sort_as_javascript_does():
         [("skills/z/SKILL.md", md("tidy")), ("skills/ø/SKILL.md", md("tidy"))]
     )
     assert [s.path for s in picked] == ["skills/ø/SKILL.md"]
-    builtins = builtin_skills(DEFAULT_BUILTIN_SKILLS_DIR)
+    builtins = builtin_plugins(DEFAULT_BUILTIN_PLUGINS_DIR)[1]
     assert {"analysis", "tldr"} <= {s.name for s in builtins} and all(
         s.source == "builtin" for s in builtins
     )
@@ -497,6 +497,6 @@ async def test_the_hub(skills_api, database):
 @pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL is not set")
 async def test_without_a_blob_store_skills_are_not_served(database):
     async with Client(database, SECRET) as (api, _app):
-        for path in ("/skills", "/hub"):
+        for path in ("/skills", "/hub", "/plugins"):
             answer = await api.get(path, headers=ALICE)
             assert (answer.status_code, answer.json()) == (404, {"error": "Not found"}), path

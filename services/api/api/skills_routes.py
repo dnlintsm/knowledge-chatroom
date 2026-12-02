@@ -14,6 +14,9 @@
     POST   /skills/import       a .zip as the body (?filename=, ?replace=1) -> added
                                 as skills/<name>/ (editors; 409 when it exists)
 
+    GET    /plugins             {plugins}: your skills and the deployment's MCP servers,
+                                grouped as plugins (plugin_catalog.py)
+
     GET    /hub?q=              {skills, canInstall, canPublish, isAdmin}
     GET    /hub/<name>          its versions and one version's SKILL.md (?version=)
     POST   /hub                 {skill} publishes that workspace skill (owners)
@@ -73,7 +76,7 @@ from .workspaces import WorkspaceError, resolve
 
 logger = logging.getLogger("api")
 router = APIRouter()
-_OWN_PATH = re.compile(r"^/(skills|hub)(/|$)")
+_OWN_PATH = re.compile(r"^/(skills|hub|plugins)(/|$)")
 _NO_STORE = {"Cache-Control": "no-store"}
 _ABSENT = object()
 
@@ -96,7 +99,7 @@ def services(request: Request, storage: Storage | None = None) -> tuple[SkillSer
     made = made_for[1].get(storage.workspace_id)
     if made is None:
         settings = state.settings
-        service = SkillService(storage, settings.builtin_skills_dir, settings.skill_scripts)
+        service = SkillService(storage, settings.builtin_plugins_dir, settings.skill_scripts)
         made = made_for[1][storage.workspace_id] = (
             service,
             SkillHub(storage, service, parse_admins(settings.hub_admins)),
@@ -183,6 +186,8 @@ def required(value: Any, what: str = "version") -> int:
 @router.api_route("/skills/{rest:path}", methods=ALL_METHODS, include_in_schema=False)
 @router.api_route("/hub", methods=ALL_METHODS, include_in_schema=False)
 @router.api_route("/hub/{rest:path}", methods=ALL_METHODS, include_in_schema=False)
+@router.api_route("/plugins", methods=ALL_METHODS, include_in_schema=False)
+@router.api_route("/plugins/{rest:path}", methods=ALL_METHODS, include_in_schema=False)
 async def skills_route(request: Request) -> Response:
     path = raw_path(request)
     if (
@@ -192,6 +197,7 @@ async def skills_route(request: Request) -> Response:
     ):
         return not_served(request)
     is_hub = path == "/hub" or path.startswith("/hub/")
+    is_plugins = path == "/plugins" or path.startswith("/plugins/")
     try:
         storage = request.app.state.storage
         # Only what a run needs takes the run's storage token (outside agents):
@@ -209,6 +215,15 @@ async def skills_route(request: Request) -> Response:
         ws, _ = await resolve(
             request, request.app.state.workspaces, principal.user_id, principal.bound_ws
         )
+        if is_plugins:
+            if path.removesuffix("/") != "/plugins":
+                return send(404, {"error": "Not found"})
+            if request.method != "GET":
+                return send(405, {"error": "Method not allowed"})
+            skills, _ = services(request, storage.in_workspace(ws))
+            tools = request.app.state.settings.tools
+            plugins = await skills.plugins(principal.user_id, tools.servers if tools else {})
+            return send(200, {"plugins": plugins})
         try:
             parts = [
                 decode_component(p)

@@ -98,7 +98,7 @@ arguments and result); `CHAT_STEPS=detailed` on the UI makes that the default. S
 
 ## Skills
 
-Built-in skills live in `services/api/skills/`; with server storage, the API also serves
+Built-in skills ship in the built-in plugins, `services/api/plugins/<plugin>/skills/`; with server storage, the API also serves
 workspace skills from `skills/<name>/SKILL.md` and skills installed from the hub. Users choose Auto, Manual, or Off, for
 themselves or one chat; editors of the workspace root set the default for everyone.
 Slash commands run only enabled skills; the status bar shows enabled and used

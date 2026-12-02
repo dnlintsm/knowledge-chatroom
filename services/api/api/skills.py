@@ -26,9 +26,9 @@ import io
 import logging
 import re
 import zipfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from psycopg.types.json import Jsonb
 
@@ -37,6 +37,7 @@ from .access import parse_admins as parse_admins
 from .blobs import sha256_hex
 from .collation import collation_key
 from .paths import InvalidPathError, js_trim, mime_for_path, normalize_path, utf16_len
+from .plugin_catalog import builtin_plugins, catalog
 from .session import FilesSession, Session
 from .skill_catalog import (
     LARGE_FILE_BYTES,
@@ -45,7 +46,6 @@ from .skill_catalog import (
     SKILL_MODES,
     Skill,
     SkillFile,
-    builtin_skills,
     chosen_mode,
     code_unit_key,
     decode_text,
@@ -60,6 +60,9 @@ from .skill_catalog import (
     workspace_skills,
 )
 from .storage import Storage
+
+if TYPE_CHECKING:
+    from .tools import ExternalServer
 
 logger = logging.getLogger("api")
 
@@ -97,9 +100,10 @@ class HubConflictError(Exception):
 
 
 class SkillService:
-    def __init__(self, storage: Storage, builtins_dir: Path, scripts: bool) -> None:
+    def __init__(self, storage: Storage, plugins_dir: Path, scripts: bool) -> None:
         self.storage = storage
-        self.builtins = builtin_skills(builtins_dir)
+        # The built-in plugins and the skills they ship (plugin_catalog.py).
+        self.builtin_plugins, self.builtins = builtin_plugins(plugins_dir)
         self.scripts = scripts
         # Skill file bytes by content hash, so unchanged files aren't fetched again.
         self._blobs: dict[str, bytes] = {}
@@ -119,6 +123,12 @@ class SkillService:
             "hub": True,
             "scripts": self.scripts,
         }
+
+    async def plugins(
+        self, user_id: str, servers: Mapping[str, ExternalServer]
+    ) -> builtins.list[dict[str, Any]]:
+        """The user's plugins: built-in, the deployment's MCP servers, hub installs and the workspace's skills."""
+        return catalog(self.builtin_plugins, await self.skills(user_id), servers)
 
     async def for_run(
         self, user_id: str, thread_id: str | None = None

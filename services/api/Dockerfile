@@ -22,14 +22,14 @@ COPY services/api/pyproject.toml ./services/api/
 RUN uv sync --frozen --no-dev --package api
 COPY services/api/migrations ./migrations
 # The built-in skills /skills lists.
-COPY services/api/skills ./skills
+COPY services/api/plugins ./plugins
 COPY services/api/api ./services/api/api
 
 RUN useradd --create-home --uid 10001 api \
   && mkdir -p /var/lib/knowledge/models && chown -R api:api /var/lib/knowledge
 WORKDIR /app/services/api
 # The embedding model for search by meaning is downloaded there on first use.
-ENV PATH="/app/.venv/bin:$PATH" API_PY_HOST=0.0.0.0 API_PY_PORT=8000 MIGRATIONS_DIR=/app/migrations BUILTIN_SKILLS_DIR=/app/skills \
+ENV PATH="/app/.venv/bin:$PATH" API_PY_HOST=0.0.0.0 API_PY_PORT=8000 MIGRATIONS_DIR=/app/migrations BUILTIN_PLUGINS_DIR=/app/plugins \
   EMBEDDING_CACHE_DIR=/var/lib/knowledge/models
 EXPOSE 8000
 USER api

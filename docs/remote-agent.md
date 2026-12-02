@@ -22,7 +22,7 @@ With `AGENT_URL` set:
   on the app keeps the first-round chips instead.
 - **This repo's API server**: serves storage, skills, memory and the follow-up chips as
   before; it has no chat route of its own.
-- **Skills**: the Skills view and the `/` menu still list this repo's skills, but they
+- **Skills**: the Plugins view and the `/` menu still list this repo's skills, but they
   reach the backend only if it asks for them: `GET ${LOCAL_AGENT_URL}/skills/run?thread=<id>`
   with the run's `X-Knowledge-Storage` token returns the skills that run gets, with their
   files, and `POST /skills/used` adds a use to the history, as `services/agent` does

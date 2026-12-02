@@ -26,6 +26,19 @@ default workspace.
   if they shouldn't be there.
 - Saved browser state from before workspaces still moves into the default workspace once;
   that move goes in 0.6.0.
+- The built-in skills moved into built-in plugins (#360): `services/api/skills/<name>/` is
+  now `services/api/plugins/<plugin>/skills/<name>/`, and `BUILTIN_SKILLS_DIR` is replaced by
+  `BUILTIN_PLUGINS_DIR` (the image sets it to `/app/plugins`). Only a deployment that set
+  `BUILTIN_SKILLS_DIR` itself needs a change: drop it, and put any skills of its own in a
+  plugin folder (`.claude-plugin/plugin.json` + `skills/`). `pnpm env:check` lists it.
+
+### Added
+
+- **Plugins** (#360, step 1): the Skills view is the **Plugins** view. Skills are grouped
+  under the plugin they come in, with the MCP servers each plugin uses and whether they are
+  in the "+" menu; `GET /plugins` lists them and each skill in `GET /skills` names its
+  `plugin`. The built-in `papers` plugin joins the `paper-search` skill with the `papers`
+  server and says when `MCP_SERVERS` lacks it. Modes and runs are unchanged.
 
 ## 0.4.0
 

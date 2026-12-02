@@ -43,17 +43,17 @@ then [file storage](#file-storage) and its access rules, and finally the
 ### Skills
 
 Skills are `SKILL.md` folders in the [Claude Code / Agent Skills](https://docs.claude.com/en/docs/agents-and-tools/agent-skills/overview)
-layout. Claude gets the built-in ones (`services/api/skills/`), skills installed from the
+layout. Claude gets the built-in ones (in the built-in [plugins](#plugins), `services/api/plugins/`), skills installed from the
 [skill hub](#skill-hub), and the workspace's own `skills/<name>/` at the root (with
 [file storage](#file-storage)); a workspace skill hides a hub or built-in one of the same name.
-In the **Skills** view each one is set to:
+In the **Plugins** view (the rail's puzzle icon) each one is set to:
 
 - **Auto:** Claude uses it when it fits, and `/name` runs it.
 - **Manual:** only when you type `/name` in the chat.
 - **Off:** not available.
 
 A mode can be chosen at three levels, and the most specific one applies: **for everyone**
-(set in the Skills view by editors and owners of the workspace root), **yours** (the Skills
+(set in the Plugins view by editors and owners of the workspace root), **yours** (the Plugins
 view's Auto / Manual / Off, with "Use default" to go back), and **this chat** (the "This chat"
 button under the input). Anyone who can read a skill can use it; adding or changing one
 takes edit access to the workspace's `skills/` folder. When Claude writes a skill, it becomes a
@@ -88,7 +88,7 @@ host must have; the run fails rather than run a command unsandboxed):
   variable as an empty string, and drops its own virtualenv from `PATH`.
 
 Commands run without a permission prompt because they're sandboxed; `!` commands in a SKILL.md
-stay off. The Skills view marks a skill with scripts with a terminal icon when they run, and a
+stay off. The Plugins view marks a skill with scripts with a terminal icon when they run, and a
 warning when they don't. Python or other interpreters the scripts need must be installed on the
 agent host.
 
@@ -137,7 +137,7 @@ the workspace like on a local project:
 ### Skill hub
 
 With file storage, a deployment has one skill hub (`011_skill_hub.sql`), opened with
-**Browse hub** in the Skills view:
+**Browse hub** in the Plugins view:
 
 - **Publish** (owners of the workspace root) snapshots a workspace skill as the next numbered
   version. A version never changes: its files are stored as blobs by content hash, and
@@ -177,6 +177,37 @@ and `POST /api/skills/import?replace=1` move `.zip` files. For trust:
 `GET /api/hub/<name>/diff?from=&to=`, `POST /api/hub/<name>/verify {version, verified}`,
 `POST /api/hub/<name>/yank {version, yanked, reason?}`, `POST /api/hub/<name>/reports
 {reason, version?}` and `DELETE /api/hub/<name>/reports?id=`.
+
+### Plugins
+
+A plugin is what people switch on: skills and the MCP servers they use, in one folder in
+[Claude Code's plugin layout](https://code.claude.com/docs/en/plugins) (issue #360):
+
+```
+papers/
+  .claude-plugin/plugin.json   {"name": "papers", "description": "...", "chatroom": {"servers": {"papers": {}}}}
+  skills/paper-search/SKILL.md
+```
+
+`chatroom.servers` names the deployment's servers (`MCP_SERVERS`) the plugin's skills use; a
+plugin can't define a server or ask for tokens, so only the operator decides what Claude
+connects to. The built-in plugins are in `services/api/plugins/` (`BUILTIN_PLUGINS_DIR`), one
+per built-in skill, plus `papers`, which joins the `paper-search` skill with the `papers`
+server. `GET /plugins` (`services/api/api/plugin_catalog.py`) lists a user's plugins:
+
+| Source | What it holds |
+| --- | --- |
+| Built-in | its skills (unless a hub or workspace skill of the same name hides them) and the servers it names; one `MCP_SERVERS` lacks is marked as not configured |
+| Deployment | each `MCP_SERVERS` server no built-in plugin names, on its own |
+| Hub | each installed hub skill, on its own |
+| Workspace | the workspace's `skills/` folder, as one plugin |
+
+Each skill in `GET /skills` names its plugin (`plugin`, e.g. `builtin:papers`). The Plugins
+view groups the skills under their plugin and shows each plugin's servers and whether they
+are in the "+" menu; the `/` menu names the plugin beside a skill whose name differs from it.
+Modes are still set per skill, and a server's tools are in runs as before (its `ui.mode`).
+Plugin-wide modes, one run source for skills and servers, and plugins on the hub come next
+in #360.
 
 ### Runs are experiments
 
@@ -233,7 +264,7 @@ is no separate run folder or mode (issue #82):
   finished again with other results. The new run's provenance and front matter name the old
   one (`rerun_of`) by id only, since the old run may be a draft its viewers can't see; the
   panel links back to it for those who can see it.
-- **Analysis** is the built-in `analysis` skill (`services/api/skills/analysis/`, Auto by default):
+- **Analysis** is the built-in `analysis` skill (`services/api/plugins/analysis/skills/analysis/`, Auto by default):
   Claude starts a run with the user's files as inputs, reads them from the run, writes the
   report from `reference/report-template.md` and records the results. With
   `SKILL_SCRIPTS=on` it can also profile the run's copy of CSV inputs with its

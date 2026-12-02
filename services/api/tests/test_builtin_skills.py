@@ -1,4 +1,4 @@
-"""The built-in skills shipped with the app (DEFAULT_BUILTIN_SKILLS_DIR), and the analysis skill's script.
+"""The built-in plugins and skills shipped with the app (DEFAULT_BUILTIN_PLUGINS_DIR), and the analysis skill's script.
 
 The chat agent's image has no Node, so the script is Python.
 """
@@ -11,10 +11,17 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
-from api.config import DEFAULT_BUILTIN_SKILLS_DIR
-from api.skill_catalog import builtin_skills
+from api.config import DEFAULT_BUILTIN_PLUGINS_DIR
+from api.plugin_catalog import builtin_plugins
 
-PROFILE = Path(DEFAULT_BUILTIN_SKILLS_DIR) / "analysis" / "scripts" / "profile.py"
+PROFILE = (
+    Path(DEFAULT_BUILTIN_PLUGINS_DIR)
+    / "analysis"
+    / "skills"
+    / "analysis"
+    / "scripts"
+    / "profile.py"
+)
 
 
 def load_profile() -> ModuleType:
@@ -25,8 +32,25 @@ def load_profile() -> ModuleType:
     return module
 
 
+def test_the_built_in_plugins_load():
+    plugins, skills = builtin_plugins(DEFAULT_BUILTIN_PLUGINS_DIR)
+    assert [(p.name, p.servers) for p in plugins] == [
+        ("analysis", ()),
+        ("papers", ("papers",)),
+        ("tldr", ()),
+        ("write-skill", ()),
+    ]
+    assert all(p.description for p in plugins)
+    assert {s.name: s.plugin for s in skills} == {
+        "analysis": "analysis",
+        "paper-search": "papers",
+        "tldr": "tldr",
+        "write-skill": "write-skill",
+    }
+
+
 def test_the_built_in_skills_load():
-    skills = {s.name: s for s in builtin_skills(DEFAULT_BUILTIN_SKILLS_DIR)}
+    skills = {s.name: s for s in builtin_plugins(DEFAULT_BUILTIN_PLUGINS_DIR)[1]}
     assert sorted(skills) == ["analysis", "paper-search", "tldr", "write-skill"]
     analysis = skills["analysis"]
     assert analysis.needs_execution, "it ships a script"

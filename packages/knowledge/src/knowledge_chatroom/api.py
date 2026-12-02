@@ -844,6 +844,30 @@ class SkillInfo(BaseModel):
     userMode: SkillModeOrNull
     chatMode: SkillModeOrNull
     hub: HubPin | None
+    plugin: str
+    """
+    The plugin it belongs to, as PluginInfo's id (e.g. builtin:papers, hub:report, workspace:skills).
+    """
+
+
+class PluginServer(BaseModel):
+    name: str
+    """
+    Its name in MCP_SERVERS.
+    """
+    configured: bool
+    """
+    MCP_SERVERS has it; false: the plugin names a server this deployment lacks.
+    """
+    label: str | None
+    """
+    Its "+" menu entry; null when it isn't in the menu.
+    """
+    chip: str | None
+    mode: Literal["auto", "manual"] | None
+    """
+    In the "+" menu: auto, its tools are in every run; manual, only in chats with its chip on.
+    """
 
 
 class RunSkillFile(BaseModel):
@@ -2469,6 +2493,33 @@ class ExperimentUpload(BaseModel):
     The nodes of the path that didn't exist and were added for it, top level first.
     """
     files: list[FileInfo]
+
+
+class PluginInfo(BaseModel):
+    id: str
+    """
+    <source>:<name>, unique among your plugins.
+    """
+    name: str
+    title: str
+    """
+    What the app shows.
+    """
+    description: str
+    version: str | None
+    """
+    From plugin.json; a hub skill's installed version.
+    """
+    source: Literal["builtin", "deployment", "hub", "workspace"]
+    skills: list[str]
+    """
+    Names of its skills, as in GET /skills.
+    """
+    servers: list[PluginServer]
+
+
+class PluginList(BaseModel):
+    plugins: list[PluginInfo]
 
 
 class RunSkill(BaseModel):

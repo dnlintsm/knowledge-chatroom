@@ -30,7 +30,8 @@ RECOVERY_IDLE_DAYS   how recently a member must have signed in to count as
                      holding Full access in the inventory (default 90)
 SKILL_SCRIPTS        on: skills' scripts run (on the chat agent, which
                      runs chats; /skills here says so)
-BUILTIN_SKILLS_DIR   the built-in skills (default services/api/skills in this repository)
+BUILTIN_PLUGINS_DIR  the built-in plugins and their skills (default services/api/plugins
+                     in this repository; plugin_catalog.py)
 MEMORY               on: each user's memory; this server serves the notes, settings, inbox and activity
 MEMORY_LEARN, MEMORY_IDLE_MINUTES
                      with memory, learning from chats once they are quiet
@@ -62,7 +63,7 @@ if TYPE_CHECKING:
 # services/api/api/config.py -> the repository root.
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_MIGRATIONS_DIR = REPO_ROOT / "services" / "api" / "migrations"
-DEFAULT_BUILTIN_SKILLS_DIR = REPO_ROOT / "services" / "api" / "skills"
+DEFAULT_BUILTIN_PLUGINS_DIR = REPO_ROOT / "services" / "api" / "plugins"
 DEFAULT_MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 _SECRET_HINT = "(at least 32 characters, e.g. openssl rand -hex 32)"
 
@@ -137,7 +138,7 @@ class Settings:
     platform_admins: str | None = None
     recovery_idle_days: int = 90
     skill_scripts: bool = False
-    builtin_skills_dir: Path = DEFAULT_BUILTIN_SKILLS_DIR
+    builtin_plugins_dir: Path = DEFAULT_BUILTIN_PLUGINS_DIR
     # Personalized memory (MEMORY=on); off, /memory answers 404.
     memory: bool = False
     # With memory, learning from quiet chats (MEMORY_LEARN not off), and after how long (memory_learn.py).
@@ -172,7 +173,7 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         platform_admins=env.get("PLATFORM_ADMINS"),
         recovery_idle_days=_recovery_idle_days(env),
         skill_scripts=env.get("SKILL_SCRIPTS") == "on",
-        builtin_skills_dir=Path(env.get("BUILTIN_SKILLS_DIR") or DEFAULT_BUILTIN_SKILLS_DIR),
+        builtin_plugins_dir=Path(env.get("BUILTIN_PLUGINS_DIR") or DEFAULT_BUILTIN_PLUGINS_DIR),
         tools=tools,
         memory=bool(
             re.fullmatch(

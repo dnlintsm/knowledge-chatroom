@@ -64,7 +64,10 @@ Behind them:
   the publish scan and the hub's version fingerprints are those the TypeScript server had.
   Lists sort as JavaScript's `localeCompare` sorts them (`collation.py`: the Unicode
   Collation Algorithm with CLDR's root table, the one Node's ICU uses), so skills keep
-  their order, and a version's fingerprint stays the same. The built-in skills are read from `services/api/skills`.
+  their order, and a version's fingerprint stays the same. The built-in skills ship in the built-in plugins, `services/api/plugins/<plugin>/skills/`.
+- **Plugins** (`plugin_catalog.py`). Folders in Claude Code's plugin layout
+  (`.claude-plugin/plugin.json` + `skills/`); `GET /plugins` groups the user's skills and the
+  `MCP_SERVERS` servers as plugins.
 - **Outside tools** (`tools.py`). `MCP_SERVERS` is read as agent-py reads it, and a call goes out with the MCP Python SDK, on a connection of its own, with the
   tokens a chat run's call would carry: the user's identity for `forwardIdentity`, signed
   for `mcp:<server>`, and a storage token for `storageAccess`.
@@ -108,7 +111,7 @@ uv run python -m api.app          # http://127.0.0.1:8000
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_FORCE_PATH_STYLE`, `S3_PUBLIC_URL` | | The blob store. Only api-py reads these. |
 | `MAX_UPLOAD_BYTES` | `52428800` (50 MB) | The largest file one upload may add. |
 | `HUB_ADMINS`, `SKILL_SCRIPTS` | unset | Who moderates the skill hub (and verifies memory packs), and `on` when skills' scripts run (set it on agent-py too, which runs them). |
-| `BUILTIN_SKILLS_DIR` | `services/api/skills` | The built-in skills (`/app/skills` in the image). |
+| `BUILTIN_PLUGINS_DIR` | `services/api/plugins` | The built-in plugins and their skills (`/app/plugins` in the image). |
 | `MEMORY` | unset | `on`: each user's memory. Off disables `/memory`. agent-py does not read it. |
 | `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `MEMORY_MODEL`, `SUGGESTIONS_MODEL`, `CLAUDE_MODEL` | unset | The small model that makes the chat's follow-up chips, sorts imported plain-text memory into notes and learns from chats. Without a key, the chips' request ends with an error (no chips), and imported text waits in the inbox as one note. |
 | `MEMORY_LEARN`, `MEMORY_IDLE_MINUTES` | unset, `10` | `MEMORY_LEARN=off` stops learning from chats, which otherwise runs here once a chat has been quiet that many minutes. |

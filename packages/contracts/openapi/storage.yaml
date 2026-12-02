@@ -3533,6 +3533,27 @@ paths:
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
+  /plugins:
+    get:
+      tags: [skills]
+      operationId: listPlugins
+      summary: Your skills and the deployment's MCP servers, grouped as plugins
+      security: [{}, {user: []}]
+      description: |
+        Built-in plugins (services/api/plugins) with their skills and the MCP_SERVERS servers they
+        name, each MCP_SERVERS server no built-in plugin names, each installed hub skill, and the
+        workspace's skills/ folder (services/api/api/plugin_catalog.py). Modes stay per skill
+        (GET /skills).
+      responses:
+        "200":
+          description: The plugins.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginList" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
   /hub:
     get:
       tags: [hub]
@@ -6175,7 +6196,7 @@ components:
     SkillInfo:
       type: object
       required: [name, description, argumentHint, source, path, modelInvocable, userInvocable, needsExecution,
-                 mode, defaultMode, workspaceMode, userMode, chatMode, hub]
+                 mode, defaultMode, workspaceMode, userMode, chatMode, hub, plugin]
       properties:
         name: { type: string }
         description: { type: string }
@@ -6194,6 +6215,44 @@ components:
           oneOf:
             - $ref: "#/components/schemas/HubPin"
             - type: "null"
+        plugin: { type: string, description: "The plugin it belongs to, as PluginInfo's id (e.g. builtin:papers, hub:report, workspace:skills)." }
+
+    PluginInfo:
+      type: object
+      required: [id, name, title, description, version, source, skills, servers]
+      properties:
+        id: { type: string, description: "<source>:<name>, unique among your plugins." }
+        name: { type: string }
+        title: { type: string, description: What the app shows. }
+        description: { type: string }
+        version: { type: [string, "null"], description: "From plugin.json; a hub skill's installed version." }
+        source: { type: string, enum: [builtin, deployment, hub, workspace] }
+        skills:
+          type: array
+          description: Names of its skills, as in GET /skills.
+          items: { type: string }
+        servers:
+          type: array
+          items: { $ref: "#/components/schemas/PluginServer" }
+    PluginServer:
+      type: object
+      required: [name, configured, label, chip, mode]
+      properties:
+        name: { type: string, description: Its name in MCP_SERVERS. }
+        configured: { type: boolean, description: "MCP_SERVERS has it; false: the plugin names a server this deployment lacks." }
+        label: { type: [string, "null"], description: "Its \"+\" menu entry; null when it isn't in the menu." }
+        chip: { type: [string, "null"] }
+        mode:
+          type: [string, "null"]
+          enum: [auto, manual, null]
+          description: "In the \"+\" menu: auto, its tools are in every run; manual, only in chats with its chip on."
+    PluginList:
+      type: object
+      required: [plugins]
+      properties:
+        plugins:
+          type: array
+          items: { $ref: "#/components/schemas/PluginInfo" }
 
     RunSkill:
       type: object

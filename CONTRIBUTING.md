@@ -91,7 +91,7 @@ Security problems are reported privately: see [SECURITY.md](SECURITY.md).
 | `apps/web/src/hooks` | Starter examples (charts, meeting picker) |
 | `services/api` | Python storage, access, skills, memory and suggestions API at `LOCAL_AGENT_URL` |
 | `services/api/migrations` | Database schema and access policies |
-| `services/api/skills` | Built-in skills (`analysis`, `paper-search`, `tldr`, `write-skill`) |
+| `services/api/plugins` | Built-in plugins and their skills (`analysis`, `papers` with `paper-search`, `tldr`, `write-skill`) |
 | `services/agent` | The chat agent in Python, served to the app through `AGENT_URL` |
 | `services/papers-mcp` | Paper search (OpenAlex + arXiv) as an MCP server for Claude |
 | `services/lab-tools` | The Python agent sample's tools as an MCP server |
