@@ -9,7 +9,9 @@ A plugin is a folder in Claude Code's plugin layout:
 {"<server>": {}}. For now these are the deployment's own servers (MCP_SERVERS,
 tools.py), named here and never defined here, so a plugin can't bring a server
 URL or ask for the user's tokens. The built-in plugins ship in
-services/api/plugins/ (BUILTIN_PLUGINS_DIR).
+services/api/plugins/ (BUILTIN_PLUGINS_DIR). A folder of skill folders in the
+layout from before plugins (BUILTIN_SKILLS_DIR) still loads: each of its skills
+is a built-in plugin of its own, and replaces a plugin skill of the same name.
 
 GET /plugins lists what a user has, grouped:
 
@@ -31,7 +33,7 @@ import logging
 import os
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -89,11 +91,33 @@ def parse_manifest(raw: Any, folder: str) -> PluginManifest:
     )
 
 
-def builtin_plugins(directory: Path) -> tuple[list[PluginManifest], list[Skill]]:
+def builtin_plugins(
+    directory: Path, legacy: Path | None = None
+) -> tuple[list[PluginManifest], list[Skill]]:
     """The plugins in `directory` and their skills; a folder without a usable plugin.json is left out.
 
     Two plugins with a skill of the same name: the first (by folder) keeps it.
+    `legacy` is a folder of skill folders (BUILTIN_SKILLS_DIR, the layout before
+    plugins): each of its skills is a plugin of its own name (or joins the
+    plugin of that name), and replaces a plugin's skill of the same name, as
+    the operator's own copy.
     """
+    plugins, skills = _plugin_folders(directory)
+    if legacy is None:
+        return plugins, skills
+    for skill in folder_skills(legacy, "builtin"):
+        skills = [s for s in skills if s.name != skill.name]
+        skills.append(replace(skill, plugin=skill.name))
+        if not any(p.name == skill.name for p in plugins):
+            plugins.append(
+                PluginManifest(
+                    name=skill.name, description=skill.description, version=None, servers=()
+                )
+            )
+    return plugins, skills
+
+
+def _plugin_folders(directory: Path) -> tuple[list[PluginManifest], list[Skill]]:
     try:
         with os.scandir(directory) as entries:
             folders = sorted((e.name for e in entries if e.is_dir()), key=code_unit_key)

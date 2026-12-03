@@ -497,6 +497,8 @@ async def test_the_hub(skills_api, database):
 @pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL is not set")
 async def test_without_a_blob_store_skills_are_not_served(database):
     async with Client(database, SECRET) as (api, _app):
-        for path in ("/skills", "/hub", "/plugins"):
+        for path in ("/skills", "/hub"):
             answer = await api.get(path, headers=ALICE)
             assert (answer.status_code, answer.json()) == (404, {"error": "Not found"}), path
+        # Without skills, /plugins still lists the MCP servers (test_plugins.py).
+        assert (await api.get("/plugins", headers=ALICE)).json() == {"plugins": []}

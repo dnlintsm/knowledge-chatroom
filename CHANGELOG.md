@@ -27,10 +27,12 @@ default workspace.
 - Saved browser state from before workspaces still moves into the default workspace once;
   that move goes in 0.6.0.
 - The built-in skills moved into built-in plugins (#360): `services/api/skills/<name>/` is
-  now `services/api/plugins/<plugin>/skills/<name>/`, and `BUILTIN_SKILLS_DIR` is replaced by
-  `BUILTIN_PLUGINS_DIR` (the image sets it to `/app/plugins`). Only a deployment that set
-  `BUILTIN_SKILLS_DIR` itself needs a change: drop it, and put any skills of its own in a
-  plugin folder (`.claude-plugin/plugin.json` + `skills/`). `pnpm env:check` lists it.
+  now `services/api/plugins/<plugin>/skills/<name>/`, read from `BUILTIN_PLUGINS_DIR` (the
+  image sets it to `/app/plugins`). A deployment that sets `BUILTIN_SKILLS_DIR` to a folder
+  of its own skills keeps them with no change: each becomes a built-in plugin of its own,
+  and one with the name of a shipped skill replaces it. The image no longer has
+  `/app/skills`, so drop `BUILTIN_SKILLS_DIR=/app/skills` if you copied it from an older
+  image's settings.
 
 ### Added
 

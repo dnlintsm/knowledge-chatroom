@@ -7,6 +7,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type KeyboardEvent,
   type ReactNode,
@@ -16,6 +17,7 @@ import { CopilotChatInput, useAgent, useCopilotChatConfiguration } from "@copilo
 import { cn } from "@/lib/utils";
 import { useAssistantName } from "./assistant-name";
 import { ChatDraftContext, ChatSendButton, ChatSuggestions } from "./chat-composer";
+import { pluginGroups } from "./plugin-groups";
 import { HubBrowser, SkillActions, SkillsToolbar, TrustBadges, type Notice } from "./skill-hub";
 import { useWorkspace } from "./store";
 import { ToolChipRow, toolsMenuItems, useToolMenu } from "./tool-menu";
@@ -121,24 +123,29 @@ export function SkillsProvider({ children }: { children: ReactNode }) {
         .join("|")
     : "";
 
+  // Plugins only group the skills, so neither list waits for the other; the
+  // newest answer wins when reloads overlap.
+  const pluginsAsked = useRef(0);
+  const loadPlugins = useCallback(async () => {
+    const asked = ++pluginsAsked.current;
+    let found: PluginInfo[] = [];
+    try {
+      const res = await apiFetch("/api/plugins", { cache: "no-store" });
+      if (res.ok) found = ((await res.json()) as Schema["PluginList"]).plugins;
+    } catch {
+      // No plugin list: the skills show under plugins named by their own `plugin`.
+    }
+    if (asked === pluginsAsked.current) setPlugins(found);
+  }, []);
+
   const load = useCallback(async () => {
+    void loadPlugins();
     try {
       const query = threadId ? `?thread=${encodeURIComponent(threadId)}` : "";
-      // Plugins only group the skills: without them, the skills still show, ungrouped.
-      const grouped = apiFetch("/api/plugins", { cache: "no-store" })
-        .then(async (r) => (r.ok ? ((await r.json()) as Schema["PluginList"]).plugins : []))
-        .catch(() => []);
       const res = await apiFetch(`/api/skills${query}`, { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
-      const list = (await res.json()) as {
-        skills: SkillInfo[];
-        canSetDefaults?: boolean;
-        canPublish?: boolean;
-        hub?: boolean;
-        scripts?: boolean;
-      };
+      const list = (await res.json()) as Schema["SkillList"];
       setSkills(list.skills);
-      setPlugins(await grouped);
       setCanSetDefaults(Boolean(list.canSetDefaults));
       setCanPublish(Boolean(list.canPublish));
       setHub(Boolean(list.hub));
@@ -147,7 +154,7 @@ export function SkillsProvider({ children }: { children: ReactNode }) {
     } catch {
       setStatus("unavailable");
     }
-  }, [threadId]);
+  }, [threadId, loadPlugins]);
 
   useEffect(() => {
     if (ws.storageMode === "loading") return;
@@ -461,7 +468,22 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
   if (status === "loading") {
     return <p className="px-3 py-2 text-[var(--muted-foreground)]">Loading plugins…</p>;
   }
-  if (status === "unavailable") return <>{fallback}</>;
+  if (status === "unavailable") {
+    // No skills served here (files kept in the browser), but the "+" menu's servers still work.
+    const withServers = plugins.filter((p) => p.servers.some((s) => s.configured));
+    return (
+      <>
+        {withServers.length > 0 && (
+          <div data-testid="skills-panel" className="flex flex-col">
+            {withServers.map((plugin) => (
+              <PluginSection key={plugin.id} plugin={plugin} skills={[]} notify={setNotice} />
+            ))}
+          </div>
+        )}
+        {fallback}
+      </>
+    );
+  }
 
   const noticeLine = notice && (
     <p
@@ -503,20 +525,9 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
           No skills yet. Skills are SKILL.md files that teach {assistantName} a workflow.
         </p>
       )}
-      {plugins.map((plugin) => (
-        <PluginSection
-          key={plugin.id}
-          plugin={plugin}
-          skills={plugin.skills.flatMap((name) => skills.filter((s) => s.name === name && s.plugin === plugin.id))}
-          notify={setNotice}
-        />
+      {pluginGroups(skills, plugins).map(({ plugin, skills: own }) => (
+        <PluginSection key={plugin.id} plugin={plugin} skills={own} notify={setNotice} />
       ))}
-      {/* Skills no listed plugin holds (e.g. plugins couldn't be loaded) still show, on their own. */}
-      {skills
-        .filter((skill) => !plugins.some((p) => p.id === skill.plugin))
-        .map((skill) => (
-          <SkillRow key={skill.name} skill={skill} notify={setNotice} />
-        ))}
       {ws.storageMode === "local" && (
         <>
           <p className="mx-3 mt-3 mb-1 rounded bg-[var(--secondary)] px-2 py-1.5 text-xs text-[var(--muted-foreground)]">

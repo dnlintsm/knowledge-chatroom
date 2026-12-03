@@ -14,7 +14,6 @@ export const MIGRATIONS = [
   { key: "SKILLS_RUN_DIR", since: "0.3.0", note: "the TypeScript agent server is gone; agent-py keeps run folders under AGENT_PY_WORKDIR" },
   { key: "SEARCH_INDEXER", since: "0.3.0", note: "the TypeScript agent server is gone; api-py always runs the search indexer" },
   { key: "TS_AGENT_URL", since: "0.4.0", note: "the API server no longer forwards to an older release's TypeScript server; it serves every route itself" },
-  { key: "BUILTIN_SKILLS_DIR", since: "0.5.0", note: "built-in skills ship in plugins now; BUILTIN_PLUGINS_DIR names the folder of plugin folders (services/api/plugins)" },
 ];
 
 const ACTIVE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/;

@@ -112,6 +112,7 @@ uv run python -m api.app          # http://127.0.0.1:8000
 | `MAX_UPLOAD_BYTES` | `52428800` (50 MB) | The largest file one upload may add. |
 | `HUB_ADMINS`, `SKILL_SCRIPTS` | unset | Who moderates the skill hub (and verifies memory packs), and `on` when skills' scripts run (set it on agent-py too, which runs them). |
 | `BUILTIN_PLUGINS_DIR` | `services/api/plugins` | The built-in plugins and their skills (`/app/plugins` in the image). |
+| `BUILTIN_SKILLS_DIR` | unset | More built-in skills in the layout before plugins (`<name>/SKILL.md`), each a plugin of its own. |
 | `MEMORY` | unset | `on`: each user's memory. Off disables `/memory`. agent-py does not read it. |
 | `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `MEMORY_MODEL`, `SUGGESTIONS_MODEL`, `CLAUDE_MODEL` | unset | The small model that makes the chat's follow-up chips, sorts imported plain-text memory into notes and learns from chats. Without a key, the chips' request ends with an error (no chips), and imported text waits in the inbox as one note. |
 | `MEMORY_LEARN`, `MEMORY_IDLE_MINUTES` | unset, `10` | `MEMORY_LEARN=off` stops learning from chats, which otherwise runs here once a chat has been quiet that many minutes. |

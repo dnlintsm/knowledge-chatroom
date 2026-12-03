@@ -202,8 +202,11 @@ server. `GET /plugins` (`services/api/api/plugin_catalog.py`) lists a user's plu
 | Hub | each installed hub skill, on its own |
 | Workspace | the workspace's `skills/` folder, as one plugin |
 
-Each skill in `GET /skills` names its plugin (`plugin`, e.g. `builtin:papers`). The Plugins
-view groups the skills under their plugin and shows each plugin's servers and whether they
+Each skill in `GET /skills` names its plugin (`plugin`, e.g. `builtin:papers`). Without file
+storage there are no skills to serve, but the "+" menu still works, so `GET /plugins` then
+lists only the plugins with a configured server. A deployment that set `BUILTIN_SKILLS_DIR` (a
+folder of skill folders, as before plugins) keeps those skills, each as a built-in plugin of
+its own. The Plugins view groups the skills under their plugin and shows each plugin's servers and whether they
 are in the "+" menu; the `/` menu names the plugin beside a skill whose name differs from it.
 Modes are still set per skill, and a server's tools are in runs as before (its `ui.mode`).
 Plugin-wide modes, one run source for skills and servers, and plugins on the hub come next

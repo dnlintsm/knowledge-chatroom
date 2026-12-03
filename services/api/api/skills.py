@@ -100,10 +100,12 @@ class HubConflictError(Exception):
 
 
 class SkillService:
-    def __init__(self, storage: Storage, plugins_dir: Path, scripts: bool) -> None:
+    def __init__(
+        self, storage: Storage, plugins_dir: Path, scripts: bool, legacy_dir: Path | None = None
+    ) -> None:
         self.storage = storage
         # The built-in plugins and the skills they ship (plugin_catalog.py).
-        self.builtin_plugins, self.builtins = builtin_plugins(plugins_dir)
+        self.builtin_plugins, self.builtins = builtin_plugins(plugins_dir, legacy_dir)
         self.scripts = scripts
         # Skill file bytes by content hash, so unchanged files aren't fetched again.
         self._blobs: dict[str, bytes] = {}

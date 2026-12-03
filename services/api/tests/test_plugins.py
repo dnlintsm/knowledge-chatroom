@@ -7,10 +7,13 @@ import os
 from dataclasses import replace
 from pathlib import Path
 
+import httpx
 import pytest
 from support import ALICE, BOB, SECRET, URL, Client, join, storage_token
 from test_files import s3
 
+from api.app import create_app
+from api.config import Settings, settings_from_env
 from api.plugin_catalog import builtin_plugins, catalog, parse_manifest
 from api.skill_catalog import SkillFile, describe, skill_from_files
 from api.tools import ExternalServer, ToolsSettings, ToolUi
@@ -168,3 +171,83 @@ async def test_plugins_route(database):
             (await api.get("/plugins/papers", headers=ALICE), (404, {"error": "Not found"})),
         ]:  # fmt: skip
             assert (answer.status_code, answer.json()) == expected, answer.request.url
+
+
+def test_skills_in_the_layout_before_plugins_still_load(tmp_path: Path):
+    plugins_dir, legacy = tmp_path / "plugins", tmp_path / "skills"
+    write_plugin(plugins_dir, "tldr", {"name": "tldr", "description": "Shipped"}, ["tldr"])
+    write_plugin(plugins_dir, "notes", {"name": "notes"}, ["jot"])
+    for name in ("house-style", "tldr"):
+        (legacy / name).mkdir(parents=True)
+        (legacy / name / "SKILL.md").write_bytes(md(name).replace(b"Do it.", b"Our own."))
+    plugins, skills = builtin_plugins(plugins_dir, legacy)
+    # Each legacy skill is a plugin of its own, or joins the plugin of its name.
+    assert [p.name for p in plugins] == ["notes", "tldr", "house-style"]
+    by_name = {s.name: s for s in skills}
+    assert {n: s.plugin for n, s in by_name.items()} == {
+        "jot": "notes",
+        "house-style": "house-style",
+        "tldr": "tldr",
+    }
+    # The operator's copy replaces the shipped skill of the same name.
+    assert b"Our own." in next(f.data for f in by_name["tldr"].files if f.path == "SKILL.md")
+    assert builtin_plugins(plugins_dir, tmp_path / "missing")[1] == builtin_plugins(plugins_dir)[1]
+
+
+@needs_storage
+async def test_an_upgrade_keeps_builtin_skills_dir(database, tmp_path: Path):
+    # A deployment that set BUILTIN_SKILLS_DIR before plugins keeps its skills, in runs too.
+    (tmp_path / "house-style").mkdir()
+    (tmp_path / "house-style" / "SKILL.md").write_bytes(md("house-style"))
+    settings = settings_from_env({"BUILTIN_SKILLS_DIR": str(tmp_path), "AUTH_MODE": "local"})
+    assert settings.builtin_skills_dir == tmp_path
+    async with Client(database, SECRET, s3=s3(), builtin_skills_dir=tmp_path) as (api, _app):
+        listed = (await api.get("/skills", headers=ALICE)).json()["skills"]
+        house = next(s for s in listed if s["name"] == "house-style")
+        assert (house["source"], house["plugin"]) == ("builtin", "builtin:house-style")
+        run = (await api.get("/skills/run?thread=t1", headers=storage_token("kc|alice"))).json()
+        assert "house-style" in {s["name"] for s in run["skills"]}
+        assert "tldr" in {s["name"] for s in run["skills"]}, "the shipped plugins still load"
+        plugins = {p["id"] for p in (await api.get("/plugins", headers=ALICE)).json()["plugins"]}
+        assert "builtin:house-style" in plugins
+
+
+async def test_without_storage_plugins_list_the_servers():
+    # Browser-local files, no database: the "+" menu (GET /tools) still has the servers,
+    # so GET /plugins lists them too, with no skills (none reach a run without storage).
+    tools = ToolsSettings(
+        servers={"papers": server("Search papers"), "lab": server("Lab tools", "manual")}
+    )
+    for secret, headers in ((SECRET, ALICE), (None, {})):
+        app = create_app(
+            Settings(database_url=None, auth_secret=secret, migrations_dir=Path("."), tools=tools)
+        )
+        transport = httpx.ASGITransport(app=app)
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=transport, base_url="http://api") as api,
+        ):
+            listed = await api.get("/plugins", headers=headers)
+            assert listed.status_code == 200, listed.text
+            plugins = {p["id"]: p for p in listed.json()["plugins"]}
+            assert sorted(plugins) == ["builtin:papers", "deployment:lab"]
+            assert plugins["builtin:papers"]["skills"] == []
+            assert plugins["builtin:papers"]["servers"][0]["configured"]
+            assert plugins["deployment:lab"]["servers"][0]["mode"] == "manual"
+            assert (await api.post("/plugins", headers=headers)).status_code == 405
+            if secret:
+                for refused in ({}, storage_token("kc|alice")):
+                    answer = await api.get("/plugins", headers=refused)
+                    assert (answer.status_code, answer.json()) == (401, {"error": "Sign in first"})
+            # The skills themselves still aren't served.
+            assert (await api.get("/skills", headers=headers)).status_code == 404
+            assert (await api.get("/plugins/papers", headers=headers)).status_code == 404
+
+    # No MCP_SERVERS: an empty list, not an error.
+    app = create_app(Settings(database_url=None, auth_secret=None, migrations_dir=Path(".")))
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://api") as api,
+    ):
+        answer = await api.get("/plugins")
+        assert (answer.status_code, answer.json()) == (200, {"plugins": []})

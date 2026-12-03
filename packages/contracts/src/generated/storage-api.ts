@@ -1796,7 +1796,8 @@ export interface paths {
          * @description Built-in plugins (services/api/plugins) with their skills and the MCP_SERVERS servers they
          *     name, each MCP_SERVERS server no built-in plugin names, each installed hub skill, and the
          *     workspace's skills/ folder (services/api/api/plugin_catalog.py). Modes stay per skill
-         *     (GET /skills).
+         *     (GET /skills). Without storage (or a blob store) it still answers, as GET /tools does:
+         *     the plugins with a configured server, and no skills.
          */
         get: operations["listPlugins"];
         put?: never;

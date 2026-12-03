@@ -15,7 +15,8 @@
                                 as skills/<name>/ (editors; 409 when it exists)
 
     GET    /plugins             {plugins}: your skills and the deployment's MCP servers,
-                                grouped as plugins (plugin_catalog.py)
+                                grouped as plugins (plugin_catalog.py); without
+                                storage, only the servers (the "+" menu works then too)
 
     GET    /hub?q=              {skills, canInstall, canPublish, isAdmin}
     GET    /hub/<name>          its versions and one version's SKILL.md (?version=)
@@ -44,8 +45,10 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
+from . import tokens
 from .identity import identify
 from .paths import js_trim, utf16_len
+from .plugin_catalog import builtin_plugins, catalog
 from .run_report import js_number
 from .skills import (
     MAX_ZIP_BYTES,
@@ -99,7 +102,12 @@ def services(request: Request, storage: Storage | None = None) -> tuple[SkillSer
     made = made_for[1].get(storage.workspace_id)
     if made is None:
         settings = state.settings
-        service = SkillService(storage, settings.builtin_plugins_dir, settings.skill_scripts)
+        service = SkillService(
+            storage,
+            settings.builtin_plugins_dir,
+            settings.skill_scripts,
+            settings.builtin_skills_dir,
+        )
         made = made_for[1][storage.workspace_id] = (
             service,
             SkillHub(storage, service, parse_admins(settings.hub_admins)),
@@ -195,7 +203,10 @@ async def skills_route(request: Request) -> Response:
         or not await request.app.state.storage_ready()
         or request.app.state.storage.blobs is None
     ):
-        return not_served(request)
+        unserved = not_served(request)
+        if unserved.status_code == 404 and path.removesuffix("/") == "/plugins":
+            return _plugins_without_storage(request)
+        return unserved
     is_hub = path == "/hub" or path.startswith("/hub/")
     is_plugins = path == "/plugins" or path.startswith("/plugins/")
     try:
@@ -250,6 +261,34 @@ async def skills_route(request: Request) -> Response:
     except Exception:
         logger.exception("[skills] request failed")
         return send(500, {"error": "Skills request failed"})
+
+
+def _plugins_without_storage(request: Request) -> Response:
+    """GET /plugins with no skills to serve: the built-in plugins' and MCP_SERVERS' servers.
+
+    The chat's "+" menu (GET /tools) works without storage, so the Plugins view
+    lists those configured servers then too. Skills reach no run without storage, so
+    none are listed.
+    """
+    if request.method != "GET":
+        return send(405, {"error": "Method not allowed"})
+    state = request.app.state
+    settings = state.settings
+    if settings.auth_secret and not tokens.verify(
+        request.headers.get(tokens.IDENTITY_HEADER), settings.auth_secret
+    ):
+        return send(401, {"error": "Sign in first"})
+    builtins = getattr(state, "builtin_plugin_manifests", None)
+    if builtins is None:
+        builtins = state.builtin_plugin_manifests = builtin_plugins(
+            settings.builtin_plugins_dir, settings.builtin_skills_dir
+        )[0]
+    servers = settings.tools.servers if settings.tools else {}
+    plugins = catalog(builtins, [], servers)
+    # A built-in plugin's server that isn't configured leaves nothing to show without its skills.
+    return send(
+        200, {"plugins": [p for p in plugins if any(s["configured"] for s in p["servers"])]}
+    )
 
 
 def _thread(request: Request) -> str | None:

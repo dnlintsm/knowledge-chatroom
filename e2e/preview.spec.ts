@@ -235,6 +235,50 @@ test("skills: defaults for everyone, your choice, and one chat's own", async ({ 
   await expect(tldr).toContainText("Default");
 });
 
+test("plugins: the skills don't wait for the plugin list", async ({ page }) => {
+  // The plugin list hasn't answered: the skills show anyway, under the plugin each names.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/plugins**", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await openHome(page);
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  const panel = page.getByTestId("skills-panel");
+  const papers = panel.locator('[data-plugin="builtin:papers"]');
+  await expect(panel.locator('[data-skill="tldr"]').getByRole("radio", { name: "Auto" })).toBeVisible();
+  await expect(papers.locator('[data-skill="paper-search"]')).toBeVisible();
+  await expect(panel.getByTestId("plugin-server")).toHaveCount(0);
+  // Once it answers, the plugin's description and server join in.
+  release();
+  await expect(papers.getByTestId("plugin-server")).toContainText('in the + menu as "Papers"');
+  await expect(papers).toContainText("Find, read, cite and save academic papers.");
+});
+
+test("plugins: without skills here, the + menu's servers still show", async ({ page }) => {
+  // Files kept in the browser: the API serves no skills, but GET /plugins lists the servers.
+  await page.route("**/api/skills**", (route) => route.fulfill({ status: 404, json: { error: "Not found" } }));
+  await page.route("**/api/plugins**", (route) =>
+    route.fulfill({
+      json: {
+        plugins: [
+          {
+            id: "builtin:papers", name: "papers", title: "papers", description: "Find, read, cite and save academic papers.",
+            version: null, source: "builtin", skills: [],
+            servers: [{ name: "papers", configured: true, label: "Search papers", chip: "Papers", mode: "auto" }],
+          },
+        ],
+      },
+    }),
+  );
+  await openHome(page);
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  const papers = page.getByTestId("skills-panel").locator('[data-plugin="builtin:papers"]');
+  await expect(papers.getByTestId("plugin-server")).toContainText('in the + menu as "Papers"');
+  await expect(papers.getByTestId("skill-row")).toHaveCount(0);
+});
+
 test("Claude remembers across chats, and you see, undo and edit it", async ({ page }) => {
   test.skip(process.env.E2E_MODE === "live", "the mock agent saves the memory");
   await page.goto("/");

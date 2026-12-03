@@ -65,6 +65,7 @@ Storage, access, skills, memory and search (`services/api`).
 | `AUTH_MODE` | required | `oidc` (login) or `local` (no login, one user); startup is refused unless this or `AUTH_SECRET` is set; same value on every process. |
 | `AUTH_SECRET` | required | The app's signing secret, at least 32 characters; required when `AUTH_MODE=oidc`, refused when `AUTH_MODE=local`; must equal the web app's. |
 | `BUILTIN_PLUGINS_DIR` | services/api/plugins under the repository root (found from the code's own location) | Folder the built-in plugins (and their skills) are read from, one plugin folder each. |
+| `BUILTIN_SKILLS_DIR` | unset | More built-in skills in the layout before plugins (`<name>/SKILL.md`, as 0.4.0 read them); each becomes a built-in plugin of its own and replaces a plugin's skill of the same name. Prefer a plugin folder in `BUILTIN_PLUGINS_DIR`. |
 | `CLAUDE_MODEL` | `claude-sonnet-5` | Main model name; here it only decides which small model is used when `SUGGESTIONS_MODEL` is unset. |
 | `DATABASE_URL` | unset | Postgres connection string; unset means no storage, and `python -m api.migrate` refuses to run without it. |
 | `EMBEDDING_API_KEY` | unset | Bearer key for the embedding endpoint; read only when `EMBEDDING_BASE_URL` is set. |

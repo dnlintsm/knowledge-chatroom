@@ -32,6 +32,8 @@ SKILL_SCRIPTS        on: skills' scripts run (on the chat agent, which
                      runs chats; /skills here says so)
 BUILTIN_PLUGINS_DIR  the built-in plugins and their skills (default services/api/plugins
                      in this repository; plugin_catalog.py)
+BUILTIN_SKILLS_DIR   more built-in skills, in the layout before plugins (<name>/SKILL.md);
+                     each is a plugin of its own (unset: none)
 MEMORY               on: each user's memory; this server serves the notes, settings, inbox and activity
 MEMORY_LEARN, MEMORY_IDLE_MINUTES
                      with memory, learning from chats once they are quiet
@@ -139,6 +141,8 @@ class Settings:
     recovery_idle_days: int = 90
     skill_scripts: bool = False
     builtin_plugins_dir: Path = DEFAULT_BUILTIN_PLUGINS_DIR
+    # Built-in skills in the layout before plugins, kept working for deployments that set it.
+    builtin_skills_dir: Path | None = None
     # Personalized memory (MEMORY=on); off, /memory answers 404.
     memory: bool = False
     # With memory, learning from quiet chats (MEMORY_LEARN not off), and after how long (memory_learn.py).
@@ -174,6 +178,7 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         recovery_idle_days=_recovery_idle_days(env),
         skill_scripts=env.get("SKILL_SCRIPTS") == "on",
         builtin_plugins_dir=Path(env.get("BUILTIN_PLUGINS_DIR") or DEFAULT_BUILTIN_PLUGINS_DIR),
+        builtin_skills_dir=Path(legacy) if (legacy := env.get("BUILTIN_SKILLS_DIR")) else None,
         tools=tools,
         memory=bool(
             re.fullmatch(
