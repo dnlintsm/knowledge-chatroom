@@ -746,7 +746,7 @@ function SkillStatusBar({ skills, turn, open, setOpen }: { skills: SkillInfo[]; 
           className="absolute inset-x-4 bottom-[calc(100%+4rem)] z-30 mb-1 max-h-72 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--card)] p-2 text-xs shadow-lg @3xl:inset-x-0"
         >
           <p className="px-1 pb-1.5 text-[var(--muted-foreground)]">
-            Skills in this chat only. &ldquo;Yours&rdquo; follows your choice in the Skills panel.
+            Skills in this chat only. &ldquo;Yours&rdquo; follows your choice in the Plugins panel.
           </p>
           {skills.map((skill) => (
             <div key={skill.name} data-skill={skill.name} className="flex items-center gap-2 px-1 py-1">
