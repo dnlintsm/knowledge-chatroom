@@ -957,6 +957,20 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     }
   });
 
+  step("plugins", async () => {
+    await call("GET", "/plugins", { expect: 401 });
+    await call("GET", "/plugins", { headers: storageToken("conformance|alice"), expect: 401 });
+    const list = await call<Schema["PluginList"]>("GET", "/plugins", { headers: alice, expect: 200 });
+    const byId = new Map(list.data.plugins.map((p) => [p.id, p]));
+    // The built-in papers plugin joins the paper-search skill with the papers server.
+    assert.deepEqual(byId.get("builtin:papers")?.skills, ["paper-search"]);
+    assert.equal(byId.get("builtin:papers")?.servers[0]?.name, "papers");
+    assert.ok(byId.get("workspace:skills")?.skills.includes(skill), "the workspace's skills/ is one plugin");
+    const skills = await call<Schema["SkillList"]>("GET", "/skills", { headers: alice, expect: 200 });
+    assert.equal(skills.data.skills.find((s) => s.name === skill)?.plugin, "workspace:skills");
+    assert.equal(skills.data.skills.find((s) => s.name === "paper-search")?.plugin, "builtin:papers");
+  });
+
   step("skill hub", async () => {
     await call("GET", "/hub", { headers: alice, expect: 200 });
     // Bob has no role at the workspace root, which every /hub route needs.

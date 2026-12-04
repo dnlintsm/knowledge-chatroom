@@ -7,15 +7,17 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { AlertTriangle, Sparkles, SquareTerminal } from "lucide-react";
+import { AlertTriangle, Puzzle, Server, Sparkles, SquareTerminal } from "lucide-react";
 import { CopilotChatInput, useAgent, useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { cn } from "@/lib/utils";
 import { useAssistantName } from "./assistant-name";
 import { ChatDraftContext, ChatSendButton, ChatSuggestions } from "./chat-composer";
+import { pluginGroups } from "./plugin-groups";
 import { HubBrowser, SkillActions, SkillsToolbar, TrustBadges, type Notice } from "./skill-hub";
 import { useWorkspace } from "./store";
 import { ToolChipRow, toolsMenuItems, useToolMenu } from "./tool-menu";
@@ -27,11 +29,13 @@ import type { components } from "@knowledge-chatroom/contracts/generated/storage
 type Schema = components["schemas"];
 
 /**
- * Skill management in the workspace (issue #7):
- * - the Skills panel lists every skill Claude can have (built-in, installed
- *   from the hub, and the workspace's skills/<name>/SKILL.md) and sets each
- *   to Auto, Manual or Off for you; editors of the workspace also set the
- *   default for everyone; the hub and .zip import/export are in skill-hub.tsx;
+ * Skill management in the workspace (issue #7), grouped as plugins (#360):
+ * - the Plugins panel lists every skill Claude can have (built-in, installed
+ *   from the hub, and the workspace's skills/<name>/SKILL.md) under the plugin
+ *   it comes in (GET /api/plugins), with the MCP servers each plugin uses, and
+ *   sets each skill to Auto, Manual or Off for you; editors of the workspace
+ *   also set the default for everyone; the hub and .zip import/export are in
+ *   skill-hub.tsx;
  * - typing "/" in the chat opens a menu of the skills you can run by name;
  * - under the chat input, a status bar says which skills are on and which
  *   ones the current turn used (the agent sends a "skill_used" event for
@@ -43,6 +47,8 @@ type Schema = components["schemas"];
 export type SkillMode = Schema["SkillMode"];
 
 export type SkillInfo = Schema["SkillInfo"];
+
+export type PluginInfo = Schema["PluginInfo"];
 
 export interface SkillUse {
   skill: string;
@@ -70,6 +76,8 @@ export function resolveMode(skill: SkillInfo, levels: ModeScope[] = ["chat", "us
 
 interface Skills {
   skills: SkillInfo[];
+  /** The plugins the skills come in, with the MCP servers they use; empty when they can't be loaded. */
+  plugins: PluginInfo[];
   status: "loading" | "ready" | "unavailable";
   /** You may set the defaults for everyone and add skills (editor or owner of the workspace). */
   canSetDefaults: boolean;
@@ -98,6 +106,7 @@ export function useSkills(): Skills {
 export function SkillsProvider({ children }: { children: ReactNode }) {
   const ws = useWorkspace();
   const [skills, setSkills] = useState<SkillInfo[]>([]);
+  const [plugins, setPlugins] = useState<PluginInfo[]>([]);
   const [status, setStatus] = useState<Skills["status"]>("loading");
   const [canSetDefaults, setCanSetDefaults] = useState(false);
   const [canPublish, setCanPublish] = useState(false);
@@ -114,18 +123,28 @@ export function SkillsProvider({ children }: { children: ReactNode }) {
         .join("|")
     : "";
 
+  // Plugins only group the skills, so neither list waits for the other; the
+  // newest answer wins when reloads overlap.
+  const pluginsAsked = useRef(0);
+  const loadPlugins = useCallback(async () => {
+    const asked = ++pluginsAsked.current;
+    let found: PluginInfo[] = [];
+    try {
+      const res = await apiFetch("/api/plugins", { cache: "no-store" });
+      if (res.ok) found = ((await res.json()) as Schema["PluginList"]).plugins;
+    } catch {
+      // No plugin list: the skills show under plugins named by their own `plugin`.
+    }
+    if (asked === pluginsAsked.current) setPlugins(found);
+  }, []);
+
   const load = useCallback(async () => {
+    void loadPlugins();
     try {
       const query = threadId ? `?thread=${encodeURIComponent(threadId)}` : "";
       const res = await apiFetch(`/api/skills${query}`, { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
-      const list = (await res.json()) as {
-        skills: SkillInfo[];
-        canSetDefaults?: boolean;
-        canPublish?: boolean;
-        hub?: boolean;
-        scripts?: boolean;
-      };
+      const list = (await res.json()) as Schema["SkillList"];
       setSkills(list.skills);
       setCanSetDefaults(Boolean(list.canSetDefaults));
       setCanPublish(Boolean(list.canPublish));
@@ -135,7 +154,7 @@ export function SkillsProvider({ children }: { children: ReactNode }) {
     } catch {
       setStatus("unavailable");
     }
-  }, [threadId]);
+  }, [threadId, loadPlugins]);
 
   useEffect(() => {
     if (ws.storageMode === "loading") return;
@@ -188,8 +207,8 @@ export function SkillsProvider({ children }: { children: ReactNode }) {
   }, [agent]);
 
   const value = useMemo(
-    () => ({ skills, status, canSetDefaults, canPublish, hub, scripts, reload: load, setMode, turn }),
-    [skills, status, canSetDefaults, canPublish, hub, scripts, load, setMode, turn],
+    () => ({ skills, plugins, status, canSetDefaults, canPublish, hub, scripts, reload: load, setMode, turn }),
+    [skills, plugins, status, canSetDefaults, canPublish, hub, scripts, load, setMode, turn],
   );
   return <SkillsContext.Provider value={value}>{children}</SkillsContext.Provider>;
 }
@@ -271,9 +290,175 @@ function ModeSelect({
   );
 }
 
-/** The Skills view of the side panel. `fallback` (the skill files here) shows when skills can't be loaded, and below them with browser-only files. */
+/** One skill: its mode for you, the default for everyone (editors), and its hub actions. */
+function SkillRow({ skill, notify }: { skill: SkillInfo; notify: (notice: Notice) => void }) {
+  const { canSetDefaults, setMode } = useSkills();
+  const ws = useWorkspace();
+  const assistantName = useAssistantName();
+  const atRoot = ws.node === null && !ws.experiment;
+  // Yours (or what you get without a choice); a chat's own choice shows in the status bar.
+  const yours = resolveMode(skill, ["user", "workspace"]);
+  const everyone = resolveMode(skill, ["workspace"]);
+  return (
+    <div
+      data-testid="skill-row"
+      data-skill={skill.name}
+      className="border-b border-[var(--border)] px-3 py-2 last:border-b-0"
+    >
+      <div className="flex items-center gap-1.5">
+        <Sparkles className="size-3.5 shrink-0 text-amber-500" />
+        {skill.path && atRoot ? (
+          <button
+            type="button"
+            title={`Open ${skill.path}`}
+            onClick={() => ws.open(skill.path!)}
+            className="min-w-0 truncate font-medium hover:underline cursor-pointer"
+          >
+            {skill.name}
+          </button>
+        ) : (
+          <span className="min-w-0 truncate font-medium">{skill.name}</span>
+        )}
+        <span className="shrink-0 rounded bg-[var(--secondary)] px-1.5 text-[10px] uppercase tracking-wide text-[var(--muted-foreground)]">
+          {skill.source === "builtin" ? "Built-in" : skill.hub ? `Hub v${skill.hub.version}` : "Workspace"}
+        </span>
+        {skill.hub && <TrustBadges {...skill.hub} />}
+        {skill.needsExecution && <ScriptsBadge />}
+      </div>
+      {skill.description && (
+        <p className="mt-0.5 line-clamp-2 text-xs text-[var(--muted-foreground)]">{skill.description}</p>
+      )}
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+        <div
+          role="radiogroup"
+          aria-label={`${skill.name} mode`}
+          className="inline-flex overflow-hidden rounded border border-[var(--border)]"
+        >
+          {MODES.map(({ mode, label }) => {
+            const disabled = !allows(skill, mode);
+            const active = yours === mode;
+            return (
+              <button
+                key={mode}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                disabled={disabled}
+                title={disabled ? "This skill's SKILL.md doesn't allow this" : skillModeTitle(mode, assistantName)}
+                onClick={() => void setMode(skill.name, mode, "user")}
+                className={cn(
+                  "px-2 py-0.5 border-r border-[var(--border)] last:border-r-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40",
+                  active
+                    ? "bg-[var(--accent)] text-[var(--accent-foreground)] font-medium"
+                    : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
+                )}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+        {skill.userMode !== null ? (
+          <button
+            type="button"
+            data-testid="skill-use-default"
+            title={`Go back to what everyone gets (${MODE_LABEL[everyone]})`}
+            onClick={() => void setMode(skill.name, null, "user")}
+            className="text-[var(--muted-foreground)] underline-offset-2 hover:underline cursor-pointer"
+          >
+            Use default
+          </button>
+        ) : (
+          <span className="text-[var(--muted-foreground)]">
+            {skill.workspaceMode !== null ? "Workspace default" : "Default"}
+          </span>
+        )}
+      </div>
+      {canSetDefaults && (
+        <label className="mt-1 flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
+          For everyone:
+          <ModeSelect
+            skill={skill}
+            value={skill.workspaceMode}
+            inherit={`Skill default (${MODE_LABEL[resolveMode(skill, [])]})`}
+            onChange={(mode) => void setMode(skill.name, mode, "workspace")}
+            label={`${skill.name} mode for everyone`}
+            testId="skill-workspace-mode"
+          />
+        </label>
+      )}
+      <SkillActions skill={skill} notify={notify} />
+    </div>
+  );
+}
+
+const SOURCE_LABEL: Record<PluginInfo["source"], string> = {
+  builtin: "Built-in",
+  deployment: "Deployment",
+  hub: "Hub",
+  workspace: "Workspace",
+};
+
+/** A plugin's MCP server: whether this deployment has it, and how it shows in the chat's "+" menu. */
+function PluginServerLine({ server }: { server: PluginInfo["servers"][number] }) {
+  const assistantName = useAssistantName();
+  let state: string;
+  if (!server.configured) state = "not set up on this server (MCP_SERVERS)";
+  else if (server.mode === "manual") state = `in the + menu as "${server.chip ?? server.label}": its tools only in chats where it's on`;
+  else if (server.mode === "auto") state = `in the + menu as "${server.chip ?? server.label}"; ${assistantName} has its tools in every chat`;
+  else state = `${assistantName} has its tools in every chat`;
+  return (
+    <p
+      data-testid="plugin-server"
+      data-server={server.name}
+      data-configured={server.configured}
+      className={cn("mt-1 flex items-start gap-1.5 text-xs", server.configured ? "text-[var(--muted-foreground)]" : "text-amber-700 dark:text-amber-400")}
+    >
+      {server.configured ? <Server className="mt-0.5 size-3 shrink-0" /> : <AlertTriangle className="mt-0.5 size-3 shrink-0" />}
+      <span>
+        <span className="font-medium">{server.name}</span> tools: {state}
+      </span>
+    </p>
+  );
+}
+
+/**
+ * A plugin and its skills. A plugin that is one skill of the same name, with no
+ * servers (each built-in skill, each hub skill) is just that skill's row.
+ */
+function PluginSection({ plugin, skills, notify }: { plugin: PluginInfo; skills: SkillInfo[]; notify: (notice: Notice) => void }) {
+  const single = skills.length === 1 && skills[0].name === plugin.name && plugin.servers.length === 0;
+  return (
+    <section data-testid="plugin" data-plugin={plugin.id} aria-label={plugin.title} className="border-b border-[var(--border)] last:border-b-0">
+      {!single && (
+        <div className="px-3 pt-2 pb-1">
+          <div className="flex items-center gap-1.5">
+            <Puzzle className="size-3.5 shrink-0 text-[var(--muted-foreground)]" />
+            <span className="min-w-0 truncate font-medium">{plugin.title}</span>
+            <span className="shrink-0 rounded bg-[var(--secondary)] px-1.5 text-[10px] uppercase tracking-wide text-[var(--muted-foreground)]">
+              {SOURCE_LABEL[plugin.source]}
+            </span>
+          </div>
+          {plugin.description && (
+            <p className="mt-0.5 line-clamp-2 text-xs text-[var(--muted-foreground)]">{plugin.description}</p>
+          )}
+          {plugin.servers.map((server) => (
+            <PluginServerLine key={server.name} server={server} />
+          ))}
+        </div>
+      )}
+      <div className={cn(!single && "ml-3 border-l border-[var(--border)]")}>
+        {skills.map((skill) => (
+          <SkillRow key={skill.name} skill={skill} notify={notify} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** The Plugins view of the side panel. `fallback` (the skill files here) shows when skills can't be loaded, and below them with browser-only files. */
 export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
-  const { skills, status, canSetDefaults, setMode } = useSkills();
+  const { skills, plugins, status } = useSkills();
   const ws = useWorkspace();
   const assistantName = useAssistantName();
   const atRoot = ws.node === null && !ws.experiment;
@@ -281,9 +466,24 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
   const [notice, setNotice] = useState<Notice | null>(null);
 
   if (status === "loading") {
-    return <p className="px-3 py-2 text-[var(--muted-foreground)]">Loading skills…</p>;
+    return <p className="px-3 py-2 text-[var(--muted-foreground)]">Loading plugins…</p>;
   }
-  if (status === "unavailable") return <>{fallback}</>;
+  if (status === "unavailable") {
+    // No skills served here (files kept in the browser), but the "+" menu's servers still work.
+    const withServers = plugins.filter((p) => p.servers.some((s) => s.configured));
+    return (
+      <>
+        {withServers.length > 0 && (
+          <div data-testid="skills-panel" className="flex flex-col">
+            {withServers.map((plugin) => (
+              <PluginSection key={plugin.id} plugin={plugin} skills={[]} notify={setNotice} />
+            ))}
+          </div>
+        )}
+        {fallback}
+      </>
+    );
+  }
 
   const noticeLine = notice && (
     <p
@@ -325,103 +525,9 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
           No skills yet. Skills are SKILL.md files that teach {assistantName} a workflow.
         </p>
       )}
-      {skills.map((skill) => {
-        // Yours (or what you get without a choice); a chat's own choice shows in the status bar.
-        const yours = resolveMode(skill, ["user", "workspace"]);
-        const everyone = resolveMode(skill, ["workspace"]);
-        return (
-          <div
-            key={skill.name}
-            data-testid="skill-row"
-            data-skill={skill.name}
-            className="border-b border-[var(--border)] px-3 py-2 last:border-b-0"
-          >
-            <div className="flex items-center gap-1.5">
-              <Sparkles className="size-3.5 shrink-0 text-amber-500" />
-              {skill.path && atRoot ? (
-                <button
-                  type="button"
-                  title={`Open ${skill.path}`}
-                  onClick={() => ws.open(skill.path!)}
-                  className="min-w-0 truncate font-medium hover:underline cursor-pointer"
-                >
-                  {skill.name}
-                </button>
-              ) : (
-                <span className="min-w-0 truncate font-medium">{skill.name}</span>
-              )}
-              <span className="shrink-0 rounded bg-[var(--secondary)] px-1.5 text-[10px] uppercase tracking-wide text-[var(--muted-foreground)]">
-                {skill.source === "builtin" ? "Built-in" : skill.hub ? `Hub v${skill.hub.version}` : "Workspace"}
-              </span>
-              {skill.hub && <TrustBadges {...skill.hub} />}
-              {skill.needsExecution && <ScriptsBadge />}
-            </div>
-            {skill.description && (
-              <p className="mt-0.5 line-clamp-2 text-xs text-[var(--muted-foreground)]">{skill.description}</p>
-            )}
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-              <div
-                role="radiogroup"
-                aria-label={`${skill.name} mode`}
-                className="inline-flex overflow-hidden rounded border border-[var(--border)]"
-              >
-                {MODES.map(({ mode, label }) => {
-                  const disabled = !allows(skill, mode);
-                  const active = yours === mode;
-                  return (
-                    <button
-                      key={mode}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      disabled={disabled}
-                      title={disabled ? "This skill's SKILL.md doesn't allow this" : skillModeTitle(mode, assistantName)}
-                      onClick={() => void setMode(skill.name, mode, "user")}
-                      className={cn(
-                        "px-2 py-0.5 border-r border-[var(--border)] last:border-r-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40",
-                        active
-                          ? "bg-[var(--accent)] text-[var(--accent-foreground)] font-medium"
-                          : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
-                      )}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-              {skill.userMode !== null ? (
-                <button
-                  type="button"
-                  data-testid="skill-use-default"
-                  title={`Go back to what everyone gets (${MODE_LABEL[everyone]})`}
-                  onClick={() => void setMode(skill.name, null, "user")}
-                  className="text-[var(--muted-foreground)] underline-offset-2 hover:underline cursor-pointer"
-                >
-                  Use default
-                </button>
-              ) : (
-                <span className="text-[var(--muted-foreground)]">
-                  {skill.workspaceMode !== null ? "Workspace default" : "Default"}
-                </span>
-              )}
-            </div>
-            {canSetDefaults && (
-              <label className="mt-1 flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
-                For everyone:
-                <ModeSelect
-                  skill={skill}
-                  value={skill.workspaceMode}
-                  inherit={`Skill default (${MODE_LABEL[resolveMode(skill, [])]})`}
-                  onChange={(mode) => void setMode(skill.name, mode, "workspace")}
-                  label={`${skill.name} mode for everyone`}
-                  testId="skill-workspace-mode"
-                />
-              </label>
-            )}
-            <SkillActions skill={skill} notify={setNotice} />
-          </div>
-        );
-      })}
+      {pluginGroups(skills, plugins).map(({ plugin, skills: own }) => (
+        <PluginSection key={plugin.id} plugin={plugin} skills={own} notify={setNotice} />
+      ))}
       {ws.storageMode === "local" && (
         <>
           <p className="mx-3 mt-3 mb-1 rounded bg-[var(--secondary)] px-2 py-1.5 text-xs text-[var(--muted-foreground)]">
@@ -481,7 +587,7 @@ const copilotInputLayout = [
 
 /** The composer keeps CopilotKit's submission and attachment handlers and adds the workspace actions. */
 export function SkillChatInput(props: ChatInputProps) {
-  const { skills, status, turn } = useSkills();
+  const { skills, plugins, status, turn } = useSkills();
   const { chat } = useWorkbench();
   const value = props.value ?? "";
   const [picker, setPicker] = useState(false);
@@ -584,6 +690,7 @@ export function SkillChatInput(props: ChatInputProps) {
                     <span className="shrink-0 text-xs text-[var(--muted-foreground)]">{skill.argumentHint}</span>
                   )}
                   <span className="min-w-0 truncate text-xs text-[var(--muted-foreground)]">{skill.description}</span>
+                  <PluginTag skill={skill} plugins={plugins} />
                 </button>
               ))}
             </div>
@@ -609,6 +716,21 @@ export function SkillChatInput(props: ChatInputProps) {
   );
 }
 
+/** In the "/" menu: the plugin a skill comes in, when it isn't named after the skill. */
+function PluginTag({ skill, plugins }: { skill: SkillInfo; plugins: PluginInfo[] }) {
+  const plugin = plugins.find((p) => p.id === skill.plugin);
+  if (!plugin || plugin.source === "workspace" || plugin.name === skill.name) return null;
+  return (
+    <span
+      data-testid="skill-menu-plugin"
+      className="ml-auto flex shrink-0 items-center gap-1 self-center text-[10px] uppercase tracking-wide text-[var(--muted-foreground)]"
+    >
+      <Puzzle className="size-3" />
+      {plugin.title}
+    </span>
+  );
+}
+
 /** One line under the input: the skills that are on, then what this turn used; and this chat's own choices. */
 function SkillStatusBar({ skills, turn, open, setOpen }: { skills: SkillInfo[]; turn: Turn; open: boolean; setOpen: (open: boolean) => void }) {
   const { setMode } = useSkills();
@@ -624,7 +746,7 @@ function SkillStatusBar({ skills, turn, open, setOpen }: { skills: SkillInfo[]; 
           className="absolute inset-x-4 bottom-[calc(100%+4rem)] z-30 mb-1 max-h-72 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--card)] p-2 text-xs shadow-lg @3xl:inset-x-0"
         >
           <p className="px-1 pb-1.5 text-[var(--muted-foreground)]">
-            Skills in this chat only. &ldquo;Yours&rdquo; follows your choice in the Skills panel.
+            Skills in this chat only. &ldquo;Yours&rdquo; follows your choice in the Plugins panel.
           </p>
           {skills.map((skill) => (
             <div key={skill.name} data-skill={skill.name} className="flex items-center gap-2 px-1 py-1">

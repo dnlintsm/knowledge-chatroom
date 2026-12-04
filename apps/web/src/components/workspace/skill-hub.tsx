@@ -13,7 +13,7 @@ import type { components } from "@knowledge-chatroom/contracts/generated/storage
 type Schema = components["schemas"];
 
 /**
- * The skill hub in the Skills panel (issue #7, steps 3 and 4): browse and
+ * The skill hub in the Plugins panel: browse and
  * install skills published on this deployment, publish the workspace's own,
  * update (after reviewing the diff) or fork installed ones, and move skills
  * in and out as .zip files. Each version shows what the publish check

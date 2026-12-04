@@ -312,7 +312,7 @@ test("skill hub", async ({ page, request }) => {
 
   await page.goto("/");
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
-  await page.getByRole("button", { name: "Skills", exact: true }).click();
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
   const panel = page.getByTestId("skills-panel");
 
   // Browse the hub and install a skill: it starts as Manual (/name only).
@@ -333,7 +333,7 @@ test("skill hub", async ({ page, request }) => {
   // A newer version shows as an update; installs stay pinned until then.
   await publish("List yesterday, today and blockers. Flag anything waiting on review.\nPost it to https://chat.example.com/standup.");
   await page.reload();
-  await page.getByRole("button", { name: "Skills", exact: true }).click();
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
   await expect(row.getByTestId("skill-update")).toBeVisible();
 
   // Updating shows what changes first, with what the publish check flagged.
@@ -404,7 +404,7 @@ test("skill scripts", async ({ page, request }) => {
   }
   try {
     await page.goto("/");
-    await page.getByRole("button", { name: "Skills", exact: true }).click();
+    await page.getByRole("button", { name: "Plugins", exact: true }).click();
     const row = page.getByTestId("skills-panel").locator(`[data-skill="${NAME}"]`);
     // This agent has SKILL_SCRIPTS=on: the scripts run, in the sandbox.
     const badge = row.getByTestId("skill-scripts");

@@ -26,6 +26,21 @@ default workspace.
   if they shouldn't be there.
 - Saved browser state from before workspaces still moves into the default workspace once;
   that move goes in 0.6.0.
+- The built-in skills moved into built-in plugins (#360): `services/api/skills/<name>/` is
+  now `services/api/plugins/<plugin>/skills/<name>/`, read from `BUILTIN_PLUGINS_DIR` (the
+  image sets it to `/app/plugins`). A deployment that sets `BUILTIN_SKILLS_DIR` to a folder
+  of its own skills keeps them with no change: each becomes a built-in plugin of its own,
+  and one with the name of a shipped skill replaces it. The image no longer has
+  `/app/skills`, so drop `BUILTIN_SKILLS_DIR=/app/skills` if you copied it from an older
+  image's settings.
+
+### Added
+
+- **Plugins** (#360, step 1): the Skills view is the **Plugins** view. Skills are grouped
+  under the plugin they come in, with the MCP servers each plugin uses and whether they are
+  in the "+" menu; `GET /plugins` lists them and each skill in `GET /skills` names its
+  `plugin`. The built-in `papers` plugin joins the `paper-search` skill with the `papers`
+  server and says when `MCP_SERVERS` lacks it. Modes and runs are unchanged.
 
 ## 0.4.0
 
