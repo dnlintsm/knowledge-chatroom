@@ -30,8 +30,9 @@ the thread's first run. Three things change that for this app:
   memory section and Claude the memory_* and chats_* tools, run by the agent
   server's /memory/agent. Each note they read or change goes to the chat as a
   `memory` event.
-- Outside MCP servers (mcp.py): the servers in MCP_SERVERS, each run with the
-  user's tokens for them, and the chat's tool chips in the prompt.
+- Outside MCP servers (mcp.py): the servers `api` gives the run (GET
+  /plugins/run, with its skills), each with the user's tokens for it, and the
+  chat's tool chips in the prompt.
 - Revocation (revocation.py): a run whose user is removed from its workspace,
   or sees it archived, stops at the next tool boundary.
 """
@@ -66,7 +67,7 @@ from ag_ui.core import (
 from ag_ui_claude_sdk import ClaudeAgentAdapter
 
 from .keyproxy import KeyProxy, KeyRoute
-from .mcp import McpServer, RunServers, chips_from, run_servers, trade_tokens
+from .mcp import McpServer, RunServers, chips_from, run_servers, servers_from_run, trade_tokens
 from .memory import RunMemory, fetch_memory, memory_tools, taint_hook
 from .place import carries_content, chatroom_props, workspace_note
 from .prompt import DEFAULT_ASSISTANT_NAME
@@ -76,9 +77,10 @@ from .sessions import SessionStore, no_profile
 from .skills import (
     RunSkill,
     Trigger,
-    fetch_skills,
+    fetch_run,
     materialize,
     run_folder,
+    run_skills,
     skill_options,
     slash_command,
 )
@@ -173,7 +175,7 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         storage_url: str | None = None,
         skills_root: Path | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
-        mcp_servers: Mapping[str, McpServer] | None = None,
+        env: Mapping[str, str] | None = None,
         scripts: Scripts | None = None,
         workdir: Limits | None = None,
         idle_seconds: float | None = None,
@@ -190,8 +192,8 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         self._models = models
         # Serialize preparation with the SDK query so a model change can't race a run on this thread.
         self._admissions: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
-        # The outside MCP servers in MCP_SERVERS (mcp.py).
-        self._servers = dict(mcp_servers or {})
+        # Where the run's MCP servers' ${VAR} come from (mcp.py).
+        self._env = dict(env or {})
         self._storage_url = storage_url
         self._transport = transport  # for tests
         self._http: httpx.AsyncClient | None = None
@@ -510,10 +512,11 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         """What the run needs before the model is asked: its skills, working folder, memory and MCP servers."""
         thread_id = input_data.thread_id
         run = Run(model=model)
+        skills, servers = await self._plugins_for(thread_id)
         if self._skills_root is not None:
             folder = _folder_name(user, workspace)
             mark_used(run_folder(self._skills_root, folder))
-            run.skills = await self._skills_for(thread_id)
+            run.skills = skills
             try:
                 run.cwd = materialize(self._skills_root, folder, run.skills)
             except OSError as err:
@@ -551,16 +554,12 @@ class ChatroomAdapter(ClaudeAgentAdapter):
                 or carries_content(input_data)
             ):
                 run.memory.tainted = True
-        if self._servers:
+        if servers:
             # Memory tokens only for runs with memory.
-            tokens = (
-                await trade_tokens(
-                    self._storage(thread_id), memory_token if run.memory else None, self._servers
-                )
-                if self._storage_url
-                else {}
+            tokens = await trade_tokens(
+                self._storage(thread_id), memory_token if run.memory else None, servers
             )
-            run.servers = run_servers(self._servers, chips_from(input_data, self._servers), tokens)
+            run.servers = run_servers(servers, chips_from(input_data, servers), tokens)
         return run
 
     async def _keys(self) -> KeyRoute | None:
@@ -615,14 +614,18 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         if run:
             run.pending.append((name, value))
 
-    async def _skills_for(self, thread_id: str) -> list[RunSkill]:
+    async def _plugins_for(self, thread_id: str) -> tuple[list[RunSkill], dict[str, McpServer]]:
+        """The run's skills and outside MCP servers, as `api` gives them (GET /plugins/run)."""
         if not self._storage_url:
-            return []
+            return [], {}
         try:
-            return await fetch_skills(self._storage(thread_id), thread_id)
-        except (WorkspaceError, KeyError, ValueError) as err:
-            logger.warning("couldn't load skills; running without them: %s", err)
-            return []
+            data = await fetch_run(self._storage(thread_id), thread_id)
+            return run_skills(data), servers_from_run(data.get("servers"), self._env)
+        except (WorkspaceError, KeyError, TypeError, ValueError) as err:
+            logger.warning(
+                "couldn't load the run's skills and servers; running without them: %s", err
+            )
+            return [], {}
 
     def _used(self, thread_id: str, name: str, trigger: Trigger) -> None:
         """Notes that the thread's run used skill `name`: for the chat, and the usage history."""
@@ -631,7 +634,15 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         if not run or not skill:
             return
         run.pending.append(
-            ("skill_used", {"skill": skill.name, "source": skill.source, "trigger": trigger})
+            (
+                "skill_used",
+                {
+                    "skill": skill.name,
+                    "source": skill.source,
+                    "trigger": trigger,
+                    **({"plugin": skill.plugin} if skill.plugin else {}),
+                },
+            )
         )
         if self._storage_url:
             storage = self._storage(thread_id)

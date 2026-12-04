@@ -2,7 +2,8 @@
 
 `api` decides
 which skills a run gets: built-in, hub and workspace skills that aren't off for
-the user in this chat (GET /skills/run, with the run's storage token). Claude
+the user in this chat (GET /plugins/run, with the run's storage token, which
+also names the run's outside MCP servers: mcp.py). Claude
 Code loads skills from <cwd>/.claude/skills/, so each user gets a folder of
 their own holding exactly those (written again only when the set changes), and
 the run starts there with:
@@ -53,13 +54,22 @@ class RunSkill:
     # It ships scripts, which run only with SKILL_SCRIPTS=on (scripts.py).
     needs_execution: bool = False
     files: tuple[tuple[str, bytes], ...] = field(default=(), repr=False)
+    # The plugin it comes in, as GET /plugins names it (builtin:papers).
+    plugin: str | None = None
 
 
-async def fetch_skills(storage: Storage, thread: str) -> list[RunSkill]:
-    """The skills `api` gives a run for this user in this chat."""
-    data = await storage.json("GET", "/skills/run", params={"thread": thread})
+async def fetch_run(storage: Storage, thread: str) -> dict[str, Any]:
+    """What `api` gives a run for this user in this chat: {skills, servers} (GET /plugins/run)."""
+    data = await storage.json("GET", "/plugins/run", params={"thread": thread})
+    if not isinstance(data, dict):
+        raise ValueError("GET /plugins/run didn't answer an object")
+    return data
+
+
+def run_skills(data: dict[str, Any]) -> list[RunSkill]:
+    """The skills in GET /plugins/run's answer; ones that can't be a folder or a mode are left out."""
     skills = []
-    for s in data.get("skills", []):
+    for s in data.get("skills") or []:
         if not _NAME.match(s.get("name", "")) or s.get("mode") not in ("auto", "manual"):
             continue
         files = tuple((f["path"], base64.b64decode(f["content"])) for f in s.get("files", []))
@@ -71,6 +81,7 @@ async def fetch_skills(storage: Storage, thread: str) -> list[RunSkill]:
                 user_invocable=bool(s.get("userInvocable", True)),
                 needs_execution=bool(s.get("needsExecution", False)),
                 files=files,
+                plugin=s.get("plugin") if isinstance(s.get("plugin"), str) else None,
             )
         )
     return skills

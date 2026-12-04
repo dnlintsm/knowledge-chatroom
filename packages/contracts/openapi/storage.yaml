@@ -3555,6 +3555,33 @@ paths:
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
+  /plugins/run:
+    get:
+      tags: [skills]
+      operationId: runPlugins
+      summary: What a chat run gets, its skills and MCP servers (for the chat agent)
+      security: [{}, {storage: []}]
+      description: |
+        The skills as GET /skills/run gives them, and every MCP_SERVERS server with Claude Code's
+        config for it, so the chat agent (services/agent) needs no MCP_SERVERS of its own. `${VAR}`
+        in a config's headers and env is left as written, for the agent to fill from its own
+        environment. With login on it takes only a chat run's storage token (`via` "remote", as the
+        app makes it): not the app's sign-in, and not a token an MCP server was given. Without
+        storage (or while it starts) it still answers, with no skills and the same servers.
+      parameters:
+        - name: thread
+          in: query
+          description: The chat; its modes apply.
+          schema: { type: string }
+      responses:
+        "200":
+          description: The run's skills and servers.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginRun" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "500": { $ref: "#/components/responses/StorageError" }
+
   /hub:
     get:
       tags: [hub]
@@ -6260,6 +6287,7 @@ components:
       required: [name, mode, source, userInvocable, needsExecution, files]
       properties:
         name: { type: string }
+        plugin: { type: string, description: "The plugin it comes in, as GET /plugins names it (builtin:papers)." }
         mode: { type: string, enum: [auto, manual], description: "auto: Claude may use it and /name runs it; manual: only /name." }
         source: { $ref: "#/components/schemas/SkillSource" }
         userInvocable: { type: boolean, description: "False: no /name for it." }
@@ -6267,6 +6295,35 @@ components:
         files:
           type: array
           items: { $ref: "#/components/schemas/RunSkillFile" }
+    PluginRun:
+      type: object
+      required: [skills, servers]
+      properties:
+        skills:
+          type: array
+          items: { $ref: "#/components/schemas/RunSkill" }
+        servers:
+          type: array
+          items: { $ref: "#/components/schemas/RunServer" }
+    RunServer:
+      type: object
+      required: [name, plugin, mode, access, label, chip, config]
+      properties:
+        name: { type: string, description: "Its name in MCP_SERVERS; its tools reach Claude as mcp__<name>__<tool>." }
+        plugin: { type: string, description: "The plugin it belongs to, as GET /plugins names it." }
+        mode: { type: string, enum: [auto, manual], description: "auto: in every run; manual: only in runs with its chip on (knowledge_chatroom.tools)." }
+        access:
+          type: array
+          description: The tokens each run sends it; trade the run's own for them at POST /identity/mcp-tokens.
+          items: { type: string, enum: [identity, storage, memory] }
+        label: { type: [string, "null"], description: "Its entry in the chat's + menu; null when it has none." }
+        chip: { type: [string, "null"], description: "The chip's text while it is on in a chat." }
+        config:
+          type: object
+          description: |
+            Claude Code's entry for it: {type: http | sse, url, headers?} or {type: stdio, command,
+            args?, env?}, with ${VAR} left unfilled.
+          additionalProperties: true
     RunSkillFile:
       type: object
       required: [path, content]

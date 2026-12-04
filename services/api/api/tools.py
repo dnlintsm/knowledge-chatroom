@@ -6,8 +6,9 @@
                                   call of a tool in that server's ui.tools, as the
                                   signed-in user
 
-The servers come from MCP_SERVERS, read as `agent` reads it (`agent/mcp.py`); only
-those with a `ui` block show up here. A call goes to the server as a chat run's
+The servers come from MCP_SERVERS, which only this server reads: chat runs get them
+from GET /plugins/run (plugin_catalog.run_servers). Only those with a `ui` block
+show up here. A call goes to the server as a chat run's
 would: with the user's identity (forwardIdentity, signed for "mcp:<server>") and
 a storage token (storageAccess), so the server sees the same person whether
 Claude or a button asked. These routes don't need storage.
@@ -79,6 +80,22 @@ class ExternalServer:
     storage_access: bool = False
     memory_access: bool = False
     ui: ToolUi | None = None
+    # The entry as a run's Claude Code gets it, with ${VAR} left for the agent to
+    # fill from its own environment (GET /plugins/run).
+    config: dict[str, Any] = field(default_factory=dict, compare=False)
+
+    @property
+    def access(self) -> list[str]:
+        """The tokens a run sends it, as POST /identity/mcp-tokens names them."""
+        return [
+            kind
+            for kind, on in (
+                ("identity", self.forward_identity),
+                ("storage", self.storage_access),
+                ("memory", self.memory_access),
+            )
+            if on
+        ]
 
 
 def _expand(value: str, env: Mapping[str, str], where: str) -> str:
@@ -161,7 +178,12 @@ def _parse_server(name: str, raw: Any, env: Mapping[str, str]) -> ExternalServer
                 "forwardIdentity, storageAccess, memoryAccess and ui need an http or sse server"
             )
         _strings(raw.get("env"), env, f"{name}.env")
-        return ExternalServer(type="stdio")  # Claude's only: never in the menu
+        config: dict[str, Any] = {"type": "stdio", "command": raw["command"]}
+        if args:
+            config["args"] = args
+        if raw.get("env") is not None:
+            config["env"] = dict(raw["env"])
+        return ExternalServer(type="stdio", config=config)  # Claude's only: never in the menu
     if kind not in ("http", "sse"):
         raise ValueError(f"unknown type {json.dumps(kind, ensure_ascii=False)}")
     url = raw.get("url")
@@ -173,10 +195,14 @@ def _parse_server(name: str, raw: Any, env: Mapping[str, str]) -> ExternalServer
             raise ValueError(
                 f"{header} is set by the agent (forwardIdentity, storageAccess, memoryAccess)"
             )
+    config = {"type": kind, "url": url}
+    if raw.get("headers"):
+        config["headers"] = dict(raw["headers"])
     return ExternalServer(
         type=kind,
         url=url,
         headers=headers,
+        config=config,
         forward_identity=flags["forwardIdentity"],
         storage_access=flags["storageAccess"],
         memory_access=flags["memoryAccess"],

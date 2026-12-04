@@ -442,7 +442,9 @@ runs single calls for the app's buttons at `POST /tools/<server>/<tool>`
 Picking one puts a chip above the message box; the chips each chat has on are kept in the
 browser (`apps/web/src/components/workspace/tool-chips.ts`, `tool-menu.tsx`) and sent with every run
 as `forwardedProps.knowledge_chatroom.tools`, and the agent then tells Claude to answer with
-that server's tools. The configuration is in
+that server's tools. The agent doesn't read `MCP_SERVERS`: each run asks the API server for its
+skills and servers (`GET /plugins/run`, with the run's storage token), and fills in `${VAR}`
+in a server's headers and `env` from its own environment. The configuration is in
 [Development](development.md#outside-mcp-servers).
 
 Paper search (`services/papers-mcp`) is the first such server. Results of its

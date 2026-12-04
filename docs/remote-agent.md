@@ -23,10 +23,11 @@ With `AGENT_URL` set:
 - **This repo's API server**: serves storage, skills, memory and the follow-up chips as
   before; it has no chat route of its own.
 - **Skills**: the Plugins view and the `/` menu still list this repo's skills, but they
-  reach the backend only if it asks for them: `GET ${LOCAL_AGENT_URL}/skills/run?thread=<id>`
+  reach the backend only if it asks for them: `GET ${LOCAL_AGENT_URL}/plugins/run?thread=<id>`
   with the run's `X-Knowledge-Storage` token returns the skills that run gets, with their
-  files, and `POST /skills/used` adds a use to the history, as `services/agent` does
-  (`agent/skills.py`). Otherwise a message such as `/tldr RF power` arrives as plain text.
+  files (and its MCP servers, step 8), and `POST /skills/used` adds a use to the history, as
+  `services/agent` does (`agent/skills.py`). `GET /skills/run` still answers with the skills
+  alone, for one more release. Otherwise a message such as `/tldr RF power` arrives as plain text.
 - **Memory** (`MEMORY=on` on the API server): the Memory view works the same, and the
   backend gets the user's memory in the chat only if it asks for it with the run's
   `X-Knowledge-Memory` token (below), as `services/agent` does (`agent/memory.py`).
@@ -143,7 +144,8 @@ v2.<base64url JSON {sub, email, name, exp}>.<base64url Ed25519 signature of "v2.
 
 Sent with `X-Knowledge-User` when login is on, for the storage API at `LOCAL_AGENT_URL`
 (`/files`, `/nodes`, `/experiments`, `/search`, `/proposals`) and the run's skills
-(`/skills/run`, `/skills/used`; the other `/skills` and `/hub` routes refuse it). Pass it on
+(`/plugins/run`, `/skills/run`, `/skills/used`; the other `/skills`, `/plugins` and `/hub`
+routes refuse it). Pass it on
 unchanged. It is
 the same token format with `aud` `storage` and `via` `remote`, valid for
 `STORAGE_TOKEN_SECONDS` (default an hour) so a long run keeps access. Requests with it act as
@@ -231,7 +233,11 @@ An outside MCP server's memory token (`memoryAccess`, `via` `mcp:<name>`) gets o
    and give the model the user's memory with the run's `X-Knowledge-Memory` token (above).
 8. **Honour tool chips.** The chat's "+" menu lists the MCP servers in this repo's
    `MCP_SERVERS` that have a `ui` block (`GET /tools` on `LOCAL_AGENT_URL`), and
-   `knowledge_chatroom.tools` names the ones whose chip is on. For each server you run:
+   `knowledge_chatroom.tools` names the ones whose chip is on. `GET /plugins/run` (above)
+   gives each of the run's servers as `{name, plugin, mode, access, label, chip, config}`:
+   `config` is Claude Code's entry for it with `${VAR}` left for you to fill from your own
+   environment, `access` the tokens it gets, and `label` set for a server in the "+" menu.
+   Use it rather than a copy of `MCP_SERVERS`. For each server you run:
    - **Connect to the same MCP server, under the same name.** For paper search that is
      `papers` (`services/papers-mcp`), so its tools reach the chat as
      `mcp__papers__search_papers` and friends. The chat shows paper cards for any
@@ -249,7 +255,7 @@ An outside MCP server's memory token (`memoryAccess`, `via` `mcp:<name>`) gets o
      "memory"]}}`: it answers `{"tokens": {"<name>": {"identity": ..., ...}}}`, for the same
      user and chat, expiring no later. Send them as `X-Knowledge-User`,
      `X-Knowledge-Storage` and `X-Knowledge-Memory`. `services/agent` does this in
-     `agent/mcp.py`, reading the same `MCP_SERVERS`.
+     `agent/mcp.py`, with the servers `GET /plugins/run` gives.
 
    The "+" menu and the paper cards' buttons (`POST /tools/<server>/<tool>`) always go
    through this repo's API server, so they work the same with a remote backend.

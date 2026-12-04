@@ -16,7 +16,7 @@ from conftest import FakeClaude
 from fastapi.testclient import TestClient
 
 from agent.app import create_app, make_adapter
-from agent.skills import RunSkill, fetch_skills, materialize, slash_command
+from agent.skills import RunSkill, fetch_run, materialize, run_skills, slash_command
 from agent.workspace import Storage
 
 SKILL_MD = b"---\nname: demo\ndescription: A demo skill\n---\n\nSay demo.\n"
@@ -27,13 +27,14 @@ def b64(data: bytes) -> str:
 
 
 class AgentServer:
-    """GET /skills/run and POST /skills/used, recording each request."""
+    """GET /plugins/run and POST /skills/used, recording each request."""
 
     def __init__(self) -> None:
         self.requests: list[httpx.Request] = []
         self.skills: list[dict[str, Any]] = [
             {
                 "name": "demo",
+                "plugin": "workspace:skills",
                 "mode": "auto",
                 "source": "workspace",
                 "userInvocable": True,
@@ -60,8 +61,8 @@ class AgentServer:
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
-        if request.url.path == "/skills/run":
-            return httpx.Response(200, json={"skills": self.skills})
+        if request.url.path == "/plugins/run":
+            return httpx.Response(200, json={"skills": self.skills, "servers": []})
         if request.url.path == "/skills/used":
             return httpx.Response(200, json=json.loads(request.content))
         return httpx.Response(
@@ -115,18 +116,20 @@ def wait_for(check, seconds: float = 2.0):
     return result
 
 
-def test_fetch_skills_asks_for_the_chats_skills_with_the_runs_token(agent_server):
+def test_fetch_run_asks_for_the_chats_skills_with_the_runs_token(agent_server):
     agent_server.skills.append({"name": "../evil", "mode": "auto", "source": "hub", "files": []})
     agent_server.skills.append({"name": "off-one", "mode": "off", "source": "hub", "files": []})
     storage = Storage("http://agent.test", "tok", httpx.MockTransport(agent_server.handle))
-    skills = asyncio.run(fetch_skills(storage, "t1"))
+    skills = run_skills(asyncio.run(fetch_run(storage, "t1")))
     assert [s.name for s in skills] == [
         "demo",
         "quiet",
         "later",
     ]  # bad names and off ones are left out
     assert skills[0].files == (("SKILL.md", SKILL_MD),)
+    assert skills[0].plugin == "workspace:skills" and skills[1].plugin is None
     request = agent_server.requests[-1]
+    assert request.url.path == "/plugins/run"
     assert (
         dict(request.url.params) == {"thread": "t1"}
         and request.headers["x-knowledge-storage"] == "tok"
@@ -194,7 +197,12 @@ def test_a_slash_command_stays_first_and_is_reported(client, claude, agent_serve
         {
             "type": "CUSTOM",
             "name": "skill_used",
-            "value": {"skill": "demo", "source": "workspace", "trigger": "slash"},
+            "value": {
+                "skill": "demo",
+                "source": "workspace",
+                "trigger": "slash",
+                "plugin": "workspace:skills",
+            },
         }
     ]
     assert evts.index(used[0]) == 1  # right after RUN_STARTED
@@ -222,7 +230,9 @@ def test_a_skill_claude_picks_is_reported(client, claude, agent_server, monkeypa
     monkeypatch.setattr(claude_agent_sdk, "ClaudeSDKClient", SkillPickingClaude)
     evts = events(client.post("/agent/report", json=run_input("do the demo thing")))
     used = [e["value"] for e in evts if e.get("name") == "skill_used"]
-    assert used == [{"skill": "demo", "source": "workspace", "trigger": "model"}]
+    assert used == [
+        {"skill": "demo", "source": "workspace", "trigger": "model", "plugin": "workspace:skills"}
+    ]
     assert wait_for(agent_server.uses) == [{"thread": "t1", "skill": "demo", "trigger": "model"}]
 
 

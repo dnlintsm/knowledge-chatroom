@@ -75,7 +75,7 @@ Storage, access, skills, memory and search (`services/api`).
 | `EMBEDDING_MODEL` | `Xenova/multilingual-e5-small` | Model for search by meaning; `off` leaves search to words only. |
 | `HUB_ADMINS` | unset | Emails or login subjects, split by commas or spaces, who moderate the skill hub and verify memory packs. |
 | `MAX_UPLOAD_BYTES` | `52428800` | Largest file one upload may add, in bytes; a value that is not a positive number stops startup. |
-| `MCP_SERVERS` | unset | Outside MCP servers as JSON or a path to a JSON file; unset serves an empty tools menu; give agent-py the same value. |
+| `MCP_SERVERS` | unset | Outside MCP servers as JSON or a path to a JSON file; unset serves an empty tools menu. Chat runs get their servers from here too (`GET /plugins/run`), so agent-py needs no copy. |
 | `MEMORY` | unset | Turns on each user's memory routes when `on`, `1`, `true` or `yes` (any case); anything else is off. |
 | `MEMORY_IDLE_MINUTES` | `10` | Minutes a chat must be quiet before the learner reads it; an invalid or negative value falls back to 10. |
 | `MEMORY_LEARN` | unset | Learning from quiet chats runs with memory on unless this is `off`, `0`, `false` or `no` (any case). |
@@ -127,7 +127,6 @@ The chat agent (`services/agent`).
 | `KNOWLEDGE_PUBLIC_KEY` | unset | api-py's public key (its `GET /identity/public-key`) that checks who a run is for; set with login, refused with `AUTH_MODE=local`. |
 | `LOCAL_AGENT_URL` | `http://localhost:8000` | Base URL of api-py, where storage, skills and memory calls go. |
 | `LOG_LEVEL` | `INFO` | Python logging level name for the process. |
-| `MCP_SERVERS` | unset | Outside MCP servers as JSON or a path to a JSON file; must be the same value as api-py's. |
 | `SKILL_SCRIPTS` | unset | Exactly `on` lets skills' scripts run with Bash in Claude Code's sandbox; set the same value on api-py. |
 | `SKILL_SCRIPTS_DENY_READ` | unset | Comma-separated absolute paths that scripts also may not read; read only when `SKILL_SCRIPTS=on`. |
 
@@ -207,7 +206,7 @@ GitHub Actions sets these itself and the scripts only read them: `CI`, `GITHUB_E
 Variables this repository's code does not use as a setting of its own, but hands to
 something else.
 
-- **`${VAR}` in `MCP_SERVERS`** (api and agent): any variable named as `${NAME}` in a server's `headers` or stdio `env` is read from the process environment; unset becomes empty with a warning. `api` sends expanded headers with its tools-menu calls and only checks stdio `env`; `agent` gives both to Claude Code.
+- **`${VAR}` in `MCP_SERVERS`** (api and agent): any variable named as `${NAME}` in a server's `headers` or stdio `env` is read from the process environment; unset becomes empty with a warning. `api` sends expanded headers with its tools-menu calls and only checks stdio `env`. It gives runs the entries with `${NAME}` unfilled (`GET /plugins/run`), and `agent` fills them from its own environment before giving both to Claude Code, so set those variables on both.
 - **agent, runs with skills' scripts** (`SKILL_SCRIPTS=on` and a skill that ships scripts): the environment Claude Code gets is rebuilt (`services/agent/agent/scripts.py`):
   - Kept as they are: `PATH` (minus folders scripts cannot read), `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LANGUAGE`, `LC_*`, `TZ`, `TERM`, `TMPDIR`, `ANTHROPIC_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_*_MODEL`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`.
   - Every other variable of the server is passed as an empty string.

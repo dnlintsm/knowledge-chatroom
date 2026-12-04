@@ -54,7 +54,7 @@ for a gateway) in this server's environment.
 | `AUTH_MODE` | `local` for no login, `oidc` for login. Required unless `KNOWLEDGE_PUBLIC_KEY` is set: with neither, the agent refuses to start (`pnpm dev` passes `local` when `.env` sets no login). |
 | `KNOWLEDGE_PUBLIC_KEY` | With login on: the API server's `GET /identity/public-key`. Runs then need the app's signed `X-Knowledge-User`, and are refused when it names another user than the run's. With `AUTH_MODE=oidc` and no key, every run is refused. Without login, leave it unset. |
 | `LOCAL_AGENT_URL` | The API server, as for the app (default `http://localhost:8000`). |
-| `MCP_SERVERS` | Outside MCP servers and tool chips: give it the API server's value, so the chat's "+" menu (from the API server) names the servers this agent connects to. |
+| Variables named as `${VAR}` in the API server's `MCP_SERVERS` | Filled in from this agent's environment: each run gets its MCP servers from the API server (`GET /plugins/run`) with `${VAR}` unfilled, so a secret in a header or `env` never travels with them. This agent doesn't read `MCP_SERVERS` itself. |
 | `AGENT_RUN_TIMEOUT_SECONDS` | Stop a run after this long (default `1800`; `0` = never). |
 | `AGENT_PY_WORKDIR` | Where each user's working folder goes (one per user and workspace, with one run at a time in it: a second chat's run waits), holding their skills and the workspace copy, and where each chat's link to its Claude Code session is kept (`.sessions/`). Set it to a folder that outlives the process, or Claude forgets every chat at a restart (default: a new empty temp folder). Keep it out of this repository: Claude Code describes its working folder to the model. |
 | `AGENT_WORKDIR` | `off`: no workspace copy in the working folder, and no Read/Glob/Grep or `save_file`. |
@@ -93,7 +93,7 @@ for a gateway) in this server's environment.
   the API answers as the local user, so files Claude writes show as the user's.
   `agent/text.py` numbers lines and applies exact edits.
 - `agent/skills.py`: the run's skills. Each run asks the API server which skills the
-  user has in this chat (`GET /skills/run`, with the run's token: built-in, hub and
+  user has in this chat (`GET /plugins/run`, with the run's token: built-in, hub and
   workspace skills that aren't off, with their files), writes them to the user's own
   folder under `AGENT_PY_WORKDIR` (`.claude/skills/`, only when the set changed) and
   starts there with just those skills: auto ones Claude may pick, manual ones only by
@@ -130,8 +130,8 @@ for a gateway) in this server's environment.
   other tool, then wait in the user's inbox (a `PreToolUse` hook marks the run). Each
   note read or changed goes to the chat as a `memory` event. Incognito chats and memory
   turned off get none of it.
-- `agent/mcp.py`: the servers in `MCP_SERVERS`, read as the API server
-  reads them. Each run connects to them with every tool allowed,
+- `agent/mcp.py`: the MCP servers the API server gives the run (`GET /plugins/run`, from
+  its `MCP_SERVERS`), with `${VAR}` filled from this agent's environment. Each run connects to them with every tool allowed,
   leaves out a `"mode": "manual"` server unless its chip is on, and tells Claude to use
   the servers whose chips are on. For `forwardIdentity`, `storageAccess` and
   `memoryAccess` it trades the run's storage and memory tokens for the server's own at
