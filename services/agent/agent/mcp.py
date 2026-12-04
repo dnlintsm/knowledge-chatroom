@@ -143,7 +143,8 @@ def _server(name: str, raw: dict[str, Any], env: Mapping[str, str]) -> McpServer
     if headers:
         config["headers"] = headers
     label = _text(raw.get("label"), 40, "label")
-    ui = ToolUi(label, _text(raw.get("chip"), 24, "chip") or label) if label else None
+    # Up to 40: `api` gives the label (at most 40) as the chip when ui.chip is unset.
+    ui = ToolUi(label, _text(raw.get("chip"), 40, "chip") or label) if label else None
     mode = raw.get("mode", "auto")
     if mode not in ("auto", "manual"):
         raise ValueError('mode must be "auto" or "manual"')

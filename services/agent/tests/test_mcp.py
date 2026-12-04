@@ -166,6 +166,14 @@ def test_reads_the_servers_api_gives_with_this_servers_variables(caplog):
     assert servers_from_run(None, {}) == {}
 
 
+def test_a_long_label_without_a_chip_keeps_its_server():
+    # api gives a 25-40 character label as the chip when ui.chip is unset.
+    label = "Search the lab's internal paper archive"
+    entry = {**SERVERS[1], "name": "archive", "label": label, "chip": label}
+    servers = servers_from_run([entry], {})
+    assert servers["archive"].ui and servers["archive"].ui.chip == label
+
+
 def test_mcp_servers_on_this_server_is_not_read(claude, agent_server, tmp_path):
     agent_server.servers = []
     env = {
