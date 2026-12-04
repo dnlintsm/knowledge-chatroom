@@ -45,7 +45,7 @@ TOOLS = [
 
 
 class MemoryServer:
-    """api-py's /skills/run (none) and /memory/agent, recording each request."""
+    """api-py's /plugins/run (none) and /memory/agent, recording each request."""
 
     def __init__(self) -> None:
         self.requests: list[httpx.Request] = []
@@ -54,8 +54,8 @@ class MemoryServer:
     def handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         path = request.url.path
-        if path == "/skills/run":
-            return httpx.Response(200, json={"skills": []})
+        if path == "/plugins/run":
+            return httpx.Response(200, json={"skills": [], "servers": []})
         if request.headers.get("x-knowledge-memory") != TOKEN:
             return httpx.Response(
                 401,
@@ -167,8 +167,8 @@ def test_without_a_token_or_with_memory_off_the_run_has_none(client, claude, mem
         assert not any("memory_" in t for t in created.options.allowed_tools)
     # No token: memory isn't even asked for.
     assert [r.url.path for r in memory_server.requests] == [
-        "/skills/run",
-        "/skills/run",
+        "/plugins/run",
+        "/plugins/run",
         "/memory/agent",
     ]
 

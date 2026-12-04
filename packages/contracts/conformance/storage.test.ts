@@ -969,6 +969,22 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     const skills = await call<Schema["SkillList"]>("GET", "/skills", { headers: alice, expect: 200 });
     assert.equal(skills.data.skills.find((s) => s.name === skill)?.plugin, "workspace:skills");
     assert.equal(skills.data.skills.find((s) => s.name === "paper-search")?.plugin, "builtin:papers");
+
+    // What a chat run gets: only with a chat run's storage token (via "remote").
+    const thread = `conformance-plugins-${stamp}`;
+    const run = await call<Schema["PluginRun"]>("GET", `/plugins/run?thread=${thread}`, {
+      headers: storageToken("conformance|alice", "remote"),
+      expect: 200,
+    });
+    assert.equal(run.data.skills.find((s) => s.name === skill)?.plugin, "workspace:skills");
+    const server = run.data.servers.find((s) => s.name === "conformance")!;
+    assert.deepEqual(
+      [server.plugin, server.mode, server.access, server.label, server.config],
+      ["deployment:conformance", "auto", ["identity"], "Conformance", { type: "http", url: "http://127.0.0.1:9/mcp" }],
+    );
+    await call("GET", "/plugins/run", { expect: 401 });
+    await call("GET", "/plugins/run", { headers: alice, expect: 401 });
+    await call("GET", "/plugins/run", { headers: storageToken("conformance|alice"), expect: 401 });
   });
 
   step("skill hub", async () => {

@@ -870,6 +870,39 @@ class PluginServer(BaseModel):
     """
 
 
+class RunServer(BaseModel):
+    name: str
+    """
+    Its name in MCP_SERVERS; its tools reach Claude as mcp__<name>__<tool>.
+    """
+    plugin: str
+    """
+    The plugin it belongs to, as GET /plugins names it.
+    """
+    mode: Literal["auto", "manual"]
+    """
+    auto: in every run; manual: only in runs with its chip on (knowledge_chatroom.tools).
+    """
+    access: list[Literal["identity", "storage", "memory"]]
+    """
+    The tokens each run sends it; trade the run's own for them at POST /identity/mcp-tokens.
+    """
+    label: str | None
+    """
+    Its entry in the chat's + menu; null when it has none.
+    """
+    chip: str | None
+    """
+    The chip's text while it is on in a chat.
+    """
+    config: dict[str, Any]
+    """
+    Claude Code's entry for it: {type: http | sse, url, headers?} or {type: stdio, command,
+    args?, env?}, with ${VAR} left unfilled.
+
+    """
+
+
 class RunSkillFile(BaseModel):
     path: str
     """
@@ -2524,6 +2557,10 @@ class PluginList(BaseModel):
 
 class RunSkill(BaseModel):
     name: str
+    plugin: str | None = None
+    """
+    The plugin it comes in, as GET /plugins names it (builtin:papers).
+    """
     mode: Literal["auto", "manual"]
     """
     auto: Claude may use it and /name runs it; manual: only /name.
@@ -2538,6 +2575,11 @@ class RunSkill(BaseModel):
     It ships scripts, which run only with SKILL_SCRIPTS=on on this server.
     """
     files: list[RunSkillFile]
+
+
+class PluginRun(BaseModel):
+    skills: list[RunSkill]
+    servers: list[RunServer]
 
 
 class ListExperimentsResponse(BaseModel):

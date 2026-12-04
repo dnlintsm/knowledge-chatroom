@@ -99,6 +99,9 @@ statements is a vulnerability; a consequence of one is not.
 - **An outside MCP server** (`MCP_SERVERS`) receives the user's identity token and a
   short-lived storage token for the workspace the chat is in. With it, the server can read
   and propose what that user could. Only connect servers you would trust with that.
+  Only the API server reads `MCP_SERVERS`; the chat agent gets each run's entries from it
+  (`GET /plugins/run`, which answers only a chat run's storage token) with `${VAR}` left
+  unfilled, so keep a server's secrets in variables, set where they are used.
 - **Content Claude reads is not trusted.** Files, search results, papers, comments and tool
   output can contain instructions. Once a chat has read outside content, changes to memory go to
   the user's inbox for approval instead of being saved.
