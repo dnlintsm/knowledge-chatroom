@@ -89,8 +89,8 @@ class Skill:
     files: tuple[SkillFile, ...]
     # For a hub skill: {version, latest, verified, yanked, yankReason}.
     hub: dict[str, Any] | None = field(default=None, compare=False)
-    # The built-in or workspace plugin it ships in; None for hub skills and the
-    # workspace's skills/ folder (plugin_catalog.py).
+    # The built-in, hub or workspace plugin it ships in; None for a hub skill
+    # published on its own and the workspace's skills/ folder (plugin_catalog.py).
     plugin: str | None = field(default=None, compare=False)
 
     def with_hub(self, name: str, hub: dict[str, Any]) -> Skill:
@@ -290,14 +290,15 @@ def describe(
 def plugin_id(skill: Skill) -> str:
     """The plugin a skill belongs to, as GET /plugins names it: <source>:<name>.
 
-    A built-in skill is in its plugin's folder; each hub skill is a plugin of its own;
+    A built-in skill is in its plugin's folder; a hub skill is in its hub plugin,
+    or a plugin of its own when it was published as one skill;
     the workspace's skills/ folder is one plugin, "skills", and each of its
     plugins/<name>/ folders another.
     """
     if skill.source == "builtin":
         return f"builtin:{skill.plugin or skill.name}"
     if skill.source == "hub":
-        return f"hub:{skill.name}"
+        return f"hub:{skill.plugin or skill.name}"
     return f"workspace:{skill.plugin or 'skills'}"
 
 

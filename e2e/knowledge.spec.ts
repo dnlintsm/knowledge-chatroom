@@ -530,7 +530,7 @@ function storedZip(files: Record<string, string>): Buffer {
   return Buffer.concat([...local, ...central, end]);
 }
 
-test("plugins: a Claude Code plugin imports, its commands become skills, and it exports", async ({ page, request }) => {
+test("plugins: a Claude Code plugin imports, exports, and goes on the hub", async ({ page, request }) => {
   const NAME = `tidy-${Date.now().toString(36)}`;
   const COMMAND = `sweep-${NAME}`;
   const zip = storedZip({
@@ -570,9 +570,30 @@ test("plugins: a Claude Code plugin imports, its commands become skills, and it 
     expect(await names).toContain(`${NAME}/${path}`);
   }
 
+  // Published to the hub from its header, then installed from there as one plugin.
+  await plugin.getByTestId("plugin-publish").click();
+  await expect(panel.getByTestId("skill-notice")).toHaveText(`Published ${NAME} v1 to the hub.`);
   for (const path of [`skills/${COMMAND}/SKILL.md`, `skills/${NAME}/SKILL.md`, "README.md", ".claude-plugin/plugin.json"]) {
     await request.delete(`/api/files/plugins/${NAME}/${path}`);
   }
+  await panel.getByTestId("hub-browse").click();
+  await panel.getByRole("textbox", { name: "Search the hub" }).fill(NAME);
+  const card = panel.getByTestId("hub-skill").filter({ hasText: NAME });
+  await expect(card).toContainText("Plugin · 2 skills");
+  await card.getByTestId("hub-install").click();
+  await expect(panel.getByTestId("skill-notice")).toContainText(`Installed the plugin ${NAME} v1.`);
+  await shot(page, "26d-hub-plugin");
+  await panel.getByRole("button", { name: "Back to your skills" }).click();
+  const installed = panel.locator(`[data-plugin="hub:${NAME}"]`);
+  await expect(installed.locator(`[data-skill="${COMMAND}"]`)).toBeVisible();
+  await expect(installed.locator(`[data-skill="${NAME}"]`).getByRole("radio", { name: "Manual" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  // Removed from its header, the whole plugin goes.
+  await installed.getByTestId("skill-uninstall").click();
+  await expect(panel.getByTestId("skill-notice")).toHaveText(`Removed ${NAME}.`);
+  await expect(installed).toHaveCount(0);
 });
 
 test("skill scripts", async ({ page, request }) => {

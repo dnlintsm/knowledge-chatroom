@@ -137,17 +137,21 @@ the workspace like on a local project:
 
 ### Skill hub
 
-With file storage, a deployment has one skill hub (`011_skill_hub.sql`), opened with
-**Browse hub** in the Plugins view:
+With file storage, a deployment has one hub (`011_skill_hub.sql`; since `036_hub_plugins.sql` its
+tables are `hub_plugins`, `hub_plugin_versions`, `plugin_installs` and `hub_plugin_reports`), opened
+with **Browse hub** in the Plugins view. Each entry is a [plugin](#plugins): a workspace plugin
+(`plugins/<name>/`, published from its header with all its skills), or one workspace skill published
+on its own, which is a one-skill plugin. A version's `layout` says which (`plugin` or `skill`); every
+version published before plugins is a skill, and everything below applies to both:
 
-- **Publish** (owners of the workspace root) snapshots a workspace skill as the next numbered
+- **Publish** (owners of the workspace root) snapshots a workspace skill or plugin as the next numbered
   version. A version never changes: its files are stored as blobs by content hash, and
   publishing unchanged files adds no version. Whoever publishes a name first owns it on the hub.
 - **Install** (editors) pins a version for the whole workspace. Hub skills start as **Manual**,
   so someone else's instructions reach Claude only when a user runs `/name`, until someone
   makes them Auto. A newer version shows as **Update to vN** on the skill's row.
-- **Fork** (editors) copies the installed version into `skills/<name>/` to change it there,
-  and removes the install it replaces.
+- **Fork** (editors) copies the installed version into `skills/<name>/` (a plugin into
+  `plugins/<name>/`) to change it there, and removes the install it replaces.
 - **Export** downloads any skill as a `.zip` in the Agent Skills layout (`<name>/SKILL.md`, ...),
   which Claude Code reads too; **Import .zip** (editors) adds one as `skills/<name>/`, asking
   before it replaces a folder that exists. A skill may have up to 200 files and 5 MB.
@@ -171,8 +175,9 @@ Trust (`012_hub_trust.sql`) helps people decide what to install:
   flags, and updates only when confirmed.
 
 Claude has no tools for the hub: installing, publishing and forking are the user's own
-actions. `GET /api/hub?q=` lists and searches, `GET /api/hub/<name>?version=` shows a version's
-SKILL.md, `POST /api/hub {skill}` publishes, `PUT|DELETE /api/hub/<name>/install` installs
+actions. `GET /api/hub?q=` lists and searches (each entry says its `kind` and `skills`),
+`GET /api/hub/<name>?version=` shows a version's SKILL.md (a plugin's README.md, else its first
+skill's), `POST /api/hub {skill}` or `{plugin}` publishes, `PUT|DELETE /api/hub/<name>/install` installs
 (`{version?}`) or removes, `POST /api/hub/<name>/fork` forks, and `GET /api/skills/<name>/export`
 and `POST /api/skills/import?replace=1` move `.zip` files. For trust:
 `GET /api/hub/<name>/diff?from=&to=`, `POST /api/hub/<name>/verify {version, verified}`,
@@ -200,7 +205,7 @@ server. `GET /plugins` (`services/api/api/plugin_catalog.py`) lists a user's plu
 | --- | --- |
 | Built-in | its skills (unless a hub or workspace skill of the same name hides them) and the servers it names; one `MCP_SERVERS` lacks is marked as not configured |
 | Deployment | each `MCP_SERVERS` server no built-in plugin names, on its own |
-| Hub | each installed hub skill, on its own |
+| Hub | each installed hub plugin with its skills (a skill published on its own is a plugin of its own) |
 | Workspace | each `plugins/<name>/` folder with a `.claude-plugin/plugin.json`, and the `skills/` folder as one plugin named `skills` |
 
 Each skill in `GET /skills` names its plugin (`plugin`, e.g. `builtin:papers`). Without file
@@ -217,8 +222,8 @@ and servers: across levels the chat's wins, then yours, then everyone's, and at 
 skill's own choice wins over its plugin's. With no choice anywhere, a skill has its default
 and a server its `ui.mode` (Auto without one). For a server, Auto means its tools are in
 every run, Manual only in chats where its chip is on, and Off in no run and not in the "+"
-menu. `GET /plugins/run` (below) leaves out what is off. Plugins on the hub come next in
-#360.
+menu. `GET /plugins/run` (below) leaves out what is off. A hub plugin's MCP servers are not
+read until hub admins can approve them (#360).
 
 A workspace's own plugins are its `plugins/<name>/` folders, in the same layout (`workspace:<name>`;
 the name `skills` is the `skills/` folder's). Their skills are `skills/<name>/` inside them; a

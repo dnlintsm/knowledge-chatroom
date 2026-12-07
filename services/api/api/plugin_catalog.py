@@ -18,7 +18,8 @@ GET /plugins lists what a user has, grouped:
 - built-in plugins, with their skills (a hub or workspace skill of the same name
   hides a built-in one, as before) and the servers they name; a server
   MCP_SERVERS doesn't have is listed as not configured;
-- each installed hub skill, as a one-skill plugin;
+- each installed hub plugin, with its skills (a hub entry published as one
+  skill is a one-skill plugin);
 - the workspace's skills/ folder, as one plugin named "skills";
 - each server in MCP_SERVERS that no built-in plugin names, as a one-server plugin.
 
@@ -175,18 +176,40 @@ def workspace_plugins(
         if manifest.name == WORKSPACE_SKILLS or any(p.name == manifest.name for p in plugins):
             continue
         plugins.append(replace(manifest, servers=(), folder=folder))
-        by_skill: dict[str, list[SkillFile]] = {}
-        for rel, data in own.items():
-            found = _PLUGIN_SKILL_FILE.match(rel)
-            if found:
-                by_skill.setdefault(found.group(1), []).append(SkillFile(found.group(2), data))
-        for name in sorted(by_skill, key=collation_key):
-            path = f"plugins/{folder}/skills/{name}/SKILL.md"
-            skill = skill_from_files(name, by_skill[name], "workspace", path)
-            if skill and skill.name not in names:
+        files_here = [SkillFile(rel, data) for rel, data in own.items()]
+        for skill in plugin_skills(manifest.name, files_here, "workspace", f"plugins/{folder}/"):
+            if skill.name not in names:
                 names.add(skill.name)
-                skills.append(replace(skill, plugin=manifest.name))
+                skills.append(skill)
     return plugins, skills
+
+
+def hub_manifest(name: str, files: Iterable[SkillFile]) -> PluginManifest:
+    """A hub plugin version's plugin.json, named for its hub entry, without servers (it can't use any yet)."""
+    raw = next((f.data for f in files if f.path == MANIFEST.as_posix()), b"{}")
+    try:
+        manifest = parse_manifest(json.loads(decode_text(raw)), name)
+    except ValueError:
+        manifest = PluginManifest(name=name, description="", version=None, servers=())
+    return replace(manifest, name=name, servers=())
+
+
+def plugin_skills(
+    plugin: str, files: Iterable[SkillFile], source: str, prefix: str | None = None
+) -> list[Skill]:
+    """A plugin folder's skills (skills/<name>/ in it), by folder; `prefix` is the folder's path in the workspace."""
+    by_skill: dict[str, list[SkillFile]] = {}
+    for file in files:
+        found = _PLUGIN_SKILL_FILE.match(file.path)
+        if found:
+            by_skill.setdefault(found.group(1), []).append(SkillFile(found.group(2), file.data))
+    skills: list[Skill] = []
+    for name in sorted(by_skill, key=collation_key):
+        path = f"{prefix}skills/{name}/SKILL.md" if prefix is not None else None
+        skill = skill_from_files(name, by_skill[name], source, path)
+        if skill and not any(s.name == skill.name for s in skills):
+            skills.append(replace(skill, plugin=plugin))
+    return skills
 
 
 def plugin_files(
@@ -380,11 +403,13 @@ def catalog(
     servers: Mapping[str, ExternalServer],
     layers: Layers | None = None,
     workspace: Iterable[PluginManifest] = (),
+    hub: Iterable[PluginManifest] = (),
 ) -> list[dict[str, Any]]:
     """The plugins for GET /plugins, from the built-in manifests, the user's skills (merged) and MCP_SERVERS.
 
     `layers` are the modes chosen for each plugin; its servers' modes follow them.
-    `workspace` are the workspace's plugins/ folders (workspace_plugins).
+    `workspace` are the workspace's plugins/ folders (workspace_plugins), `hub` the
+    installed hub plugins in the plugin layout (a hub skill is a plugin of its own).
     """
     layers = layers or {}
     skills = list(skills)
@@ -431,22 +456,28 @@ def catalog(
                 "servers": [_server(name, servers, layers.get(f"deployment:{name}"))],
             }
         )
+    described = {m.name: m for m in hub}
+    from_hub: dict[str, dict[str, Any]] = {}
     for skill in skills:
         if skill.source != "hub":
             continue
+        if entry := from_hub.get(plugin_id(skill)):
+            entry["skills"].append(skill.name)
+            continue
+        name = skill.plugin or skill.name
+        manifest = described.get(name)
         version = skill.hub.get("version") if skill.hub else None
-        plugins.append(
-            {
-                "id": plugin_id(skill),
-                "name": skill.name,
-                "title": skill.name,
-                "description": skill.description,
-                "version": str(version) if version is not None else None,
-                "source": "hub",
-                "skills": [skill.name],
-                "servers": [],
-            }
-        )
+        from_hub[plugin_id(skill)] = entry = {
+            "id": plugin_id(skill),
+            "name": name,
+            "title": name,
+            "description": manifest.description if manifest else skill.description,
+            "version": str(version) if version is not None else None,
+            "source": "hub",
+            "skills": [skill.name],
+            "servers": [],
+        }
+        plugins.append(entry)
     for manifest in workspace:
         plugins.append(
             {

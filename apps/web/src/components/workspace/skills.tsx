@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { useAssistantName } from "./assistant-name";
 import { ChatDraftContext, ChatSendButton, ChatSuggestions } from "./chat-composer";
 import { pluginGroups, resolveMode, serverMode, SCOPE_FIELD, type ModeScope, type PluginModes } from "./plugin-groups";
-import { HubBrowser, SkillActions, SkillsToolbar, TrustBadges, type Notice } from "./skill-hub";
+import { HubBrowser, HubEntryActions, PluginPublish, SkillActions, SkillsToolbar, TrustBadges, type Notice } from "./skill-hub";
 import { useWorkspace } from "./store";
 import { ToolChipRow, toolsMenuItems, useToolMenu } from "./tool-menu";
 import { apiFetch } from "./server-files";
@@ -526,6 +526,8 @@ function PluginSection({
   editable?: boolean;
 }) {
   const single = skills.length === 1 && skills[0].name === plugin.name && plugin.servers.length === 0;
+  // A hub plugin's install: its skills all carry the same pin.
+  const hubPin = plugin.source === "hub" ? (skills.find((s) => s.hub)?.hub ?? null) : null;
   return (
     <section data-testid="plugin" data-plugin={plugin.id} aria-label={plugin.title} className="border-b border-[var(--border)] last:border-b-0">
       {!single && (
@@ -540,16 +542,24 @@ function PluginSection({
           {plugin.description && (
             <p className="mt-0.5 line-clamp-2 text-xs text-[var(--muted-foreground)]">{plugin.description}</p>
           )}
-          {editable && (skills.length > 0 || plugin.source === "workspace") && (
-            <a
-              data-testid="plugin-export"
-              href={workspaceUrl(`/api/plugins/${encodeURIComponent(plugin.id)}/export`)}
-              download={`${plugin.id === "workspace:skills" ? "workspace-skills" : plugin.name}.zip`}
-              title="Download as a .zip in Claude Code's plugin layout"
-              className="mt-0.5 inline-flex cursor-pointer items-center gap-0.5 text-xs text-[var(--muted-foreground)] underline-offset-2 hover:text-[var(--foreground)] hover:underline"
-            >
-              <Download className="size-3" /> Export
-            </a>
+          {editable && (
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 text-xs">
+              {(skills.length > 0 || plugin.source === "workspace") && (
+                <a
+                  data-testid="plugin-export"
+                  href={workspaceUrl(`/api/plugins/${encodeURIComponent(plugin.id)}/export`)}
+                  download={`${plugin.id === "workspace:skills" ? "workspace-skills" : plugin.name}.zip`}
+                  title="Download as a .zip in Claude Code's plugin layout"
+                  className="inline-flex cursor-pointer items-center gap-0.5 text-[var(--muted-foreground)] underline-offset-2 hover:text-[var(--foreground)] hover:underline"
+                >
+                  <Download className="size-3" /> Export
+                </a>
+              )}
+              {plugin.source === "workspace" && plugin.id !== "workspace:skills" && (
+                <PluginPublish name={plugin.name} notify={notify} />
+              )}
+              {hubPin && <HubEntryActions name={plugin.name} pin={hubPin} notify={notify} />}
+            </div>
           )}
           {plugin.servers.map((server) => (
             <PluginServerLine key={server.name} server={server} plugin={plugin} />

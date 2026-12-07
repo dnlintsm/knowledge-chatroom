@@ -3706,17 +3706,26 @@ paths:
     post:
       tags: [hub]
       operationId: publishHubSkill
-      summary: Publish a workspace skill to the hub, as a new version when it changed (owners)
+      summary: Publish a workspace skill or plugin to the hub, as a new version when it changed (owners)
       security: [{}, {user: []}]
+      description: |
+        `{skill}` publishes a workspace skill's folder; `{plugin}` publishes the workspace plugin of that
+        name (its plugins/<folder>/ as it is), refused, as on import, when it brings hooks or MCP or LSP
+        servers of its own, or has no skills. Skills and plugins share the hub's names.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [skill]
-              properties:
-                skill: { type: string, description: The workspace skill's name. }
+              oneOf:
+                - type: object
+                  required: [skill]
+                  properties:
+                    skill: { type: string, description: The workspace skill's name. }
+                - type: object
+                  required: [plugin]
+                  properties:
+                    plugin: { type: string, description: "The workspace plugin's name (workspace:<name> in GET /plugins)." }
       responses:
         "201":
           description: Published (or `unchanged`, when the newest version has the same files).
@@ -3821,7 +3830,7 @@ paths:
     post:
       tags: [hub]
       operationId: forkHubSkill
-      summary: Copy a hub skill into the workspace's skills/ to change it (editors)
+      summary: Copy a hub skill into the workspace's skills/, or a plugin into its plugins/, to change it (editors)
       security: [{}, {user: []}]
       responses:
         "201":
@@ -3833,7 +3842,7 @@ paths:
                 required: [name, path]
                 properties:
                   name: { type: string }
-                  path: { type: string, description: Its SKILL.md in the workspace. }
+                  path: { type: string, description: "Its SKILL.md, or a plugin's .claude-plugin/plugin.json, in the workspace." }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -6462,10 +6471,21 @@ components:
 
     HubListing:
       type: object
-      required: [name, description, argumentHint, modelInvocable, userInvocable, needsExecution, publisher, mine,
-                 latest, verified, yanked, flags, updatedAt, installed, reports]
+      description: |
+        A hub entry: a plugin, or one skill published on its own (a one-skill plugin). For a plugin,
+        `modelInvocable`, `userInvocable` and `needsExecution` say whether any of its skills is so.
+      required: [name, kind, skills, description, argumentHint, modelInvocable, userInvocable, needsExecution,
+                 publisher, mine, latest, verified, yanked, flags, updatedAt, installed, reports]
       properties:
         name: { type: string }
+        kind:
+          type: string
+          enum: [skill, plugin]
+          description: "How `latest` is laid out: one skill folder, or a plugin folder in Claude Code's layout."
+        skills:
+          type: array
+          items: { type: string }
+          description: "The skills `latest` brings: a skill's own name, or a plugin's skills/ folders."
         description: { type: string }
         argumentHint: { type: [string, "null"] }
         modelInvocable: { type: boolean }
@@ -6512,13 +6532,18 @@ components:
       allOf:
         - $ref: "#/components/schemas/HubListing"
         - type: object
-          required: [versions, version, skillMd, canModerate, canYank, openReports]
+          required: [versions, version, skillMd, page, canModerate, canYank, openReports]
           properties:
             versions:
               type: array
               items: { $ref: "#/components/schemas/HubVersion" }
             version: { type: integer, description: The version shown. }
-            skillMd: { type: string, description: "That version's SKILL.md." }
+            skillMd:
+              type: string
+              description: "The file `page` names: a skill's SKILL.md; a plugin's README.md, else its first skill's SKILL.md."
+            page:
+              type: [string, "null"]
+              description: That file's path in the version, or null when it has none.
             canModerate: { type: boolean, description: "A hub admin: may verify and dismiss reports." }
             canYank: { type: boolean }
             openReports:

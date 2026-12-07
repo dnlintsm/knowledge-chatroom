@@ -34,7 +34,8 @@
 
     GET    /hub?q=              {skills, canInstall, canPublish, isAdmin}
     GET    /hub/<name>          its versions and one version's SKILL.md (?version=)
-    POST   /hub                 {skill} publishes that workspace skill (owners)
+    POST   /hub                 {skill} or {plugin} publishes that workspace skill, or
+                                the workspace's plugins/<name>/ plugin (owners)
     PUT    /hub/<name>/install  {version?} installs or moves the pin (editors)
     DELETE /hub/<name>/install  uninstalls
     POST   /hub/<name>/fork     copies it into the workspace's skills/
@@ -509,8 +510,10 @@ async def route_hub(
         return send(200, await hub.list(user_id, first_param(request, "q") or ""))
     if method == "POST" and not name:
         given = await read_json(request)
-        if given is None or not isinstance(given.get("skill"), str):
-            return send(400, {"error": "Say which skill: {skill}"})
+        if given is not None and isinstance(given.get("plugin"), str) and "skill" not in given:
+            return send(201, await hub.publish_plugin(user_id, given["plugin"]))
+        if given is None or not isinstance(given.get("skill"), str) or "plugin" in given:
+            return send(400, {"error": "Say which skill: {skill}, or which plugin: {plugin}"})
         return send(201, await hub.publish(user_id, given["skill"]))
     if method == "GET" and name and not action:
         return send(200, await hub.detail(user_id, name, version(first_param(request, "version"))))

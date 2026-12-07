@@ -1908,7 +1908,12 @@ export interface paths {
          */
         get: operations["listHubSkills"];
         put?: never;
-        /** Publish a workspace skill to the hub, as a new version when it changed (owners) */
+        /**
+         * Publish a workspace skill or plugin to the hub, as a new version when it changed (owners)
+         * @description `{skill}` publishes a workspace skill's folder; `{plugin}` publishes the workspace plugin of that
+         *     name (its plugins/<folder>/ as it is), refused, as on import, when it brings hooks or MCP or LSP
+         *     servers of its own, or has no skills. Skills and plugins share the hub's names.
+         */
         post: operations["publishHubSkill"];
         delete?: never;
         options?: never;
@@ -1969,7 +1974,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Copy a hub skill into the workspace's skills/ to change it (editors) */
+        /** Copy a hub skill into the workspace's skills/, or a plugin into its plugins/, to change it (editors) */
         post: operations["forkHubSkill"];
         delete?: never;
         options?: never;
@@ -3535,8 +3540,19 @@ export interface components {
             line: number | null;
             detail: string;
         };
+        /**
+         * @description A hub entry: a plugin, or one skill published on its own (a one-skill plugin). For a plugin,
+         *     `modelInvocable`, `userInvocable` and `needsExecution` say whether any of its skills is so.
+         */
         HubListing: {
             name: string;
+            /**
+             * @description How `latest` is laid out: one skill folder, or a plugin folder in Claude Code's layout.
+             * @enum {string}
+             */
+            kind: "skill" | "plugin";
+            /** @description The skills `latest` brings: a skill's own name, or a plugin's skills/ folders. */
+            skills: string[];
             description: string;
             argumentHint: string | null;
             modelInvocable: boolean;
@@ -3582,8 +3598,10 @@ export interface components {
             versions: components["schemas"]["HubVersion"][];
             /** @description The version shown. */
             version: number;
-            /** @description That version's SKILL.md. */
+            /** @description The file `page` names: a skill's SKILL.md; a plugin's README.md, else its first skill's SKILL.md. */
             skillMd: string;
+            /** @description That file's path in the version, or null when it has none. */
+            page: string | null;
             /** @description A hub admin: may verify and dismiss reports. */
             canModerate: boolean;
             canYank: boolean;
@@ -8043,6 +8061,9 @@ export interface operations {
                 "application/json": {
                     /** @description The workspace skill's name. */
                     skill: string;
+                } | {
+                    /** @description The workspace plugin's name (workspace:<name> in GET /plugins). */
+                    plugin: string;
                 };
             };
         };
@@ -8192,7 +8213,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         name: string;
-                        /** @description Its SKILL.md in the workspace. */
+                        /** @description Its SKILL.md, or a plugin's .claude-plugin/plugin.json, in the workspace. */
                         path: string;
                     };
                 };
