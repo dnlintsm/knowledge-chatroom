@@ -730,6 +730,11 @@ async def test_workspace_plugins(database):
         assert "kit" in await run_skills()
 
         # Export: the folder as it is, under the plugin's name, and it imports again.
+        # A file over a skill's limits, uploaded there, is in it too.
+        big = b"x" * (1024 * 1024 + 1)
+        assert (
+            await api.put("/files/plugins/tidy/data/big.bin", headers=ALICE, content=big)
+        ).status_code == 200
         exported = await api.get("/plugins/workspace%3Atidy/export", headers=ALICE)
         assert exported.status_code == 200, exported.text
         assert exported.headers["content-type"] == "application/zip"
@@ -737,9 +742,21 @@ async def test_workspace_plugins(database):
         assert sorted(zipfile.ZipFile(io.BytesIO(exported.content)).namelist()) == [
             "tidy/.claude-plugin/plugin.json",
             "tidy/README.md",
+            "tidy/data/big.bin",
             "tidy/skills/sweep/SKILL.md",
             "tidy/skills/tidy/SKILL.md",
         ]
+        assert zipfile.ZipFile(io.BytesIO(exported.content)).read("tidy/data/big.bin") == big
+        # Too large to import, it is refused rather than dropped from the folder.
+        too_big = await api.post(
+            "/skills/import?replace=1", headers=ALICE, content=exported.content
+        )
+        assert too_big.status_code == 400, too_big.text
+        assert (await api.get("/files/plugins/tidy/data/big.bin", headers=ALICE)).content == big
+        assert (
+            await api.delete("/files/plugins/tidy/data/big.bin", headers=ALICE)
+        ).status_code == 200
+        exported = await api.get("/plugins/workspace%3Atidy/export", headers=ALICE)
         again = await api.post("/skills/import?replace=1", headers=ALICE, content=exported.content)
         assert (again.status_code, again.json()["commands"]) == (201, [])
 

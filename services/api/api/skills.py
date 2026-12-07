@@ -184,10 +184,11 @@ class SkillService:
             raise HubError(f"{plugin} has no skills to export, only MCP servers")
         if folder:
             prefix = f"plugins/{folder}/"
+            # Every file in it, however large: a .zip that left one out would drop
+            # it from the folder when imported again with replace.
             files = [
                 (path[len(prefix) :], data)
-                for path, data in await self._workspace_files(user_id)
-                if path.startswith(prefix)
+                for path, data in await self._workspace_files(user_id, (prefix,), None)
             ]
             name = found["name"]
         else:
@@ -491,8 +492,13 @@ class SkillService:
         manifests, in_plugins = workspace_plugins(files, taken=(s.name for s in own))
         return manifests, own + in_plugins
 
-    async def _workspace_files(self, user_id: str) -> builtins.list[tuple[str, bytes]]:
-        """The files under skills/ and plugins/ at the workspace root, up to 1 MB each."""
+    async def _workspace_files(
+        self,
+        user_id: str,
+        prefixes: tuple[str, ...] = ("skills/", "plugins/"),
+        limit: int | None = _MB,
+    ) -> builtins.list[tuple[str, bytes]]:
+        """The files under `prefixes` at the workspace root, up to `limit` bytes each (None: all)."""
         try:
             files = await self._session(user_id).files(None)
         except ForbiddenError:
@@ -500,7 +506,7 @@ class SkillService:
         infos = [
             f
             for f in await files.list()
-            if f["path"].startswith(("skills/", "plugins/")) and f["size"] <= _MB
+            if f["path"].startswith(prefixes) and (limit is None or f["size"] <= limit)
         ]
 
         async def read(info: dict[str, Any]) -> tuple[str, bytes] | None:
@@ -510,7 +516,8 @@ class SkillService:
                 if found is None:
                     return None
                 data = found[1]
-                self._remember(info["sha256"], data)
+                if len(data) <= _MB:
+                    self._remember(info["sha256"], data)
             return info["path"], data
 
         read_files = await asyncio.gather(*(read(i) for i in infos))
