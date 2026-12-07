@@ -955,7 +955,21 @@ class ScanFlag(BaseModel):
 
 
 class HubListing(BaseModel):
+    """
+    A hub entry: a plugin, or one skill published on its own (a one-skill plugin). For a plugin,
+    `modelInvocable`, `userInvocable` and `needsExecution` say whether any of its skills is so.
+
+    """
+
     name: str
+    kind: Literal["skill", "plugin"]
+    """
+    How `latest` is laid out: one skill folder, or a plugin folder in Claude Code's layout.
+    """
+    skills: list[str]
+    """
+    The skills `latest` brings: a skill's own name, or a plugin's skills/ folders.
+    """
     description: str
     argumentHint: str | None
     modelInvocable: bool
@@ -1022,7 +1036,11 @@ class HubDetail(HubListing):
     """
     skillMd: str
     """
-    That version's SKILL.md.
+    The file `page` names: a skill's SKILL.md; a plugin's README.md, else its first skill's SKILL.md.
+    """
+    page: str | None
+    """
+    That file's path in the version, or null when it has none.
     """
     canModerate: bool
     """
@@ -1997,11 +2015,21 @@ class SetPluginModeRequest(BaseModel):
     """
 
 
-class PublishHubSkillRequest(BaseModel):
+class PublishHubSkillRequest1(BaseModel):
     skill: str
     """
     The workspace skill's name.
     """
+
+
+class PublishHubSkillRequest2(BaseModel):
+    plugin: str
+    """
+    The workspace plugin's name (workspace:<name> in GET /plugins).
+    """
+
+
+type PublishHubSkillRequest = PublishHubSkillRequest1 | PublishHubSkillRequest2
 
 
 class PublishHubSkillResponse(BaseModel):
@@ -2031,7 +2059,7 @@ class ForkHubSkillResponse(BaseModel):
     name: str
     path: str
     """
-    Its SKILL.md in the workspace.
+    Its SKILL.md, or a plugin's .claude-plugin/plugin.json, in the workspace.
     """
 
 

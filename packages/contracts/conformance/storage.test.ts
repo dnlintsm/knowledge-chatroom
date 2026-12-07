@@ -1074,6 +1074,29 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("DELETE", `/hub/${skill}/install`, { headers: alice, expect: 404 });
     await call("POST", `/hub/${skill}/fork`, { headers: alice, expect: 201 });
     await call("DELETE", `/skills/${skill}`, { headers: alice, expect: 200 });
+
+    // A plugin: published from the workspace's plugins/<name>/, installed whole, forked back there.
+    const kit = `${skill}-kit`;
+    const kitFiles = [".claude-plugin/plugin.json", `skills/${kit}-weigh/SKILL.md`];
+    await call("PUT", `/files/plugins/${kit}/${kitFiles[0]}`, { headers: { ...alice, "Content-Type": "application/json" }, body: JSON.stringify({ name: kit, description: "Conformance kit" }), expect: 200 });
+    await call("PUT", `/files/plugins/${kit}/${kitFiles[1]}`, { headers: alice, body: `---\nname: ${kit}-weigh\ndescription: Weigh it\n---\nWeigh.\n`, expect: 200 });
+    await call("POST", "/hub", { headers: alice, json: { plugin: kit, skill }, expect: 400 });
+    await call("POST", "/hub", { headers: alice, json: { plugin: "no-such-plugin" }, expect: 404 });
+    const published = await call<{ version: number }>("POST", "/hub", { headers: alice, json: { plugin: kit }, expect: 201 });
+    const listing = await call<Schema["HubList"]>("GET", `/hub?q=${kit}`, { headers: alice, expect: 200 });
+    assert.deepEqual(
+      listing.data.skills.filter((s) => s.name === kit).map((s) => [s.kind, s.skills]),
+      [["plugin", [`${kit}-weigh`]]],
+    );
+    const kitDetail = await call<Schema["HubDetail"]>("GET", `/hub/${kit}`, { headers: alice, expect: 200 });
+    assert.equal(kitDetail.data.page, `skills/${kit}-weigh/SKILL.md`);
+    for (const path of [...kitFiles].reverse()) await call("DELETE", `/files/plugins/${kit}/${path}`, { headers: alice, expect: 200 });
+    await call("PUT", `/hub/${kit}/install`, { headers: alice, json: { version: published.data.version }, expect: 200 });
+    const withKit = await call<Schema["PluginList"]>("GET", "/plugins", { headers: alice, expect: 200 });
+    assert.deepEqual(withKit.data.plugins.find((p) => p.id === `hub:${kit}`)?.skills, [`${kit}-weigh`]);
+    const forked = await call<{ path: string }>("POST", `/hub/${kit}/fork`, { headers: alice, expect: 201 });
+    assert.equal(forked.data.path, `plugins/${kit}/.claude-plugin/plugin.json`);
+    for (const path of [...kitFiles].reverse()) await call("DELETE", `/files/plugins/${kit}/${path}`, { headers: alice, expect: 200 });
   });
 
   step("pipelines", async () => {

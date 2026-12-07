@@ -530,7 +530,7 @@ function storedZip(files: Record<string, string>): Buffer {
   return Buffer.concat([...local, ...central, end]);
 }
 
-test("plugins: a Claude Code plugin imports, its commands become skills, and it exports", async ({ page, request }) => {
+test("plugins: a Claude Code plugin imports, exports, and goes on the hub", async ({ page, request }) => {
   const NAME = `tidy-${Date.now().toString(36)}`;
   const COMMAND = `sweep-${NAME}`;
   const zip = storedZip({
@@ -570,8 +570,47 @@ test("plugins: a Claude Code plugin imports, its commands become skills, and it 
     expect(await names).toContain(`${NAME}/${path}`);
   }
 
+  // Published to the hub from its header, then installed from there as one plugin.
+  await plugin.getByTestId("plugin-publish").click();
+  await expect(panel.getByTestId("skill-notice")).toHaveText(`Published ${NAME} v1 to the hub.`);
   for (const path of [`skills/${COMMAND}/SKILL.md`, `skills/${NAME}/SKILL.md`, "README.md", ".claude-plugin/plugin.json"]) {
     await request.delete(`/api/files/plugins/${NAME}/${path}`);
+  }
+  await panel.getByTestId("hub-browse").click();
+  await panel.getByRole("textbox", { name: "Search the hub" }).fill(NAME);
+  const card = panel.getByTestId("hub-skill").filter({ hasText: NAME });
+  await expect(card).toContainText("Plugin · 2 skills");
+  await card.getByTestId("hub-install").click();
+  await expect(panel.getByTestId("skill-notice")).toContainText(`Installed the plugin ${NAME} v1.`);
+  await shot(page, "26d-hub-plugin");
+  await panel.getByRole("button", { name: "Back to your skills" }).click();
+  const installed = panel.locator(`[data-plugin="hub:${NAME}"]`);
+  await expect(installed.locator(`[data-skill="${COMMAND}"]`)).toBeVisible();
+  await expect(installed.locator(`[data-skill="${NAME}"]`).getByRole("radio", { name: "Manual" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  // Removed from its header, the whole plugin goes.
+  await installed.getByTestId("skill-uninstall").click();
+  await expect(panel.getByTestId("skill-notice")).toHaveText(`Removed ${NAME}.`);
+  await expect(installed).toHaveCount(0);
+
+  // A plugin folder of one skill with the plugin's name keeps its header, so it can be published too.
+  const ONE = `${NAME}-one`;
+  const oneFiles = {
+    [`plugins/${ONE}/.claude-plugin/plugin.json`]: JSON.stringify({ name: ONE, description: "One skill" }),
+    [`plugins/${ONE}/skills/${ONE}/SKILL.md`]: `---\nname: ${ONE}\ndescription: The only skill\n---\n\nDo it.\n`,
+  };
+  for (const [file, text] of Object.entries(oneFiles)) {
+    expect((await request.put(`/api/files/${file}`, { data: text, headers: { "Content-Type": "text/plain" } })).ok()).toBe(true);
+  }
+  try {
+    const one = panel.locator(`[data-plugin="workspace:${ONE}"]`);
+    await expect(one.locator(`[data-skill="${ONE}"]`)).toBeVisible();
+    await expect(one.getByTestId("plugin-publish")).toBeVisible();
+    await expect(one.getByTestId("plugin-export")).toBeVisible();
+  } finally {
+    for (const file of Object.keys(oneFiles).reverse()) await request.delete(`/api/files/${file}`);
   }
 });
 

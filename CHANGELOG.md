@@ -47,6 +47,12 @@ default workspace.
   `plugins/` folder become skill files, as under `skills/`. Claude's changes to them are now
   proposals, and the app lists them with the skills. A notes folder of your own named
   `plugins/` at the workspace root changes kind too; move it elsewhere if it isn't a plugin.
+- Migration `036_hub_plugins.sql` runs on start: the hub's tables are renamed for plugins
+  (`hub_skills` is `hub_plugins`, `hub_skill_versions` is `hub_plugin_versions`,
+  `skill_installs` is `plugin_installs`, `hub_skill_reports` is `hub_plugin_reports`). Every
+  hub skill stays as it was, a one-skill plugin with the same versions, installs,
+  verifications, yanks and reports. Queries of your own against the old table names need
+  the new ones.
 
 ### Added
 
@@ -71,6 +77,11 @@ default workspace.
   skills you start with `/name`, and one with hooks or MCP or LSP servers of its own is
   refused. Each plugin has an Export (`GET /plugins/{id}/export`) in the same layout. The
   import answer names the `plugin` it went to and the `commands` converted.
+- **Plugins on the hub** (#360, step 3): owners publish a workspace plugin from its header in
+  the Plugins view (`POST /hub {plugin}`), and editors install, update, fork and remove it
+  as one, with its skills. Verify, yank, reports and update diffs work as for skills. Hub
+  listings say each entry's `kind` (skill or plugin) and its `skills`, and a version's
+  detail names the file it shows (`page`).
 
 ## 0.4.0
 

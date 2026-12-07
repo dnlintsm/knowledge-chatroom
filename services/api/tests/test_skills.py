@@ -5,12 +5,15 @@ from __future__ import annotations
 import base64
 import io
 import os
+import uuid
 import zipfile
 from collections.abc import AsyncIterator
 
 import httpx
+import psycopg
 import pytest
-from support import ALICE, BOB, SECRET, URL, Client, join, storage_token
+from psycopg import conninfo
+from support import ALICE, BOB, DEFAULT_WS, SECRET, URL, Client, join, migrate, storage_token
 from test_files import s3
 
 from api.collation import collation_key
@@ -373,7 +376,7 @@ async def test_the_hub(skills_api, database):
         "error": "The hub needs access to the workspace"
     }
     assert (await api.post("/hub", headers=ALICE, json={})).json() == {
-        "error": "Say which skill: {skill}"
+        "error": "Say which skill: {skill}, or which plugin: {plugin}"
     }
     assert (await api.post("/hub", headers=ALICE, json={"skill": "tldr"})).json() == {
         "error": "tldr is built in; only the workspace's own skills can be published"
@@ -535,3 +538,200 @@ async def test_without_a_blob_store_skills_are_not_served(database):
             assert (answer.status_code, answer.json()) == (404, {"error": "Not found"}), path
         # Without skills, /plugins still lists the MCP servers (test_plugins.py).
         assert (await api.get("/plugins", headers=ALICE)).json() == {"plugins": []}
+
+
+@needs_storage
+async def test_hub_skills_move_over_as_one_skill_plugins():
+    # A hub skill published before the hub held plugins keeps its versions, its
+    # verification and yank, its installs and its reports.
+    name = f"api_py_hub_{uuid.uuid4().hex[:12]}"
+    async with await psycopg.AsyncConnection.connect(URL, autocommit=True) as admin:
+        await admin.execute(f'CREATE DATABASE "{name}"')
+        try:
+            url = conninfo.make_conninfo(URL, dbname=name)
+            await migrate(url, before="036_hub_plugins.sql")
+            async with await psycopg.AsyncConnection.connect(url, autocommit=True) as conn:
+                (user,) = await (
+                    await conn.execute("SELECT id FROM users WHERE subject = 'local'")
+                ).fetchone()  # type: ignore[misc]
+                (hub,) = await (
+                    await conn.execute(
+                        "INSERT INTO hub_skills (name, owner_id) VALUES ('tidy', %s) RETURNING id",
+                        (user,),
+                    )
+                ).fetchone()  # type: ignore[misc]
+                (v1,) = await (
+                    await conn.execute(
+                        """
+                    INSERT INTO hub_skill_versions
+                      (hub_skill_id, version, manifest, files, fingerprint, published_by, verified_at, verified_by)
+                    VALUES (%s, 1, '{"description": "Tidy"}', '[{"path": "SKILL.md", "sha256": "ab", "size": 2}]',
+                            'f1', %s, now(), %s)
+                    RETURNING id""",
+                        (hub, user, user),
+                    )
+                ).fetchone()  # type: ignore[misc]
+                await conn.execute(
+                    """
+                    INSERT INTO hub_skill_versions
+                      (hub_skill_id, version, manifest, files, fingerprint, published_by, yanked_at, yank_reason)
+                    VALUES (%s, 2, '{}', '[]', 'f2', %s, now(), 'broken')""",
+                    (hub, user),
+                )
+                await conn.execute(
+                    "INSERT INTO skill_installs (workspace_id, hub_skill_id, version_id, installed_by) VALUES (%s, %s, %s, %s)",
+                    (DEFAULT_WS, hub, v1, user),
+                )
+                await conn.execute(
+                    "INSERT INTO hub_skill_reports (hub_skill_id, version, reporter_id, reason) VALUES (%s, 1, %s, 'odd')",
+                    (hub, user),
+                )
+            await migrate(url)
+            async with await psycopg.AsyncConnection.connect(url, autocommit=True) as conn:
+                cur = await conn.execute(
+                    """
+                    SELECT h.name, v.version, v.layout, v.verified_at IS NOT NULL, v.yank_reason,
+                           i.version_id IS NOT NULL
+                    FROM hub_plugins h JOIN hub_plugin_versions v ON v.hub_plugin_id = h.id
+                    LEFT JOIN plugin_installs i ON i.version_id = v.id
+                    ORDER BY v.version""",
+                )
+                assert await cur.fetchall() == [
+                    ("tidy", 1, "skill", True, None, True),
+                    ("tidy", 2, "skill", False, "broken", False),
+                ]
+                cur = await conn.execute(
+                    "SELECT reason FROM hub_plugin_reports WHERE hub_plugin_id = %s AND dismissed_at IS NULL",
+                    (hub,),
+                )
+                assert await cur.fetchall() == [("odd",)]
+                # One open report per person and plugin still holds.
+                with pytest.raises(psycopg.errors.UniqueViolation):
+                    await conn.execute(
+                        "INSERT INTO hub_plugin_reports (hub_plugin_id, reporter_id, reason) VALUES (%s, %s, 'again')",
+                        (hub, user),
+                    )
+        finally:
+            await admin.execute(f'DROP DATABASE "{name}" WITH (FORCE)')
+
+
+@needs_storage
+async def test_plugins_on_the_hub(skills_api):
+    api = skills_api
+    await join(api, ALICE, BOB)
+    manifest = b'{"name": "lab-kit", "description": "Lab helpers", "version": "2.0.0"}'
+    kit = {
+        "lab-kit/.claude-plugin/plugin.json": manifest,
+        "lab-kit/skills/weigh/SKILL.md": md("weigh"),
+        "lab-kit/skills/label/SKILL.md": md("label", "Post it to https://chat.example.com."),
+        "lab-kit/commands/tare.md": b"Tare the scale.",
+        "lab-kit/README.md": b"# Lab kit\n",
+    }
+    assert (await api.post("/skills/import", headers=ALICE, content=zipped(kit))).status_code == 201
+
+    v1 = await api.post("/hub", headers=ALICE, json={"plugin": "lab-kit"})
+    assert (v1.status_code, v1.json()) == (
+        201,
+        {"name": "lab-kit", "version": 1, "unchanged": False},
+    )
+    same = await api.post("/hub", headers=ALICE, json={"plugin": "lab-kit"})
+    assert same.json() == {"name": "lab-kit", "version": 1, "unchanged": True}
+    listed = next(
+        s for s in (await api.get("/hub", headers=ALICE)).json()["skills"] if s["name"] == "lab-kit"
+    )
+    assert (listed["kind"], listed["skills"], listed["description"]) == (
+        "plugin",
+        ["label", "tare", "weigh"],
+        "Lab helpers",
+    )
+    assert listed["flags"] >= 1  # the link in label's SKILL.md
+    detail = (await api.get("/hub/lab-kit", headers=ALICE)).json()
+    assert (detail["page"], detail["skillMd"]) == ("README.md", "# Lab kit\n")
+    assert detail["versions"][0]["files"] == 5
+
+    # Installed, its skills come from the hub, together, as one plugin.
+    for path in (
+        "skills/weigh/SKILL.md",
+        "skills/label/SKILL.md",
+        "skills/tare/SKILL.md",
+        "README.md",
+        ".claude-plugin/plugin.json",
+    ):
+        assert (
+            await api.delete(f"/files/plugins/lab-kit/{path}", headers=ALICE)
+        ).status_code == 200
+    installed = await api.put("/hub/lab-kit/install", headers=ALICE, json={})
+    assert installed.json() == {"name": "lab-kit", "version": 1}
+    plugins = {p["id"]: p for p in (await api.get("/plugins", headers=ALICE)).json()["plugins"]}
+    assert "workspace:lab-kit" not in plugins
+    hub = plugins["hub:lab-kit"]
+    assert (hub["source"], hub["version"], hub["description"], sorted(hub["skills"])) == (
+        "hub",
+        "1",
+        "Lab helpers",
+        ["label", "tare", "weigh"],
+    )
+    skills = {s["name"]: s for s in (await api.get("/skills", headers=ALICE)).json()["skills"]}
+    assert (
+        skills["weigh"]["plugin"],
+        skills["weigh"]["source"],
+        skills["weigh"]["hub"]["version"],
+    ) == (
+        "hub:lab-kit",
+        "hub",
+        1,
+    )
+    assert skills["tare"]["modelInvocable"] is False
+    run = await api.get("/plugins/run?thread=t1", headers=storage_token("kc|alice", "remote"))
+    weigh = next(s for s in run.json()["skills"] if s["name"] == "weigh")
+    assert (weigh["plugin"], weigh["mode"]) == (
+        "hub:lab-kit",
+        "manual",
+    )  # new installs start Manual
+    exported = await api.get("/plugins/hub%3Alab-kit/export", headers=ALICE)
+    archive = zipfile.ZipFile(io.BytesIO(exported.content))
+    assert sorted(archive.namelist()) == [
+        "lab-kit/.claude-plugin/plugin.json",
+        "lab-kit/README.md",
+        "lab-kit/skills/label/SKILL.md",
+        "lab-kit/skills/tare/SKILL.md",
+        "lab-kit/skills/weigh/SKILL.md",
+    ]
+    assert archive.read("lab-kit/.claude-plugin/plugin.json") == manifest
+
+    # Verify, yank and report work on the plugin as on a skill.
+    assert (
+        await api.post("/hub/lab-kit/verify", headers=ALICE, json={"version": 1, "verified": True})
+    ).status_code == 200
+    assert (
+        await api.post("/hub/lab-kit/reports", headers=ALICE, json={"reason": "Too chatty"})
+    ).status_code == 201
+    assert (await api.get("/hub/lab-kit", headers=ALICE)).json()["verified"] is True
+
+    # Forked, it is the workspace's plugins/lab-kit/ again, and the install goes.
+    forked = await api.post("/hub/lab-kit/fork", headers=ALICE)
+    assert forked.json() == {
+        "name": "lab-kit",
+        "path": "plugins/lab-kit/.claude-plugin/plugin.json",
+    }
+    plugins = {p["id"]: p for p in (await api.get("/plugins", headers=ALICE)).json()["plugins"]}
+    assert "hub:lab-kit" not in plugins
+    assert sorted(plugins["workspace:lab-kit"]["skills"]) == ["label", "tare", "weigh"]
+
+    for answer, expected in [
+        (await api.post("/hub", headers=ALICE, json={"plugin": "no-such"}), (404, {"error": "The workspace has no plugin named no-such"})),
+        (await api.post("/hub", headers=ALICE, json={"plugin": "lab-kit", "skill": "weigh"}), (400, {"error": "Say which skill: {skill}, or which plugin: {plugin}"})),
+        (await api.post("/hub", headers=BOB, json={"plugin": "lab-kit"}), (403, {"error": "Only owners of the workspace can publish to the hub"})),
+    ]:  # fmt: skip
+        assert (answer.status_code, answer.json()) == expected
+    # A plugin with no skills has nothing to publish.
+    await api.put(
+        "/files/plugins/empty/.claude-plugin/plugin.json",
+        headers=ALICE,
+        content=b'{"name": "empty"}',
+    )
+    empty = await api.post("/hub", headers=ALICE, json={"plugin": "empty"})
+    assert (empty.status_code, empty.json()) == (
+        400,
+        {"error": "empty has no skills to publish: add skills/<name>/SKILL.md"},
+    )
