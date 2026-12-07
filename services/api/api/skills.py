@@ -523,7 +523,7 @@ class SkillService:
                 skill = skill_from_files(name, files, "hub", None)
                 return None, [skill.with_hub(name, pin)] if skill else []
             granted = {(server, url): tuple(access) for server, url, access in approvals}
-            manifest = hub_manifest(name, files, granted)
+            manifest = dataclasses.replace(hub_manifest(name, files, granted), hub_version=version)
             return manifest, [
                 dataclasses.replace(skill, hub=pin) for skill in plugin_skills(name, files, "hub")
             ]

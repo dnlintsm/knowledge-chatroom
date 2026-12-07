@@ -979,6 +979,27 @@ def test_a_hub_plugins_servers_are_held_until_approved():
         == []
     )
 
+    # Its skills all hidden by the workspace's: still listed with its servers, which still
+    # run while it is Auto, so it can be switched off.
+    pinned = replace(approved, hub_version=2)
+    shadowed = next(p for p in catalog([], [], {}, auto, hub=[pinned]) if p["id"] == "hub:lab-kit")
+    assert (shadowed["skills"], shadowed["version"], shadowed["userMode"]) == ([], "2", "auto")
+    assert [s["name"] for s in shadowed["servers"]] == ["scale", "lab"]
+
+    # Two plugins with a server of the same name: one that isn't Auto doesn't keep the other's out.
+    other = replace(approved, name="b-kit")
+    first = replace(approved, name="a-kit")
+    both = run_servers([], {}, {"hub:b-kit": {"user": "auto"}}, hub=[first, other])
+    assert [(s["name"], s["plugin"]) for s in both] == [
+        ("scale", "hub:b-kit"),
+        ("lab", "hub:b-kit"),
+    ]
+    both_auto = {"hub:a-kit": {"user": "auto"}, "hub:b-kit": {"user": "auto"}}
+    assert [s["plugin"] for s in run_servers([], {}, both_auto, hub=[other, first])] == [
+        "hub:a-kit",
+        "hub:a-kit",
+    ]
+
     # Approved at another URL: held again.
     moved = hub_manifest("lab-kit", files, {("scale", "https://old.example.com/mcp"): ("storage",)})
     assert moved.declared[0].granted is None

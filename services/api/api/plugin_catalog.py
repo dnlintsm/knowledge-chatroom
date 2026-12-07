@@ -137,6 +137,8 @@ class PluginManifest:
     access: tuple[tuple[str, tuple[str, ...]], ...] = ()
     # The servers its .mcp.json brings (hub and workspace plugins).
     declared: tuple[DeclaredServer, ...] = ()
+    # An installed hub plugin's pinned version.
+    hub_version: int | None = None
 
 
 def parse_manifest(raw: Any, folder: str) -> PluginManifest:
@@ -602,11 +604,12 @@ def run_servers(
     for manifest in sorted(hub, key=lambda m: code_unit_key(m.name)):
         plugin = f"hub:{manifest.name}"
         for declared in manifest.declared:
+            # A plugin that isn't Auto takes no name, so it can't keep another's server out.
             if declared.granted is None or declared.name in taken:
                 continue
-            taken.add(declared.name)
             if hub_server_mode(layers.get(plugin)) != "auto":
                 continue
+            taken.add(declared.name)
             run.append(
                 {
                     "name": declared.name,
@@ -706,6 +709,25 @@ def catalog(
             ],
         }
         plugins.append(entry)
+    # A hub plugin whose skills are all hidden by the workspace's still lists its servers,
+    # which still run while it is Auto, so it can be switched off.
+    for manifest in hub:
+        if manifest.declared and f"hub:{manifest.name}" not in from_hub:
+            plugins.append(
+                {
+                    "id": f"hub:{manifest.name}",
+                    "name": manifest.name,
+                    "title": manifest.name,
+                    "description": manifest.description,
+                    "version": str(manifest.hub_version) if manifest.hub_version else None,
+                    "source": "hub",
+                    "skills": [],
+                    "servers": [
+                        _declared_server(d, layers.get(f"hub:{manifest.name}"), "hub")
+                        for d in manifest.declared
+                    ],
+                }
+            )
     for manifest in workspace:
         plugins.append(
             {
