@@ -2,7 +2,7 @@
 
 `api` alone reads MCP_SERVERS: each run gets its servers from GET /plugins/run
 (skills.py fetches it), so this agent no longer needs the setting. Each server
-comes as {name, plugin, mode, access, label, chip, config}:
+comes as {name, plugin, mode, access, label, chip, chipOn, config}:
 
 - config is Claude Code's entry for it (type "http", "sse" or "stdio"), with
   ${VAR} in headers and env left for this agent to fill from its own
@@ -12,8 +12,9 @@ comes as {name, plugin, mode, access, label, chip, config}:
   memory token for the chat. This agent holds no AUTH_SECRET, so it trades the
   run's own tokens for them at `api` (POST /identity/mcp-tokens).
 - label and chip, for a server in the chat's "+" menu: while its chip is on in
-  this chat (knowledge_chatroom.tools), the prompt tells Claude to use its
-  tools. mode "manual": only in runs with its chip on.
+  this chat (knowledge_chatroom.tools, or chipOn: the chat's saved choice), the
+  prompt tells Claude to use its tools. mode "manual": only in runs with its
+  chip on. A server the user turned off isn't in the answer.
 
 Every tool of a server given is allowed. A bad entry is logged and left out; a
 server that is down leaves its tools out of the run.
@@ -63,6 +64,8 @@ class McpServer:
     ui: ToolUi | None = None
     # auto: in every run; manual: only in runs with its chip on.
     mode: Literal["auto", "manual"] = "auto"
+    # Its chip is saved as on for this chat.
+    chip_on: bool = False
 
 
 @dataclass
@@ -148,7 +151,7 @@ def _server(name: str, raw: dict[str, Any], env: Mapping[str, str]) -> McpServer
     mode = raw.get("mode", "auto")
     if mode not in ("auto", "manual"):
         raise ValueError('mode must be "auto" or "manual"')
-    return McpServer(config, kinds, ui, mode)
+    return McpServer(config, kinds, ui, mode, ui is not None and raw.get("chipOn") is True)
 
 
 def servers_from_run(entries: Any, env: Mapping[str, str]) -> dict[str, McpServer]:
@@ -167,13 +170,11 @@ def servers_from_run(entries: Any, env: Mapping[str, str]) -> dict[str, McpServe
 
 
 def chips_from(input_data: RunAgentInput, servers: Mapping[str, McpServer]) -> list[str]:
-    """The chips on in this chat, kept to servers in the "+" menu."""
+    """The chips on in this chat, kept to servers in the "+" menu: those the run sends, then those saved for the chat."""
     tools = chatroom_props(input_data).get("tools")
-    if not isinstance(tools, list):
-        return []
-    return list(
-        dict.fromkeys(t for t in tools if isinstance(t, str) and t in servers and servers[t].ui)
-    )
+    sent = [t for t in tools if isinstance(t, str)] if isinstance(tools, list) else []
+    saved = [name for name, server in servers.items() if server.chip_on]
+    return list(dict.fromkeys(t for t in [*sent, *saved] if t in servers and servers[t].ui))
 
 
 def chip_prompt(chips: Sequence[str], servers: Mapping[str, McpServer]) -> str:

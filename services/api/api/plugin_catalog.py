@@ -22,7 +22,11 @@ GET /plugins lists what a user has, grouped:
 - the workspace's skills/ folder, as one plugin named "skills";
 - each server in MCP_SERVERS that no built-in plugin names, as a one-server plugin.
 
-The modes are still each skill's (skills.py) and each server's `ui.mode`.
+Each plugin has the same Auto / Manual / Off as a skill, for everyone, per user
+and per chat (plugin_settings, skills.py); the most specific applies. Its
+servers follow it, else their `ui.mode`: Off leaves a server out of runs and the
+"+" menu, and a chat's Auto is its chip being on there. Its skills follow it at
+each level where the skill has no choice of its own (skill_catalog.with_plugin).
 GET /plugins/run gives a chat run its skills and these servers (run_servers), so
 the agent needs no MCP_SERVERS of its own.
 """
@@ -143,7 +147,34 @@ def _plugin_folders(directory: Path) -> tuple[list[PluginManifest], list[Skill]]
     return plugins, skills
 
 
-def _server(name: str, servers: Mapping[str, ExternalServer]) -> dict[str, Any]:
+# Modes chosen for each plugin: {plugin id: {"workspace" | "user" | "chat": mode}}.
+Layers = Mapping[str, Mapping[str, str]]
+_LEVELS = ("chat", "user", "workspace")
+
+
+def server_mode(server: ExternalServer, layers: Mapping[str, str] | None = None) -> str:
+    """The mode a server is in: its plugin's most specific choice, else its `ui.mode` (auto without one).
+
+    auto: its tools are in every run; manual: only in chats where its chip is on
+    (the chat's choice is auto); off: in no run, and not in the "+" menu.
+    """
+    layers = layers or {}
+    chosen = next((layers[level] for level in _LEVELS if layers.get(level)), None)
+    return chosen or (server.ui.mode if server.ui else "auto")
+
+
+def _modes(layers: Mapping[str, str] | None) -> dict[str, str | None]:
+    layers = layers or {}
+    return {
+        "workspaceMode": layers.get("workspace"),
+        "userMode": layers.get("user"),
+        "chatMode": layers.get("chat"),
+    }
+
+
+def _server(
+    name: str, servers: Mapping[str, ExternalServer], layers: Mapping[str, str] | None
+) -> dict[str, Any]:
     found = servers.get(name)
     ui = found.ui if found else None
     return {
@@ -151,8 +182,10 @@ def _server(name: str, servers: Mapping[str, ExternalServer]) -> dict[str, Any]:
         "configured": found is not None,
         "label": ui.label if ui else None,
         "chip": ui.chip if ui else None,
-        # In the chat's "+" menu: auto, its tools are in every run; manual, only with its chip on.
-        "mode": ui.mode if ui else None,
+        # The mode it is in for this user (and chat), and without any choice (its ui.mode);
+        # null when it isn't configured.
+        "mode": server_mode(found, layers) if found else None,
+        "defaultMode": server_mode(found) if found else None,
     }
 
 
@@ -168,23 +201,33 @@ def server_plugins(
 
 
 def run_servers(
-    builtins: Iterable[PluginManifest], servers: Mapping[str, ExternalServer]
+    builtins: Iterable[PluginManifest],
+    servers: Mapping[str, ExternalServer],
+    layers: Layers | None = None,
 ) -> list[dict[str, Any]]:
     """The servers for GET /plugins/run: each one's Claude Code config, the tokens it gets and its "+" menu entry.
 
     The config keeps ${VAR} as written: the agent fills it from its own environment,
-    so a secret in it never travels with the answer.
+    so a secret in it never travels with the answer. A server that is off for the
+    user (or in the chat) is left out.
     """
     plugins = server_plugins(builtins, servers)
+    layers = layers or {}
     run = []
     for name, server in servers.items():
         ui = server.ui
+        chosen = layers.get(plugins[name]) or {}
+        mode = server_mode(server, chosen)
+        if mode == "off":
+            continue
         run.append(
             {
                 "name": name,
                 "plugin": plugins[name],
                 # auto: in every run; manual: only in runs with its chip on.
-                "mode": ui.mode if ui else "auto",
+                "mode": mode,
+                # The user turned its chip on in this chat: the prompt says to use it.
+                "chipOn": ui is not None and chosen.get("chat") == "auto",
                 "access": server.access,
                 "label": ui.label if ui else None,
                 "chip": ui.chip if ui else None,
@@ -198,8 +241,13 @@ def catalog(
     builtins: Iterable[PluginManifest],
     skills: Iterable[Skill],
     servers: Mapping[str, ExternalServer],
+    layers: Layers | None = None,
 ) -> list[dict[str, Any]]:
-    """The plugins for GET /plugins, from the built-in manifests, the user's skills (merged) and MCP_SERVERS."""
+    """The plugins for GET /plugins, from the built-in manifests, the user's skills (merged) and MCP_SERVERS.
+
+    `layers` are the modes chosen for each plugin; its servers' modes follow them.
+    """
+    layers = layers or {}
     skills = list(skills)
     by_plugin: dict[str, list[str]] = {}
     for skill in skills:
@@ -222,7 +270,10 @@ def catalog(
                 "version": manifest.version,
                 "source": "builtin",
                 "skills": own,
-                "servers": [_server(s, servers) for s in manifest.servers],
+                "servers": [
+                    _server(s, servers, layers.get(f"builtin:{manifest.name}"))
+                    for s in manifest.servers
+                ],
             }
         )
     for name, server in servers.items():
@@ -238,7 +289,7 @@ def catalog(
                 "version": None,
                 "source": "deployment",
                 "skills": [],
-                "servers": [_server(name, servers)],
+                "servers": [_server(name, servers, layers.get(f"deployment:{name}"))],
             }
         )
     for skill in skills:
@@ -270,4 +321,6 @@ def catalog(
                 "servers": [],
             }
         )
+    for plugin in plugins:
+        plugin.update(_modes(layers.get(plugin["id"])))
     return sorted(plugins, key=lambda p: (_SOURCE_ORDER[p["source"]], code_unit_key(p["name"])))

@@ -39,6 +39,10 @@ default workspace.
   headers or `env`, since `agent` still fills those in. A deployment that set
   `MCP_SERVERS` on `agent` alone must move it to `api`. A remote backend that read its own
   copy can keep doing so, or switch to `GET /plugins/run` (docs/remote-agent.md, step 8).
+- Migration `034_plugin_settings.sql` runs on start: it adds the tables that keep plugin
+  modes (for everyone, for each user, and for each chat). Nothing changes until someone sets
+  one. With server storage, the "+" chips a browser kept for a chat move to the server the
+  next time that chat opens there; chips for chats never opened again are dropped.
 
 ### Added
 
@@ -50,6 +54,13 @@ default workspace.
 - **`GET /plugins/run`** (#360, step 2): what a chat run gets, its skills and its MCP
   servers (each with Claude Code's config, `${VAR}` unfilled), in one answer and only for
   a chat run's storage token. `GET /skills/run` still answers for one more release.
+- **Plugin modes** (#360, step 2): a plugin can be set to Auto, Manual or Off, for you, for
+  everyone (editors) or for one chat (`PUT /plugins/{id}`); it applies to each of its skills
+  and MCP servers that have no choice of their own at that level. MCP servers can now be
+  turned Off: an off server is in no run and not in the "+" menu. With server storage a "+"
+  chip is kept with the chat (the chat's Auto for that plugin), so it follows the chat to
+  another browser, and `GET /plugins/run` marks it `chipOn` for agents that don't get
+  `knowledge_chatroom.tools`.
 
 ## 0.4.0
 

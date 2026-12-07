@@ -16,7 +16,7 @@ from test_files import s3
 from api.app import create_app
 from api.config import Settings, settings_from_env
 from api.plugin_catalog import builtin_plugins, catalog, parse_manifest, run_servers
-from api.skill_catalog import SkillFile, describe, skill_from_files
+from api.skill_catalog import SkillFile, chosen_mode, describe, skill_from_files, with_plugin
 from api.skills_routes import RUN_TOKEN
 from api.tools import ExternalServer, ToolsSettings, ToolUi, servers_from_env
 
@@ -80,6 +80,7 @@ RUN_SERVERS = [
         "plugin": "builtin:papers",
         "mode": "auto",
         "access": ["identity", "storage"],
+        "chipOn": False,
         "label": "Search papers",
         "chip": "Papers",
         "config": {"type": "http", "url": "http://papers:9200/mcp"},
@@ -88,6 +89,7 @@ RUN_SERVERS = [
         "name": "lab",
         "plugin": "deployment:lab",
         "mode": "manual",
+        "chipOn": False,
         "access": ["memory"],
         "label": "Lab tools",
         "chip": "Lab",
@@ -102,6 +104,7 @@ RUN_SERVERS = [
         "name": "local",
         "plugin": "deployment:local",
         "mode": "auto",
+        "chipOn": False,
         "access": [],
         "label": None,
         "chip": None,
@@ -118,6 +121,34 @@ def test_a_runs_servers_keep_their_variables():
     assert run_servers([papers], servers) == RUN_SERVERS
     # Without a built-in plugin naming it, a server is a plugin of its own.
     assert run_servers([], servers)[0]["plugin"] == "deployment:papers"
+
+
+def test_a_users_modes_shape_the_runs_servers():
+    servers = configured()
+    papers = manifest_for("papers", ("papers",))
+    layers = {
+        # Off for this user: not in the run, and so not in the "+" menu either.
+        "builtin:papers": {"workspace": "auto", "user": "off"},
+        # Auto in this chat: a manual server's chip is on there.
+        "deployment:lab": {"chat": "auto"},
+        # The chat's choice wins over the user's.
+        "deployment:local": {"user": "off", "chat": "manual"},
+    }
+    run = {s["name"]: s for s in run_servers([papers], servers, layers)}
+    assert list(run) == ["lab", "local"]
+    assert (run["lab"]["mode"], run["lab"]["chipOn"]) == ("auto", True)
+    assert (run["local"]["mode"], run["local"]["chipOn"]) == ("manual", False)
+
+
+def test_a_skill_takes_its_plugins_mode_where_it_has_none():
+    assert with_plugin(None, None) == {}
+    assert with_plugin({"user": "auto"}, {"user": "off", "chat": "manual"}) == {
+        "user": "auto",
+        "chat": "manual",
+    }
+    # The most specific level still wins: the plugin off in a chat beats the skill on for you.
+    assert chosen_mode(with_plugin({"user": "auto"}, {"chat": "off"})) == "off"
+    assert chosen_mode(with_plugin({"workspace": "manual"}, {"user": "off"})) == "off"
 
 
 def manifest_for(name: str, servers: tuple[str, ...]):
@@ -194,11 +225,21 @@ def test_the_catalog_groups_skills_and_servers():
     by_id = {p["id"]: p for p in plugins}
     # MCP_SERVERS has no "papers": the plugin says its server isn't there.
     assert by_id["builtin:papers"]["servers"] == [
-        {"name": "papers", "configured": False, "label": None, "chip": None, "mode": None}
+        {
+            "name": "papers",
+            "configured": False,
+            "label": None,
+            "chip": None,
+            "mode": None,
+            "defaultMode": None,
+        }
     ]
     assert by_id["deployment:lab"]["title"] == "Lab tools"
     assert by_id["deployment:lab"]["servers"][0]["mode"] == "manual"
-    assert by_id["deployment:quiet"]["servers"][0]["mode"] is None  # not in the "+" menu
+    # Not in the "+" menu: in every run, as before.
+    assert by_id["deployment:quiet"]["servers"][0]["mode"] == "auto"
+    assert by_id["deployment:quiet"]["servers"][0]["label"] is None
+    assert by_id["deployment:quiet"]["userMode"] is None
     assert (by_id["hub:report"]["version"], by_id["hub:report"]["source"]) == ("3", "hub")
     assert by_id["workspace:skills"]["title"] == "Workspace skills"
 
@@ -273,7 +314,89 @@ async def test_plugins_route(database):
             (await api.get("/plugins", headers={}), (401, {"error": "Sign in first"})),
             (await api.get("/plugins", headers=storage_token("kc|alice")), (401, {"error": "Sign in first"})),
             (await api.post("/plugins", headers=ALICE), (405, {"error": "Method not allowed"})),
-            (await api.get("/plugins/papers", headers=ALICE), (404, {"error": "Not found"})),
+            (await api.get("/plugins/papers", headers=ALICE), (405, {"error": "Method not allowed"})),
+            (await api.put("/plugins/papers/x", headers=ALICE, json={"mode": "off"}), (404, {"error": "Not found"})),
+        ]:  # fmt: skip
+            assert (answer.status_code, answer.json()) == expected, answer.request.url
+
+
+@needs_storage
+async def test_plugin_modes(database):
+    tools = ToolsSettings(servers={"lab": server("Lab tools")})
+    async with Client(database, SECRET, s3=s3(), tools=tools) as (api, _app):
+        assert (
+            await api.put("/files/skills/tidy/SKILL.md", headers=ALICE, content=md("tidy"))
+        ).status_code == 200
+        await join(api, ALICE, BOB)
+        run_token = storage_token("kc|alice", "remote")
+
+        async def put(who: dict[str, str], plugin: str, body: object) -> httpx.Response:
+            return await api.put(f"/plugins/{plugin}", headers=who, json=body)
+
+        async def run(thread: str = "t1") -> dict:
+            answer = await api.get(f"/plugins/run?thread={thread}", headers=run_token)
+            assert answer.status_code == 200, answer.text
+            return answer.json()
+
+        def tidy_mode(answer: dict) -> str | None:
+            return next((s["mode"] for s in answer["skills"] if s["name"] == "tidy"), None)
+
+        # Off for you: the plugin's skills and servers leave your runs.
+        off = await put(ALICE, "deployment%3Alab", {"mode": "off"})
+        assert off.status_code == 200, off.text
+        assert (off.json()["userMode"], off.json()["servers"][0]["mode"]) == ("off", "off")
+        assert off.json()["servers"][0]["defaultMode"] == "auto"
+        assert (await run())["servers"] == []
+        workspace_off = await put(ALICE, "workspace%3Askills", {"mode": "off"})
+        assert workspace_off.json()["userMode"] == "off"
+        assert tidy_mode(await run()) is None
+        skills = (await api.get("/skills", headers=ALICE)).json()["skills"]
+        assert next(s for s in skills if s["name"] == "tidy")["mode"] == "off"
+        # A skill's own choice wins over its plugin's at the same level.
+        assert (
+            await api.put("/skills/tidy", headers=ALICE, json={"mode": "manual"})
+        ).status_code == 200
+        assert tidy_mode(await run()) == "manual"
+
+        # A chat's Auto turns the server's chip on in that chat only.
+        chat = await put(
+            ALICE, "deployment%3Alab", {"mode": "auto", "scope": "chat", "thread": "t1"}
+        )
+        assert chat.status_code == 200, chat.text
+        assert (chat.json()["chatMode"], chat.json()["userMode"]) == ("auto", "off")
+        [lab] = (await run())["servers"]
+        assert (lab["mode"], lab["chipOn"]) == ("auto", True)
+        assert (await run("t2"))["servers"] == []
+        listed = await api.get("/plugins?thread=t1", headers=ALICE)
+        lab_plugin = next(p for p in listed.json()["plugins"] if p["id"] == "deployment:lab")
+        assert lab_plugin["chatMode"] == "auto"
+        # null clears a level.
+        assert (await put(ALICE, "deployment%3Alab", {"mode": None})).json()["userMode"] is None
+        [lab] = (await run("t2"))["servers"]
+        assert (lab["mode"], lab["chipOn"]) == ("auto", False)
+
+        # The workspace's default is for editors; your own choice wins over it.
+        assert (
+            await put(BOB, "deployment%3Alab", {"mode": "off", "scope": "workspace"})
+        ).status_code == 403
+        everyone = await put(ALICE, "deployment%3Alab", {"mode": "manual", "scope": "workspace"})
+        assert everyone.json()["workspaceMode"] == "manual"
+        bob_run = await api.get("/plugins/run?thread=b", headers=storage_token("kc|bob", "remote"))
+        assert [s["mode"] for s in bob_run.json()["servers"]] == ["manual"]
+        assert (await put(BOB, "deployment%3Alab", {"mode": "auto"})).status_code == 200
+        bob_run = await api.get("/plugins/run?thread=b", headers=storage_token("kc|bob", "remote"))
+        assert [s["mode"] for s in bob_run.json()["servers"]] == ["auto"]
+
+        for answer, expected in [
+            (await put(ALICE, "deployment%3Anone", {"mode": "off"}), (404, {"error": "No plugin deployment:none"})),
+            # Bob can't read the root, so the workspace's skills aren't a plugin for him.
+            (await put(BOB, "workspace%3Askills", {"mode": "off"}), (404, {"error": "No plugin workspace:skills"})),
+            (await put(ALICE, "deployment%3Alab", {"mode": "sometimes"}), (400, {"error": "mode must be one of auto, manual, off, or null to clear it"})),
+            (await put(ALICE, "deployment%3Alab", {}), (400, {"error": "mode must be one of auto, manual, off, or null to clear it"})),
+            (await put(ALICE, "deployment%3Alab", {"mode": "off", "scope": "chat"}), (400, {"error": "A chat's mode needs its thread"})),
+            (await put(ALICE, "deployment%3Alab", {"mode": "off", "scope": "team"}), (400, {"error": "scope must be one of workspace, user, chat"})),
+            (await api.put("/plugins/deployment%3Alab", headers=ALICE, content=b"off"), (400, {"error": "Invalid JSON body"})),
+            (await api.put("/plugins/deployment%3Alab", headers={}, json={"mode": "off"}), (401, {"error": "Sign in first"})),
         ]:  # fmt: skip
             assert (answer.status_code, answer.json()) == expected, answer.request.url
 

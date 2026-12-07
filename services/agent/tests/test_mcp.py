@@ -234,6 +234,22 @@ def test_a_manual_server_is_left_out_without_its_chip(client, claude):
     assert "papers" in options.mcp_servers
 
 
+def test_a_chip_saved_for_the_chat_is_on_without_the_browser_sending_it(
+    client, claude, agent_server
+):
+    # api answers a chat's saved Auto as the server's mode with chipOn.
+    agent_server.servers = [
+        {**SERVERS[0], "mode": "auto", "chipOn": True},
+        {**SERVERS[1], "chipOn": "yes"},  # only true turns it on
+        {**SERVERS[2], "chipOn": True},  # not in the "+" menu: no chip
+    ]
+    post(client, run_input([]))
+    options = claude.created[0].options
+    assert "lab" in options.mcp_servers
+    assert '- The user turned on "Lab" (Lab tools) for this chat' in options.system_prompt
+    assert "Papers" not in options.system_prompt and "local" not in options.system_prompt
+
+
 def test_without_memory_in_the_chat_no_memory_token_is_asked_for(client, claude, agent_server):
     agent_server.memory_on = False
     post(client, run_input(["lab"]))
