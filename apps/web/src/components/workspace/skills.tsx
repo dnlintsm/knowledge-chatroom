@@ -511,7 +511,9 @@ function PluginModes({ plugin }: { plugin: PluginInfo }) {
 
 /**
  * A plugin and its skills. A plugin that is one skill of the same name, with no
- * servers (each built-in skill, each hub skill) is just that skill's row.
+ * servers (each built-in skill, each hub skill) is just that skill's row. A
+ * workspace plugin folder always has its header, which holds its Export and
+ * Publish.
  */
 function PluginSection({
   plugin,
@@ -525,7 +527,11 @@ function PluginSection({
   /** Its modes can be set (the workspace is stored on the server). */
   editable?: boolean;
 }) {
-  const single = skills.length === 1 && skills[0].name === plugin.name && plugin.servers.length === 0;
+  const single =
+    plugin.source !== "workspace" &&
+    skills.length === 1 &&
+    skills[0].name === plugin.name &&
+    plugin.servers.length === 0;
   // A hub plugin's install: its skills all carry the same pin.
   const hubPin = plugin.source === "hub" ? (skills.find((s) => s.hub)?.hub ?? null) : null;
   return (

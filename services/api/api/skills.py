@@ -170,8 +170,9 @@ class SkillService:
     ) -> tuple[str, bytes]:
         """A plugin the user has, as a .zip in Claude Code's layout under one folder: (its name, the zip).
 
-        A workspace plugin is its plugins/<name>/ folder as it is; any other
-        gets a plugin.json and its skills, each in skills/<name>/. The
+        A workspace plugin is its plugins/<name>/ folder as it is, and a hub
+        plugin its installed version's files; any other gets a plugin.json and
+        its skills, each in skills/<name>/. The
         workspace's skills/ folder is named workspace-skills, since "skills"
         can't be a plugin's own name.
         """
@@ -185,9 +186,17 @@ class SkillService:
             raise UnknownSkillError(f"No plugin {plugin}")
         files: builtins.list[tuple[str, bytes]]
         folder = next((m.folder for m in manifests if f"workspace:{m.name}" == plugin), None)
+        pinned = (
+            await self._installed_files(found["name"])
+            if any(f"hub:{m.name}" == plugin for m in in_hub)
+            else None
+        )
         if not (folder or found["skills"]):
             raise HubError(f"{plugin} has no skills to export, only MCP servers")
-        if folder:
+        if pinned is not None:
+            files = [(f.path, f.data) for f in pinned]
+            name = found["name"]
+        elif folder:
             prefix = f"plugins/{folder}/"
             # Every file in it, however large: a .zip that left one out would drop
             # it from the folder when imported again with replace.
@@ -214,6 +223,20 @@ class SkillService:
             for path, data in files:
                 archive.writestr(f"{name}/{path}", data)
         return name, out.getvalue()
+
+    async def _installed_files(self, name: str) -> builtins.list[SkillFile]:
+        """The files of the version of the hub entry `name` installed in the workspace."""
+        async with self.storage.pool.connection() as conn:
+            cur = await conn.execute(
+                """
+                SELECT v.files FROM plugin_installs i
+                JOIN hub_plugins h ON h.id = i.hub_plugin_id
+                JOIN hub_plugin_versions v ON v.id = i.version_id
+                WHERE i.workspace_id = %s AND h.name = %s""",
+                (self.storage.workspace_id, name),
+            )
+            row = await cur.fetchone()
+        return await self.files_of(row[0]) if row else []
 
     async def for_run(
         self, user_id: str, thread_id: str | None = None

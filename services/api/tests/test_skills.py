@@ -689,9 +689,15 @@ async def test_plugins_on_the_hub(skills_api):
         "manual",
     )  # new installs start Manual
     exported = await api.get("/plugins/hub%3Alab-kit/export", headers=ALICE)
-    assert (
-        "lab-kit/skills/weigh/SKILL.md" in zipfile.ZipFile(io.BytesIO(exported.content)).namelist()
-    )
+    archive = zipfile.ZipFile(io.BytesIO(exported.content))
+    assert sorted(archive.namelist()) == [
+        "lab-kit/.claude-plugin/plugin.json",
+        "lab-kit/README.md",
+        "lab-kit/skills/label/SKILL.md",
+        "lab-kit/skills/tare/SKILL.md",
+        "lab-kit/skills/weigh/SKILL.md",
+    ]
+    assert archive.read("lab-kit/.claude-plugin/plugin.json") == manifest
 
     # Verify, yank and report work on the plugin as on a skill.
     assert (
