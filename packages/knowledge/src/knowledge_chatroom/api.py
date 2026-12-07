@@ -1936,9 +1936,17 @@ class ImportSkillResponse(BaseModel):
     name: str
     path: str
     """
-    Its SKILL.md in the workspace.
+    Its SKILL.md, or the plugin's .claude-plugin/plugin.json, in the workspace.
     """
     files: int
+    plugin: str
+    """
+    The plugin it is now in: `workspace:<name>` for a plugin, else `workspace:skills`.
+    """
+    commands: list[str]
+    """
+    The plugin's slash commands that became skills, by their skill names.
+    """
 
 
 class RecordSkillUseRequest(BaseModel):

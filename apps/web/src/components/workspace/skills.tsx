@@ -12,7 +12,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { AlertTriangle, Puzzle, Server, Sparkles, SquareTerminal } from "lucide-react";
+import { AlertTriangle, Download, Puzzle, Server, Sparkles, SquareTerminal } from "lucide-react";
 import { CopilotChatInput, useAgent, useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { cn } from "@/lib/utils";
 import { useAssistantName } from "./assistant-name";
@@ -23,6 +23,7 @@ import { useWorkspace } from "./store";
 import { ToolChipRow, toolsMenuItems, useToolMenu } from "./tool-menu";
 import { apiFetch } from "./server-files";
 import { useWorkbench } from "./workbench";
+import { workspaceUrl } from "@/lib/workspace-request";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
 
 /** The API's shapes, generated from packages/contracts/openapi/storage.yaml. */
@@ -538,6 +539,17 @@ function PluginSection({
           </div>
           {plugin.description && (
             <p className="mt-0.5 line-clamp-2 text-xs text-[var(--muted-foreground)]">{plugin.description}</p>
+          )}
+          {editable && (skills.length > 0 || plugin.source === "workspace") && (
+            <a
+              data-testid="plugin-export"
+              href={workspaceUrl(`/api/plugins/${encodeURIComponent(plugin.id)}/export`)}
+              download={`${plugin.id === "workspace:skills" ? "workspace-skills" : plugin.name}.zip`}
+              title="Download as a .zip in Claude Code's plugin layout"
+              className="mt-0.5 inline-flex cursor-pointer items-center gap-0.5 text-xs text-[var(--muted-foreground)] underline-offset-2 hover:text-[var(--foreground)] hover:underline"
+            >
+              <Download className="size-3" /> Export
+            </a>
           )}
           {plugin.servers.map((server) => (
             <PluginServerLine key={server.name} server={server} plugin={plugin} />

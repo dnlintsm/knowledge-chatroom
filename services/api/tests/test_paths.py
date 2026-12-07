@@ -25,6 +25,10 @@ TYPES = [
     ("uploads/a.png", "image/png", "upload"),
     ("artifacts/a.json", "application/json", "artifact"),
     ("uploads/a.unknown", "application/octet-stream", "upload"),
+    # A plugin folder's files are skills, so Claude's changes to them are proposals.
+    ("plugins/tidy/skills/tidy/SKILL.md", "text/markdown", "skill"),
+    ("plugins/tidy/.claude-plugin/plugin.json", "application/json", "skill"),
+    ("notes/plugins/a.md", "text/markdown", "note"),
 ]
 
 

@@ -334,14 +334,26 @@ async def test_skills_modes_runs_and_zips(skills_api):
     )
     assert (replaced.status_code, replaced.json()) == (
         201,
-        {"name": "tidy", "path": "skills/tidy/SKILL.md", "files": 1},
+        {
+            "name": "tidy",
+            "path": "skills/tidy/SKILL.md",
+            "files": 1,
+            "plugin": "workspace:skills",
+            "commands": [],
+        },
     )
     flat = await api.post(
         "/skills/import?filename=My%20Notes.ZIP",
         headers=ALICE,
         content=zipped({"SKILL.md": b"# Notes", "a.md": b"x"}),
     )
-    assert flat.json() == {"name": "my-notes", "path": "skills/my-notes/SKILL.md", "files": 2}
+    assert flat.json() == {
+        "name": "my-notes",
+        "path": "skills/my-notes/SKILL.md",
+        "files": 2,
+        "plugin": "workspace:skills",
+        "commands": [],
+    }
     deleted = await api.delete("/skills/my-notes", headers=ALICE)
     assert deleted.json() == {"name": "my-notes", "deleted": 2}
     assert (await api.delete("/skills/my-notes", headers=ALICE)).json() == {

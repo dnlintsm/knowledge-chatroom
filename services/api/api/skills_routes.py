@@ -12,7 +12,9 @@
     POST   /skills/used         {thread, run?, skill, trigger: slash | model}; storage
                                 tokens too
     POST   /skills/import       a .zip as the body (?filename=, ?replace=1) -> added
-                                as skills/<name>/ (editors; 409 when it exists)
+                                as skills/<name>/, or a plugin in Claude Code's
+                                layout as plugins/<name>/ (editors; 409 when it
+                                exists)
 
     GET    /plugins             {plugins}: your skills and the deployment's MCP servers,
                                 grouped as plugins (plugin_catalog.py), with their
@@ -21,6 +23,7 @@
     PUT    /plugins/<id>        {mode, scope?, thread?} -> that plugin as you now see
                                 it; scope user (default), workspace (editors) or chat.
                                 A chat's auto turns its servers' chips on there
+    GET    /plugins/<id>/export the plugin as a .zip in Claude Code's layout
     GET    /plugins/run         {skills, servers}: what a chat run gets (?thread=),
                                 from the run's storage token only; the skills as
                                 /skills/run gives them, and the MCP servers with
@@ -393,6 +396,12 @@ async def route_plugins(
         parts = [decode_component(p) for p in bare[len("/plugins/") :].split("/")]
     except _MalformedPath:
         return send(400, {"error": "Invalid plugin id"})
+    if len(parts) == 2 and parts[1] == "export":
+        if request.method != "GET":
+            return send(405, {"error": "Method not allowed"})
+        name, zipped = await skills.export_plugin(user_id, parts[0], servers)
+        headers = {**_NO_STORE, "Content-Disposition": f'attachment; filename="{name}.zip"'}
+        return Response(zipped, media_type="application/zip", headers=headers)
     if len(parts) != 1:
         return send(404, {"error": "Not found"})
     if request.method != "PUT":

@@ -7,7 +7,7 @@ import { Diff } from "./review-panel";
 import { ScriptsBadge, useSkills, type SkillInfo } from "./skills";
 import { workspaceUrl } from "@/lib/workspace-request";
 import { apiFetch } from "./server-files";
-import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
+import type { components, operations } from "@knowledge-chatroom/contracts/generated/storage-api";
 
 /** The API's shapes, generated from packages/contracts/openapi/storage.yaml. */
 type Schema = components["schemas"];
@@ -208,6 +208,17 @@ function UpdateReview({
   );
 }
 
+type ImportAnswer = operations["importSkill"]["responses"][201]["content"]["application/json"];
+
+/** What an import added: a skill, or a plugin and the slash commands that became its skills. */
+export function importedText({ name, plugin, commands }: ImportAnswer): string {
+  if (plugin === "workspace:skills") return `Imported ${name} into skills/${name}/.`;
+  const converted = commands.length
+    ? ` Its commands are skills you start yourself: ${commands.map((c) => `/${c}`).join(", ")}.`
+    : "";
+  return `Imported the plugin ${name} into plugins/${name}/.${converted}`;
+}
+
 const linkButton =
   "text-[var(--muted-foreground)] underline-offset-2 hover:text-[var(--foreground)] hover:underline cursor-pointer disabled:cursor-wait disabled:opacity-50";
 
@@ -222,12 +233,12 @@ export function SkillsToolbar({ onBrowse, notify }: { onBrowse: () => void; noti
     setBusy(true);
     try {
       const query = new URLSearchParams({ filename: file.name, ...(replace ? { replace: "1" } : {}) });
-      const added = await call<{ name: string; files: number }>(`/api/skills/import?${query}`, {
+      const added = await call<ImportAnswer>(`/api/skills/import?${query}`, {
         method: "POST",
         headers: { "Content-Type": "application/zip" },
         body: file,
       });
-      notify({ kind: "ok", text: `Imported ${added.name} into skills/${added.name}/.` });
+      notify({ kind: "ok", text: importedText(added) });
       await reload();
     } catch (err) {
       if ((err as { status?: number }).status === 409 && confirm(`${message(err)}. Replace it with the zip's files?`)) {

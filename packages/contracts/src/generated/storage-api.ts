@@ -1696,7 +1696,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add a skill from a .zip to the workspace's skills/ (editors) */
+        /**
+         * Add a skill or a plugin from a .zip to the workspace (editors)
+         * @description A skill (a SKILL.md) goes to skills/<name>/. A plugin in Claude Code's layout (a
+         *     .claude-plugin/plugin.json) goes to plugins/<name>/: each commands/<name>.md becomes the skill
+         *     skills/<name>/SKILL.md that only people start, and a plugin with hooks or MCP or LSP servers of
+         *     its own (hooks/, .mcp.json, .lsp.json, or those keys in plugin.json) is refused, since this app
+         *     runs none of them. Either may be at the top of the .zip or in one folder.
+         */
         post: operations["importSkill"];
         delete?: never;
         options?: never;
@@ -1794,8 +1801,9 @@ export interface paths {
         /**
          * Your skills and the deployment's MCP servers, grouped as plugins
          * @description Built-in plugins (services/api/plugins) with their skills and the MCP_SERVERS servers they
-         *     name, each MCP_SERVERS server no built-in plugin names, each installed hub skill, and the
-         *     workspace's skills/ folder (services/api/api/plugin_catalog.py), each with the modes
+         *     name, each MCP_SERVERS server no built-in plugin names, each installed hub skill, the
+         *     workspace's plugins/<name>/ folders, and its skills/ folder
+         *     (services/api/api/plugin_catalog.py), each with the modes
          *     chosen for it (PUT /plugins/{id}). Without storage (or a blob store) it still answers, as
          *     GET /tools does: the plugins with a configured server, no skills, and no modes chosen.
          */
@@ -1828,6 +1836,32 @@ export interface paths {
          *     the "+" menu saves a server's chip as on in that chat.
          */
         put: operations["setPluginMode"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/{id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The plugin's id (<source>:<name>), as GET /plugins names it. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * The plugin as a .zip in Claude Code's layout (<name>/.claude-plugin/plugin.json, ...)
+         * @description A workspace plugin is its plugins/<name>/ folder as it is. Any other plugin gets a
+         *     plugin.json (name, description, version) and its skills in skills/<name>/; the workspace's
+         *     skills/ folder is named workspace-skills. A plugin with no skills, only MCP servers, has
+         *     nothing to export (400).
+         */
+        get: operations["exportPlugin"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -7627,9 +7661,9 @@ export interface operations {
     importSkill: {
         parameters: {
             query?: {
-                /** @description The .zip's file name, to name the skill when the .zip has no folder. */
+                /** @description The .zip's file name, to name the skill or plugin when the .zip has no folder and no name. */
                 filename?: string;
-                /** @description `1` or `true` replaces a skill folder of that name. */
+                /** @description `1` or `true` replaces a skill or plugin folder of that name. */
                 replace?: string;
             };
             header?: never;
@@ -7650,9 +7684,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         name: string;
-                        /** @description Its SKILL.md in the workspace. */
+                        /** @description Its SKILL.md, or the plugin's .claude-plugin/plugin.json, in the workspace. */
                         path: string;
                         files: number;
+                        /** @description The plugin it is now in: `workspace:<name>` for a plugin, else `workspace:skills`. */
+                        plugin: string;
+                        /** @description The plugin's slash commands that became skills, by their skill names. */
+                        commands: string[];
                     };
                 };
             };
@@ -7906,6 +7944,34 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["SignIn"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    exportPlugin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The plugin's id (<source>:<name>), as GET /plugins names it. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The .zip. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["StorageError"];
             503: components["responses"]["Starting"];

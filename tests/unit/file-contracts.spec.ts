@@ -16,7 +16,7 @@ test("relative paths reject traversal/control bytes and normalize Windows separa
 
 test("MIME/kind compatibility is shared with an explicit SVG representation policy", () => {
   // services/api/tests/test_paths.py checks the storage API against the same table.
-  for (const [path, mime, kind] of [["notes/a.MD", "text/markdown", "note"], ["notes/a.html", "text/html", "note"], ["uploads/a.svg", "image/svg+xml", "upload"], ["uploads/a.png", "image/png", "upload"], ["artifacts/a.json", "application/json", "artifact"], ["uploads/a.unknown", "application/octet-stream", "upload"]]) {
+  for (const [path, mime, kind] of [["notes/a.MD", "text/markdown", "note"], ["notes/a.html", "text/html", "note"], ["uploads/a.svg", "image/svg+xml", "upload"], ["uploads/a.png", "image/png", "upload"], ["artifacts/a.json", "application/json", "artifact"], ["uploads/a.unknown", "application/octet-stream", "upload"], ["plugins/tidy/skills/tidy/SKILL.md", "text/markdown", "skill"], ["plugins/tidy/.claude-plugin/plugin.json", "application/json", "skill"], ["notes/plugins/a.md", "text/markdown", "note"]]) {
     expect(browser.mimeForPath(path)).toBe(mime);
     expect(browser.kindForPath(path)).toBe(kind);
   }

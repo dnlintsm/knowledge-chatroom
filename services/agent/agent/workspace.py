@@ -42,6 +42,7 @@ MAX_EDIT_PREVIEW_CHARS = 4_000
 
 # packages/contracts/src/files.ts
 KIND_FOLDERS = {"note": "notes", "skill": "skills", "upload": "uploads", "artifact": "artifacts"}
+SKILL_FOLDERS = ("skills", "plugins")
 TEXT_EXTENSIONS = set(
     (  # noqa: SIM905 - keep the extensions compact and readable
         "md markdown txt json csv ts tsx js jsx py yaml yml html css sql sh toml xml htm tsv "
@@ -96,7 +97,7 @@ def is_text_file(path: str, mime: str) -> bool:
 
 
 def is_skill_path(path: str) -> bool:
-    return path.strip().lstrip("/").split("/")[0] == KIND_FOLDERS["skill"]
+    return path.strip().lstrip("/").split("/")[0] in SKILL_FOLDERS
 
 
 class WorkspaceError(Exception):

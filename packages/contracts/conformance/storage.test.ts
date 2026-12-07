@@ -1012,6 +1012,28 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("PUT", `/plugins/${id}`, { headers: bob, json: { mode: "off", scope: "workspace" }, expect: 403 });
     await call("PUT", `/plugins/${encodeURIComponent("deployment:no-such-server")}`, { headers: alice, json: { mode: "off" }, expect: 404 });
     await call("PUT", `/plugins/${id}`, { json: { mode: "off" }, expect: 401 });
+
+    // Export and import in Claude Code's layout. The workspace's skills/ exports as a plugin
+    // named workspace-skills; imported, it is plugins/workspace-skills/ (its skill keeps to
+    // skills/, which has it already).
+    const asZip = { ...alice, "Content-Type": "application/zip" };
+    const ownId = encodeURIComponent("workspace:skills");
+    const exported = await call("GET", `/plugins/${ownId}/export`, { headers: alice, expect: 200 });
+    assert.equal(exported.res.headers.get("content-type"), "application/zip");
+    const bytes = new Uint8Array(await (await fetch(`${BASE}/plugins/${ownId}/export`, { headers: { ...alice, [WS_HEADER]: workspace } })).arrayBuffer());
+    const imported = await call<{ plugin: string; commands: string[] }>("POST", "/skills/import", { headers: asZip, body: bytes, expect: 201 });
+    assert.deepEqual([imported.data.plugin, imported.data.commands], ["workspace:workspace-skills", []]);
+    await call("POST", "/skills/import", { headers: asZip, body: bytes, expect: 409 });
+    const listed = await call<Schema["PluginList"]>("GET", "/plugins", { headers: alice, expect: 200 });
+    assert.equal(listed.data.plugins.find((p) => p.id === "workspace:workspace-skills")?.source, "workspace");
+    await call("GET", `/plugins/${encodeURIComponent("workspace:workspace-skills")}/export`, { headers: alice, expect: 200 });
+    await call("GET", `/plugins/${id}/export`, { headers: alice, expect: 400 });
+    await call("GET", `/plugins/${encodeURIComponent("workspace:no-such-plugin")}/export`, { headers: alice, expect: 404 });
+    await call("GET", `/plugins/${ownId}/export`, { expect: 401 });
+    // The later steps see the workspace as it was.
+    for (const path of [`plugins/workspace-skills/skills/${skill}/SKILL.md`, "plugins/workspace-skills/.claude-plugin/plugin.json"]) {
+      await call("DELETE", `/files/${path}`, { headers: alice, expect: 200 });
+    }
   });
 
   step("skill hub", async () => {
