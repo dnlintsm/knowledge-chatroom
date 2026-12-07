@@ -72,7 +72,8 @@ statements is a vulnerability; a consequence of one is not.
   with access. Claude can't restrict, lift or take over a node, or ask who has access.
 - **A hub admin** (`HUB_ADMINS`) verifies and yanks skills published to the hub. Skills are
   instructions Claude follows, and with `SKILL_SCRIPTS=on` they include scripts that run in
-  the agent's sandbox, so publishing and installing a skill is a trusted act.
+  the agent's sandbox, so publishing and installing a skill is a trusted act. Hub admins also
+  approve the MCP servers a hub plugin brings, for the whole deployment (see below).
 - **A deployment admin** (`PLATFORM_ADMINS`) sees the workspace inventory and can recover an
   Owner. Whoever can set environment variables or reach the database can do anything.
 - Name people in these lists by login subject. An email is matched only when the login
@@ -83,7 +84,8 @@ statements is a vulnerability; a consequence of one is not.
 - **Claude acts with the rights of the person chatting**, never more. In a knowledge node
   its edits are proposals that an editor accepts, and so are its changes to the workspace's
   skills and plugins (`skills/` and `plugins/`), since those are instructions it follows. A
-  plugin imported from a .zip brings no hooks or MCP servers of its own. It cannot accept proposals, share,
+  plugin brings no hooks, and a workspace plugin's own MCP servers (`.mcp.json`) never run. Claude has no
+  tools for the hub, plugin settings or server approval. It cannot accept proposals, share,
   archive, delete or restore experiments or their runs, change roles, or delete files. It
   can start and finish runs of experiments the user works on; a finished run can't be
   changed by anyone. It reads an experiment's discussion and may propose a thread's
@@ -104,6 +106,16 @@ statements is a vulnerability; a consequence of one is not.
   Only the API server reads `MCP_SERVERS`; the chat agent gets each run's entries from it
   (`GET /plugins/run`, which answers only a chat run's storage token) with `${VAR}` left
   unfilled, so keep a server's secrets in variables, set where they are used.
+- **A hub plugin's own MCP server** (its `.mcp.json`) is in no run, and gets no token, until a
+  hub admin approves that server of that plugin at its exact URL. A version that moves it to
+  another URL waits for approval again. The plugin only asks for tokens (identity, storage,
+  memory); the admin grants them, and a run gets only the kinds both granted and asked for by
+  the installed version. Only remote servers with a literal URL and headers are accepted:
+  commands (`stdio`) and `${VAR}`, which would run on or read the agent's host, come only from
+  `MCP_SERVERS`. The API server never calls these servers itself (the "+" menu's buttons use
+  `MCP_SERVERS` only), and a server named like one of `MCP_SERVERS` is left out of runs. An
+  approved server is in a chat's runs only while its plugin is Auto; installs start Manual.
+  Approve only a URL you would trust with the tokens you grant.
 - **Content Claude reads is not trusted.** Files, search results, papers, comments and tool
   output can contain instructions. Once a chat has read outside content, changes to memory go to
   the user's inbox for approval instead of being saved.

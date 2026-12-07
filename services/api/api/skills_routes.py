@@ -32,8 +32,10 @@
                                 modes have them (off ones left out). Without
                                 storage, no skills and the servers' own modes
 
-    GET    /hub?q=              {skills, canInstall, canPublish, isAdmin}
-    GET    /hub/<name>          its versions and one version's SKILL.md (?version=)
+    GET    /hub?q=              {skills, canInstall, canPublish, isAdmin}; ?awaiting=servers
+                                only those with servers awaiting approval
+    GET    /hub/<name>          its versions and one version's SKILL.md (?version=),
+                                and the servers that version brings
     POST   /hub                 {skill} or {plugin} publishes that workspace skill, or
                                 the workspace's plugins/<name>/ plugin (owners)
     PUT    /hub/<name>/install  {version?} installs or moves the pin (editors)
@@ -44,6 +46,9 @@
     POST   /hub/<name>/yank     {version, yanked, reason?} (publisher, hub admins)
     POST   /hub/<name>/reports  {reason, version?} (anyone who reads the workspace)
     DELETE /hub/<name>/reports?id=   dismisses a report (hub admins)
+    POST   /hub/<name>/servers  {server, url, approved, access?} approves a plugin's
+                                server at that exact URL, granting access, or takes
+                                that back (hub admins)
 
 Until storage is ready (or without a blob store), these are not served: 503
 while storage starts, else 404.
@@ -507,7 +512,13 @@ async def route_hub(
     method = request.method
     name, action = (parts + [None, None])[:2]
     if method == "GET" and not name:
-        return send(200, await hub.list(user_id, first_param(request, "q") or ""))
+        awaiting = first_param(request, "awaiting")
+        if awaiting not in (None, "servers"):
+            return send(400, {"error": "awaiting can only be servers"})
+        return send(
+            200,
+            await hub.list(user_id, first_param(request, "q") or "", awaiting == "servers"),
+        )
     if method == "POST" and not name:
         given = await read_json(request)
         if given is not None and isinstance(given.get("plugin"), str) and "skill" not in given:
@@ -549,6 +560,21 @@ async def route_hub(
                 v,
                 given.get("yanked") is not False,
                 reason if isinstance(reason, str) else None,
+            ),
+        )
+    if method == "POST" and name and action == "servers" and len(parts) == 2:
+        given = await read_json(request)
+        if given is None:
+            return send(400, {"error": "Invalid JSON body"})
+        return send(
+            200,
+            await hub.set_server_approval(
+                user_id,
+                name,
+                given.get("server"),
+                given.get("url"),
+                given.get("approved") is not False,
+                given.get("access", []),
             ),
         )
     if name and action == "reports":

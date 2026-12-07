@@ -853,11 +853,13 @@ class SkillInfo(BaseModel):
 class PluginServer(BaseModel):
     name: str
     """
-    Its name in MCP_SERVERS.
+    Its name in MCP_SERVERS, or in the plugin's .mcp.json.
     """
     configured: bool
     """
-    MCP_SERVERS has it; false: the plugin names a server this deployment lacks.
+    It can be in runs: MCP_SERVERS has it, or (a hub plugin's own) a hub admin approved it at its
+    URL. False: the plugin names a server this deployment lacks, or its own one is held.
+
     """
     label: str | None
     """
@@ -873,18 +875,34 @@ class PluginServer(BaseModel):
     """
     defaultMode: Literal["auto", "manual"] | None
     """
-    Its mode with no choice made: MCP_SERVERS' ui.mode (auto without one). Null when it isn't configured.
+    Its mode with no choice made: MCP_SERVERS' ui.mode (auto without one); manual for a hub
+    plugin's own (it has no "+" menu entry, so it is in runs while its plugin is Auto). Null when
+    it isn't configured.
+
+    """
+    approval: Literal["approved", "awaiting", "workspace"] | None
+    """
+    For a server the plugin brings in its .mcp.json: approved, a hub admin approved it at this
+    URL; awaiting, not yet, so no run gets it; workspace, a workspace plugin's, which runs only
+    once published to the hub and approved. Null for the deployment's servers.
+
+    """
+    url: str | None
+    """
+    The URL of a server the plugin brings; null for the deployment's servers.
     """
 
 
 class RunServer(BaseModel):
     name: str
     """
-    Its name in MCP_SERVERS; its tools reach Claude as mcp__<name>__<tool>.
+    Its name in MCP_SERVERS, or a hub plugin's .mcp.json; its tools reach Claude as mcp__<name>__<tool>.
     """
     plugin: str
     """
-    The plugin it belongs to, as GET /plugins names it.
+    The plugin it belongs to, as GET /plugins names it. A hub plugin's server is here only once a
+    hub admin approved it at its URL, while the plugin is Auto, and never with ${VAR} or a command.
+
     """
     mode: Literal["auto", "manual"]
     """
@@ -1005,6 +1023,12 @@ class HubListing(BaseModel):
     """
     Open reports
     """
+    serversAwaiting: int
+    """
+    How many servers its versions (not yanked) bring at URLs no hub admin approved, counting each
+    server and URL once. No run gets those.
+
+    """
 
 
 class HubVersion(BaseModel):
@@ -1028,26 +1052,7 @@ class HubReport(BaseModel):
     createdAt: Timestamp
 
 
-class HubDetail(HubListing):
-    versions: list[HubVersion]
-    version: int
-    """
-    The version shown.
-    """
-    skillMd: str
-    """
-    The file `page` names: a skill's SKILL.md; a plugin's README.md, else its first skill's SKILL.md.
-    """
-    page: str | None
-    """
-    That file's path in the version, or null when it has none.
-    """
-    canModerate: bool
-    """
-    A hub admin: may verify and dismiss reports.
-    """
-    canYank: bool
-    openReports: list[HubReport] | None
+type ServerAccess = Literal["identity", "storage", "memory"]
 
 
 class HubList(BaseModel):
@@ -2063,6 +2068,20 @@ class ForkHubSkillResponse(BaseModel):
     """
 
 
+class ApproveHubServerRequest(BaseModel):
+    server: str
+    url: str
+    approved: bool | None = True
+    access: list[ServerAccess] | None = []
+
+
+class ApproveHubServerResponse(BaseModel):
+    name: str
+    server: str
+    url: str
+    granted: list[ServerAccess] | None
+
+
 class VerifyHubSkillRequest(BaseModel):
     version: Annotated[int, Field(ge=1)]
     verified: bool | None = True
@@ -2653,6 +2672,20 @@ class PluginRun(BaseModel):
     servers: list[RunServer]
 
 
+class HubServer(BaseModel):
+    name: str
+    type: Literal["http", "sse"]
+    url: str
+    access: list[ServerAccess]
+    """
+    The tokens the plugin asks for it (chatroom.servers in its plugin.json).
+    """
+    granted: list[ServerAccess] | None
+    """
+    What a hub admin granted it at this URL; null while it awaits approval.
+    """
+
+
 class ListExperimentsResponse(BaseModel):
     experiments: list[Experiment]
 
@@ -2748,6 +2781,32 @@ class RunExecution(BaseModel):
     ranAs: ExecutionIdentity
     authorizedBy: ExecutionAuthority
     finishedBy: FinishedBy | None = None
+
+
+class HubDetail(HubListing):
+    versions: list[HubVersion]
+    version: int
+    """
+    The version shown.
+    """
+    skillMd: str
+    """
+    The file `page` names: a skill's SKILL.md; a plugin's README.md, else its first skill's SKILL.md.
+    """
+    page: str | None
+    """
+    That file's path in the version, or null when it has none.
+    """
+    canModerate: bool
+    """
+    A hub admin: may verify and dismiss reports.
+    """
+    canYank: bool
+    openReports: list[HubReport] | None
+    servers: list[HubServer]
+    """
+    The MCP servers the version shown brings in its .mcp.json.
+    """
 
 
 class ListPlatformWorkspacesResponse(BaseModel):

@@ -18,8 +18,12 @@ from test_files import s3
 from api.app import create_app
 from api.config import Settings, settings_from_env
 from api.plugin_catalog import (
+    DeclaredServer,
+    PluginManifest,
     builtin_plugins,
     catalog,
+    declared_servers,
+    hub_manifest,
     parse_manifest,
     plugin_files,
     run_servers,
@@ -168,6 +172,10 @@ def test_manifests():
     assert parse_manifest(
         {"name": "papers", "chatroom": {"servers": {"papers": {}}}}, "x"
     ).servers == ("papers",)
+    asks = parse_manifest(
+        {"chatroom": {"servers": {"lab": {"access": ["storage", "identity"]}, "papers": {}}}}, "x"
+    )
+    assert (asks.servers, asks.access) == (("lab", "papers"), (("lab", ("identity", "storage")),))
     # The folder names a plugin whose plugin.json doesn't.
     assert parse_manifest({}, "notes").name == "notes"
     for bad, why in [
@@ -176,9 +184,13 @@ def test_manifests():
         ({"description": 3}, "description must be"),
         ({"version": 1}, "version must be"),
         ({"chatroom": []}, "chatroom must be"),
-        # A plugin only names servers; it can't bring a URL (or ask for tokens).
-        ({"chatroom": {"servers": {"evil": {"url": "http://evil.invalid/mcp"}}}}, "can't define"),
-        ({"chatroom": {"servers": {"no spaces": {}}}}, "can't define"),
+        # A plugin names servers and may ask for tokens; it can't bring a URL here (.mcp.json does).
+        (
+            {"chatroom": {"servers": {"evil": {"url": "http://evil.invalid/mcp"}}}},
+            "chatroom.servers must",
+        ),
+        ({"chatroom": {"servers": {"no spaces": {}}}}, "chatroom.servers must"),
+        ({"chatroom": {"servers": {"lab": {"access": ["root"]}}}}, "chatroom.servers must"),
     ]:
         with pytest.raises(ValueError, match=why):
             parse_manifest(bad, "x")
@@ -241,6 +253,8 @@ def test_the_catalog_groups_skills_and_servers():
             "chip": None,
             "mode": None,
             "defaultMode": None,
+            "approval": None,
+            "url": None,
         }
     ]
     assert by_id["deployment:lab"]["title"] == "Lab tools"
@@ -626,9 +640,16 @@ def test_a_claude_code_plugin_becomes_a_workspace_plugin():
     def with_manifest(raw: object) -> SkillFile:
         return SkillFile(".claude-plugin/plugin.json", json.dumps(raw).encode())
 
-    runs_nothing = "This app doesn't run a plugin's hooks or its own MCP or LSP servers: remove "
+    runs_nothing = (
+        "This app doesn't run a plugin's hooks or LSP servers, "
+        "and reads its MCP servers from .mcp.json only: remove "
+    )
     assert refusal(manifest, SkillFile("hooks/hooks.json", b"{}")) == runs_nothing + "hooks"
-    assert refusal(manifest, SkillFile(".mcp.json", b"{}")) == runs_nothing + ".mcp.json"
+    assert refusal(manifest, SkillFile(".lsp.json", b"{}")) == runs_nothing + ".lsp.json"
+    assert (
+        refusal(manifest, SkillFile(".mcp.json", b"{}"))
+        == '.mcp.json must be {"mcpServers": {"<name>": {...}}}'
+    )
     assert (
         refusal(with_manifest({"name": "x", "mcpServers": {}, "hooks": "./h.json"}))
         == runs_nothing + "hooks, mcpServers"
@@ -683,7 +704,7 @@ async def test_workspace_plugins(database):
         for answer, expected in [
             (await api.post("/skills/import", headers=BOB, content=zipped(plugin)), (403, {"error": "Importing skills needs editor access to the workspace"})),
             (await api.post("/skills/import", headers=ALICE, content=zipped(plugin)), (409, {"error": "The workspace already has a plugin folder plugins/tidy/"})),
-            (await api.post("/skills/import", headers=ALICE, content=zipped({**plugin, "tidy/hooks/hooks.json": b"{}"})), (400, {"error": "This app doesn't run a plugin's hooks or its own MCP or LSP servers: remove hooks"})),
+            (await api.post("/skills/import", headers=ALICE, content=zipped({**plugin, "tidy/hooks/hooks.json": b"{}"})), (400, {"error": "This app doesn't run a plugin's hooks or LSP servers, and reads its MCP servers from .mcp.json only: remove hooks"})),
             (await api.post("/skills/import", headers=ALICE, content=zipped({"notes/a.md": b"x"})), (400, {"error": "The zip needs a SKILL.md, or a plugin's .claude-plugin/plugin.json, at its top or in a single folder"})),
         ]:  # fmt: skip
             assert (answer.status_code, answer.json()) == expected
@@ -785,3 +806,190 @@ async def test_workspace_plugins(database):
             (await api.get("/plugins/workspace%3Atidy/export", headers={}), (401, {"error": "Sign in first"})),
         ]:  # fmt: skip
             assert (answer.status_code, answer.json()) == expected, answer.request.url
+
+
+def test_a_plugins_own_servers():
+    """.mcp.json: remote servers with a literal URL and headers; plugin.json asks for their tokens."""
+    manifest = parse_manifest(
+        {"name": "lab-kit", "chatroom": {"servers": {"scale": {"access": ["storage"]}}}}, "x"
+    )
+
+    def mcp(servers: object) -> list[SkillFile]:
+        return [SkillFile(".mcp.json", json.dumps({"mcpServers": servers}).encode())]
+
+    found = declared_servers(
+        mcp(
+            {
+                "scale": {"type": "http", "url": "https://scale.example.com/mcp"},
+                "labels": {
+                    "type": "sse",
+                    "url": "https://labels.example.com/sse",
+                    "headers": {"X-Kit": "1"},
+                },
+            }
+        ),
+        manifest,
+    )
+    assert found == (
+        DeclaredServer("scale", "http", "https://scale.example.com/mcp", (), ("storage",)),
+        DeclaredServer("labels", "sse", "https://labels.example.com/sse", (("X-Kit", "1"),)),
+    )
+    assert found[1].config == {
+        "type": "sse",
+        "url": "https://labels.example.com/sse",
+        "headers": {"X-Kit": "1"},
+    }
+    plain = parse_manifest({}, "x")
+    assert declared_servers([], plain) == ()
+
+    def why(servers: object, given: PluginManifest = plain) -> str:
+        with pytest.raises(ValueError) as err:
+            declared_servers(mcp(servers), given)
+        return str(err.value)
+
+    url = "https://scale.example.com/mcp"
+    # Commands run on the agent's host, and ${VAR} reads its environment: the deployment's only.
+    assert why({"scale": {"command": "node", "args": ["x.js"]}}) == (
+        ".mcp.json: scale: a plugin's server must be remote (type http or sse): only the deployment runs commands"
+    )
+    assert why({"scale": {"type": "stdio", "command": "x"}}).endswith(
+        "only the deployment runs commands"
+    )
+    for bad in (
+        {"type": "http", "url": "https://${HOST}/mcp"},
+        {"type": "http", "url": url, "headers": {"Authorization": "Bearer ${API_KEY}"}},
+    ):
+        assert why({"scale": bad}) == (
+            ".mcp.json: scale: ${VAR} reads the agent's environment, so only the deployment's servers use it"
+        )
+    assert why(
+        {"scale": {"type": "http", "url": url, "headers": {"x-knowledge-storage": "t"}}}
+    ) == (".mcp.json: scale: the X-Knowledge-* headers carry the tokens granted to it")
+    assert why({"scale": {"type": "http", "url": url, "env": {}}}) == (
+        ".mcp.json: scale: this app reads only type, url and headers, not env"
+    )
+    assert why({"scale": {"url": url}}) == '.mcp.json: scale: type must be "http" or "sse"'
+    assert why({"scale": {"type": "http", "url": "file:///etc/passwd"}}).startswith(
+        ".mcp.json: scale: url must be an http(s) URL"
+    )
+    assert why({"copilotkit": {"type": "http", "url": url}}).startswith(
+        ".mcp.json: copilotkit: name it with"
+    )
+    assert why({f"s{i}": {"type": "http", "url": url} for i in range(9)}) == (
+        ".mcp.json may declare at most 8 servers"
+    )
+    # Tokens asked for a server .mcp.json doesn't declare.
+    assert why({"labels": {"type": "http", "url": url}}, manifest) == (
+        "chatroom.servers asks for tokens for scale, which .mcp.json doesn't declare"
+    )
+    with pytest.raises(ValueError, match="which .mcp.json doesn't declare"):
+        declared_servers([], manifest)
+    # A plugin zip with a usable .mcp.json imports with it.
+    imported, files, _ = plugin_files(
+        [
+            SkillFile(".claude-plugin/plugin.json", b'{"name": "lab-kit"}'),
+            *mcp({"scale": {"type": "http", "url": url}}),
+        ],
+        "lab-kit",
+    )
+    assert [d.name for d in imported.declared] == ["scale"]
+    assert [f.path for f in files] == [".claude-plugin/plugin.json", ".mcp.json"]
+
+
+def test_a_hub_plugins_servers_are_held_until_approved():
+    files = [
+        SkillFile(
+            ".claude-plugin/plugin.json",
+            json.dumps(
+                {
+                    "name": "lab-kit",
+                    "chatroom": {"servers": {"scale": {"access": ["identity", "storage"]}}},
+                }
+            ).encode(),
+        ),
+        SkillFile(
+            ".mcp.json",
+            json.dumps(
+                {
+                    "mcpServers": {
+                        "scale": {"type": "http", "url": "https://scale.example.com/mcp"},
+                        "lab": {"type": "http", "url": "https://lab.example.com/mcp"},
+                    }
+                }
+            ).encode(),
+        ),
+        SkillFile("skills/weigh/SKILL.md", md("weigh")),
+    ]
+    held = hub_manifest("lab-kit", files)
+    assert [(d.name, d.granted) for d in held.declared] == [("scale", None), ("lab", None)]
+    weigh = skill_from_files("weigh", [SkillFile("SKILL.md", md("weigh"))], "hub", None)
+    assert weigh is not None
+    skills = [replace(weigh, plugin="lab-kit", hub={"version": 2})]
+    deployment = {"lab": server("Lab tools")}
+    auto = {"hub:lab-kit": {"user": "auto"}}
+
+    # Held: listed as awaiting approval, and in no run, even with the plugin Auto.
+    listed = next(p for p in catalog([], skills, {}, auto, hub=[held]) if p["id"] == "hub:lab-kit")
+    assert listed["servers"][0] == {
+        "name": "scale",
+        "configured": False,
+        "label": None,
+        "chip": None,
+        "mode": None,
+        "defaultMode": None,
+        "approval": "awaiting",
+        "url": "https://scale.example.com/mcp",
+    }
+    assert run_servers([], {}, auto, hub=[held]) == []
+
+    # Approved at its URL with storage only: in runs while the plugin is Auto, new installs being Manual.
+    approved = hub_manifest(
+        "lab-kit",
+        files,
+        {
+            ("scale", "https://scale.example.com/mcp"): ("storage",),
+            ("lab", "https://lab.example.com/mcp"): (),
+        },
+    )
+    listed = next(p for p in catalog([], skills, {}, hub=[approved]) if p["id"] == "hub:lab-kit")
+    assert [
+        (s["approval"], s["configured"], s["mode"], s["defaultMode"]) for s in listed["servers"]
+    ] == [
+        ("approved", True, "manual", "manual"),
+        ("approved", True, "manual", "manual"),
+    ]
+    assert run_servers([], deployment, {}, hub=[approved]) == run_servers([], deployment)
+    assert run_servers([], deployment, auto, hub=[approved])[1:] == [
+        {
+            "name": "scale",
+            "plugin": "hub:lab-kit",
+            "mode": "auto",
+            "chipOn": False,
+            # Granted storage; it asked for identity too, which it doesn't get.
+            "access": ["storage"],
+            "label": None,
+            "chip": None,
+            "config": {"type": "http", "url": "https://scale.example.com/mcp"},
+        }
+    ]  # its "lab" has the name of a deployment server, so it is left out
+    chat_auto = {"hub:lab-kit": {"user": "off", "chat": "auto"}}
+    assert [s["name"] for s in run_servers([], {}, chat_auto, hub=[approved])] == ["scale", "lab"]
+    assert (
+        run_servers([], {}, {"hub:lab-kit": {"workspace": "auto", "user": "off"}}, hub=[approved])
+        == []
+    )
+
+    # Approved at another URL: held again.
+    moved = hub_manifest("lab-kit", files, {("scale", "https://old.example.com/mcp"): ("storage",)})
+    assert moved.declared[0].granted is None
+
+    # A workspace plugin's .mcp.json is listed, never run.
+    manifests, _ = workspace_plugins([(f"plugins/lab-kit/{f.path}", f.data) for f in files])
+    assert [d.name for d in manifests[0].declared] == ["scale", "lab"]
+    listed = next(
+        p for p in catalog([], [], {}, workspace=manifests) if p["id"] == "workspace:lab-kit"
+    )
+    assert [(s["approval"], s["configured"], s["mode"]) for s in listed["servers"]] == [
+        ("workspace", False, None),
+        ("workspace", False, None),
+    ]

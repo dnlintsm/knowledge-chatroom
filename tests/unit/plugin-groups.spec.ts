@@ -53,6 +53,8 @@ const papersServer = {
   chip: "Papers",
   mode: "auto" as const,
   defaultMode: "auto" as const,
+  approval: null,
+  url: null,
 };
 
 const SKILLS = [

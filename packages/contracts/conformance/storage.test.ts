@@ -1077,9 +1077,12 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
 
     // A plugin: published from the workspace's plugins/<name>/, installed whole, forked back there.
     const kit = `${skill}-kit`;
-    const kitFiles = [".claude-plugin/plugin.json", `skills/${kit}-weigh/SKILL.md`];
-    await call("PUT", `/files/plugins/${kit}/${kitFiles[0]}`, { headers: { ...alice, "Content-Type": "application/json" }, body: JSON.stringify({ name: kit, description: "Conformance kit" }), expect: 200 });
+    const kitFiles = [".claude-plugin/plugin.json", `skills/${kit}-weigh/SKILL.md`, ".mcp.json"];
+    const scaleUrl = "https://scale.example.com/mcp";
+    const asJson = { ...alice, "Content-Type": "application/json" };
+    await call("PUT", `/files/plugins/${kit}/${kitFiles[0]}`, { headers: asJson, body: JSON.stringify({ name: kit, description: "Conformance kit", chatroom: { servers: { scale: { access: ["storage"] } } } }), expect: 200 });
     await call("PUT", `/files/plugins/${kit}/${kitFiles[1]}`, { headers: alice, body: `---\nname: ${kit}-weigh\ndescription: Weigh it\n---\nWeigh.\n`, expect: 200 });
+    await call("PUT", `/files/plugins/${kit}/${kitFiles[2]}`, { headers: asJson, body: JSON.stringify({ mcpServers: { scale: { type: "http", url: scaleUrl } } }), expect: 200 });
     await call("POST", "/hub", { headers: alice, json: { plugin: kit, skill }, expect: 400 });
     await call("POST", "/hub", { headers: alice, json: { plugin: "no-such-plugin" }, expect: 404 });
     const published = await call<{ version: number }>("POST", "/hub", { headers: alice, json: { plugin: kit }, expect: 201 });
@@ -1090,10 +1093,25 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     );
     const kitDetail = await call<Schema["HubDetail"]>("GET", `/hub/${kit}`, { headers: alice, expect: 200 });
     assert.equal(kitDetail.data.page, `skills/${kit}-weigh/SKILL.md`);
+    // Its server waits for a hub admin to approve it at its URL.
+    assert.deepEqual(kitDetail.data.servers, [{ name: "scale", type: "http", url: scaleUrl, access: ["storage"], granted: null }]);
+    const awaiting = await call<Schema["HubList"]>("GET", "/hub?awaiting=servers", { headers: alice, expect: 200 });
+    assert.equal(awaiting.data.skills.find((s) => s.name === kit)?.serversAwaiting, 1);
+    await call("GET", "/hub?awaiting=nothing", { headers: alice, expect: 400 });
+    const approve = { server: "scale", url: scaleUrl, access: ["storage"] };
+    await call("POST", `/hub/${kit}/servers`, { headers: bob, json: approve, expect: 403 });
+    await call("POST", `/hub/${kit}/servers`, { headers: alice, json: { ...approve, access: ["memory"] }, expect: 400 });
+    await call("POST", `/hub/${kit}/servers`, { headers: alice, json: { ...approve, url: "https://other.example.com/mcp" }, expect: 404 });
+    const approved = await call<{ granted: string[] | null }>("POST", `/hub/${kit}/servers`, { headers: alice, json: approve, expect: 200 });
+    assert.deepEqual(approved.data.granted, ["storage"]);
     for (const path of [...kitFiles].reverse()) await call("DELETE", `/files/plugins/${kit}/${path}`, { headers: alice, expect: 200 });
     await call("PUT", `/hub/${kit}/install`, { headers: alice, json: { version: published.data.version }, expect: 200 });
     const withKit = await call<Schema["PluginList"]>("GET", "/plugins", { headers: alice, expect: 200 });
-    assert.deepEqual(withKit.data.plugins.find((p) => p.id === `hub:${kit}`)?.skills, [`${kit}-weigh`]);
+    const installedKit = withKit.data.plugins.find((p) => p.id === `hub:${kit}`);
+    assert.deepEqual(installedKit?.skills, [`${kit}-weigh`]);
+    assert.deepEqual(installedKit?.servers.map((s) => [s.name, s.approval, s.url]), [["scale", "approved", scaleUrl]]);
+    const revoked = await call<{ granted: string[] | null }>("POST", `/hub/${kit}/servers`, { headers: alice, json: { server: "scale", url: scaleUrl, approved: false }, expect: 200 });
+    assert.equal(revoked.data.granted, null);
     const forked = await call<{ path: string }>("POST", `/hub/${kit}/fork`, { headers: alice, expect: 201 });
     assert.equal(forked.data.path, `plugins/${kit}/.claude-plugin/plugin.json`);
     for (const path of [...kitFiles].reverse()) await call("DELETE", `/files/plugins/${kit}/${path}`, { headers: alice, expect: 200 });

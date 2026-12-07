@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, BadgeCheck, Ban, Download, Flag, Puzzle, Search, ShieldAlert, Store, Upload } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Ban, Download, Flag, Puzzle, Search, Server, ShieldAlert, Store, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Diff } from "./review-panel";
 import { ScriptsBadge, useSkills, type SkillInfo } from "./skills";
+import { useAssistantName } from "./assistant-name";
 import { workspaceUrl } from "@/lib/workspace-request";
 import { apiFetch } from "./server-files";
 import type { components, operations } from "@knowledge-chatroom/contracts/generated/storage-api";
@@ -18,7 +19,9 @@ type Schema = components["schemas"];
  * update (after reviewing the diff) or fork installed ones, and move skills
  * in and out as .zip files. Each version shows what the publish check
  * flagged, whether a hub admin verified it, and whether it was yanked;
- * anyone can report a skill. The API server checks every action.
+ * anyone can report a skill. A plugin's own MCP servers wait for a hub admin
+ * to approve each at its URL, granting the tokens it gets. The API server
+ * checks every action.
  */
 
 export interface Notice {
@@ -36,6 +39,15 @@ type HubPin = Schema["HubPin"];
 type HubDetail = Schema["HubDetail"];
 
 type HubDiff = Schema["HubDiff"];
+
+type HubServer = Schema["HubServer"];
+type ServerAccess = Schema["ServerAccess"];
+
+const ACCESS_LABEL: Record<ServerAccess, string> = {
+  identity: "who you are",
+  storage: "your files",
+  memory: "the chat's memory",
+};
 
 const FLAG_LABEL: Record<ScanFlag["kind"], string> = {
   scripts: "Script",
@@ -504,10 +516,84 @@ export function PluginPublish({ name, notify }: { name: string; notify: Notify }
 }
 
 /** Searches the hub and installs from it. */
+/**
+ * One MCP server a hub plugin version brings: its URL, the tokens it asks for, and
+ * whether a hub admin approved it there. Admins approve it, granting the tokens
+ * ticked (at most those it asks for), or take that back.
+ */
+function HubServerRow({
+  server,
+  canApprove,
+  busy,
+  onApprove,
+}: {
+  server: HubServer;
+  canApprove: boolean;
+  busy: boolean;
+  onApprove: (approved: boolean, access: ServerAccess[]) => void;
+}) {
+  const assistantName = useAssistantName();
+  const [grant, setGrant] = useState<ServerAccess[]>(server.granted ?? server.access);
+  const approved = server.granted !== null;
+  const asks = server.access.length ? server.access.map((k) => ACCESS_LABEL[k]).join(", ") : "nothing";
+  return (
+    <li data-testid="hub-server" data-server={server.name} data-approved={approved} className="flex flex-col gap-0.5">
+      <span className="flex items-start gap-1.5">
+        <Server className="mt-0.5 size-3 shrink-0" />
+        <span className="min-w-0 break-all">
+          <span className="font-medium">{server.name}</span> <span className="text-[var(--muted-foreground)]">{server.url}</span>
+        </span>
+      </span>
+      <span className={cn("pl-4", approved ? "text-[var(--muted-foreground)]" : "text-amber-700 dark:text-amber-500")}>
+        {approved
+          ? `Approved by a hub admin at this URL, with ${server.granted!.length ? server.granted!.map((k) => ACCESS_LABEL[k]).join(", ") : "no tokens"}.`
+          : `Awaiting a hub admin's approval: ${assistantName} doesn't get its tools until then.`}{" "}
+        It asks for {asks}.
+      </span>
+      {canApprove && (
+        <span className="pl-4 flex flex-wrap items-center gap-x-2.5">
+          {server.access.map((kind) => (
+            <label key={kind} className="flex items-center gap-1">
+              <input
+                type="checkbox"
+                checked={grant.includes(kind)}
+                onChange={(e) => setGrant(e.target.checked ? [...grant, kind] : grant.filter((k) => k !== kind))}
+              />
+              {ACCESS_LABEL[kind]}
+            </label>
+          ))}
+          <button
+            type="button"
+            data-testid="hub-server-approve"
+            disabled={busy}
+            onClick={() => onApprove(true, grant)}
+            className={linkButton}
+          >
+            {approved ? "Update approval" : "Approve"}
+          </button>
+          {approved && (
+            <button
+              type="button"
+              data-testid="hub-server-revoke"
+              disabled={busy}
+              onClick={() => onApprove(false, [])}
+              className={linkButton}
+            >
+              Take back
+            </button>
+          )}
+        </span>
+      )}
+    </li>
+  );
+}
+
 export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: Notify }) {
   const { reload } = useSkills();
   const [query, setQuery] = useState("");
-  const [state, setState] = useState<{ skills: HubListing[]; canInstall: boolean } | null>(null);
+  /** Hub admins: only the entries with servers awaiting approval. */
+  const [awaiting, setAwaiting] = useState(false);
+  const [state, setState] = useState<{ skills: HubListing[]; canInstall: boolean; isAdmin: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<HubDetail | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -519,7 +605,9 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
     let live = true;
     const timer = setTimeout(async () => {
       try {
-        const list = await call<{ skills: HubListing[]; canInstall: boolean }>(`/api/hub?q=${encodeURIComponent(query)}`);
+        const list = await call<Schema["HubList"]>(
+          `/api/hub?q=${encodeURIComponent(query)}${awaiting ? "&awaiting=servers" : ""}`,
+        );
         if (live) {
           setState(list);
           setError(null);
@@ -532,7 +620,7 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
       live = false;
       clearTimeout(timer);
     };
-  }, [query, tick]);
+  }, [query, awaiting, tick]);
 
   /** Installs; moving an existing install to another version shows its diff first. */
   const install = async (name: string, version: number, installed: number | null, reviewed = false) => {
@@ -627,12 +715,29 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
             />
           </label>
         )}
+        {!open && state?.isAdmin && (
+          <button
+            type="button"
+            data-testid="hub-awaiting"
+            aria-pressed={awaiting}
+            title="Hub plugins whose MCP servers wait for a hub admin to approve them"
+            onClick={() => setAwaiting(!awaiting)}
+            className={cn(
+              "shrink-0 rounded border border-[var(--border)] px-1.5 py-0.5 text-xs cursor-pointer",
+              awaiting ? "bg-[var(--secondary)] font-medium" : "hover:bg-[var(--secondary)]",
+            )}
+          >
+            Servers to approve
+          </button>
+        )}
       </div>
 
       {error && <p className="px-3 py-2 text-xs text-red-600">{error}</p>}
       {!open && state && state.skills.length === 0 && (
         <p className="px-3 py-2 text-xs text-[var(--muted-foreground)]">
-          {query
+          {awaiting
+            ? "No servers are waiting for approval."
+            : query
             ? "No skills on the hub match that."
             : "Nothing on the hub yet. Owners publish a workspace skill from its row, or a plugin from its header."}
         </p>
@@ -775,6 +880,28 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
               </ul>
             </div>
           )}
+          {open.servers.length > 0 && (
+            <div data-testid="hub-servers" className="mt-3">
+              <p className="mb-1 text-[var(--muted-foreground)]">MCP servers (v{open.version})</p>
+              <ul className="flex flex-col gap-1.5">
+                {open.servers.map((server) => (
+                  <HubServerRow
+                    key={`${server.name} ${server.url}`}
+                    server={server}
+                    canApprove={open.canModerate}
+                    busy={busy === open.name}
+                    onApprove={(approved, access) =>
+                      void moderate(
+                        approved ? `Approved ${server.name} at ${server.url}.` : `${server.name} is no longer approved.`,
+                        "servers",
+                        json("POST", { server: server.name, url: server.url, approved, access }),
+                      )
+                    }
+                  />
+                ))}
+              </ul>
+            </div>
+          )}
           <p className="mt-3 mb-1 text-[var(--muted-foreground)]">Publish check (v{open.version})</p>
           <FlagList flags={open.versions.find((v) => v.version === open.version)?.flags ?? []} />
           <p className="mt-3 mb-1 text-[var(--muted-foreground)]">
@@ -833,6 +960,12 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
                 <span className="text-amber-700 dark:text-amber-500">
                   {" "}
                   · {skill.reports} open report{skill.reports === 1 ? "" : "s"}
+                </span>
+              )}
+              {skill.serversAwaiting > 0 && (
+                <span data-testid="hub-servers-awaiting" className="text-amber-700 dark:text-amber-500">
+                  {" "}
+                  · {skill.serversAwaiting} server{skill.serversAwaiting === 1 ? "" : "s"} awaiting approval
                 </span>
               )}
             </p>
