@@ -353,10 +353,15 @@ async def test_plugin_modes(database):
         skills = (await api.get("/skills", headers=ALICE)).json()["skills"]
         assert next(s for s in skills if s["name"] == "tidy")["mode"] == "off"
         # A skill's own choice wins over its plugin's at the same level.
+        manual = await api.put("/skills/tidy", headers=ALICE, json={"mode": "manual"})
+        assert manual.json()["mode"] == "manual"
+        assert tidy_mode(await run()) == "manual"
+        # Clearing its own choice answers with its plugin's, as GET /skills does.
+        cleared = await api.put("/skills/tidy", headers=ALICE, json={"mode": None})
+        assert (cleared.json()["userMode"], cleared.json()["mode"]) == (None, "off")
         assert (
             await api.put("/skills/tidy", headers=ALICE, json={"mode": "manual"})
         ).status_code == 200
-        assert tidy_mode(await run()) == "manual"
 
         # A chat's Auto turns the server's chip on in that chat only.
         chat = await put(

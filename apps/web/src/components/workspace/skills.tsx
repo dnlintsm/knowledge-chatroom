@@ -114,6 +114,14 @@ export function SkillsProvider({ children }: { children: ReactNode }) {
         .join("|")
     : "";
 
+  // The chat on screen now: an answer loaded for another chat (a reload after a
+  // change that finished once the user had moved on) is dropped, so one chat's
+  // choices and "+" chips never show, or go out with a run, in another.
+  const shownThread = useRef(threadId);
+  useEffect(() => {
+    shownThread.current = threadId;
+  }, [threadId]);
+
   // Plugins group the skills and hold the chat's "+" chips, so neither list waits
   // for the other; the newest answer wins when reloads overlap.
   const pluginsAsked = useRef(0);
@@ -127,7 +135,7 @@ export function SkillsProvider({ children }: { children: ReactNode }) {
     } catch {
       // No plugin list: the skills show under plugins named by their own `plugin`.
     }
-    if (asked === pluginsAsked.current) setPlugins(found);
+    if (asked === pluginsAsked.current && shownThread.current === threadId) setPlugins(found);
   }, [threadId]);
   const pluginsRef = useRef(plugins);
   useEffect(() => {
@@ -141,6 +149,7 @@ export function SkillsProvider({ children }: { children: ReactNode }) {
       const res = await apiFetch(`/api/skills${query}`, { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
       const list = (await res.json()) as Schema["SkillList"];
+      if (shownThread.current !== threadId) return;
       setSkills(list.skills);
       setCanSetDefaults(Boolean(list.canSetDefaults));
       setCanPublish(Boolean(list.canPublish));

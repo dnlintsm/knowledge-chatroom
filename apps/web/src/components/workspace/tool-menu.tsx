@@ -118,8 +118,8 @@ export function ToolMenuProvider({ children }: { children: ReactNode }) {
     const kept = chipsOn(all, threadId, menu);
     return menu
       .filter((item) => {
-        const plugin = savedIn(item.server);
-        return plugin ? plugin.chatMode === "auto" : kept.includes(item.server);
+        // A chip still in the browser is one whose move to the server hasn't happened yet.
+        return savedIn(item.server)?.chatMode === "auto" || kept.includes(item.server);
       })
       .map((item) => item.server);
   }, [all, threadId, menu, savedIn]);
@@ -139,20 +139,33 @@ export function ToolMenuProvider({ children }: { children: ReactNode }) {
       if (!threadId) return;
       const plugin = savedIn(server);
       // The panel's next load shows what the server kept.
-      if (plugin) void setPluginMode(plugin.id, on ? "auto" : null, "chat").catch(() => {});
-      else keep(threadId, server, on);
+      if (plugin) {
+        void setPluginMode(plugin.id, on ? "auto" : null, "chat").catch(() => {});
+        if (!on) keep(threadId, server, false);
+      } else keep(threadId, server, on);
     },
     [threadId, savedIn, setPluginMode, keep],
   );
 
-  // This chat's chips kept in the browser move to the server once its plugins are known.
+  // This chat's chips kept in the browser move to the server once its plugins are
+  // known. The browser forgets one only once the server has it, so a failed save
+  // is tried again the next time the chat opens.
+  const moving = useRef(new Set<string>());
   useEffect(() => {
     if (!threadId) return;
     for (const server of all[threadId] ?? []) {
       const plugin = savedIn(server);
-      if (!plugin) continue;
-      keep(threadId, server, false);
-      if (plugin.chatMode !== "auto") void setPluginMode(plugin.id, "auto", "chat").catch(() => {});
+      const key = `${threadId}\n${server}`;
+      if (!plugin || moving.current.has(key)) continue;
+      if (plugin.chatMode === "auto") {
+        keep(threadId, server, false);
+        continue;
+      }
+      moving.current.add(key);
+      setPluginMode(plugin.id, "auto", "chat")
+        .then(() => keep(threadId, server, false))
+        .catch(() => {})
+        .finally(() => moving.current.delete(key));
     }
   }, [threadId, all, savedIn, setPluginMode, keep]);
 

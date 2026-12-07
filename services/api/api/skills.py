@@ -291,8 +291,11 @@ class SkillService:
                         DO UPDATE SET mode = EXCLUDED.mode, updated_at = now()""",
                         (ws, owner, name, mode),
                     )
-        layers = await self.layers(user_id, thread_id if scope == "chat" else None)
-        return describe(skill, layers.get(name))
+        thread = thread_id if scope == "chat" else None
+        layers, plugins = await asyncio.gather(
+            self.layers(user_id, thread), self.plugin_layers(user_id, thread)
+        )
+        return describe(skill, layers.get(name), plugins.get(plugin_id(skill)))
 
     async def record(
         self, user_id: str, thread_id: str, run_id: str, skill: str, source: str, trigger: str

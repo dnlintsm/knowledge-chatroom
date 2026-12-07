@@ -427,15 +427,48 @@ test("plugins: the + chip is saved with the chat, and Off takes a server away", 
   // A chip this browser kept for the chat before moves to the server when the chat opens.
   await request.put(papers, { data: { mode: null, scope: "chat", thread } });
   await page.evaluate(([key, id]) => localStorage.setItem(key, JSON.stringify({ [id]: ["papers"] })), [chipsKey, thread]);
+  // While the server can't take it, the browser keeps it, and the chip still shows.
+  await page.route(`**${papers}`, (route) => (route.request().method() === "PUT" ? route.abort() : route.continue()));
+  const failed = page.waitForEvent("requestfailed", (r) => r.url().endsWith(papers));
+  await reopen();
+  await failed;
+  await expect(chip).toBeVisible();
+  expect(await page.evaluate((key) => localStorage.getItem(key), chipsKey)).toContain(thread);
+  await page.unroute(`**${papers}`);
   await reopen();
   await expect(chip).toBeVisible();
   await expect.poll(chatMode).toBe("auto");
-  expect(await page.evaluate((key) => localStorage.getItem(key), chipsKey)).not.toContain(thread);
+  // Forgotten here once the server has it.
+  await expect.poll(() => page.evaluate((key) => localStorage.getItem(key) ?? "", chipsKey)).not.toContain(thread);
   // From the server alone, in a fresh page; a new chat starts without it.
   await reopen();
   await expect(chip).toBeVisible();
-  await page.getByRole("button", { name: "New chat" }).click();
+  await page.getByRole("button", { name: "Turn off Search papers" }).click();
   await expect(chip).toHaveCount(0);
+  await expect.poll(chatMode).toBeNull();
+  // Turned on again, but saved only after the user has moved to a new chat: the
+  // reload that follows the save is this chat's, and doesn't show in the new one.
+  let release: (() => Promise<void>) | undefined;
+  await page.route(`**${papers}`, async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    release = () => route.continue();
+  });
+  await page.getByTestId("copilot-add-menu-button").click();
+  await page.getByRole("menuitem", { name: "Search papers" }).click();
+  await expect.poll(() => release !== undefined).toBe(true);
+  const newChatLoaded = page.waitForResponse(
+    (r) => r.url().includes("/api/plugins?thread=") && !r.url().includes(encodeURIComponent(thread)),
+  );
+  await page.getByRole("button", { name: "New chat" }).click();
+  await newChatLoaded;
+  await expect(chip).toHaveCount(0);
+  const lateLoad = page.waitForResponse((r) => r.url().includes(`/api/plugins?thread=${encodeURIComponent(thread)}`));
+  await release!();
+  await lateLoad;
+  await page.waitForTimeout(500);
+  await expect(chip).toHaveCount(0);
+  await page.unroute(`**${papers}`);
+  expect(await chatMode()).toBe("auto");
 
   // Off for you, in the Plugins panel: the server leaves the + menu.
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
