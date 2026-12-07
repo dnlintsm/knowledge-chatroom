@@ -22,8 +22,9 @@ GET /plugins lists what a user has, grouped:
 - the workspace's skills/ folder, as one plugin named "skills";
 - each server in MCP_SERVERS that no built-in plugin names, as a one-server plugin.
 
-The modes are still each skill's (skills.py) and each server's `ui.mode`, and
-runs get the same skills and servers as before.
+The modes are still each skill's (skills.py) and each server's `ui.mode`.
+GET /plugins/run gives a chat run its skills and these servers (run_servers), so
+the agent needs no MCP_SERVERS of its own.
 """
 
 from __future__ import annotations
@@ -153,6 +154,44 @@ def _server(name: str, servers: Mapping[str, ExternalServer]) -> dict[str, Any]:
         # In the chat's "+" menu: auto, its tools are in every run; manual, only with its chip on.
         "mode": ui.mode if ui else None,
     }
+
+
+def server_plugins(
+    builtins: Iterable[PluginManifest], servers: Mapping[str, ExternalServer]
+) -> dict[str, str]:
+    """Each configured server's plugin id: the first built-in plugin naming it, else its own."""
+    owner: dict[str, str] = {}
+    for manifest in builtins:
+        for name in manifest.servers:
+            owner.setdefault(name, f"builtin:{manifest.name}")
+    return {name: owner.get(name, f"deployment:{name}") for name in servers}
+
+
+def run_servers(
+    builtins: Iterable[PluginManifest], servers: Mapping[str, ExternalServer]
+) -> list[dict[str, Any]]:
+    """The servers for GET /plugins/run: each one's Claude Code config, the tokens it gets and its "+" menu entry.
+
+    The config keeps ${VAR} as written: the agent fills it from its own environment,
+    so a secret in it never travels with the answer.
+    """
+    plugins = server_plugins(builtins, servers)
+    run = []
+    for name, server in servers.items():
+        ui = server.ui
+        run.append(
+            {
+                "name": name,
+                "plugin": plugins[name],
+                # auto: in every run; manual: only in runs with its chip on.
+                "mode": ui.mode if ui else "auto",
+                "access": server.access,
+                "label": ui.label if ui else None,
+                "chip": ui.chip if ui else None,
+                "config": server.config,
+            }
+        )
+    return run
 
 
 def catalog(

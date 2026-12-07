@@ -1808,6 +1808,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/plugins/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a chat run gets, its skills and MCP servers (for the chat agent)
+         * @description The skills as GET /skills/run gives them, and every MCP_SERVERS server with Claude Code's
+         *     config for it, so the chat agent (services/agent) needs no MCP_SERVERS of its own. `${VAR}`
+         *     in a config's headers and env is left as written, for the agent to fill from its own
+         *     environment. With login on it takes only a chat run's storage token (`via` "remote", as the
+         *     app makes it): not the app's sign-in, and not a token an MCP server was given. Without
+         *     storage (or while it starts) it still answers, with no skills and the same servers.
+         */
+        get: operations["runPlugins"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hub": {
         parameters: {
             query?: never;
@@ -3367,6 +3392,8 @@ export interface components {
         };
         RunSkill: {
             name: string;
+            /** @description The plugin it comes in, as GET /plugins names it (builtin:papers). */
+            plugin?: string;
             /**
              * @description auto: Claude may use it and /name runs it; manual: only /name.
              * @enum {string}
@@ -3378,6 +3405,34 @@ export interface components {
             /** @description It ships scripts, which run only with SKILL_SCRIPTS=on on this server. */
             needsExecution: boolean;
             files: components["schemas"]["RunSkillFile"][];
+        };
+        PluginRun: {
+            skills: components["schemas"]["RunSkill"][];
+            servers: components["schemas"]["RunServer"][];
+        };
+        RunServer: {
+            /** @description Its name in MCP_SERVERS; its tools reach Claude as mcp__<name>__<tool>. */
+            name: string;
+            /** @description The plugin it belongs to, as GET /plugins names it. */
+            plugin: string;
+            /**
+             * @description auto: in every run; manual: only in runs with its chip on (knowledge_chatroom.tools).
+             * @enum {string}
+             */
+            mode: "auto" | "manual";
+            /** @description The tokens each run sends it; trade the run's own for them at POST /identity/mcp-tokens. */
+            access: ("identity" | "storage" | "memory")[];
+            /** @description Its entry in the chat's + menu; null when it has none. */
+            label: string | null;
+            /** @description The chip's text while it is on in a chat. */
+            chip: string | null;
+            /**
+             * @description Claude Code's entry for it: {type: http | sse, url, headers?} or {type: stdio, command,
+             *     args?, env?}, with ${VAR} left unfilled.
+             */
+            config: {
+                [key: string]: unknown;
+            };
         };
         RunSkillFile: {
             /** @description Inside the skill's folder, e.g. SKILL.md. */
@@ -7765,6 +7820,31 @@ export interface operations {
             401: components["responses"]["SignIn"];
             500: components["responses"]["StorageError"];
             503: components["responses"]["Starting"];
+        };
+    };
+    runPlugins: {
+        parameters: {
+            query?: {
+                /** @description The chat; its modes apply. */
+                thread?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run's skills and servers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginRun"];
+                };
+            };
+            401: components["responses"]["SignIn"];
+            500: components["responses"]["StorageError"];
         };
     };
     listHubSkills: {

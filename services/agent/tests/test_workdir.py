@@ -103,8 +103,8 @@ class StorageAPI:
                 "provenance": {"inputs": [{"path": "inputs/data.csv"}]},
             }
             return httpx.Response(201, json=run)
-        if path == "/skills/run":
-            return httpx.Response(200, json={"skills": []})
+        if path == "/plugins/run":
+            return httpx.Response(200, json={"skills": [], "servers": []})
         return httpx.Response(500, json={"error": f"unexpected {request.method} {path}"})
 
     def gets(self) -> list[str]:

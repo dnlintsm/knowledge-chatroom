@@ -17,6 +17,12 @@
     GET    /plugins             {plugins}: your skills and the deployment's MCP servers,
                                 grouped as plugins (plugin_catalog.py); without
                                 storage, only the servers (the "+" menu works then too)
+    GET    /plugins/run         {skills, servers}: what a chat run gets (?thread=),
+                                from the run's storage token only; the skills as
+                                /skills/run gives them, and the MCP servers with
+                                their configs (${VAR} unfilled), the tokens each
+                                gets and its "+" menu entry. Without storage, no
+                                skills and the same servers
 
     GET    /hub?q=              {skills, canInstall, canPublish, isAdmin}
     GET    /hub/<name>          its versions and one version's SKILL.md (?version=)
@@ -48,8 +54,9 @@ from fastapi.responses import JSONResponse, Response
 from . import tokens
 from .identity import identify
 from .paths import js_trim, utf16_len
-from .plugin_catalog import builtin_plugins, catalog
+from .plugin_catalog import PluginManifest, builtin_plugins, catalog, run_servers
 from .run_report import js_number
+from .skill_catalog import Skill, plugin_id
 from .skills import (
     MAX_ZIP_BYTES,
     HubConflictError,
@@ -203,6 +210,8 @@ async def skills_route(request: Request) -> Response:
         or not await request.app.state.storage_ready()
         or request.app.state.storage.blobs is None
     ):
+        if path.removesuffix("/") == "/plugins/run":
+            return _run_without_storage(request)
         unserved = not_served(request)
         if unserved.status_code == 404 and path.removesuffix("/") == "/plugins":
             return _plugins_without_storage(request)
@@ -215,7 +224,7 @@ async def skills_route(request: Request) -> Response:
         # reading its skills and noting a use. Never another method on those paths
         # (PUT or DELETE /skills/run would change or delete a skill named "run").
         bare = path.removesuffix("/")
-        for_run = (request.method == "GET" and bare == "/skills/run") or (
+        for_run = (request.method == "GET" and bare in ("/skills/run", "/plugins/run")) or (
             request.method == "POST" and bare == "/skills/used"
         )
         principal = await identify(
@@ -227,14 +236,25 @@ async def skills_route(request: Request) -> Response:
             request, request.app.state.workspaces, principal.user_id, principal.bound_ws
         )
         if is_plugins:
-            if path.removesuffix("/") != "/plugins":
+            if bare not in ("/plugins", "/plugins/run"):
                 return send(404, {"error": "Not found"})
             if request.method != "GET":
                 return send(405, {"error": "Method not allowed"})
             skills, _ = services(request, storage.in_workspace(ws))
             tools = request.app.state.settings.tools
-            plugins = await skills.plugins(principal.user_id, tools.servers if tools else {})
-            return send(200, {"plugins": plugins})
+            servers = tools.servers if tools else {}
+            if bare == "/plugins":
+                return send(200, {"plugins": await skills.plugins(principal.user_id, servers)})
+            if not _run_caller(request, principal.via):
+                return send(401, {"error": RUN_TOKEN})
+            run = await skills.for_run(principal.user_id, _thread(request))
+            return send(
+                200,
+                {
+                    "skills": [run_skill(skill, mode) for skill, mode in run],
+                    "servers": run_servers(skills.builtin_plugins, servers),
+                },
+            )
         try:
             parts = [
                 decode_component(p)
@@ -263,6 +283,68 @@ async def skills_route(request: Request) -> Response:
         return send(500, {"error": "Skills request failed"})
 
 
+RUN_TOKEN = (
+    "This takes a run's storage token (X-Knowledge-Storage), as the app sends the chat agent"
+)
+
+
+def run_skill(skill: Skill, mode: str) -> dict[str, Any]:
+    """A skill as a run gets it: its mode and its files in base64."""
+    return {
+        "name": skill.name,
+        "plugin": plugin_id(skill),
+        "mode": mode,
+        "source": skill.source,
+        "userInvocable": skill.user_invocable,
+        "needsExecution": skill.needs_execution,
+        "files": [
+            {"path": f.path, "content": base64.b64encode(f.data).decode("ascii")}
+            for f in skill.files
+        ],
+    }
+
+
+def _run_caller(request: Request, via: str | None) -> bool:
+    """GET /plugins/run names servers' URLs, commands and headers: with login on, only a chat run's token reads it."""
+    return not request.app.state.settings.auth_secret or via == tokens.REMOTE_VIA
+
+
+def _builtin_manifests(request: Request) -> list[PluginManifest]:
+    """The built-in plugins, read once, for the routes served without storage."""
+    state = request.app.state
+    builtins = getattr(state, "builtin_plugin_manifests", None)
+    if builtins is None:
+        settings = state.settings
+        builtins = state.builtin_plugin_manifests = builtin_plugins(
+            settings.builtin_plugins_dir, settings.builtin_skills_dir
+        )[0]
+    return builtins
+
+
+def _run_without_storage(request: Request) -> Response:
+    """GET /plugins/run while storage isn't served: no skills, and the deployment's servers.
+
+    A run's servers don't depend on storage, so a run started then still gets them,
+    as it did when the agent read MCP_SERVERS itself.
+    """
+    if request.method != "GET":
+        return send(405, {"error": "Method not allowed"})
+    settings = request.app.state.settings
+    claims = None
+    if settings.auth_secret:
+        claims = tokens.verify(
+            request.headers.get(tokens.STORAGE_HEADER),
+            settings.auth_secret,
+            tokens.STORAGE_AUDIENCE,
+        )
+        if not claims:
+            return send(401, {"error": "Sign in first"})
+    if not _run_caller(request, claims.get("via") if claims else None):
+        return send(401, {"error": RUN_TOKEN})
+    servers = settings.tools.servers if settings.tools else {}
+    return send(200, {"skills": [], "servers": run_servers(_builtin_manifests(request), servers)})
+
+
 def _plugins_without_storage(request: Request) -> Response:
     """GET /plugins with no skills to serve: the built-in plugins' and MCP_SERVERS' servers.
 
@@ -278,13 +360,8 @@ def _plugins_without_storage(request: Request) -> Response:
         request.headers.get(tokens.IDENTITY_HEADER), settings.auth_secret
     ):
         return send(401, {"error": "Sign in first"})
-    builtins = getattr(state, "builtin_plugin_manifests", None)
-    if builtins is None:
-        builtins = state.builtin_plugin_manifests = builtin_plugins(
-            settings.builtin_plugins_dir, settings.builtin_skills_dir
-        )[0]
     servers = settings.tools.servers if settings.tools else {}
-    plugins = catalog(builtins, [], servers)
+    plugins = catalog(_builtin_manifests(request), [], servers)
     # A built-in plugin's server that isn't configured leaves nothing to show without its skills.
     return send(
         200, {"plugins": [p for p in plugins if any(s["configured"] for s in p["servers"])]}
@@ -306,25 +383,8 @@ async def route_skills(
     name, action = (parts + [None, None])[:2]
     if method == "GET" and name == "run" and not action:
         run = await skills.for_run(user_id, _thread(request))
-        return send(
-            200,
-            {
-                "skills": [
-                    {
-                        "name": skill.name,
-                        "mode": mode,
-                        "source": skill.source,
-                        "userInvocable": skill.user_invocable,
-                        "needsExecution": skill.needs_execution,
-                        "files": [
-                            {"path": f.path, "content": base64.b64encode(f.data).decode("ascii")}
-                            for f in skill.files
-                        ],
-                    }
-                    for skill, mode in run
-                ]
-            },
-        )
+        # Skills only: GET /plugins/run adds the servers.
+        return send(200, {"skills": [run_skill(skill, mode) for skill, mode in run]})
     if method == "POST" and name == "used" and not action:
         given = await read_json(request) or {}
         thread, run_id, skill, trigger = (

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 from dataclasses import replace
@@ -14,9 +15,10 @@ from test_files import s3
 
 from api.app import create_app
 from api.config import Settings, settings_from_env
-from api.plugin_catalog import builtin_plugins, catalog, parse_manifest
+from api.plugin_catalog import builtin_plugins, catalog, parse_manifest, run_servers
 from api.skill_catalog import SkillFile, describe, skill_from_files
-from api.tools import ExternalServer, ToolsSettings, ToolUi
+from api.skills_routes import RUN_TOKEN
+from api.tools import ExternalServer, ToolsSettings, ToolUi, servers_from_env
 
 pytestmark = [pytest.mark.anyio]
 needs_storage = pytest.mark.skipif(
@@ -44,6 +46,82 @@ def server(label: str | None = None, mode: str = "auto") -> ExternalServer:
         else None
     )
     return ExternalServer(type="http", url="http://lab.invalid/mcp", ui=ui)
+
+
+# MCP_SERVERS as an operator writes it, with a secret in a variable.
+MCP_SERVERS = {
+    "mcpServers": {
+        "papers": {
+            "url": "http://papers:9200/mcp",
+            "forwardIdentity": True,
+            "storageAccess": True,
+            "ui": {"label": "Search papers", "chip": "Papers", "tools": ["search_papers"]},
+        },
+        "lab": {
+            "url": "http://lab:9100/mcp",
+            "headers": {"Authorization": "Bearer ${LAB_TOKEN}"},
+            "memoryAccess": True,
+            "ui": {"label": "Lab tools", "chip": "Lab", "mode": "manual"},
+        },
+        "local": {"type": "stdio", "command": "python", "args": ["t.py"], "env": {"K": "${K}"}},
+    }
+}
+
+
+def configured() -> dict[str, ExternalServer]:
+    servers = servers_from_env({"MCP_SERVERS": json.dumps(MCP_SERVERS), "LAB_TOKEN": "s3cret"})
+    assert servers is not None
+    return servers
+
+
+RUN_SERVERS = [
+    {
+        "name": "papers",
+        "plugin": "builtin:papers",
+        "mode": "auto",
+        "access": ["identity", "storage"],
+        "label": "Search papers",
+        "chip": "Papers",
+        "config": {"type": "http", "url": "http://papers:9200/mcp"},
+    },
+    {
+        "name": "lab",
+        "plugin": "deployment:lab",
+        "mode": "manual",
+        "access": ["memory"],
+        "label": "Lab tools",
+        "chip": "Lab",
+        # ${VAR} unfilled: the agent fills it from its own environment.
+        "config": {
+            "type": "http",
+            "url": "http://lab:9100/mcp",
+            "headers": {"Authorization": "Bearer ${LAB_TOKEN}"},
+        },
+    },
+    {
+        "name": "local",
+        "plugin": "deployment:local",
+        "mode": "auto",
+        "access": [],
+        "label": None,
+        "chip": None,
+        "config": {"type": "stdio", "command": "python", "args": ["t.py"], "env": {"K": "${K}"}},
+    },
+]
+
+
+def test_a_runs_servers_keep_their_variables():
+    servers = configured()
+    # The app's own calls (the "+" menu's buttons) still use the filled-in headers.
+    assert servers["lab"].headers == {"Authorization": "Bearer s3cret"}
+    papers = manifest_for("papers", ("papers",))
+    assert run_servers([papers], servers) == RUN_SERVERS
+    # Without a built-in plugin naming it, a server is a plugin of its own.
+    assert run_servers([], servers)[0]["plugin"] == "deployment:papers"
+
+
+def manifest_for(name: str, servers: tuple[str, ...]):
+    return parse_manifest({"name": name, "chatroom": {"servers": {s: {} for s in servers}}}, name)
 
 
 def test_manifests():
@@ -164,7 +242,34 @@ async def test_plugins_route(database):
             p["id"] for p in (await api.get("/plugins", headers=BOB)).json()["plugins"]
         }
 
+        # What a chat run gets: its skills with their plugin, and the deployment's servers.
+        run = await api.get("/plugins/run?thread=t1", headers=storage_token("kc|alice", "remote"))
+        assert run.status_code == 200, run.text
+        tidy = next(s for s in run.json()["skills"] if s["name"] == "tidy")
+        assert (tidy["plugin"], tidy["mode"], tidy["source"]) == (
+            "workspace:skills",
+            "auto",
+            "workspace",
+        )
+        assert tidy["files"] == [
+            {"path": "SKILL.md", "content": base64.b64encode(md_tidy).decode()}
+        ]
+        paper = next(s for s in run.json()["skills"] if s["name"] == "paper-search")
+        assert paper["plugin"] == "builtin:papers"
+        assert [s["name"] for s in run.json()["servers"]] == ["lab"]
+        # /skills/run answers as before, with each skill's plugin too.
+        old = await api.get("/skills/run?thread=t1", headers=storage_token("kc|alice", "remote"))
+        assert next(s for s in old.json()["skills"] if s["name"] == "tidy") == tidy
+        assert "servers" not in old.json()
+
         for answer, expected in [
+            # The servers' URLs and headers are for a chat run's token only: not the
+            # browser's sign-in, and not a token an MCP server was given.
+            (await api.get("/plugins/run", headers=ALICE), (401, {"error": RUN_TOKEN})),
+            (await api.get("/plugins/run", headers=storage_token("kc|alice")), (401, {"error": RUN_TOKEN})),
+            (await api.get("/plugins/run", headers={}), (401, {"error": "Sign in first"})),
+            (await api.post("/plugins/run", headers=storage_token("kc|alice", "remote")), (401, {"error": "Sign in first"})),
+            (await api.post("/plugins/run", headers=ALICE), (405, {"error": "Method not allowed"})),
             (await api.get("/plugins", headers={}), (401, {"error": "Sign in first"})),
             (await api.get("/plugins", headers=storage_token("kc|alice")), (401, {"error": "Sign in first"})),
             (await api.post("/plugins", headers=ALICE), (405, {"error": "Method not allowed"})),
@@ -241,6 +346,20 @@ async def test_without_storage_plugins_list_the_servers():
                     assert (answer.status_code, answer.json()) == (401, {"error": "Sign in first"})
             # The skills themselves still aren't served.
             assert (await api.get("/skills", headers=headers)).status_code == 404
+            # A run started now gets no skills, and the servers as before.
+            run_token = storage_token("kc|alice", "remote") if secret else {}
+            run = await api.get("/plugins/run?thread=t1", headers=run_token)
+            assert run.status_code == 200, run.text
+            assert run.json()["skills"] == []
+            assert [s["name"] for s in run.json()["servers"]] == ["papers", "lab"]
+            if secret:
+                for refused, error in (
+                    (ALICE, "Sign in first"),
+                    (storage_token("kc|alice"), RUN_TOKEN),
+                ):
+                    answer = await api.get("/plugins/run", headers=refused)
+                    assert (answer.status_code, answer.json()) == (401, {"error": error})
+            assert (await api.post("/plugins/run", headers=run_token)).status_code == 405
             assert (await api.get("/plugins/papers", headers=headers)).status_code == 404
 
     # No MCP_SERVERS: an empty list, not an error.

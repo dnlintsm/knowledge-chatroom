@@ -74,8 +74,8 @@ def types(evts: list[dict[str, Any]]) -> list[str]:
 
 def no_skills(request: httpx.Request) -> httpx.Response:
     """api-py, as far as a run without skills sees it."""
-    if request.url.path == "/skills/run":
-        return httpx.Response(200, json={"skills": []})
+    if request.url.path == "/plugins/run":
+        return httpx.Response(200, json={"skills": [], "servers": []})
     return httpx.Response(500, json={"error": f"unexpected {request.method} {request.url.path}"})
 
 
@@ -343,7 +343,7 @@ def test_the_runs_workspace_goes_with_its_storage_calls(claude):
         storage = c.app.state.adapter._storage("t1")
     assert storage.workspace == ws and storage.token is None
     # Skills, then the working folder's copy (workdir.py): all in the page's workspace.
-    assert {"/skills/run", "/nodes", "/experiments"} <= {r.url.path for r in seen}
+    assert {"/plugins/run", "/nodes", "/experiments"} <= {r.url.path for r in seen}
     assert {r.headers.get("x-knowledge-workspace") for r in seen} == {ws}
 
 
@@ -351,7 +351,7 @@ def test_an_unexpected_failure_getting_a_run_ready_is_a_run_error(client, claude
     """It used to break the stream with no event at all; the chat showed nothing."""
     from agent.adapter import ChatroomAdapter
 
-    load_skills = ChatroomAdapter._skills_for
+    load_plugins = ChatroomAdapter._plugins_for
     failed = False
 
     async def fails_once(self, thread_id):
@@ -359,9 +359,9 @@ def test_an_unexpected_failure_getting_a_run_ready_is_a_run_error(client, claude
         if not failed:
             failed = True
             raise RuntimeError("the disk under /var/lib/agent-py is full")
-        return await load_skills(self, thread_id)
+        return await load_plugins(self, thread_id)
 
-    monkeypatch.setattr(ChatroomAdapter, "_skills_for", fails_once)
+    monkeypatch.setattr(ChatroomAdapter, "_plugins_for", fails_once)
     evts = events(client.post("/agent/report", json=run_input(user=LOCAL)))
     assert types(evts) == ["RUN_ERROR"]
     # What went wrong is for the log, not the chat.

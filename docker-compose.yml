@@ -120,8 +120,9 @@ services:
   # --- The chat on the Python agent (services/agent) ---
   # With the demo, and the app's chat pointed at it (docs/remote-agent.md):
   #   AGENT_URL=http://agent-py:9300 docker compose --profile demo --profile python-agent up --build
-  # It reaches storage, skills and memory through the api service above, and gets
-  # the same model settings and MCP_SERVERS.
+  # It reaches storage, skills, memory and its runs' MCP servers (the api
+  # service's MCP_SERVERS) through the api service above, with the same model
+  # settings.
   agent-py:
     profiles: [demo, python-agent]
     build:
@@ -136,7 +137,6 @@ services:
       CLAUDE_CODE_MAX_CONTEXT_TOKENS:
       CLAUDE_CODE_AUTO_COMPACT_WINDOW:
       CLAUDE_AUTOCOMPACT_PCT_OVERRIDE:
-      MCP_SERVERS: ${MCP_SERVERS:-}
       LOCAL_AGENT_URL: http://api:8000
       # The demo has no login, and says so: without AUTH_MODE the agent won't
       # start. With login, AUTH_MODE: oidc and the API server's public key

@@ -20,7 +20,7 @@
  * A message starting with "/<skill>" runs that skill: the run reports it with
  * a "skill_used" event (as the real agent does), so the preview shows the
  * skills status bar. Without STORAGE_URL, /skills answers with the built-in
- * skills and keeps their modes in memory, and GET /skills/run hands a remote
+ * skills and keeps their modes in memory, and GET /plugins/run hands a remote
  * backend's run (services/agent) the skills it gets, with a SKILL.md each.
  *
  * A message starting with "Remember" saves it as a memory note (reply-style),
@@ -213,7 +213,7 @@ const PLUGINS = Object.entries(PLUGIN_DESCRIPTIONS).map(([name, description]) =>
       : [],
 }));
 
-/** A skill's SKILL.md, base64 as GET /skills/run sends it; tldr's says how to answer. */
+/** A skill's SKILL.md, base64 as GET /plugins/run sends it; tldr's says how to answer. */
 function skillFile(skill) {
   const body =
     skill.name === "tldr"
@@ -240,6 +240,21 @@ const SKILL_REPLY =
   "**TL;DR:** RF power drives etch rate; pressure and gas flow matter far less.\n\n" +
   "- RF power has the largest effect on etch rate.\n- Pressure is a distant second.\n- Gas flow barely moves it.";
 
+/** The skills a remote backend's run (services/agent) gets in this chat, with files. */
+function runSkills(thread) {
+  return SKILLS.map((s) => skillInfo(s, thread))
+    .filter((s) => s.mode !== "off")
+    .map((s) => ({
+      name: s.name,
+      plugin: s.plugin,
+      mode: s.mode,
+      source: s.source,
+      userInvocable: s.userInvocable,
+      needsExecution: false,
+      files: [skillFile(s)],
+    }));
+}
+
 async function handleSkills(req, res, url) {
   const name = decodeURIComponent(url.pathname.slice("/skills".length).replace(/^\/+/, ""));
   const json = (body) => {
@@ -250,14 +265,8 @@ async function handleSkills(req, res, url) {
     const thread = url.searchParams.get("thread");
     return json({ skills: SKILLS.map((s) => skillInfo(s, thread)), canSetDefaults: true });
   }
-  // A remote backend's run (services/agent): the skills it gets, with files.
-  if (req.method === "GET" && name === "run") {
-    const thread = url.searchParams.get("thread");
-    const skills = SKILLS.map((s) => skillInfo(s, thread))
-      .filter((s) => s.mode !== "off")
-      .map((s) => ({ name: s.name, mode: s.mode, source: s.source, userInvocable: s.userInvocable, files: [skillFile(s)] }));
-    return json({ skills });
-  }
+  // GET /skills/run, from before GET /plugins/run.
+  if (req.method === "GET" && name === "run") return json({ skills: runSkills(url.searchParams.get("thread")) });
   if (req.method === "POST" && name === "used") {
     for await (const chunk of req) void chunk;
     return json({ ok: true });
@@ -496,6 +505,13 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === "/skills" || pathname.startsWith("/skills/")) {
     await handleSkills(req, res, url);
+    return;
+  }
+
+  // A remote backend's run: its skills, and no MCP servers (the mock suites reach no outside host).
+  if (req.method === "GET" && pathname === "/plugins/run") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ skills: runSkills(url.searchParams.get("thread")), servers: [] }));
     return;
   }
 

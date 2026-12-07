@@ -33,6 +33,12 @@ default workspace.
   and one with the name of a shipped skill replaces it. The image no longer has
   `/app/skills`, so drop `BUILTIN_SKILLS_DIR=/app/skills` if you copied it from an older
   image's settings.
+- `MCP_SERVERS` is read by the API server only (#360): each chat run gets its MCP servers
+  from it (`GET /plugins/run`), so the chat agent needs no copy and ignores one. Keep the
+  setting on `api`, and on `agent` keep each variable a server names as `${VAR}` in its
+  headers or `env`, since `agent` still fills those in. A deployment that set
+  `MCP_SERVERS` on `agent` alone must move it to `api`. A remote backend that read its own
+  copy can keep doing so, or switch to `GET /plugins/run` (docs/remote-agent.md, step 8).
 
 ### Added
 
@@ -41,6 +47,9 @@ default workspace.
   in the "+" menu; `GET /plugins` lists them and each skill in `GET /skills` names its
   `plugin`. The built-in `papers` plugin joins the `paper-search` skill with the `papers`
   server and says when `MCP_SERVERS` lacks it. Modes and runs are unchanged.
+- **`GET /plugins/run`** (#360, step 2): what a chat run gets, its skills and its MCP
+  servers (each with Claude Code's config, `${VAR}` unfilled), in one answer and only for
+  a chat run's storage token. `GET /skills/run` still answers for one more release.
 
 ## 0.4.0
 

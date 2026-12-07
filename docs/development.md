@@ -117,7 +117,8 @@ dismiss reports; without login the built-in user is an admin. See
 
 ## Outside MCP servers
 
-`MCP_SERVERS` connects the agent to MCP servers beside its own tools, for example
+`MCP_SERVERS`, set on the API server, connects the agent's chat runs (through
+`GET /plugins/run`) to MCP servers beside its own tools, for example
 a Python server holding the tools of an existing agent (#60). Its value is JSON,
 or a path to a JSON file, shaped like Claude's `.mcp.json`:
 
