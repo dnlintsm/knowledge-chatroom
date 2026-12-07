@@ -1,7 +1,8 @@
 /**
  * Shared browser/agent file rules with no Node, React or package dependencies.
  * The top-level folder decides the
- * kind of file (notes/, skills/, uploads/, artifacts/; anything else is a note).
+ * kind of file (notes/, skills/ and plugins/, uploads/, artifacts/; anything else
+ * is a note).
  */
 
 export type FileKind = "note" | "skill" | "upload" | "artifact";
@@ -12,6 +13,9 @@ export const KIND_FOLDERS: Record<FileKind, string> = {
   upload: "uploads",
   artifact: "artifacts",
 };
+
+/** Plugin folders (plugins/<name>/, Claude Code's layout) hold skills too. */
+export const SKILL_FOLDERS = ["skills", "plugins"];
 
 export class InvalidPathError extends Error {}
 
@@ -34,6 +38,7 @@ export function normalizePath(raw: string): string {
 
 export function kindForPath(path: string): FileKind {
   const top = path.split("/")[0];
+  if (SKILL_FOLDERS.includes(top)) return "skill";
   return (Object.keys(KIND_FOLDERS) as FileKind[]).find((kind) => KIND_FOLDERS[kind] === top) ?? "note";
 }
 

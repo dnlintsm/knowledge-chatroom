@@ -44,8 +44,8 @@ then [file storage](#file-storage) and its access rules, and finally the
 
 Skills are `SKILL.md` folders in the [Claude Code / Agent Skills](https://docs.claude.com/en/docs/agents-and-tools/agent-skills/overview)
 layout. Claude gets the built-in ones (in the built-in [plugins](#plugins), `services/api/plugins/`), skills installed from the
-[skill hub](#skill-hub), and the workspace's own `skills/<name>/` at the root (with
-[file storage](#file-storage)); a workspace skill hides a hub or built-in one of the same name.
+[skill hub](#skill-hub), and the workspace's own `skills/<name>/` and `plugins/<name>/skills/<name>/`
+at the root (with [file storage](#file-storage)); a workspace skill hides a hub or built-in one of the same name.
 In the **Plugins** view (the rail's puzzle icon) each one is set to:
 
 - **Auto:** Claude uses it when it fits, and `/name` runs it.
@@ -56,8 +56,9 @@ A mode can be chosen at three levels, and the most specific one applies: **for e
 (set in the Plugins view by editors and owners of the workspace root), **yours** (the Plugins
 view's Auto / Manual / Off, with "Use default" to go back), and **this chat** (the "This chat"
 button under the input). Anyone who can read a skill can use it; adding or changing one
-takes edit access to the workspace's `skills/` folder. When Claude writes a skill, it becomes a
-proposed change that someone with edit access accepts, and Claude never turns skills on or off.
+takes edit access to the workspace's `skills/` (or `plugins/`) folder. When Claude writes a skill, or
+any file under `plugins/`, it becomes a proposed change that someone with edit access accepts, and
+Claude never turns skills on or off.
 
 Typing `/` in the chat lists the skills you can run; the line under the
 input says which skills are on and which ones the current turn used. By default skills are
@@ -200,7 +201,7 @@ server. `GET /plugins` (`services/api/api/plugin_catalog.py`) lists a user's plu
 | Built-in | its skills (unless a hub or workspace skill of the same name hides them) and the servers it names; one `MCP_SERVERS` lacks is marked as not configured |
 | Deployment | each `MCP_SERVERS` server no built-in plugin names, on its own |
 | Hub | each installed hub skill, on its own |
-| Workspace | the workspace's `skills/` folder, as one plugin |
+| Workspace | each `plugins/<name>/` folder with a `.claude-plugin/plugin.json`, and the `skills/` folder as one plugin named `skills` |
 
 Each skill in `GET /skills` names its plugin (`plugin`, e.g. `builtin:papers`). Without file
 storage there are no skills to serve, but the "+" menu still works, so `GET /plugins` then
@@ -218,6 +219,19 @@ and a server its `ui.mode` (Auto without one). For a server, Auto means its tool
 every run, Manual only in chats where its chip is on, and Off in no run and not in the "+"
 menu. `GET /plugins/run` (below) leaves out what is off. Plugins on the hub come next in
 #360.
+
+A workspace's own plugins are its `plugins/<name>/` folders, in the same layout (`workspace:<name>`;
+the name `skills` is the `skills/` folder's). Their skills are `skills/<name>/` inside them; a
+skill whose name `skills/` or an earlier plugin (by folder) already has is left out. They can't use
+MCP servers yet, so their `chatroom.servers` is not read. Files under `plugins/` are of kind
+`skill`, so Claude's changes to them are proposals, as under `skills/`. "Import .zip" in the
+Plugins view (`POST /skills/import`) takes a plugin from Claude Code as well as a skill: a zip with
+`.claude-plugin/plugin.json` at its top or in one folder goes to `plugins/<name>/`, each
+`commands/<name>.md` becomes the skill `skills/<name>/SKILL.md` with `disable-model-invocation: true`
+(a slash command people start, as Claude Code's commands are), and a plugin with `hooks/`, `.mcp.json`,
+`.lsp.json` or those keys in `plugin.json` is refused, since this app runs none of them. Each
+plugin's Export (`GET /plugins/{id}/export`) downloads it in that layout: a workspace plugin as its
+folder is, any other as a `plugin.json` and its skills.
 
 ### Runs are experiments
 

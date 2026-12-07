@@ -42,7 +42,18 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .skill_catalog import Skill, code_unit_key, folder_skills, is_skill_name, plugin_id
+from .collation import collation_key
+from .skill_catalog import (
+    Skill,
+    SkillFile,
+    code_unit_key,
+    decode_text,
+    folder_skills,
+    is_skill_name,
+    plugin_id,
+    skill_from_files,
+    with_front_matter,
+)
 
 if TYPE_CHECKING:
     from .tools import ExternalServer
@@ -54,6 +65,15 @@ MANIFEST = Path(".claude-plugin") / "plugin.json"
 _SERVER_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _MAX_DESCRIPTION = 500
 _MAX_VERSION = 64
+# The workspace's skills/ folder is the plugin of this name, so no plugins/ folder may take it.
+WORKSPACE_SKILLS = "skills"
+_WORKSPACE_PLUGIN_FILE = re.compile(r"\Aplugins/([^/]+)/([\s\S]+)\Z")
+_PLUGIN_SKILL_FILE = re.compile(r"\Askills/([^/]+)/([\s\S]+)\Z")
+_COMMAND_FILE = re.compile(r"\Acommands/([\s\S]+)\.md\Z", re.IGNORECASE)
+# What a Claude Code plugin may bring that this app never runs: hooks, and MCP or
+# LSP servers it defines itself.
+_REFUSED_FILE = re.compile(r"\A(hooks/|\.mcp\.json\Z|\.lsp\.json\Z)")
+_REFUSED_KEYS = ("hooks", "mcpServers", "lspServers")
 # Listing order: what ships with the app, then the deployment's, then the workspace's.
 _SOURCE_ORDER = {"builtin": 0, "deployment": 1, "hub": 2, "workspace": 3}
 
@@ -65,6 +85,8 @@ class PluginManifest:
     version: str | None
     # MCP servers (MCP_SERVERS names) its skills use.
     servers: tuple[str, ...]
+    # A workspace plugin's folder under plugins/.
+    folder: str | None = None
 
 
 def parse_manifest(raw: Any, folder: str) -> PluginManifest:
@@ -120,6 +142,121 @@ def builtin_plugins(
                 )
             )
     return plugins, skills
+
+
+def workspace_plugins(
+    files: Iterable[tuple[str, bytes]], taken: Iterable[str] = ()
+) -> tuple[list[PluginManifest], list[Skill]]:
+    """The workspace's plugins/<folder>/ folders, in Claude Code's layout, and their skills.
+
+    Each needs a usable .claude-plugin/plugin.json; its skills are skills/<name>/
+    inside it. A folder without one, a second plugin with a name already used, and
+    one named "skills" (the workspace's skills/ folder) are left out, as is a skill
+    whose name `taken` (the workspace's skills/) or an earlier plugin already has.
+    A workspace plugin can't use MCP servers yet: chatroom.servers is not read.
+    """
+    folders: dict[str, dict[str, bytes]] = {}
+    for path, data in files:
+        found = _WORKSPACE_PLUGIN_FILE.match(path)
+        if found:
+            folders.setdefault(found.group(1), {})[found.group(2)] = data
+    names = set(taken)
+    plugins: list[PluginManifest] = []
+    skills: list[Skill] = []
+    for folder in sorted(folders, key=collation_key):
+        own = folders[folder]
+        raw = own.get(MANIFEST.as_posix())
+        if raw is None:
+            continue
+        try:
+            manifest = parse_manifest(json.loads(decode_text(raw)), folder)
+        except ValueError:
+            continue
+        if manifest.name == WORKSPACE_SKILLS or any(p.name == manifest.name for p in plugins):
+            continue
+        plugins.append(replace(manifest, servers=(), folder=folder))
+        by_skill: dict[str, list[SkillFile]] = {}
+        for rel, data in own.items():
+            found = _PLUGIN_SKILL_FILE.match(rel)
+            if found:
+                by_skill.setdefault(found.group(1), []).append(SkillFile(found.group(2), data))
+        for name in sorted(by_skill, key=collation_key):
+            path = f"plugins/{folder}/skills/{name}/SKILL.md"
+            skill = skill_from_files(name, by_skill[name], "workspace", path)
+            if skill and skill.name not in names:
+                names.add(skill.name)
+                skills.append(replace(skill, plugin=manifest.name))
+    return plugins, skills
+
+
+def plugin_files(
+    files: list[SkillFile], folder: str
+) -> tuple[PluginManifest, list[SkillFile], list[str]]:
+    """A plugin from a zip in Claude Code's layout, as the workspace keeps it in plugins/<name>/.
+
+    `files` hold .claude-plugin/plugin.json; `folder` names the plugin when it
+    doesn't. A plugin that brings hooks or MCP or LSP servers of its own is
+    refused, since this app runs none of them. Each commands/<name>.md becomes
+    skills/<name>/SKILL.md, a skill only people start, since slash commands are
+    skills here. Returns the manifest, the files to write and the commands
+    converted; ValueError says what is wrong.
+    """
+    manifest_file = next(f for f in files if f.path == MANIFEST.as_posix())
+    try:
+        raw = json.loads(decode_text(manifest_file.data))
+    except ValueError as err:
+        raise ValueError("plugin.json isn't valid JSON") from err
+    refused = sorted(
+        {f.path.split("/")[0] for f in files if _REFUSED_FILE.match(f.path)}
+        | {k for k in _REFUSED_KEYS if isinstance(raw, dict) and k in raw}
+    )
+    if refused:
+        raise ValueError(
+            "This app doesn't run a plugin's hooks or its own MCP or LSP servers: "
+            f"remove {', '.join(refused)}"
+        )
+    try:
+        manifest = parse_manifest(raw, folder)
+    except ValueError as err:
+        raise ValueError(f"plugin.json: {err}") from err
+    if manifest.name == WORKSPACE_SKILLS:
+        raise ValueError(
+            f"A plugin can't be named \"{WORKSPACE_SKILLS}\": that is the workspace's skills/ folder"
+        )
+    skill_folders = {m.group(1) for f in files if (m := _PLUGIN_SKILL_FILE.match(f.path))}
+    kept: list[SkillFile] = []
+    commands: list[str] = []
+    for file in files:
+        found = _COMMAND_FILE.match(file.path)
+        if found is None:
+            kept.append(file)
+            continue
+        name = command_name(found.group(1))
+        if name is None or name in skill_folders or name in commands:
+            raise ValueError(
+                f"{file.path} can't become a skill: "
+                + (
+                    "its name is already a skill's"
+                    if name
+                    else "give it a name of letters, digits and dashes"
+                )
+            )
+        commands.append(name)
+        kept.append(SkillFile(f"skills/{name}/SKILL.md", command_skill(name, file.data)))
+    return manifest, kept, commands
+
+
+def command_name(path: str) -> str | None:
+    """The skill name for commands/<path>.md: a subfolder joins it with a dash (frontend/test -> frontend-test)."""
+    name = re.sub(r"^-+|-+$", "", re.sub(r"[^a-z0-9-]+", "-", path.lower()))
+    return name if is_skill_name(name) else None
+
+
+def command_skill(name: str, data: bytes) -> bytes:
+    """A Claude Code slash command as a SKILL.md: named, and only for people to start."""
+    return with_front_matter(
+        decode_text(data), {"name": name, "disable-model-invocation": "true"}
+    ).encode()
 
 
 def _plugin_folders(directory: Path) -> tuple[list[PluginManifest], list[Skill]]:
@@ -242,10 +379,12 @@ def catalog(
     skills: Iterable[Skill],
     servers: Mapping[str, ExternalServer],
     layers: Layers | None = None,
+    workspace: Iterable[PluginManifest] = (),
 ) -> list[dict[str, Any]]:
     """The plugins for GET /plugins, from the built-in manifests, the user's skills (merged) and MCP_SERVERS.
 
     `layers` are the modes chosen for each plugin; its servers' modes follow them.
+    `workspace` are the workspace's plugins/ folders (workspace_plugins).
     """
     layers = layers or {}
     skills = list(skills)
@@ -308,11 +447,24 @@ def catalog(
                 "servers": [],
             }
         )
+    for manifest in workspace:
+        plugins.append(
+            {
+                "id": f"workspace:{manifest.name}",
+                "name": manifest.name,
+                "title": manifest.name,
+                "description": manifest.description,
+                "version": manifest.version,
+                "source": "workspace",
+                "skills": by_plugin.get(f"workspace:{manifest.name}", []),
+                "servers": [],
+            }
+        )
     if own := by_plugin.get("workspace:skills"):
         plugins.append(
             {
                 "id": "workspace:skills",
-                "name": "skills",
+                "name": WORKSPACE_SKILLS,
                 "title": "Workspace skills",
                 "description": "The skills in this workspace's skills/ folder.",
                 "version": None,

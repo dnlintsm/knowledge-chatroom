@@ -21,7 +21,7 @@ function namedOnly(id: string): PluginInfo {
   return {
     id,
     name,
-    title: source === "workspace" ? "Workspace skills" : name,
+    title: id === "workspace:skills" ? "Workspace skills" : name,
     description: "",
     version: null,
     source,

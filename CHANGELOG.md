@@ -43,6 +43,10 @@ default workspace.
   modes (for everyone, for each user, and for each chat). Nothing changes until someone sets
   one. With server storage, the "+" chips a browser kept for a chat move to the server the
   next time that chat opens there; chips for chats never opened again are dropped.
+- Migration `035_plugin_folders.sql` runs on start: files under a workspace's top-level
+  `plugins/` folder become skill files, as under `skills/`. Claude's changes to them are now
+  proposals, and the app lists them with the skills. A notes folder of your own named
+  `plugins/` at the workspace root changes kind too; move it elsewhere if it isn't a plugin.
 
 ### Added
 
@@ -61,6 +65,12 @@ default workspace.
   chip is kept with the chat (the chat's Auto for that plugin), so it follows the chat to
   another browser, and `GET /plugins/run` marks it `chipOn` for agents that don't get
   `knowledge_chatroom.tools`.
+- **Workspace plugins** (#360, step 3): a workspace's `plugins/<name>/` folders in Claude
+  Code's plugin layout are plugins (`workspace:<name>`) with their skills. "Import .zip"
+  takes a Claude Code plugin as well as a skill: its slash commands (`commands/`) become
+  skills you start with `/name`, and one with hooks or MCP or LSP servers of its own is
+  refused. Each plugin has an Export (`GET /plugins/{id}/export`) in the same layout. The
+  import answer names the `plugin` it went to and the `commands` converted.
 
 ## 0.4.0
 

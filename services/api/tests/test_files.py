@@ -212,6 +212,10 @@ async def test_storage_tokens_write_as_claude(files):
     assert made.json()["author"] == "agent"
     skill = await files.put("/files/skills/x/SKILL.md", headers=claude, content=b"x")
     assert skill.json() == {"error": "Claude's changes to skills are proposals: add ?propose"}
+    plugin = await files.put(
+        "/files/plugins/x/.claude-plugin/plugin.json", headers=claude, content=b"{}"
+    )
+    assert plugin.json() == {"error": "Claude's changes to skills are proposals: add ?propose"}
     node = await files.put(
         "/files/notes/a.md?node=00000000-0000-0000-0000-000000000000", headers=claude, content=b"x"
     )

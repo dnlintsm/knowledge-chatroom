@@ -1,3 +1,4 @@
+import { crc32 } from "node:zlib";
 import type { Page } from "@playwright/test";
 import { test, expect, pageRequest } from "./fixtures";
 import { expectStoredNote } from "./storage-assertions";
@@ -486,6 +487,92 @@ test("plugins: the + chip is saved with the chat, and Off takes a server away", 
   await page.keyboard.press("Escape");
   await plugin.getByTestId("plugin-user-mode").selectOption("");
   await expect(plugin.getByTestId("plugin-server")).toHaveAttribute("data-mode", "auto");
+});
+
+/** A .zip of these files, stored (not compressed), as a person's own zip tool might make it. */
+function storedZip(files: Record<string, string>): Buffer {
+  const local: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const path = Buffer.from(name);
+    const data = Buffer.from(text);
+    const crc = crc32(data);
+    const head = Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50, 0);
+    head.writeUInt16LE(20, 4);
+    head.writeUInt16LE(0x0800, 6); // UTF-8 names
+    head.writeUInt32LE(crc, 14);
+    head.writeUInt32LE(data.length, 18);
+    head.writeUInt32LE(data.length, 22);
+    head.writeUInt16LE(path.length, 26);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50, 0);
+    entry.writeUInt16LE(20, 4);
+    entry.writeUInt16LE(20, 6);
+    entry.writeUInt16LE(0x0800, 8);
+    entry.writeUInt32LE(crc, 16);
+    entry.writeUInt32LE(data.length, 20);
+    entry.writeUInt32LE(data.length, 24);
+    entry.writeUInt16LE(path.length, 28);
+    entry.writeUInt32LE(offset, 42);
+    local.push(head, path, data);
+    central.push(entry, path);
+    offset += head.length + path.length + data.length;
+  }
+  const size = central.reduce((n, b) => n + b.length, 0);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(Object.keys(files).length, 8);
+  end.writeUInt16LE(Object.keys(files).length, 10);
+  end.writeUInt32LE(size, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...local, ...central, end]);
+}
+
+test("plugins: a Claude Code plugin imports, its commands become skills, and it exports", async ({ page, request }) => {
+  const NAME = `tidy-${Date.now().toString(36)}`;
+  const COMMAND = `sweep-${NAME}`;
+  const zip = storedZip({
+    [`${NAME}/.claude-plugin/plugin.json`]: JSON.stringify({ name: NAME, description: "Keep the lab notes tidy", version: "1.0.0" }),
+    [`${NAME}/skills/${NAME}/SKILL.md`]: `---\nname: ${NAME}\ndescription: Tidy a note's headings and lists\n---\n\nTidy it.\n`,
+    [`${NAME}/commands/${COMMAND}.md`]: "---\ndescription: Sweep the notes for loose ends\n---\nSweep $ARGUMENTS.\n",
+    [`${NAME}/README.md`]: "# Tidy\n",
+  });
+
+  await page.goto("/");
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  const panel = page.getByTestId("skills-panel");
+  await panel.getByTestId("skill-import-file").setInputFiles({ name: `${NAME}.zip`, mimeType: "application/zip", buffer: zip });
+  await expect(panel.getByTestId("skill-notice")).toHaveText(
+    `Imported the plugin ${NAME} into plugins/${NAME}/. Its commands are skills you start yourself: /${COMMAND}.`,
+  );
+  // The plugin's own section, with its skill and the command as a skill.
+  const plugin = panel.locator(`[data-plugin="workspace:${NAME}"]`);
+  await expect(plugin).toContainText("Keep the lab notes tidy");
+  await expect(plugin.locator(`[data-skill="${NAME}"]`)).toBeVisible();
+  await expect(plugin.locator(`[data-skill="${COMMAND}"]`)).toContainText("Sweep the notes for loose ends");
+  await plugin.scrollIntoViewIfNeeded();
+  await shot(page, "26c-plugin-import");
+  // The command is in the "/" menu like any skill.
+  await page.getByTestId("copilot-chat-textarea").fill(`/${COMMAND.slice(0, 8)}`);
+  await expect(page.getByRole("option", { name: new RegExp(COMMAND) })).toBeVisible();
+  await page.getByTestId("copilot-chat-textarea").fill("");
+
+  // Export: the folder as it is, in Claude Code's layout.
+  const href = await plugin.getByTestId("plugin-export").getAttribute("href");
+  const exported = await request.get(href!);
+  expect(exported.status()).toBe(200);
+  expect(exported.headers()["content-disposition"]).toBe(`attachment; filename="${NAME}.zip"`);
+  const names = exported.body().then((b) => b.toString("latin1"));
+  for (const path of [".claude-plugin/plugin.json", `skills/${COMMAND}/SKILL.md`, "README.md"]) {
+    expect(await names).toContain(`${NAME}/${path}`);
+  }
+
+  for (const path of [`skills/${COMMAND}/SKILL.md`, `skills/${NAME}/SKILL.md`, "README.md", ".claude-plugin/plugin.json"]) {
+    await request.delete(`/api/files/plugins/${NAME}/${path}`);
+  }
 });
 
 test("skill scripts", async ({ page, request }) => {

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import os
+import zipfile
 from dataclasses import replace
 from pathlib import Path
 
@@ -15,7 +17,14 @@ from test_files import s3
 
 from api.app import create_app
 from api.config import Settings, settings_from_env
-from api.plugin_catalog import builtin_plugins, catalog, parse_manifest, run_servers
+from api.plugin_catalog import (
+    builtin_plugins,
+    catalog,
+    parse_manifest,
+    plugin_files,
+    run_servers,
+    workspace_plugins,
+)
 from api.skill_catalog import SkillFile, chosen_mode, describe, skill_from_files, with_plugin
 from api.skills_routes import RUN_TOKEN
 from api.tools import ExternalServer, ToolsSettings, ToolUi, servers_from_env
@@ -259,6 +268,64 @@ def test_the_catalog_groups_skills_and_servers():
     ]
 
 
+def test_workspace_plugin_folders():
+    def manifest(name: str, **more: object) -> bytes:
+        return json.dumps({"name": name, **more}).encode()
+
+    files = [
+        ("plugins/tidy/.claude-plugin/plugin.json", manifest("tidy", description="Tidy notes", version="1.2.0", chatroom={"servers": {"lab": {}}})),
+        ("plugins/tidy/skills/tidy/SKILL.md", md("tidy")),
+        ("plugins/tidy/skills/tidy/notes.md", b"Keep it short."),
+        ("plugins/tidy/skills/sort/SKILL.md", md("sort")),
+        # A skill the workspace's skills/ already has stays there.
+        ("plugins/tidy/skills/report/SKILL.md", md("report")),
+        ("plugins/tidy/README.md", b"Not a skill."),
+        # A second plugin of the same name, one named after skills/, one without a
+        # manifest, and one whose manifest doesn't parse: none of them is a plugin.
+        ("plugins/tidy-copy/.claude-plugin/plugin.json", manifest("tidy")),
+        ("plugins/tidy-copy/skills/copied/SKILL.md", md("copied")),
+        ("plugins/mine/.claude-plugin/plugin.json", manifest("skills")),
+        ("plugins/mine/skills/mine/SKILL.md", md("mine")),
+        ("plugins/loose/skills/loose/SKILL.md", md("loose")),
+        ("plugins/broken/.claude-plugin/plugin.json", b"{"),
+        ("plugins/broken/skills/broken/SKILL.md", md("broken")),
+        # A later plugin can't take a name an earlier one has.
+        ("plugins/zz/.claude-plugin/plugin.json", manifest("zz")),
+        ("plugins/zz/skills/sort/SKILL.md", md("sort")),
+        ("plugins/zz/skills/zz/SKILL.md", md("zz")),
+        ("skills/report/SKILL.md", md("report")),
+        ("notes/plugins/x/.claude-plugin/plugin.json", manifest("x")),
+    ]  # fmt: skip
+    manifests, skills = workspace_plugins(files, taken=["report"])
+    assert [(m.name, m.description, m.version, m.servers) for m in manifests] == [
+        ("tidy", "Tidy notes", "1.2.0", ()),  # its chatroom.servers are not read
+        ("zz", "", None, ()),
+    ]
+    assert [(s.name, s.plugin, s.path, s.source) for s in skills] == [
+        ("sort", "tidy", "plugins/tidy/skills/sort/SKILL.md", "workspace"),
+        ("tidy", "tidy", "plugins/tidy/skills/tidy/SKILL.md", "workspace"),
+        ("zz", "zz", "plugins/zz/skills/zz/SKILL.md", "workspace"),
+    ]
+    assert [f.path for f in skills[1].files] == ["SKILL.md", "notes.md"]
+    assert [describe(s)["plugin"] for s in skills] == ["workspace:tidy"] * 2 + ["workspace:zz"]
+
+    loose = skill_from_files(
+        "report", [SkillFile("SKILL.md", md("report"))], "workspace", "skills/report/SKILL.md"
+    )
+    assert loose is not None
+    plugins = catalog([], [loose, *skills], {}, workspace=manifests)
+    assert [(p["id"], p["source"], p["skills"], p["servers"]) for p in plugins] == [
+        ("workspace:skills", "workspace", ["report"], []),
+        ("workspace:tidy", "workspace", ["sort", "tidy"], []),
+        ("workspace:zz", "workspace", ["zz"], []),
+    ]
+    assert (plugins[1]["title"], plugins[1]["description"], plugins[1]["version"]) == (
+        "tidy",
+        "Tidy notes",
+        "1.2.0",
+    )
+
+
 @needs_storage
 async def test_plugins_route(database):
     tools = ToolsSettings(servers={"lab": server("Lab tools")})
@@ -498,3 +565,206 @@ async def test_without_storage_plugins_list_the_servers():
     ):
         answer = await api.get("/plugins")
         assert (answer.status_code, answer.json()) == (200, {"plugins": []})
+
+
+def zipped(files: dict[str, bytes]) -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    return out.getvalue()
+
+
+def test_a_claude_code_plugin_becomes_a_workspace_plugin():
+    manifest = SkillFile(".claude-plugin/plugin.json", json.dumps({"name": "tidy"}).encode())
+    sweep = b"---\ndescription: Sweep the notes\nname: other\ndisable-model-invocation: false\nallowed-tools: Read\n---\nSweep $ARGUMENTS.\n"
+    found, files, commands = plugin_files(
+        [
+            manifest,
+            SkillFile("skills/tidy/SKILL.md", md("tidy")),
+            SkillFile("commands/sweep.md", sweep),
+            SkillFile("commands/Git/Log.md", b"Show the log."),
+            SkillFile("commands/notes.txt", b"Not a command."),
+            SkillFile("agents/helper.md", b"Kept, not used yet."),
+        ],
+        "folder",
+    )
+    assert (found.name, commands) == ("tidy", ["sweep", "git-log"])
+    assert [f.path for f in files] == [
+        ".claude-plugin/plugin.json",
+        "skills/tidy/SKILL.md",
+        "skills/sweep/SKILL.md",
+        "skills/git-log/SKILL.md",
+        "commands/notes.txt",
+        "agents/helper.md",
+    ]
+    # Each command is a skill only people start, named for its file.
+    assert files[2].data == (
+        b"---\nname: sweep\ndisable-model-invocation: true\ndescription: Sweep the notes\n"
+        b"allowed-tools: Read\n---\nSweep $ARGUMENTS.\n"
+    )
+    assert (
+        files[3].data == b"---\nname: git-log\ndisable-model-invocation: true\n---\nShow the log."
+    )
+    skill = skill_from_files("sweep", [SkillFile("SKILL.md", files[2].data)], "workspace", None)
+    assert skill is not None
+    assert (skill.name, skill.description, skill.model_invocable, skill.user_invocable) == (
+        "sweep",
+        "Sweep the notes",
+        False,
+        True,
+    )
+    # Without a name in plugin.json, the folder names it.
+    unnamed = SkillFile(".claude-plugin/plugin.json", b"{}")
+    assert plugin_files([unnamed], "from-zip")[0].name == "from-zip"
+
+    def refusal(*files: SkillFile) -> str:
+        with pytest.raises(ValueError) as err:
+            plugin_files(list(files), "folder")
+        return str(err.value)
+
+    def with_manifest(raw: object) -> SkillFile:
+        return SkillFile(".claude-plugin/plugin.json", json.dumps(raw).encode())
+
+    runs_nothing = "This app doesn't run a plugin's hooks or its own MCP or LSP servers: remove "
+    assert refusal(manifest, SkillFile("hooks/hooks.json", b"{}")) == runs_nothing + "hooks"
+    assert refusal(manifest, SkillFile(".mcp.json", b"{}")) == runs_nothing + ".mcp.json"
+    assert (
+        refusal(with_manifest({"name": "x", "mcpServers": {}, "hooks": "./h.json"}))
+        == runs_nothing + "hooks, mcpServers"
+    )
+    assert refusal(with_manifest({"name": "x", "lspServers": {}})) == runs_nothing + "lspServers"
+    assert (
+        refusal(with_manifest({"name": "skills"}))
+        == "A plugin can't be named \"skills\": that is the workspace's skills/ folder"
+    )
+    assert (
+        refusal(with_manifest({"name": "Tidy"}))
+        == "plugin.json: name must be lowercase letters, digits and dashes, at most 64"
+    )
+    assert refusal(SkillFile(".claude-plugin/plugin.json", b"{")) == "plugin.json isn't valid JSON"
+    assert (
+        refusal(
+            manifest,
+            SkillFile("skills/sweep/SKILL.md", md("sweep")),
+            SkillFile("commands/sweep.md", b"x"),
+        )
+        == "commands/sweep.md can't become a skill: its name is already a skill's"
+    )
+    assert (
+        refusal(manifest, SkillFile("commands/!!.md", b"x"))
+        == "commands/!!.md can't become a skill: give it a name of letters, digits and dashes"
+    )
+
+
+@needs_storage
+async def test_workspace_plugins(database):
+    tools = ToolsSettings(servers={"lab": server("Lab tools")})
+    async with Client(database, SECRET, s3=s3(), tools=tools) as (api, _app):
+        await join(api, ALICE, BOB)  # Bob joins, with no role at the root
+        plugin = {
+            "tidy/.claude-plugin/plugin.json": json.dumps({"name": "tidy", "description": "Tidy notes", "version": "1.0.0"}).encode(),
+            "tidy/skills/tidy/SKILL.md": md("tidy"),
+            "tidy/commands/sweep.md": b"---\ndescription: Sweep the notes\n---\nSweep $ARGUMENTS.\n",
+            "tidy/README.md": b"# Tidy",
+        }  # fmt: skip
+        imported = await api.post("/skills/import", headers=ALICE, content=zipped(plugin))
+        assert (imported.status_code, imported.json()) == (
+            201,
+            {
+                "name": "tidy",
+                "path": "plugins/tidy/.claude-plugin/plugin.json",
+                "files": 4,
+                "plugin": "workspace:tidy",
+                "commands": ["sweep"],
+            },
+        )
+        # Bob can't import; a second import of the same plugin is a conflict.
+        for answer, expected in [
+            (await api.post("/skills/import", headers=BOB, content=zipped(plugin)), (403, {"error": "Importing skills needs editor access to the workspace"})),
+            (await api.post("/skills/import", headers=ALICE, content=zipped(plugin)), (409, {"error": "The workspace already has a plugin folder plugins/tidy/"})),
+            (await api.post("/skills/import", headers=ALICE, content=zipped({**plugin, "tidy/hooks/hooks.json": b"{}"})), (400, {"error": "This app doesn't run a plugin's hooks or its own MCP or LSP servers: remove hooks"})),
+            (await api.post("/skills/import", headers=ALICE, content=zipped({"notes/a.md": b"x"})), (400, {"error": "The zip needs a SKILL.md, or a plugin's .claude-plugin/plugin.json, at its top or in a single folder"})),
+        ]:  # fmt: skip
+            assert (answer.status_code, answer.json()) == expected
+        # A plugin at the top of the zip is named by its plugin.json, else the zip's name.
+        flat = await api.post(
+            "/skills/import?filename=Lab%20Kit.zip",
+            headers=ALICE,
+            content=zipped({".claude-plugin/plugin.json": b"{}", "skills/kit/SKILL.md": md("kit")}),
+        )
+        assert flat.json()["path"] == "plugins/lab-kit/.claude-plugin/plugin.json"
+
+        listed = {p["id"]: p for p in (await api.get("/plugins", headers=ALICE)).json()["plugins"]}
+        assert sorted(listed["workspace:tidy"]["skills"]) == ["sweep", "tidy"]
+        assert (listed["workspace:tidy"]["description"], listed["workspace:tidy"]["version"]) == (
+            "Tidy notes",
+            "1.0.0",
+        )
+        assert listed["workspace:lab-kit"]["skills"] == ["kit"]
+        assert "workspace:skills" not in listed  # skills/ is empty
+        skills = {s["name"]: s for s in (await api.get("/skills", headers=ALICE)).json()["skills"]}
+        assert skills["sweep"]["plugin"] == "workspace:tidy"
+        assert skills["sweep"]["path"] == "plugins/tidy/skills/sweep/SKILL.md"
+        # Bob can't read the root, so he has no workspace plugins.
+        assert not any(
+            p["source"] == "workspace"
+            for p in (await api.get("/plugins", headers=BOB)).json()["plugins"]
+        )
+
+        async def run_skills() -> dict[str, dict]:
+            run = await api.get(
+                "/plugins/run?thread=t1", headers=storage_token("kc|alice", "remote")
+            )
+            return {s["name"]: s for s in run.json()["skills"]}
+
+        tidy = (await run_skills())["tidy"]
+        assert (tidy["plugin"], tidy["mode"]) == ("workspace:tidy", "auto")
+        assert tidy["files"] == [
+            {"path": "SKILL.md", "content": base64.b64encode(md("tidy")).decode()}
+        ]
+        # The plugin's mode is its skills'.
+        off = await api.put("/plugins/workspace%3Atidy", headers=ALICE, json={"mode": "off"})
+        assert off.status_code == 200, off.text
+        assert not {"tidy", "sweep"} & set(await run_skills())
+        assert "kit" in await run_skills()
+
+        # Export: the folder as it is, under the plugin's name, and it imports again.
+        exported = await api.get("/plugins/workspace%3Atidy/export", headers=ALICE)
+        assert exported.status_code == 200, exported.text
+        assert exported.headers["content-type"] == "application/zip"
+        assert exported.headers["content-disposition"] == 'attachment; filename="tidy.zip"'
+        assert sorted(zipfile.ZipFile(io.BytesIO(exported.content)).namelist()) == [
+            "tidy/.claude-plugin/plugin.json",
+            "tidy/README.md",
+            "tidy/skills/sweep/SKILL.md",
+            "tidy/skills/tidy/SKILL.md",
+        ]
+        again = await api.post("/skills/import?replace=1", headers=ALICE, content=exported.content)
+        assert (again.status_code, again.json()["commands"]) == (201, [])
+
+        # Any other plugin gets a plugin.json and its skills.
+        papers = await api.get("/plugins/builtin%3Apapers/export", headers=ALICE)
+        archive = zipfile.ZipFile(io.BytesIO(papers.content))
+        assert "papers/skills/paper-search/SKILL.md" in archive.namelist()
+        assert json.loads(archive.read("papers/.claude-plugin/plugin.json")) == {
+            "name": "papers",
+            "description": listed["builtin:papers"]["description"],
+            "chatroom": {"servers": {"papers": {}}},
+        }
+        await api.put("/files/skills/report/SKILL.md", headers=ALICE, content=md("report"))
+        own = await api.get("/plugins/workspace%3Askills/export", headers=ALICE)
+        assert own.headers["content-disposition"] == 'attachment; filename="workspace-skills.zip"'
+        assert sorted(zipfile.ZipFile(io.BytesIO(own.content)).namelist()) == [
+            "workspace-skills/.claude-plugin/plugin.json",
+            "workspace-skills/skills/report/SKILL.md",
+        ]
+
+        for answer, expected in [
+            (await api.get("/plugins/deployment%3Alab/export", headers=ALICE), (400, {"error": "deployment:lab has no skills to export, only MCP servers"})),
+            (await api.get("/plugins/workspace%3Anone/export", headers=ALICE), (404, {"error": "No plugin workspace:none"})),
+            (await api.get("/plugins/workspace%3Atidy/export", headers=BOB), (404, {"error": "No plugin workspace:tidy"})),
+            (await api.post("/plugins/workspace%3Atidy/export", headers=ALICE), (405, {"error": "Method not allowed"})),
+            (await api.get("/plugins/workspace%3Atidy/export", headers={}), (401, {"error": "Sign in first"})),
+        ]:  # fmt: skip
+            assert (answer.status_code, answer.json()) == expected, answer.request.url

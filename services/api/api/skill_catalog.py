@@ -89,7 +89,8 @@ class Skill:
     files: tuple[SkillFile, ...]
     # For a hub skill: {version, latest, verified, yanked, yankReason}.
     hub: dict[str, Any] | None = field(default=None, compare=False)
-    # The built-in plugin it ships in; None for hub and workspace skills (plugin_catalog.py).
+    # The built-in or workspace plugin it ships in; None for hub skills and the
+    # workspace's skills/ folder (plugin_catalog.py).
     plugin: str | None = field(default=None, compare=False)
 
     def with_hub(self, name: str, hub: dict[str, Any]) -> Skill:
@@ -111,6 +112,22 @@ def parse_front_matter(text: str) -> dict[str, str]:
             value = value[1:-1]
         fields[found.group(1).lower()] = value
     return fields
+
+
+def with_front_matter(text: str, fields: Mapping[str, str]) -> str:
+    """A markdown file with these front matter fields set first, replacing any of the same names."""
+    match = _FRONT_MATTER.match(text)
+    kept: list[str] = []
+    body = text
+    if match:
+        wanted = {k.lower() for k in fields}
+        for line in _LINES.split(match.group(1)):
+            found = _FIELD.match(line)
+            if not (found and found.group(1).lower() in wanted):
+                kept.append(line)
+        body = text[match.end() :]
+    head = [f"{k}: {v}" for k, v in fields.items()] + kept
+    return "---\n" + "\n".join(head) + "\n---\n" + body
 
 
 def skill_from_files(
@@ -274,13 +291,14 @@ def plugin_id(skill: Skill) -> str:
     """The plugin a skill belongs to, as GET /plugins names it: <source>:<name>.
 
     A built-in skill is in its plugin's folder; each hub skill is a plugin of its own;
-    the workspace's skills/ folder is one plugin, "skills".
+    the workspace's skills/ folder is one plugin, "skills", and each of its
+    plugins/<name>/ folders another.
     """
     if skill.source == "builtin":
         return f"builtin:{skill.plugin or skill.name}"
     if skill.source == "hub":
         return f"hub:{skill.name}"
-    return "workspace:skills"
+    return f"workspace:{skill.plugin or 'skills'}"
 
 
 def manifest_of(skill: Skill) -> dict[str, Any]:

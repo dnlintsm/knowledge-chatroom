@@ -81,7 +81,9 @@ statements is a vulnerability; a consequence of one is not.
 ### Claude and outside tools
 
 - **Claude acts with the rights of the person chatting**, never more. In a knowledge node
-  its edits are proposals that an editor accepts. It cannot accept proposals, share,
+  its edits are proposals that an editor accepts, and so are its changes to the workspace's
+  skills and plugins (`skills/` and `plugins/`), since those are instructions it follows. A
+  plugin imported from a .zip brings no hooks or MCP servers of its own. It cannot accept proposals, share,
   archive, delete or restore experiments or their runs, change roles, or delete files. It
   can start and finish runs of experiments the user works on; a finished run can't be
   changed by anyone. It reads an experiment's discussion and may propose a thread's

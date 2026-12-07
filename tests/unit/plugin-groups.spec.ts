@@ -66,10 +66,12 @@ const summary = (groups: ReturnType<typeof pluginGroups>) =>
   groups.map((g) => [g.plugin.id, g.plugin.title, g.skills.map((s) => s.name)]);
 
 test("with no plugin list yet, every skill shows under the plugin it names", () => {
-  expect(summary(pluginGroups(SKILLS, []))).toEqual([
+  expect(summary(pluginGroups([...SKILLS, skill("sweep", "workspace:cleanup")], []))).toEqual([
     ["builtin:papers", "papers", ["paper-search"]],
     ["builtin:tldr", "tldr", ["tldr"]],
     ["hub:report", "report", ["report"]],
+    // A plugins/<name>/ folder of the workspace goes by its name.
+    ["workspace:cleanup", "cleanup", ["sweep"]],
     ["workspace:skills", "Workspace skills", ["tidy"]],
   ]);
 });
