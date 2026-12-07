@@ -10,7 +10,8 @@ import { normalizePath, useWorkspace } from "./store";
 import { findReport, runsUnder } from "./runs";
 import type { InputDrift } from "./run-evidence";
 import { useInputEvidence } from "./use-input-evidence";
-import { isTextFile, TASKS_TAB } from "./types";
+import { isTextFile, NEW_SKILL_TAB, skillTab, TASKS_TAB } from "./types";
+import { useSkillStudio } from "./skill-studio";
 import { useChatroomProps } from "./use-chatroom-props";
 import { useWorkbench } from "./workbench";
 
@@ -30,11 +31,11 @@ const MAX_CONTEXT_CHARS = 20_000;
 
 /**
  * Connects the workspace to Claude:
- * - context: the open file, the user's selection, and the file list, sent with
+ * - context: the open file, the open Skill Studio draft, the user's selection, and the file list, sent with
  *   every run so "summarize this" or "rewrite the selected part" just works;
  * - run payload: the user and their place as forwardedProps, for a backend to
  *   set up its agent with (use-chatroom-props.ts);
- * - frontend tools: list / read / write / edit / open files, open the task board, and
+ * - frontend tools: list / read / write / edit / open files, open Skill Studio, open the task board, and
  *   the workbench: show or hide panes, list and open runs, list and run the
  *   current run's actions (only those marked agentInvocable, with the user's
  *   role, through the same runner as the Actions block).
@@ -50,6 +51,7 @@ export function useWorkspaceAgent() {
   useChatroomProps();
   const ws = useWorkspace();
   const workbench = useWorkbench();
+  const { openSkill } = useSkillStudio();
   // Tools register once and read the latest workspace and workbench through these refs.
   const latest = useRef(ws);
   latest.current = ws;
@@ -73,7 +75,7 @@ export function useWorkspaceAgent() {
   const inputs = useInputEvidence(ws.experiment);
   useAgentContext({
     description:
-      "The user's knowledge workspace (shown beside the chat). `openFile` is the file in the middle pane, each line of its content starting with the line number and a tab (the numbers are not part of the file); `selection` is text the user highlighted in it. When the user says 'this', 'here' or 'the selection', they mean these. `currentNode` is where in the knowledge tree the user is (null = the workspace root); `currentExperiment`, when set, is the experiment the user is working in, on that node (or at the workspace root): a run, with its state (ready, running, done, failed) and its report (report.md) when it has one, and its recorded `inputs`: an input whose copy under inputs/ was edited since is `changed` and is no longer the evidence; `recordedVersion` is the copy's version with the recorded bytes, to read with read_file's `version`. Questions are about this run unless the user says otherwise, and `files` are its files. Without one, `files` are the files where the user is.",
+      "The user's knowledge workspace (shown beside the chat). `openFile` is the file in the middle pane, each line of its content starting with the line number and a tab (the numbers are not part of the file); `openSkill` is the Skill Studio tab when the user is viewing or editing a skill beside the chat (including unsaved edits and any highlighted selection); `selection` is text the user highlighted in it. When the user says 'this', 'here' or 'the selection', they mean these. `currentNode` is where in the knowledge tree the user is (null = the workspace root); `currentExperiment`, when set, is the experiment the user is working in, on that node (or at the workspace root): a run, with its state (ready, running, done, failed) and its report (report.md) when it has one, and its recorded `inputs`: an input whose copy under inputs/ was edited since is `changed` and is no longer the evidence; `recordedVersion` is the copy's version with the recorded bytes, to read with read_file's `version`. Questions are about this run unless the user says otherwise, and `files` are its files. Without one, `files` are the files where the user is.",
     value: {
       currentNode: ws.node
         ? {
@@ -129,8 +131,22 @@ export function useWorkspaceAgent() {
         : ws.active === TASKS_TAB
           ? "The task board is open."
           : null,
-      selection: ws.selection ? ws.selection.slice(0, MAX_CONTEXT_CHARS) : null,
-      selectionTruncated: ws.selection.length > MAX_CONTEXT_CHARS,
+      openSkill: openSkill
+        ? {
+            name: openSkill.name || null,
+            source: openSkill.source,
+            activeFile: openSkill.activeFile,
+            files: openSkill.files,
+            dirty: openSkill.dirty,
+            hasPendingProposals: openSkill.hasPendingProposals,
+            content: numberLines(openSkill.content.slice(0, MAX_CONTEXT_CHARS)),
+            truncated: openSkill.content.length > MAX_CONTEXT_CHARS,
+          }
+        : null,
+      selection: (openSkill?.selection ?? ws.selection)
+        ? (openSkill?.selection ?? ws.selection).slice(0, MAX_CONTEXT_CHARS)
+        : null,
+      selectionTruncated: (openSkill?.selection ?? ws.selection).length > MAX_CONTEXT_CHARS,
       files: ws.files.map((f) => ({ path: f.path, kind: f.kind, by: f.author })),
     },
   });
@@ -250,6 +266,19 @@ export function useWorkspaceAgent() {
     parameters: z.object({}),
     handler: async () => {
       latestWorkbench.current.editor.open(TASKS_TAB);
+      return { ok: true };
+    },
+  });
+
+  useFrontendTool({
+    name: "openSkillPage",
+    description:
+      "Open the Skill Studio tab in the middle pane for a skill by name, or omit `name` to open the new-skill onboarding page.",
+    parameters: z.object({
+      name: z.string().optional().describe("Skill name, e.g. analysis or etch-check; omit to create a new skill."),
+    }),
+    handler: async ({ name }) => {
+      latestWorkbench.current.editor.open(name ? skillTab(name.trim()) : NEW_SKILL_TAB);
       return { ok: true };
     },
   });

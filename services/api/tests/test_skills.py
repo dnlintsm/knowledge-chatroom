@@ -351,6 +351,107 @@ async def test_skills_modes_runs_and_zips(skills_api):
 
 
 @needs_storage
+async def test_skill_detail_and_draft_trials(skills_api, database):
+    api = skills_api
+    await join(api, ALICE, BOB)
+    # Give Bob viewer access at the workspace root so he can propose and trial his own draft.
+    users = (await api.get("/access/users", headers=ALICE)).json()["users"]
+    bob_id = next(u["id"] for u in users if u["email"] == "bob@example.com")
+    await api.post(
+        "/access/grants",
+        headers=ALICE,
+        json={"node": None, "principalType": "user", "principalId": bob_id, "role": "viewer"},
+    )
+
+    # Built-in skill detail returns its multi-file tree (analysis has scripts/profile.py).
+    builtin = await api.get("/skills/analysis/detail?thread=t-builtin", headers=BOB)
+    assert builtin.status_code == 200
+    body = builtin.json()
+    assert body["skill"]["source"] == "builtin"
+    assert any(f["path"] == "SKILL.md" and not f["binary"] for f in body["files"])
+    assert any(f["path"].startswith("scripts/") for f in body["files"])
+
+    # Bob proposes a new draft skill that includes a script file.
+    await api.put(
+        "/files/skills/etch-check/SKILL.md?propose",
+        headers=BOB,
+        content=b"---\nname: etch-check\ndescription: Check etch uniformity\n---\n\n# Etch Check\n\n## Steps\n\n1. Check CSV.\n",
+    )
+    await api.put(
+        "/files/skills/etch-check/scripts/calc.py?propose",
+        headers=BOB,
+        content=b"print('hi')\n",
+    )
+
+    # Detail works for a proposed-only skill and scans proposed files.
+    proposed = await api.get("/skills/etch-check/detail?thread=bob-t1", headers=BOB)
+    assert proposed.status_code == 200
+    assert proposed.json()["skill"] is None
+    assert any(f["kind"] == "scripts" for f in proposed.json()["proposedFlags"])
+    assert proposed.json()["trial"] == {"active": False, "stale": False, "scriptsStripped": False}
+
+    # Storage tokens can never pin or clear a draft trial.
+    assert (
+        await api.put(
+            "/skills/etch-check/try",
+            headers=storage_token("kc|bob"),
+            json={"thread": "bob-t1"},
+        )
+    ).status_code == 401
+
+    # Bob pins his draft for thread bob-t1.
+    pinned = await api.put("/skills/etch-check/try", headers=BOB, json={"thread": "bob-t1"})
+    assert pinned.status_code == 200
+    assert pinned.json()["trial"] == {"active": True, "stale": False, "scriptsStripped": True}
+
+    # In bob-t1, Bob's run gets the draft with scripts stripped and needsExecution=False.
+    run_bob = (await api.get("/skills/run?thread=bob-t1", headers=storage_token("kc|bob"))).json()[
+        "skills"
+    ]
+    draft_skill = next(s for s in run_bob if s["name"] == "etch-check")
+    assert draft_skill["source"] == "draft"
+    assert draft_skill["mode"] == "manual"
+    assert draft_skill["needsExecution"] is False
+    assert [f["path"] for f in draft_skill["files"]] == ["SKILL.md"]
+
+    # Another thread and another user do not see Bob's trial.
+    run_other_thread = (
+        await api.get("/skills/run?thread=bob-t2", headers=storage_token("kc|bob"))
+    ).json()["skills"]
+    assert not any(s["name"] == "etch-check" for s in run_other_thread)
+    run_alice = (
+        await api.get("/skills/run?thread=bob-t1", headers=storage_token("kc|alice"))
+    ).json()["skills"]
+    assert not any(s["name"] == "etch-check" for s in run_alice)
+
+    # Updating the proposal marks the pinned trial as stale without auto-updating what runs.
+    await api.put(
+        "/files/skills/etch-check/SKILL.md?propose",
+        headers=BOB,
+        content=b"---\nname: etch-check\ndescription: Updated draft\n---\n\n# Etch Check v2\n",
+    )
+    stale = (await api.get("/skills/etch-check/detail?thread=bob-t1", headers=BOB)).json()
+    assert stale["trial"]["active"] is True
+    assert stale["trial"]["stale"] is True
+    run_still_pinned = (
+        await api.get("/skills/run?thread=bob-t1", headers=storage_token("kc|bob"))
+    ).json()["skills"]
+    pinned_md = base64.b64decode(
+        next(s for s in run_still_pinned if s["name"] == "etch-check")["files"][0]["content"]
+    )
+    assert b"Check CSV." in pinned_md
+
+    # Clearing the trial removes it from bob-t1.
+    cleared = await api.delete("/skills/etch-check/try?thread=bob-t1", headers=BOB)
+    assert cleared.status_code == 200
+    assert cleared.json() == {"name": "etch-check", "active": False}
+    run_after = (
+        await api.get("/skills/run?thread=bob-t1", headers=storage_token("kc|bob"))
+    ).json()["skills"]
+    assert not any(s["name"] == "etch-check" for s in run_after)
+
+
+@needs_storage
 async def test_the_hub(skills_api, database):
     api = skills_api
     await api.put(

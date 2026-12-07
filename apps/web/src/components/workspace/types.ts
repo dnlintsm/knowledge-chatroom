@@ -60,9 +60,25 @@ export const REVIEW_TAB: TabId = "::review";
 export const RUNS_TAB: TabId = "::runs";
 /** One of your memory notes, to read and edit (memory.tsx). */
 export const MEMORY_TAB: TabId = "::memory";
+/** Skill Studio tab: blank onboarding (::skill) or a specific skill (::skill:<name>). */
+export const NEW_SKILL_TAB: TabId = "::skill";
+export const skillTab = (name: string): TabId => `::skill:${name}`;
+export const isSkillTab = (tab: TabId): boolean =>
+  tab === NEW_SKILL_TAB || tab.startsWith("::skill:");
+export const skillNameFromTab = (tab: TabId | null): string | null =>
+  tab === NEW_SKILL_TAB
+    ? ""
+    : tab && tab.startsWith("::skill:")
+      ? tab.slice("::skill:".length)
+      : null;
 /** Tabs that aren't files. */
 export const isBuiltInTab = (tab: TabId) =>
-  tab === TASKS_TAB || tab === EXPERIMENT_TAB || tab === REVIEW_TAB || tab === RUNS_TAB || tab === MEMORY_TAB;
+  tab === TASKS_TAB ||
+  tab === EXPERIMENT_TAB ||
+  tab === REVIEW_TAB ||
+  tab === RUNS_TAB ||
+  tab === MEMORY_TAB ||
+  isSkillTab(tab);
 
 export function fileName(path: string) {
   return path.split("/").pop() ?? path;

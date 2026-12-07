@@ -287,7 +287,7 @@ async def route_skills(
             or trigger not in ("slash", "model")
         ):
             return send(400, {"error": "Say {thread, run?, skill, trigger: slash | model}"})
-        found = await skills.find(user_id, skill)
+        found = await skills.find_for_thread(user_id, skill, thread)
         if found is None:
             return send(404, {"error": f"No skill named {skill}"})
         use = {"skill": found.name, "source": found.source, "trigger": trigger}
@@ -306,6 +306,16 @@ async def route_skills(
             user_id, data, replace=replace, filename=first_param(request, "filename")
         )
         return send(201, imported)
+    if method == "GET" and name and action == "detail" and len(parts) == 2:
+        return send(200, await skills.detail(user_id, name, _thread(request)))
+    if name and action == "try" and len(parts) == 2:
+        if method == "PUT":
+            given = await read_json(request)
+            if given is None:
+                return send(400, {"error": "Invalid JSON body"})
+            return send(200, await skills.set_trial(user_id, name, given.get("thread")))
+        if method == "DELETE":
+            return send(200, await skills.clear_trial(user_id, name, _thread(request)))
     if method == "GET" and name and action == "export" and len(parts) == 2:
         zipped = await hub.export_zip(user_id, name)
         headers = {**_NO_STORE, "Content-Disposition": f'attachment; filename="{name}.zip"'}

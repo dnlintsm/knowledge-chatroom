@@ -3533,6 +3533,87 @@ paths:
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
+  /skills/{name}/detail:
+    parameters:
+      - $ref: "#/components/parameters/SkillName"
+    get:
+      tags: [skills]
+      operationId: getSkillDetail
+      summary: Full files, scan flags and draft trial state for a skill (or proposed skill)
+      security: [{}, {user: []}]
+      parameters:
+        - name: thread
+          in: query
+          description: Include this chat's mode and draft trial state.
+          schema: { type: string }
+      responses:
+        "200":
+          description: The skill's details and files.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SkillDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /skills/{name}/try:
+    parameters:
+      - $ref: "#/components/parameters/SkillName"
+    put:
+      tags: [skills]
+      operationId: enableSkillTrial
+      summary: Pin the signed-in user's proposed draft of this skill for one chat thread
+      security: [{}, {user: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [thread]
+              properties:
+                thread: { type: string, maxLength: 200 }
+      responses:
+        "200":
+          description: Draft pinned for this chat thread.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SkillDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+    delete:
+      tags: [skills]
+      operationId: disableSkillTrial
+      summary: Clear this chat thread's pinned draft trial for a skill
+      security: [{}, {user: []}]
+      parameters:
+        - name: thread
+          in: query
+          required: true
+          description: The chat thread to stop testing the draft in.
+          schema: { type: string, maxLength: 200 }
+      responses:
+        "200":
+          description: Draft trial cleared.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name, active]
+                properties:
+                  name: { type: string }
+                  active: { type: boolean }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
   /hub:
     get:
       tags: [hub]
@@ -6159,7 +6240,7 @@ components:
         - type: "null"
     SkillSource:
       type: string
-      enum: [builtin, workspace, hub]
+      enum: [builtin, workspace, hub, draft]
 
     HubPin:
       type: object
@@ -6224,6 +6305,47 @@ components:
         canPublish: { type: boolean, description: Owner at the root. }
         hub: { type: boolean, description: There is a hub (it needs storage). }
         scripts: { type: boolean, description: "Skills' scripts run (SKILL_SCRIPTS=on)." }
+
+    SkillContentFile:
+      type: object
+      required: [path, size, sha256, binary, content]
+      properties:
+        path: { type: string, description: "Path inside the skill folder, e.g. SKILL.md or reference/template.md." }
+        size: { type: integer }
+        sha256: { type: string }
+        binary: { type: boolean }
+        content: { type: [string, "null"], description: "UTF-8 text content; null for binary files." }
+
+    SkillTrialState:
+      type: object
+      required: [active, stale, scriptsStripped]
+      properties:
+        active: { type: boolean, description: "Whether this chat thread is currently pinned to test the user's draft." }
+        stale: { type: boolean, description: "True when the user's draft changed since it was pinned for this chat." }
+        scriptsStripped: { type: boolean, description: "True when scripts in the draft are withheld because the user is not an editor." }
+
+    SkillDetail:
+      type: object
+      required: [name, skill, files, flags, proposedFlags, trial]
+      properties:
+        name: { type: string }
+        skill:
+          oneOf:
+            - $ref: "#/components/schemas/SkillInfo"
+            - type: "null"
+        files:
+          type: array
+          items: { $ref: "#/components/schemas/SkillContentFile" }
+        flags:
+          type: array
+          items: { $ref: "#/components/schemas/ScanFlag" }
+        proposedFlags:
+          type: array
+          items: { $ref: "#/components/schemas/ScanFlag" }
+        trial:
+          oneOf:
+            - $ref: "#/components/schemas/SkillTrialState"
+            - type: "null"
 
     ScanFlag:
       type: object

@@ -208,8 +208,8 @@ def merge_skills(*lists: list[Skill]) -> list[Skill]:
 
 
 def default_mode(skill: Skill) -> str:
-    """Auto, unless it can't be; hub skills start manual, so someone else's instructions run only when asked."""
-    return "auto" if skill.model_invocable and skill.source != "hub" else "manual"
+    """Auto, unless it can't be; hub and draft skills start manual, so they run only when asked."""
+    return "auto" if skill.model_invocable and skill.source not in ("hub", "draft") else "manual"
 
 
 def effective_mode(skill: Skill, chosen: str | None) -> str:

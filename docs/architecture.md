@@ -58,6 +58,12 @@ view's Auto / Manual / Off, with "Use default" to go back), and **this chat** (t
 button under the input). Anyone who can read a skill can use it; adding or changing one
 takes edit access to the workspace's `skills/` folder. When Claude writes a skill, it becomes a
 proposed change that someone with edit access accepts, and Claude never turns skills on or off.
+Clicking any skill (or **New skill**) opens the **Skill Studio** tab in the middle pane
+(`GET /api/skills/<name>/detail`), showing its SOP sections, supporting files, safety scan
+flags, diffs and raw `SKILL.md` beside the chat, and syncing unsaved edits to Claude as
+`openSkill`. Before an editor approves a proposed skill, its author can pin their own draft
+snapshot for one chat (`PUT|DELETE /api/skills/<name>/try`, `034_skill_draft_trials.sql`) to
+test `/name` in that chat only; non-editor drafts never run scripts.
 
 Typing `/` in the chat lists the skills you can run; the line under the
 input says which skills are on and which ones the current turn used. By default skills are

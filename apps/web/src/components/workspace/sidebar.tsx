@@ -61,6 +61,7 @@ import {
   fileName,
   FileExistsError,
   FileMovingError,
+  NEW_SKILL_TAB,
   RUNS_TAB,
   TASKS_TAB,
   type WorkspaceFile,
@@ -128,7 +129,7 @@ export function ActivityBar({
 }
 
 export function SidePanel({ view }: { view: SidebarView }) {
-  const { files, write, canEdit: mayEdit, storageMode } = useWorkspace();
+  const { files, write, canEdit: mayEdit, rootRole, storageMode } = useWorkspace();
   const assistantName = useAssistantName();
   const { editor, notify } = useWorkbench();
   const { open } = editor;
@@ -136,6 +137,7 @@ export function SidePanel({ view }: { view: SidebarView }) {
   // than the server's, so the panel waits instead of showing one, then the other.
   const loading = storageMode === "loading" && view !== "search" && view !== "memory";
   const canEdit = mayEdit && !loading;
+  const canDraftSkill = !loading && (storageMode === "local" || rootRole !== null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const explorer = useExplorer();
@@ -148,11 +150,7 @@ export function SidePanel({ view }: { view: SidebarView }) {
   };
 
   const newSkill = () => {
-    const taken = new Set(files.map((f) => f.path));
-    let n = 1;
-    while (taken.has(`skills/new-skill-${n}/SKILL.md`)) n++;
-    const content = `---\nname: new-skill-${n}\ndescription: When ${assistantName} should use this skill.\n---\n\n# New skill\n\nSteps ${assistantName} should follow.\n`;
-    open(write(`skills/new-skill-${n}/SKILL.md`, content).path);
+    open(NEW_SKILL_TAB);
   };
 
   const onDrop = (e: DragEvent) => {
@@ -178,7 +176,7 @@ export function SidePanel({ view }: { view: SidebarView }) {
           <Upload className="size-4" />
         </IconButton>
       )}
-      {canEdit && view === "skills" && (
+      {canDraftSkill && view === "skills" && (
         <IconButton label="New skill" onClick={newSkill}>
           <FilePlus className="size-4" />
         </IconButton>

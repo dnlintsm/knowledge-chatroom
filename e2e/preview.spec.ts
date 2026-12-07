@@ -225,6 +225,38 @@ test("skills: defaults for everyone, your choice, and one chat's own", async ({ 
   await expect(tldr).toContainText("Default");
 });
 
+test("skills: Skill Studio SOP viewer and process template onboarding", async ({ page }) => {
+  await openHome(page);
+  await page.getByRole("button", { name: "Skills", exact: true }).click();
+  const panel = page.getByTestId("skills-panel");
+
+  // Built-in skills open in Skill Studio beside the chat.
+  await panel.locator('[data-skill="tldr"]').getByRole("button", { name: "tldr" }).click();
+  const studio = page.getByTestId("skill-studio");
+  await expect(studio).toContainText("/tldr");
+  await expect(studio).toContainText("Built-in");
+  await expect(studio.getByTestId("skill-sop-view")).toBeVisible();
+  await studio.getByTestId("skill-view-raw").click();
+  await expect(studio.getByTestId("skill-raw-view")).toContainText("name: tldr");
+
+  // New skill opens the 3 onboarding cards for process engineers.
+  await page.getByRole("button", { name: "New skill" }).click();
+  await expect(studio.getByTestId("skill-start-from-chat")).toBeVisible();
+  await expect(studio.getByTestId("skill-start-template")).toBeVisible();
+  await expect(studio.getByTestId("skill-start-interview")).toBeVisible();
+
+  // Picking a process SOP template populates the SOP editor.
+  await studio.getByTestId("skill-start-template").click();
+  await studio.getByTestId("skill-template-metrology-analysis").click();
+  await expect(studio.getByTestId("skill-name-input")).toHaveValue("metrology-check");
+  await expect(studio.getByTestId("skill-sop-title")).toHaveValue("量測數據分析 SOP");
+  await shot(page, "05f-skill-studio");
+
+  // Save writes skills/metrology-check/SKILL.md and switches the tab to /metrology-check.
+  await studio.getByTestId("skill-save-button").click();
+  await expect(page.getByRole("tab", { name: "/metrology-check" })).toBeVisible();
+});
+
 test("Claude remembers across chats, and you see, undo and edit it", async ({ page }) => {
   test.skip(process.env.E2E_MODE === "live", "the mock agent saves the memory");
   await page.goto("/");

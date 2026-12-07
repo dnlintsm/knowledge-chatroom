@@ -204,7 +204,12 @@ const SKILL_REPLY =
   "- RF power has the largest effect on etch rate.\n- Pressure is a distant second.\n- Gas flow barely moves it.";
 
 async function handleSkills(req, res, url) {
-  const name = decodeURIComponent(url.pathname.slice("/skills".length).replace(/^\/+/, ""));
+  const parts = url.pathname
+    .slice("/skills".length)
+    .split("/")
+    .filter(Boolean)
+    .map((p) => decodeURIComponent(p));
+  const [name = "", action = ""] = parts;
   const json = (body) => {
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify(body));
@@ -214,19 +219,36 @@ async function handleSkills(req, res, url) {
     return json({ skills: SKILLS.map((s) => skillInfo(s, thread)), canSetDefaults: true });
   }
   // A remote backend's run (services/agent): the skills it gets, with files.
-  if (req.method === "GET" && name === "run") {
+  if (req.method === "GET" && name === "run" && !action) {
     const thread = url.searchParams.get("thread");
     const skills = SKILLS.map((s) => skillInfo(s, thread))
       .filter((s) => s.mode !== "off")
       .map((s) => ({ name: s.name, mode: s.mode, source: s.source, userInvocable: s.userInvocable, files: [skillFile(s)] }));
     return json({ skills });
   }
-  if (req.method === "POST" && name === "used") {
+  if (req.method === "POST" && name === "used" && !action) {
     for await (const chunk of req) void chunk;
     return json({ ok: true });
   }
   const skill = SKILLS.find((s) => s.name === name);
-  if (req.method === "PUT" && skill) {
+  if (req.method === "GET" && skill && action === "detail") {
+    const thread = url.searchParams.get("thread");
+    const f = skillFile(skill);
+    const content = Buffer.from(f.content, "base64").toString("utf-8");
+    return json({
+      name: skill.name,
+      skill: skillInfo(skill, thread),
+      files: [{ path: "SKILL.md", size: Buffer.byteLength(content), sha256: "mock", binary: false, content }],
+      flags: [],
+      proposedFlags: [],
+      trial: thread ? { active: false, stale: false, scriptsStripped: false } : null,
+    });
+  }
+  if (action === "try" && (req.method === "PUT" || req.method === "DELETE")) {
+    for await (const chunk of req) void chunk;
+    return json({ name, active: req.method === "PUT" });
+  }
+  if (req.method === "PUT" && skill && !action) {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const { mode, scope = "user", thread } = JSON.parse(Buffer.concat(chunks).toString("utf-8"));
