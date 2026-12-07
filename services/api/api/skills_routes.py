@@ -15,14 +15,19 @@
                                 as skills/<name>/ (editors; 409 when it exists)
 
     GET    /plugins             {plugins}: your skills and the deployment's MCP servers,
-                                grouped as plugins (plugin_catalog.py); without
+                                grouped as plugins (plugin_catalog.py), with their
+                                modes; ?thread=<id> includes that chat's. Without
                                 storage, only the servers (the "+" menu works then too)
+    PUT    /plugins/<id>        {mode, scope?, thread?} -> that plugin as you now see
+                                it; scope user (default), workspace (editors) or chat.
+                                A chat's auto turns its servers' chips on there
     GET    /plugins/run         {skills, servers}: what a chat run gets (?thread=),
                                 from the run's storage token only; the skills as
                                 /skills/run gives them, and the MCP servers with
                                 their configs (${VAR} unfilled), the tokens each
-                                gets and its "+" menu entry. Without storage, no
-                                skills and the same servers
+                                gets and its "+" menu entry, all as the user's
+                                modes have them (off ones left out). Without
+                                storage, no skills and the servers' own modes
 
     GET    /hub?q=              {skills, canInstall, canPublish, isAdmin}
     GET    /hub/<name>          its versions and one version's SKILL.md (?version=)
@@ -42,16 +47,19 @@ while storage starts, else 404.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
 import math
 import re
-from typing import Any
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
 from . import tokens
+from .access import Principal
 from .identity import identify
 from .paths import js_trim, utf16_len
 from .plugin_catalog import PluginManifest, builtin_plugins, catalog, run_servers
@@ -83,6 +91,9 @@ from .storage_routes import (
 )
 from .unserved import not_served
 from .workspaces import WorkspaceError, resolve
+
+if TYPE_CHECKING:
+    from .tools import ExternalServer
 
 logger = logging.getLogger("api")
 router = APIRouter()
@@ -236,25 +247,10 @@ async def skills_route(request: Request) -> Response:
             request, request.app.state.workspaces, principal.user_id, principal.bound_ws
         )
         if is_plugins:
-            if bare not in ("/plugins", "/plugins/run"):
-                return send(404, {"error": "Not found"})
-            if request.method != "GET":
-                return send(405, {"error": "Method not allowed"})
             skills, _ = services(request, storage.in_workspace(ws))
             tools = request.app.state.settings.tools
             servers = tools.servers if tools else {}
-            if bare == "/plugins":
-                return send(200, {"plugins": await skills.plugins(principal.user_id, servers)})
-            if not _run_caller(request, principal.via):
-                return send(401, {"error": RUN_TOKEN})
-            run = await skills.for_run(principal.user_id, _thread(request))
-            return send(
-                200,
-                {
-                    "skills": [run_skill(skill, mode) for skill, mode in run],
-                    "servers": run_servers(skills.builtin_plugins, servers),
-                },
-            )
+            return await route_plugins(request, skills, servers, principal, bare)
         try:
             parts = [
                 decode_component(p)
@@ -365,6 +361,56 @@ def _plugins_without_storage(request: Request) -> Response:
     # A built-in plugin's server that isn't configured leaves nothing to show without its skills.
     return send(
         200, {"plugins": [p for p in plugins if any(s["configured"] for s in p["servers"])]}
+    )
+
+
+async def route_plugins(
+    request: Request,
+    skills: SkillService,
+    servers: Mapping[str, ExternalServer],
+    principal: Principal,
+    bare: str,
+) -> Response:
+    user_id = principal.user_id
+    if bare == "/plugins":
+        if request.method != "GET":
+            return send(405, {"error": "Method not allowed"})
+        plugins = await skills.plugins(user_id, servers, _thread(request))
+        return send(200, {"plugins": plugins})
+    if bare == "/plugins/run":
+        if request.method != "GET":
+            return send(405, {"error": "Method not allowed"})
+        if not _run_caller(request, principal.via):
+            return send(401, {"error": RUN_TOKEN})
+        thread = _thread(request)
+        run, run_servers = await asyncio.gather(
+            skills.for_run(user_id, thread), skills.servers_for_run(user_id, servers, thread)
+        )
+        return send(
+            200, {"skills": [run_skill(skill, mode) for skill, mode in run], "servers": run_servers}
+        )
+    try:
+        parts = [decode_component(p) for p in bare[len("/plugins/") :].split("/")]
+    except _MalformedPath:
+        return send(400, {"error": "Invalid plugin id"})
+    if len(parts) != 1:
+        return send(404, {"error": "Not found"})
+    if request.method != "PUT":
+        return send(405, {"error": "Method not allowed"})
+    given = await read_json(request)
+    if given is None:
+        return send(400, {"error": "Invalid JSON body"})
+    thread, scope = given.get("thread"), given.get("scope")
+    return send(
+        200,
+        await skills.set_plugin_mode(
+            user_id,
+            parts[0],
+            given.get("mode", _ABSENT),
+            servers,
+            "user" if scope is None else scope,
+            thread if isinstance(thread, str) else None,
+        ),
     )
 
 

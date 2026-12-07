@@ -465,6 +465,17 @@ async def test_the_hub(skills_api, database):
         s for s in (await api.get("/skills", headers=ALICE)).json()["skills"] if s["name"] == "tidy"
     )
     assert (hub_skill["source"], hub_skill["mode"], hub_skill["path"]) == ("hub", "manual", None)
+    # Its plugin's mode goes when it's uninstalled: a later install starts as Manual again.
+    turned = await api.put("/plugins/hub%3Atidy", headers=ALICE, json={"mode": "auto"})
+    assert turned.json()["userMode"] == "auto", turned.text
+    assert (
+        next(
+            s
+            for s in (await api.get("/skills", headers=ALICE)).json()["skills"]
+            if s["name"] == "tidy"
+        )["mode"]
+        == "auto"
+    )
     assert hub_skill["hub"] == {
         "version": 1,
         "latest": 1,
@@ -479,6 +490,16 @@ async def test_the_hub(skills_api, database):
     assert (await api.delete("/hub/tidy/install", headers=ALICE)).json() == {
         "error": "tidy isn't installed"
     }
+    assert (await api.put("/hub/tidy/install", headers=ALICE, json={})).status_code == 200
+    assert (
+        next(
+            s
+            for s in (await api.get("/skills", headers=ALICE)).json()["skills"]
+            if s["name"] == "tidy"
+        )["mode"]
+        == "manual"
+    )
+    assert (await api.delete("/hub/tidy/install", headers=ALICE)).status_code == 200
     forked = await api.post("/hub/tidy/fork", headers=ALICE)
     assert (forked.status_code, forked.json()) == (
         201,

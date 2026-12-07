@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -224,14 +225,31 @@ def effective_mode(skill: Skill, chosen: str | None) -> str:
     return mode
 
 
-def chosen_mode(layers: dict[str, str] | None) -> str | None:
+def with_plugin(own: Mapping[str, str] | None, plugin: Mapping[str, str] | None) -> dict[str, str]:
+    """A skill's choices at each level, its plugin's where the skill has none there.
+
+    So the most specific level still wins (the plugin off in a chat beats the skill
+    on for you), and at one level the skill's own choice beats its plugin's.
+    """
+    own, plugin = own or {}, plugin or {}
+    return {
+        level: mode
+        for level in ("workspace", "user", "chat")
+        if (mode := own.get(level) or plugin.get(level))
+    }
+
+
+def chosen_mode(layers: Mapping[str, str] | None) -> str | None:
     """The most specific choice: the chat's, else the user's, else the workspace's."""
     if not layers:
         return None
     return layers.get("chat") or layers.get("user") or layers.get("workspace")
 
 
-def describe(skill: Skill, layers: dict[str, str] | None = None) -> dict[str, Any]:
+def describe(
+    skill: Skill, layers: dict[str, str] | None = None, plugin: Mapping[str, str] | None = None
+) -> dict[str, Any]:
+    """A skill for GET /skills: its own choices at each level, and the mode that applies with its plugin's (`plugin`)."""
     layers = layers or {}
     return {
         "name": skill.name,
@@ -242,7 +260,7 @@ def describe(skill: Skill, layers: dict[str, str] | None = None) -> dict[str, An
         "modelInvocable": skill.model_invocable,
         "userInvocable": skill.user_invocable,
         "needsExecution": skill.needs_execution,
-        "mode": effective_mode(skill, chosen_mode(layers)),
+        "mode": effective_mode(skill, chosen_mode(with_plugin(layers, plugin))),
         "defaultMode": default_mode(skill),
         "workspaceMode": layers.get("workspace"),
         "userMode": layers.get("user"),

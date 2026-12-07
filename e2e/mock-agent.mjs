@@ -209,8 +209,21 @@ const PLUGINS = Object.entries(PLUGIN_DESCRIPTIONS).map(([name, description]) =>
   skills: SKILLS.filter((s) => s.plugin === `builtin:${name}`).map((s) => s.name),
   servers:
     name === "papers"
-      ? [{ name: "papers", configured: true, label: TOOL_MENU[0].label, chip: TOOL_MENU[0].chip, mode: TOOL_MENU[0].mode }]
+      ? [
+          {
+            name: "papers",
+            configured: true,
+            label: TOOL_MENU[0].label,
+            chip: TOOL_MENU[0].chip,
+            mode: TOOL_MENU[0].mode,
+            defaultMode: TOOL_MENU[0].mode,
+          },
+        ]
       : [],
+  // Modes are kept with server storage (the API's own /plugins); none here.
+  workspaceMode: null,
+  userMode: null,
+  chatMode: null,
 }));
 
 /** A skill's SKILL.md, base64 as GET /plugins/run sends it; tldr's says how to answer. */

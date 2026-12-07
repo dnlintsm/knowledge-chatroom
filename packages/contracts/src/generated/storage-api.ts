@@ -1795,12 +1795,39 @@ export interface paths {
          * Your skills and the deployment's MCP servers, grouped as plugins
          * @description Built-in plugins (services/api/plugins) with their skills and the MCP_SERVERS servers they
          *     name, each MCP_SERVERS server no built-in plugin names, each installed hub skill, and the
-         *     workspace's skills/ folder (services/api/api/plugin_catalog.py). Modes stay per skill
-         *     (GET /skills). Without storage (or a blob store) it still answers, as GET /tools does:
-         *     the plugins with a configured server, and no skills.
+         *     workspace's skills/ folder (services/api/api/plugin_catalog.py), each with the modes
+         *     chosen for it (PUT /plugins/{id}). Without storage (or a blob store) it still answers, as
+         *     GET /tools does: the plugins with a configured server, no skills, and no modes chosen.
          */
         get: operations["listPlugins"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The plugin's id (<source>:<name>), as GET /plugins names it. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set (or clear, with null) a plugin's mode for you, everyone, or one chat
+         * @description The mode applies to each of its skills and MCP servers. At one level a skill's own mode
+         *     (PUT /skills/{name}) wins over its plugin's; across levels the chat's wins, then yours, then
+         *     the workspace's. A server's mode, without a choice, is its MCP_SERVERS `ui.mode`. Off: its
+         *     skills and servers are in no run, and its servers leave the "+" menu. A chat's auto is how
+         *     the "+" menu saves a server's chip as on in that chat.
+         */
+        put: operations["setPluginMode"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1817,12 +1844,13 @@ export interface paths {
         };
         /**
          * What a chat run gets, its skills and MCP servers (for the chat agent)
-         * @description The skills as GET /skills/run gives them, and every MCP_SERVERS server with Claude Code's
-         *     config for it, so the chat agent (services/agent) needs no MCP_SERVERS of its own. `${VAR}`
+         * @description The skills as GET /skills/run gives them, and every MCP_SERVERS server not off for the user
+         *     (in the chat) with Claude Code's config for it, so the chat agent (services/agent) needs no MCP_SERVERS of its own. `${VAR}`
          *     in a config's headers and env is left as written, for the agent to fill from its own
          *     environment. With login on it takes only a chat run's storage token (`via` "remote", as the
          *     app makes it): not the app's sign-in, and not a token an MCP server was given. Without
-         *     storage (or while it starts) it still answers, with no skills and the same servers.
+         *     storage (or while it starts) it still answers, with no skills and the servers in their
+         *     MCP_SERVERS modes.
          */
         get: operations["runPlugins"];
         put?: never;
@@ -3372,6 +3400,12 @@ export interface components {
             /** @description Names of its skills, as in GET /skills. */
             skills: string[];
             servers: components["schemas"]["PluginServer"][];
+            /** @description Chosen for everyone in the workspace. */
+            workspaceMode: components["schemas"]["SkillModeOrNull"];
+            /** @description Chosen by you. */
+            userMode: components["schemas"]["SkillModeOrNull"];
+            /** @description Chosen for the chat in ?thread=. */
+            chatMode: components["schemas"]["SkillModeOrNull"];
         };
         PluginServer: {
             /** @description Its name in MCP_SERVERS. */
@@ -3382,10 +3416,17 @@ export interface components {
             label: string | null;
             chip: string | null;
             /**
-             * @description In the "+" menu: auto, its tools are in every run; manual, only in chats with its chip on.
+             * @description The mode it is in for you (and the chat in ?thread=): auto, its tools are in every run;
+             *     manual, only in chats with its chip on; off, in no run and not in the "+" menu. Null
+             *     when it isn't configured.
              * @enum {string|null}
              */
-            mode: "auto" | "manual" | null;
+            mode: "auto" | "manual" | "off" | null;
+            /**
+             * @description Its mode with no choice made: MCP_SERVERS' ui.mode (auto without one). Null when it isn't configured.
+             * @enum {string|null}
+             */
+            defaultMode: "auto" | "manual" | null;
         };
         PluginList: {
             plugins: components["schemas"]["PluginInfo"][];
@@ -3416,7 +3457,7 @@ export interface components {
             /** @description The plugin it belongs to, as GET /plugins names it. */
             plugin: string;
             /**
-             * @description auto: in every run; manual: only in runs with its chip on (knowledge_chatroom.tools).
+             * @description auto: in every run; manual: only in runs with its chip on (knowledge_chatroom.tools, or chipOn). Off servers are left out.
              * @enum {string}
              */
             mode: "auto" | "manual";
@@ -3426,6 +3467,8 @@ export interface components {
             label: string | null;
             /** @description The chip's text while it is on in a chat. */
             chip: string | null;
+            /** @description Its chip is saved as on in this chat (the chat's mode is auto), whatever knowledge_chatroom.tools says. */
+            chipOn: boolean;
             /**
              * @description Claude Code's entry for it: {type: http | sse, url, headers?} or {type: stdio, command,
              *     args?, env?}, with ${VAR} left unfilled.
@@ -7801,7 +7844,10 @@ export interface operations {
     };
     listPlugins: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The chat whose modes chatMode gives. */
+                thread?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -7818,6 +7864,49 @@ export interface operations {
                 };
             };
             401: components["responses"]["SignIn"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    setPluginMode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The plugin's id (<source>:<name>), as GET /plugins names it. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    mode: components["schemas"]["SkillModeOrNull"];
+                    /**
+                     * @description `workspace` needs editor access at the root.
+                     * @default user
+                     * @enum {string}
+                     */
+                    scope?: "user" | "workspace" | "chat";
+                    /** @description The chat */
+                    thread?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The plugin as you now see it (with that chat's mode, for scope `chat`). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginInfo"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["StorageError"];
             503: components["responses"]["Starting"];
         };

@@ -234,10 +234,14 @@ An outside MCP server's memory token (`memoryAccess`, `via` `mcp:<name>`) gets o
 8. **Honour tool chips.** The chat's "+" menu lists the MCP servers in this repo's
    `MCP_SERVERS` that have a `ui` block (`GET /tools` on `LOCAL_AGENT_URL`), and
    `knowledge_chatroom.tools` names the ones whose chip is on. `GET /plugins/run` (above)
-   gives each of the run's servers as `{name, plugin, mode, access, label, chip, config}`:
-   `config` is Claude Code's entry for it with `${VAR}` left for you to fill from your own
-   environment, `access` the tokens it gets, and `label` set for a server in the "+" menu.
-   Use it rather than a copy of `MCP_SERVERS`. For each server you run:
+   gives each of the run's servers as `{name, plugin, mode, access, label, chip, chipOn,
+   config}`: `config` is Claude Code's entry for it with `${VAR}` left for you to fill from
+   your own environment, `access` the tokens it gets, `label` set for a server in the "+"
+   menu, and `chipOn` true when its chip is saved as on for this chat (with server storage
+   the app keeps chips with the chat, so count a server as chipped when it is in
+   `knowledge_chatroom.tools` or has `chipOn`). A server the user turned off isn't in the
+   answer, and `mode` is the one the user's choices give. Use it rather than a copy of
+   `MCP_SERVERS`. For each server you run:
    - **Connect to the same MCP server, under the same name.** For paper search that is
      `papers` (`services/papers-mcp`), so its tools reach the chat as
      `mcp__papers__search_papers` and friends. The chat shows paper cards for any

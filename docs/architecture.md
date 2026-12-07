@@ -208,9 +208,16 @@ lists only the plugins with a configured server. A deployment that set `BUILTIN_
 folder of skill folders, as before plugins) keeps those skills, each as a built-in plugin of
 its own. The Plugins view groups the skills under their plugin and shows each plugin's servers and whether they
 are in the "+" menu; the `/` menu names the plugin beside a skill whose name differs from it.
-Modes are still set per skill, and a server's tools are in runs as before (its `ui.mode`).
-Plugin-wide modes, one run source for skills and servers, and plugins on the hub come next
-in #360.
+
+A plugin has the same modes as a skill (Auto, Manual, Off) at the same three levels: everyone
+in the workspace (editors set it), you, and one chat (`PUT /plugins/{id}`, kept in
+`plugin_settings` and `chat_plugin_settings`). A plugin's mode reaches each of its skills
+and servers: across levels the chat's wins, then yours, then everyone's, and at one level a
+skill's own choice wins over its plugin's. With no choice anywhere, a skill has its default
+and a server its `ui.mode` (Auto without one). For a server, Auto means its tools are in
+every run, Manual only in chats where its chip is on, and Off in no run and not in the "+"
+menu. `GET /plugins/run` (below) leaves out what is off. Plugins on the hub come next in
+#360.
 
 ### Runs are experiments
 
@@ -439,10 +446,14 @@ Outside MCP servers whose `MCP_SERVERS` entry has a `ui` block show up in the ch
 "+" menu (issue #151). The API server lists them at `GET /tools` and
 runs single calls for the app's buttons at `POST /tools/<server>/<tool>`
 (`services/api/api/tools.py`, proxied as `/api/tools`), only for tools the block lists.
-Picking one puts a chip above the message box; the chips each chat has on are kept in the
-browser (`apps/web/src/components/workspace/tool-chips.ts`, `tool-menu.tsx`) and sent with every run
-as `forwardedProps.knowledge_chatroom.tools`, and the agent then tells Claude to answer with
-that server's tools. The agent doesn't read `MCP_SERVERS`: each run asks the API server for its
+Picking one puts a chip above the message box. With server storage a chip on is the chat's
+mode for the server's plugin set to Auto (`PUT /plugins/{id}` with scope `chat`), so it
+follows the chat to other browsers, and `GET /plugins/run` marks the server `chipOn` for that
+chat; chips a browser kept for a chat before move to the server when the chat opens. Without
+server storage the chips stay in the browser (`apps/web/src/components/workspace/tool-chips.ts`,
+`tool-menu.tsx`). Either way they are sent with every run as
+`forwardedProps.knowledge_chatroom.tools`, and the agent then tells Claude to answer with
+the tools of each server whose chip is on. The agent doesn't read `MCP_SERVERS`: each run asks the API server for its
 skills and servers (`GET /plugins/run`, with the run's storage token), and fills in `${VAR}`
 in a server's headers and `env` from its own environment. The configuration is in
 [Development](development.md#outside-mcp-servers).

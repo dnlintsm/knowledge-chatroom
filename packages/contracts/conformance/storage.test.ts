@@ -985,6 +985,33 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("GET", "/plugins/run", { expect: 401 });
     await call("GET", "/plugins/run", { headers: alice, expect: 401 });
     await call("GET", "/plugins/run", { headers: storageToken("conformance|alice"), expect: 401 });
+
+    // Modes: a chat's auto turns the server's chip on there; off for you takes it out of runs.
+    const id = encodeURIComponent("deployment:conformance");
+    const runServers = async (chat: string) =>
+      (
+        await call<Schema["PluginRun"]>("GET", `/plugins/run?thread=${chat}`, {
+          headers: storageToken("conformance|alice", "remote"),
+          expect: 200,
+        })
+      ).data.servers.filter((s) => s.name === "conformance");
+    const inChat = await call<Schema["PluginInfo"]>("PUT", `/plugins/${id}`, {
+      headers: alice,
+      json: { mode: "auto", scope: "chat", thread },
+      expect: 200,
+    });
+    assert.equal(inChat.data.chatMode, "auto");
+    assert.equal((await runServers(thread))[0]?.chipOn, true);
+    assert.equal((await runServers(`${thread}-other`))[0]?.chipOn, false);
+    const off = await call<Schema["PluginInfo"]>("PUT", `/plugins/${id}`, { headers: alice, json: { mode: "off" }, expect: 200 });
+    assert.deepEqual([off.data.userMode, off.data.servers[0]?.mode], ["off", "off"]);
+    assert.deepEqual(await runServers(`${thread}-other`), []);
+    await call("PUT", `/plugins/${id}`, { headers: alice, json: { mode: null }, expect: 200 });
+    await call("PUT", `/plugins/${id}`, { headers: alice, json: { mode: "sometimes" }, expect: 400 });
+    await call("PUT", `/plugins/${id}`, { headers: alice, json: { mode: "off", scope: "chat" }, expect: 400 });
+    await call("PUT", `/plugins/${id}`, { headers: bob, json: { mode: "off", scope: "workspace" }, expect: 403 });
+    await call("PUT", `/plugins/${encodeURIComponent("deployment:no-such-server")}`, { headers: alice, json: { mode: "off" }, expect: 404 });
+    await call("PUT", `/plugins/${id}`, { json: { mode: "off" }, expect: 401 });
   });
 
   step("skill hub", async () => {

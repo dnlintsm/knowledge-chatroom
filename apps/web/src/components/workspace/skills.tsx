@@ -17,7 +17,7 @@ import { CopilotChatInput, useAgent, useCopilotChatConfiguration } from "@copilo
 import { cn } from "@/lib/utils";
 import { useAssistantName } from "./assistant-name";
 import { ChatDraftContext, ChatSendButton, ChatSuggestions } from "./chat-composer";
-import { pluginGroups } from "./plugin-groups";
+import { pluginGroups, resolveMode, serverMode, SCOPE_FIELD, type ModeScope, type PluginModes } from "./plugin-groups";
 import { HubBrowser, SkillActions, SkillsToolbar, TrustBadges, type Notice } from "./skill-hub";
 import { useWorkspace } from "./store";
 import { ToolChipRow, toolsMenuItems, useToolMenu } from "./tool-menu";
@@ -33,15 +33,16 @@ type Schema = components["schemas"];
  * - the Plugins panel lists every skill Claude can have (built-in, installed
  *   from the hub, and the workspace's skills/<name>/SKILL.md) under the plugin
  *   it comes in (GET /api/plugins), with the MCP servers each plugin uses, and
- *   sets each skill to Auto, Manual or Off for you; editors of the workspace
- *   also set the default for everyone; the hub and .zip import/export are in
- *   skill-hub.tsx;
+ *   sets each skill, or a whole plugin, to Auto, Manual or Off for you; editors
+ *   of the workspace also set the default for everyone; the hub and .zip
+ *   import/export are in skill-hub.tsx;
  * - typing "/" in the chat opens a menu of the skills you can run by name;
  * - under the chat input, a status bar says which skills are on and which
  *   ones the current turn used (the agent sends a "skill_used" event for
  *   each), and opens this chat's own choices.
- * The API server keeps the modes (/api/skills); the most specific of
- * chat › you › everyone › the skill's default applies.
+ * The API server keeps the modes (/api/skills, /api/plugins); the most specific of
+ * chat › you › everyone › the skill's default applies, and at each level a
+ * skill's own choice wins over its plugin's.
  */
 
 export type SkillMode = Schema["SkillMode"];
@@ -62,18 +63,6 @@ interface Turn {
   used: SkillUse[];
 }
 
-export type ModeScope = "workspace" | "user" | "chat";
-
-const SCOPE_FIELD = { workspace: "workspaceMode", user: "userMode", chat: "chatMode" } as const;
-
-/** The mode that applies with the chosen levels (as the agent decides it). */
-export function resolveMode(skill: SkillInfo, levels: ModeScope[] = ["chat", "user", "workspace"]): SkillMode {
-  let mode = levels.map((l) => skill[SCOPE_FIELD[l]]).find((m) => m !== null) ?? skill.defaultMode;
-  if (mode === "auto" && !skill.modelInvocable) mode = "manual";
-  if (mode === "manual" && !skill.userInvocable) mode = "off";
-  return mode;
-}
-
 interface Skills {
   skills: SkillInfo[];
   /** The plugins the skills come in, with the MCP servers they use; empty when they can't be loaded. */
@@ -91,6 +80,8 @@ interface Skills {
   reload: () => Promise<void>;
   /** Sets a skill's mode at one level; null clears it there. */
   setMode: (name: string, mode: SkillMode | null, scope?: ModeScope) => Promise<void>;
+  /** Sets a plugin's mode (its skills' and servers') at one level; null clears it there. */
+  setPluginMode: (id: string, mode: SkillMode | null, scope?: ModeScope) => Promise<void>;
   /** The current (or last) turn of the chat. */
   turn: Turn;
 }
@@ -123,20 +114,33 @@ export function SkillsProvider({ children }: { children: ReactNode }) {
         .join("|")
     : "";
 
-  // Plugins only group the skills, so neither list waits for the other; the
-  // newest answer wins when reloads overlap.
+  // The chat on screen now: an answer loaded for another chat (a reload after a
+  // change that finished once the user had moved on) is dropped, so one chat's
+  // choices and "+" chips never show, or go out with a run, in another.
+  const shownThread = useRef(threadId);
+  useEffect(() => {
+    shownThread.current = threadId;
+  }, [threadId]);
+
+  // Plugins group the skills and hold the chat's "+" chips, so neither list waits
+  // for the other; the newest answer wins when reloads overlap.
   const pluginsAsked = useRef(0);
   const loadPlugins = useCallback(async () => {
     const asked = ++pluginsAsked.current;
     let found: PluginInfo[] = [];
     try {
-      const res = await apiFetch("/api/plugins", { cache: "no-store" });
+      const query = threadId ? `?thread=${encodeURIComponent(threadId)}` : "";
+      const res = await apiFetch(`/api/plugins${query}`, { cache: "no-store" });
       if (res.ok) found = ((await res.json()) as Schema["PluginList"]).plugins;
     } catch {
       // No plugin list: the skills show under plugins named by their own `plugin`.
     }
-    if (asked === pluginsAsked.current) setPlugins(found);
-  }, []);
+    if (asked === pluginsAsked.current && shownThread.current === threadId) setPlugins(found);
+  }, [threadId]);
+  const pluginsRef = useRef(plugins);
+  useEffect(() => {
+    pluginsRef.current = plugins;
+  }, [plugins]);
 
   const load = useCallback(async () => {
     void loadPlugins();
@@ -145,6 +149,7 @@ export function SkillsProvider({ children }: { children: ReactNode }) {
       const res = await apiFetch(`/api/skills${query}`, { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
       const list = (await res.json()) as Schema["SkillList"];
+      if (shownThread.current !== threadId) return;
       setSkills(list.skills);
       setCanSetDefaults(Boolean(list.canSetDefaults));
       setCanPublish(Boolean(list.canPublish));
@@ -169,7 +174,7 @@ export function SkillsProvider({ children }: { children: ReactNode }) {
         list.map((s) => {
           if (s.name !== name) return s;
           const next = { ...s, [SCOPE_FIELD[scope]]: mode };
-          return { ...next, mode: resolveMode(next) };
+          return { ...next, mode: resolveMode(next, undefined, pluginsRef.current.find((p) => p.id === s.plugin)) };
         }),
       );
       try {
@@ -187,10 +192,50 @@ export function SkillsProvider({ children }: { children: ReactNode }) {
     [load, threadId],
   );
 
+  const setPluginMode = useCallback(
+    async (id: string, mode: SkillMode | null, scope: ModeScope = "user") => {
+      if (scope === "chat" && !threadId) return;
+      // Shown at once (the "+" chips follow a chat's choice); the server's answer follows.
+      const changed = (p: PluginInfo) => {
+        const next = { ...p, [SCOPE_FIELD[scope]]: mode };
+        return { ...next, servers: next.servers.map((s) => ({ ...s, mode: serverMode(s, next) })) };
+      };
+      setPlugins((list) => list.map((p) => (p.id === id ? changed(p) : p)));
+      setSkills((list) =>
+        list.map((s) => {
+          const plugin = pluginsRef.current.find((p) => p.id === s.plugin);
+          return s.plugin === id && plugin ? { ...s, mode: resolveMode(s, undefined, changed(plugin)) } : s;
+        }),
+      );
+      try {
+        const res = await apiFetch(`/api/plugins/${encodeURIComponent(id)}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode, scope, ...(scope === "chat" ? { thread: threadId } : {}) }),
+        });
+        if (!res.ok) throw new Error(String(res.status));
+      } finally {
+        await load();
+      }
+    },
+    [load, threadId],
+  );
+
   // Which skills the current turn used, from the agent's "skill_used" events.
   const { agent } = useAgent();
   const [turn, setTurn] = useState<Turn>({ running: false, used: [] });
   useEffect(() => setTurn({ running: false, used: [] }), [threadId]);
+  // Another chat's choices (its "+" chips) don't carry over while this chat's load.
+  useEffect(
+    () =>
+      setPlugins((list) =>
+        list.map((p) => {
+          const next = { ...p, chatMode: null };
+          return { ...next, servers: next.servers.map((s) => ({ ...s, mode: serverMode(s, next) })) };
+        }),
+      ),
+    [threadId],
+  );
   useEffect(() => {
     const sub = agent.subscribe({
       onRunStartedEvent: () => setTurn({ running: true, used: [] }),
@@ -207,8 +252,8 @@ export function SkillsProvider({ children }: { children: ReactNode }) {
   }, [agent]);
 
   const value = useMemo(
-    () => ({ skills, plugins, status, canSetDefaults, canPublish, hub, scripts, reload: load, setMode, turn }),
-    [skills, plugins, status, canSetDefaults, canPublish, hub, scripts, load, setMode, turn],
+    () => ({ skills, plugins, status, canSetDefaults, canPublish, hub, scripts, reload: load, setMode, setPluginMode, turn }),
+    [skills, plugins, status, canSetDefaults, canPublish, hub, scripts, load, setMode, setPluginMode, turn],
   );
   return <SkillsContext.Provider value={value}>{children}</SkillsContext.Provider>;
 }
@@ -264,7 +309,8 @@ function ModeSelect({
   label,
   testId,
 }: {
-  skill: SkillInfo;
+  /** The skill whose SKILL.md limits the modes; none for a plugin. */
+  skill?: SkillInfo;
   value: SkillMode | null;
   /** What applies with no choice here, e.g. "Default (Auto)". */
   inherit: string;
@@ -282,7 +328,7 @@ function ModeSelect({
     >
       <option value="">{inherit}</option>
       {MODES.map(({ mode, label }) => (
-        <option key={mode} value={mode} disabled={!allows(skill, mode)}>
+        <option key={mode} value={mode} disabled={skill ? !allows(skill, mode) : false}>
           {label}
         </option>
       ))}
@@ -292,13 +338,14 @@ function ModeSelect({
 
 /** One skill: its mode for you, the default for everyone (editors), and its hub actions. */
 function SkillRow({ skill, notify }: { skill: SkillInfo; notify: (notice: Notice) => void }) {
-  const { canSetDefaults, setMode } = useSkills();
+  const { canSetDefaults, setMode, plugins } = useSkills();
   const ws = useWorkspace();
   const assistantName = useAssistantName();
   const atRoot = ws.node === null && !ws.experiment;
+  const plugin = plugins.find((p) => p.id === skill.plugin);
   // Yours (or what you get without a choice); a chat's own choice shows in the status bar.
-  const yours = resolveMode(skill, ["user", "workspace"]);
-  const everyone = resolveMode(skill, ["workspace"]);
+  const yours = resolveMode(skill, ["user", "workspace"], plugin);
+  const everyone = resolveMode(skill, ["workspace"], plugin);
   return (
     <div
       data-testid="skill-row"
@@ -370,7 +417,7 @@ function SkillRow({ skill, notify }: { skill: SkillInfo; notify: (notice: Notice
           </button>
         ) : (
           <span className="text-[var(--muted-foreground)]">
-            {skill.workspaceMode !== null ? "Workspace default" : "Default"}
+            {plugin?.userMode ? "Plugin's choice" : skill.workspaceMode !== null || plugin?.workspaceMode ? "Workspace default" : "Default"}
           </span>
         )}
       </div>
@@ -380,7 +427,11 @@ function SkillRow({ skill, notify }: { skill: SkillInfo; notify: (notice: Notice
           <ModeSelect
             skill={skill}
             value={skill.workspaceMode}
-            inherit={`Skill default (${MODE_LABEL[resolveMode(skill, [])]})`}
+            inherit={
+              plugin?.workspaceMode
+                ? `Plugin's (${MODE_LABEL[resolveMode(skill, ["workspace"], plugin)]})`
+                : `Skill default (${MODE_LABEL[resolveMode(skill, [])]})`
+            }
             onChange={(mode) => void setMode(skill.name, mode, "workspace")}
             label={`${skill.name} mode for everyone`}
             testId="skill-workspace-mode"
@@ -399,19 +450,23 @@ const SOURCE_LABEL: Record<PluginInfo["source"], string> = {
   workspace: "Workspace",
 };
 
-/** A plugin's MCP server: whether this deployment has it, and how it shows in the chat's "+" menu. */
-function PluginServerLine({ server }: { server: PluginInfo["servers"][number] }) {
+/** A plugin's MCP server: whether this deployment has it, and how it shows in the chat's "+" menu, as you have it. */
+function PluginServerLine({ server, plugin }: { server: PluginInfo["servers"][number]; plugin: PluginModes }) {
   const assistantName = useAssistantName();
+  const mode = serverMode(server, plugin, ["user", "workspace"]);
+  const chip = server.chip ?? server.label;
   let state: string;
   if (!server.configured) state = "not set up on this server (MCP_SERVERS)";
-  else if (server.mode === "manual") state = `in the + menu as "${server.chip ?? server.label}": its tools only in chats where it's on`;
-  else if (server.mode === "auto") state = `in the + menu as "${server.chip ?? server.label}"; ${assistantName} has its tools in every chat`;
-  else state = `${assistantName} has its tools in every chat`;
+  else if (mode === "off") state = `off: not in the + menu, and ${assistantName} doesn't have its tools`;
+  else if (!chip) state = `${assistantName} has its tools in every chat`;
+  else if (mode === "manual") state = `in the + menu as "${chip}": its tools only in chats where it's on`;
+  else state = `in the + menu as "${chip}"; ${assistantName} has its tools in every chat`;
   return (
     <p
       data-testid="plugin-server"
       data-server={server.name}
       data-configured={server.configured}
+      data-mode={mode ?? undefined}
       className={cn("mt-1 flex items-start gap-1.5 text-xs", server.configured ? "text-[var(--muted-foreground)]" : "text-amber-700 dark:text-amber-400")}
     >
       {server.configured ? <Server className="mt-0.5 size-3 shrink-0" /> : <AlertTriangle className="mt-0.5 size-3 shrink-0" />}
@@ -422,11 +477,53 @@ function PluginServerLine({ server }: { server: PluginInfo["servers"][number] })
   );
 }
 
+/** A plugin's mode for you and, for editors, for everyone: it applies to its skills and servers that have no choice of their own. */
+function PluginModes({ plugin }: { plugin: PluginInfo }) {
+  const { canSetDefaults, setPluginMode } = useSkills();
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted-foreground)]">
+      <label className="flex items-center gap-1.5">
+        Plugin for you:
+        <ModeSelect
+          value={plugin.userMode}
+          inherit={plugin.workspaceMode ? `Everyone's (${MODE_LABEL[plugin.workspaceMode]})` : "Each item's own"}
+          onChange={(mode) => void setPluginMode(plugin.id, mode, "user")}
+          label={`${plugin.title} mode for you`}
+          testId="plugin-user-mode"
+        />
+      </label>
+      {canSetDefaults && (
+        <label className="flex items-center gap-1.5">
+          For everyone:
+          <ModeSelect
+            value={plugin.workspaceMode}
+            inherit="Each item's own"
+            onChange={(mode) => void setPluginMode(plugin.id, mode, "workspace")}
+            label={`${plugin.title} mode for everyone`}
+            testId="plugin-workspace-mode"
+          />
+        </label>
+      )}
+    </div>
+  );
+}
+
 /**
  * A plugin and its skills. A plugin that is one skill of the same name, with no
  * servers (each built-in skill, each hub skill) is just that skill's row.
  */
-function PluginSection({ plugin, skills, notify }: { plugin: PluginInfo; skills: SkillInfo[]; notify: (notice: Notice) => void }) {
+function PluginSection({
+  plugin,
+  skills,
+  notify,
+  editable = true,
+}: {
+  plugin: PluginInfo;
+  skills: SkillInfo[];
+  notify: (notice: Notice) => void;
+  /** Its modes can be set (the workspace is stored on the server). */
+  editable?: boolean;
+}) {
   const single = skills.length === 1 && skills[0].name === plugin.name && plugin.servers.length === 0;
   return (
     <section data-testid="plugin" data-plugin={plugin.id} aria-label={plugin.title} className="border-b border-[var(--border)] last:border-b-0">
@@ -443,8 +540,9 @@ function PluginSection({ plugin, skills, notify }: { plugin: PluginInfo; skills:
             <p className="mt-0.5 line-clamp-2 text-xs text-[var(--muted-foreground)]">{plugin.description}</p>
           )}
           {plugin.servers.map((server) => (
-            <PluginServerLine key={server.name} server={server} />
+            <PluginServerLine key={server.name} server={server} plugin={plugin} />
           ))}
+          {editable && <PluginModes plugin={plugin} />}
         </div>
       )}
       <div className={cn(!single && "ml-3 border-l border-[var(--border)]")}>
@@ -476,7 +574,7 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
         {withServers.length > 0 && (
           <div data-testid="skills-panel" className="flex flex-col">
             {withServers.map((plugin) => (
-              <PluginSection key={plugin.id} plugin={plugin} skills={[]} notify={setNotice} />
+              <PluginSection key={plugin.id} plugin={plugin} skills={[]} notify={setNotice} editable={false} />
             ))}
           </div>
         )}
@@ -526,7 +624,13 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
         </p>
       )}
       {pluginGroups(skills, plugins).map(({ plugin, skills: own }) => (
-        <PluginSection key={plugin.id} plugin={plugin} skills={own} notify={setNotice} />
+        <PluginSection
+          key={plugin.id}
+          plugin={plugin}
+          skills={own}
+          notify={setNotice}
+          editable={ws.storageMode === "server"}
+        />
       ))}
       {ws.storageMode === "local" && (
         <>
@@ -731,9 +835,15 @@ function PluginTag({ skill, plugins }: { skill: SkillInfo; plugins: PluginInfo[]
   );
 }
 
+/** What a skill gets in this chat without its own choice here: its plugin's choice for the chat, else yours. */
+function chatInherit(skill: SkillInfo, plugin: PluginModes | undefined): string {
+  if (plugin?.chatMode) return `Plugin in this chat (${MODE_LABEL[resolveMode(skill, ["chat"], plugin)]})`;
+  return `Yours (${MODE_LABEL[resolveMode(skill, ["user", "workspace"], plugin)]})`;
+}
+
 /** One line under the input: the skills that are on, then what this turn used; and this chat's own choices. */
 function SkillStatusBar({ skills, turn, open, setOpen }: { skills: SkillInfo[]; turn: Turn; open: boolean; setOpen: (open: boolean) => void }) {
-  const { setMode } = useSkills();
+  const { setMode, plugins } = useSkills();
   const assistantName = useAssistantName();
   const auto = skills.filter((s) => s.mode === "auto").length;
   const manual = skills.filter((s) => s.mode === "manual").length;
@@ -754,7 +864,7 @@ function SkillStatusBar({ skills, turn, open, setOpen }: { skills: SkillInfo[]; 
               <ModeSelect
                 skill={skill}
                 value={skill.chatMode}
-                inherit={`Yours (${MODE_LABEL[resolveMode(skill, ["user", "workspace"])]})`}
+                inherit={chatInherit(skill, plugins.find((p) => p.id === skill.plugin))}
                 onChange={(mode) => void setMode(skill.name, mode, "chat")}
                 label={`${skill.name} mode in this chat`}
                 testId="skill-chat-mode"

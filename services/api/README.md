@@ -23,7 +23,7 @@ What it serves:
 | Proposals and uploads | Proposals: `PUT /files/<path>?propose`, `/proposals` (list, content, accept, reject, withdraw, promote an experiment) and the multipart `POST /experiments/upload` | `storage_routes.py`, `proposals.py`, `uploads.py`, `session.py` |
 | Search | `GET /search` (words through Postgres full-text search, meaning through pgvector) and the search indexer: indexing files stored before search existed, and embedding passages with the local model (ONNX Runtime) or an `EMBEDDING_*` API | `storage_routes.py`, `search.py`, `semantic.py`, `app.py` |
 | Chat history | `/chats`: each user's chat history (list, open, replay a chat's runs, save a finished run, rename, archive, delete), theirs alone and out of storage tokens' reach | `storage_routes.py`, `chats.py`, `session.py` |
-| Skills and the skill hub | `/skills` (lists, modes at three levels, `/skills/run` and `/skills/used` for outside agents (`/plugins/run` adds the run's MCP servers), .zip export and import, delete) and the skill hub `/hub` (publish, install, fork, diff, verify, yank, reports) | `skills_routes.py`, `skills.py`, `skill_catalog.py` |
+| Skills and the skill hub | `/skills` (lists, modes at three levels, `/skills/run` and `/skills/used` for outside agents (`/plugins/run` adds the run's MCP servers), .zip export and import, delete), `/plugins` (the same modes for a whole plugin) and the skill hub `/hub` (publish, install, fork, diff, verify, yank, reports) | `skills_routes.py`, `skills.py`, `skill_catalog.py` |
 | Outside tools | `/tools`: the chat's "+" menu (`MCP_SERVERS` entries with a `ui` block) and the app's calls to their `ui.tools` as the signed-in user, while `MCP_SERVERS` is set here | `tools.py` |
 | Personal memory | `/memory`'s own notes (read, write, restore, archive, delete), `/memory/settings`, the inbox's accept and reject, `/memory/activity` with Undo, and `/memory/export`, with `MEMORY=on` | `memory_routes.py`, `memory.py` |
 | Shared memory and memory packs | The memory overview (`GET /memory`), shared notes at the workspace, a node or a group (share, edit, delete, modes, proposals and their decisions), and memory packs (`/memory/packs`, `/memory/installs`: publish, install, fork, uninstall, verify, yank) | `memory_routes.py`, `shared_memory.py`, `memory_packs.py` |
@@ -67,8 +67,10 @@ Behind them:
   their order, and a version's fingerprint stays the same. The built-in skills ship in the built-in plugins, `services/api/plugins/<plugin>/skills/`.
 - **Plugins** (`plugin_catalog.py`). Folders in Claude Code's plugin layout
   (`.claude-plugin/plugin.json` + `skills/`); `GET /plugins` groups the user's skills and the
-  `MCP_SERVERS` servers as plugins, and `GET /plugins/run` gives a chat run its skills and
-  servers (each server's config with `${VAR}` unfilled, for the agent to fill).
+  `MCP_SERVERS` servers as plugins, `PUT /plugins/{id}` sets a plugin's mode (for everyone,
+  you or one chat; `plugin_settings`, `chat_plugin_settings`), and `GET /plugins/run` gives a
+  chat run its skills and the servers not off for the user (each server's config with
+  `${VAR}` unfilled, for the agent to fill, and `chipOn` for a chip saved with the chat).
 - **Outside tools** (`tools.py`). `MCP_SERVERS` is read here only (agent-py gets it from
   `GET /plugins/run`), and a call goes out with the MCP Python SDK, on a connection of its own, with the
   tokens a chat run's call would carry: the user's identity for `forwardIdentity`, signed

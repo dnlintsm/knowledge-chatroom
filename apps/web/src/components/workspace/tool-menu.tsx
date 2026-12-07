@@ -13,6 +13,8 @@ import {
 import { BookOpen, Database, Globe, Search, Wrench, X, type LucideIcon } from "lucide-react";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { useAssistantName } from "./assistant-name";
+import { useSkills, type PluginInfo } from "./skills";
+import { useWorkspace } from "./store";
 import { chipsOn, readChips, setChip, writeChips, type ChipsByChat, type ToolMenuItem } from "./tool-chips";
 import { workspaceFetch } from "@/lib/workspace-request";
 
@@ -23,6 +25,13 @@ import { workspaceFetch } from "@/lib/workspace-request";
  * forwardedProps.knowledge_chatroom.tools (use-chatroom-props.ts), so Claude
  * answers with that server's tools. Buttons in the chat (paper cards) call a
  * server's tools directly through `callTool`.
+ *
+ * With the workspace stored on the server, a chip is the chat's mode for the
+ * server's plugin (on: Auto in this chat; PUT /api/plugins/{id}), so it follows
+ * the chat to other browsers and the agent reads it too. A server turned off in
+ * the Plugins panel leaves the menu. Chips this browser kept for a chat before
+ * move to the server when the chat opens. Without server storage they stay in
+ * the browser (tool-chips.ts).
  */
 
 export interface ToolMenu {
@@ -64,11 +73,22 @@ const browserStorage = () => {
   }
 };
 
+/** The plugin whose configured server this is. */
+const pluginWith = (plugins: PluginInfo[], server: string) =>
+  plugins.find((p) => p.servers.some((s) => s.name === server && s.configured));
+
 export function ToolMenuProvider({ children }: { children: ReactNode }) {
-  const [menu, setMenu] = useState<ToolMenuItem[]>([]);
+  const [listed, setListed] = useState<ToolMenuItem[]>([]);
   const [all, setAll] = useState<ChipsByChat>({});
   const threadId = useCopilotChatConfiguration()?.threadId;
   const composer = useRef<((text: string) => void) | null>(null);
+  const { plugins, setPluginMode } = useSkills();
+  // Chips are saved with the chat only where plugins have modes.
+  const saved = useWorkspace().storageMode === "server";
+  const savedIn = useCallback(
+    (server: string) => (saved ? pluginWith(plugins, server) : undefined),
+    [saved, plugins],
+  );
 
   useEffect(() => {
     setAll(readChips(browserStorage()));
@@ -76,7 +96,7 @@ export function ToolMenuProvider({ children }: { children: ReactNode }) {
     workspaceFetch("/api/tools", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : { tools: [] }))
       .then((body: { tools?: ToolMenuItem[] }) => {
-        if (live) setMenu(Array.isArray(body.tools) ? body.tools : []);
+        if (live) setListed(Array.isArray(body.tools) ? body.tools : []);
       })
       // No API server, or an older one: no "+" menu tools.
       .catch(() => {});
@@ -85,19 +105,69 @@ export function ToolMenuProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const chips = useMemo(() => chipsOn(all, threadId, menu), [all, threadId, menu]);
+  // Servers turned off for you (or this chat) aren't in the menu.
+  const menu = useMemo(
+    () =>
+      listed.filter(
+        (item) => savedIn(item.server)?.servers.find((s) => s.name === item.server)?.mode !== "off",
+      ),
+    [listed, savedIn],
+  );
+
+  const chips = useMemo(() => {
+    const kept = chipsOn(all, threadId, menu);
+    return menu
+      .filter((item) => {
+        // A chip still in the browser is one whose move to the server hasn't happened yet.
+        return savedIn(item.server)?.chatMode === "auto" || kept.includes(item.server);
+      })
+      .map((item) => item.server);
+  }, [all, threadId, menu, savedIn]);
+
+  const keep = useCallback(
+    (thread: string, server: string, on: boolean) =>
+      setAll((current) => {
+        const next = setChip(current, thread, server, on);
+        writeChips(browserStorage(), next);
+        return next;
+      }),
+    [],
+  );
 
   const toggle = useCallback(
     (server: string, on: boolean) => {
       if (!threadId) return;
-      setAll((current) => {
-        const next = setChip(current, threadId, server, on);
-        writeChips(browserStorage(), next);
-        return next;
-      });
+      const plugin = savedIn(server);
+      // The panel's next load shows what the server kept.
+      if (plugin) {
+        void setPluginMode(plugin.id, on ? "auto" : null, "chat").catch(() => {});
+        if (!on) keep(threadId, server, false);
+      } else keep(threadId, server, on);
     },
-    [threadId],
+    [threadId, savedIn, setPluginMode, keep],
   );
+
+  // This chat's chips kept in the browser move to the server once its plugins are
+  // known. The browser forgets one only once the server has it, so a failed save
+  // is tried again the next time the chat opens.
+  const moving = useRef(new Set<string>());
+  useEffect(() => {
+    if (!threadId) return;
+    for (const server of all[threadId] ?? []) {
+      const plugin = savedIn(server);
+      const key = `${threadId}\n${server}`;
+      if (!plugin || moving.current.has(key)) continue;
+      if (plugin.chatMode === "auto") {
+        keep(threadId, server, false);
+        continue;
+      }
+      moving.current.add(key);
+      setPluginMode(plugin.id, "auto", "chat")
+        .then(() => keep(threadId, server, false))
+        .catch(() => {})
+        .finally(() => moving.current.delete(key));
+    }
+  }, [threadId, all, savedIn, setPluginMode, keep]);
 
   const callTool = useCallback(async (server: string, tool: string, args: Record<string, unknown>) => {
     const res = await workspaceFetch(`/api/tools/${encodeURIComponent(server)}/${encodeURIComponent(tool)}`, {

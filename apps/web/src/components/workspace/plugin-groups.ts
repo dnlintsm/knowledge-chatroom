@@ -3,6 +3,7 @@ import type { components } from "@knowledge-chatroom/contracts/generated/storage
 type Schema = components["schemas"];
 export type PluginInfo = Schema["PluginInfo"];
 type SkillInfo = Schema["SkillInfo"];
+type SkillMode = Schema["SkillMode"];
 
 export interface PluginGroup {
   plugin: PluginInfo;
@@ -26,6 +27,9 @@ function namedOnly(id: string): PluginInfo {
     source,
     skills: [],
     servers: [],
+    workspaceMode: null,
+    userMode: null,
+    chatMode: null,
   };
 }
 
@@ -63,4 +67,38 @@ export function pluginGroups(skills: SkillInfo[], plugins: PluginInfo[]): Plugin
       (a.plugin.name < b.plugin.name ? -1 : a.plugin.name > b.plugin.name ? 1 : 0),
   );
   return [...groups, ...unlisted];
+}
+
+export type ModeScope = "workspace" | "user" | "chat";
+
+export const SCOPE_FIELD = { workspace: "workspaceMode", user: "userMode", chat: "chatMode" } as const;
+
+/** A plugin's choices at each level. */
+export type PluginModes = Pick<PluginInfo, "workspaceMode" | "userMode" | "chatMode">;
+
+/**
+ * The mode that applies with the chosen levels (as the API decides it): at each
+ * level the skill's own choice, else its plugin's.
+ */
+export function resolveMode(
+  skill: SkillInfo,
+  levels: ModeScope[] = ["chat", "user", "workspace"],
+  plugin?: PluginModes | null,
+): SkillMode {
+  let mode =
+    levels.map((l) => skill[SCOPE_FIELD[l]] ?? plugin?.[SCOPE_FIELD[l]] ?? null).find((m) => m !== null) ??
+    skill.defaultMode;
+  if (mode === "auto" && !skill.modelInvocable) mode = "manual";
+  if (mode === "manual" && !skill.userInvocable) mode = "off";
+  return mode;
+}
+
+/** The mode a plugin's MCP server is in with the chosen levels; null when it isn't configured. */
+export function serverMode(
+  server: PluginInfo["servers"][number],
+  plugin: PluginModes,
+  levels: ModeScope[] = ["chat", "user", "workspace"],
+): PluginInfo["servers"][number]["mode"] {
+  if (!server.configured) return null;
+  return levels.map((l) => plugin[SCOPE_FIELD[l]]).find((m) => m !== null) ?? server.defaultMode;
 }

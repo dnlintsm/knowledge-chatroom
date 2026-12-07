@@ -37,7 +37,7 @@ from .access import parse_admins as parse_admins
 from .blobs import sha256_hex
 from .collation import collation_key
 from .paths import InvalidPathError, js_trim, mime_for_path, normalize_path, utf16_len
-from .plugin_catalog import builtin_plugins, catalog
+from .plugin_catalog import Layers, builtin_plugins, catalog, run_servers
 from .session import FilesSession, Session
 from .skill_catalog import (
     LARGE_FILE_BYTES,
@@ -54,9 +54,11 @@ from .skill_catalog import (
     is_skill_name,
     manifest_of,
     merge_skills,
+    plugin_id,
     scan_skill,
     skill_from_files,
     strict_text,
+    with_plugin,
     workspace_skills,
 )
 from .storage import Storage
@@ -76,7 +78,7 @@ _BLOB_CACHE_SIZE = 500
 
 
 class UnknownSkillError(Exception):
-    """No such skill for this user: 404."""
+    """No such skill (or plugin) for this user: 404."""
 
 
 class InvalidModeError(ValueError):
@@ -115,11 +117,17 @@ class SkillService:
 
     async def list(self, user_id: str, thread_id: str | None = None) -> dict[str, Any]:
         """Every skill the user can see, with its modes (with `thread_id`, that chat's too)."""
-        skills, layers, role = await asyncio.gather(
-            self.skills(user_id), self.layers(user_id, thread_id), self.root_role(user_id)
+        skills, layers, plugins, role = await asyncio.gather(
+            self.skills(user_id),
+            self.layers(user_id, thread_id),
+            self.plugin_layers(user_id, thread_id),
+            self.root_role(user_id),
         )
         return {
-            "skills": [describe(skill, layers.get(skill.name)) for skill in skills],
+            "skills": [
+                describe(skill, layers.get(skill.name), plugins.get(plugin_id(skill)))
+                for skill in skills
+            ],
             "canSetDefaults": at_least(role, "editor"),
             "canPublish": at_least(role, "owner"),
             "hub": True,
@@ -127,20 +135,107 @@ class SkillService:
         }
 
     async def plugins(
-        self, user_id: str, servers: Mapping[str, ExternalServer]
+        self,
+        user_id: str,
+        servers: Mapping[str, ExternalServer],
+        thread_id: str | None = None,
     ) -> builtins.list[dict[str, Any]]:
-        """The user's plugins: built-in, the deployment's MCP servers, hub installs and the workspace's skills."""
-        return catalog(self.builtin_plugins, await self.skills(user_id), servers)
+        """The user's plugins (built-in, the deployment's MCP servers, hub installs, the workspace's skills), with their modes."""
+        skills, layers = await asyncio.gather(
+            self.skills(user_id), self.plugin_layers(user_id, thread_id)
+        )
+        return catalog(self.builtin_plugins, skills, servers, layers)
 
     async def for_run(
         self, user_id: str, thread_id: str | None = None
     ) -> builtins.list[tuple[Skill, str]]:
         """The skills a run for this user (in this chat) gets: everything not off, with its mode."""
-        skills, layers = await asyncio.gather(self.skills(user_id), self.layers(user_id, thread_id))
+        skills, layers, plugins = await asyncio.gather(
+            self.skills(user_id),
+            self.layers(user_id, thread_id),
+            self.plugin_layers(user_id, thread_id),
+        )
         run = [
-            (skill, effective_mode(skill, chosen_mode(layers.get(skill.name)))) for skill in skills
+            (
+                skill,
+                effective_mode(
+                    skill,
+                    chosen_mode(with_plugin(layers.get(skill.name), plugins.get(plugin_id(skill)))),
+                ),
+            )
+            for skill in skills
         ]
         return [(skill, mode) for skill, mode in run if mode != "off"]
+
+    async def servers_for_run(
+        self, user_id: str, servers: Mapping[str, ExternalServer], thread_id: str | None = None
+    ) -> builtins.list[dict[str, Any]]:
+        """The MCP servers a run for this user (in this chat) gets: every one not off (plugin_catalog.run_servers)."""
+        return run_servers(
+            self.builtin_plugins, servers, await self.plugin_layers(user_id, thread_id)
+        )
+
+    async def set_plugin_mode(
+        self,
+        user_id: str,
+        plugin: str,
+        mode: Any,
+        servers: Mapping[str, ExternalServer],
+        scope: Any = "user",
+        thread_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Sets a plugin's mode at one level; None clears it there. Returns the plugin as this user now sees it."""
+        if mode is not None and mode not in SKILL_MODES:
+            raise InvalidModeError(
+                f"mode must be one of {', '.join(SKILL_MODES)}, or null to clear it"
+            )
+        if not isinstance(scope, str) or scope not in MODE_SCOPES:
+            raise InvalidModeError(f"scope must be one of {', '.join(MODE_SCOPES)}")
+        if scope == "chat" and not (thread_id and utf16_len(thread_id) <= 200):
+            raise InvalidModeError("A chat's mode needs its thread")
+        if not any(p["id"] == plugin for p in await self.plugins(user_id, servers)):
+            raise UnknownSkillError(f"No plugin {plugin}")
+        if scope == "workspace" and not at_least(await self.root_role(user_id), "editor"):
+            raise SkillForbiddenError("Only editors of the workspace can set its defaults")
+        ws = self.storage.workspace_id
+        async with self.storage.pool.connection() as conn:
+            if scope == "chat":
+                if mode is None:
+                    await conn.execute(
+                        """
+                        DELETE FROM chat_plugin_settings
+                        WHERE workspace_id = %s AND user_id = %s AND thread_id = %s AND plugin = %s""",
+                        (ws, user_id, thread_id, plugin),
+                    )
+                else:
+                    await conn.execute(
+                        """
+                        INSERT INTO chat_plugin_settings (workspace_id, user_id, thread_id, plugin, mode)
+                        VALUES (%s, %s, %s, %s, %s)
+                        ON CONFLICT (workspace_id, user_id, thread_id, plugin)
+                        DO UPDATE SET mode = EXCLUDED.mode, updated_at = now()""",
+                        (ws, user_id, thread_id, plugin, mode),
+                    )
+            else:
+                owner = None if scope == "workspace" else user_id
+                if mode is None:
+                    await conn.execute(
+                        """
+                        DELETE FROM plugin_settings
+                        WHERE workspace_id = %s AND user_id IS NOT DISTINCT FROM %s::uuid AND plugin = %s""",
+                        (ws, owner, plugin),
+                    )
+                else:
+                    await conn.execute(
+                        """
+                        INSERT INTO plugin_settings (workspace_id, user_id, plugin, mode)
+                        VALUES (%s, %s, %s, %s)
+                        ON CONFLICT (workspace_id, user_id, plugin)
+                        DO UPDATE SET mode = EXCLUDED.mode, updated_at = now()""",
+                        (ws, owner, plugin, mode),
+                    )
+        found = await self.plugins(user_id, servers, thread_id if scope == "chat" else None)
+        return next(p for p in found if p["id"] == plugin)
 
     async def set_mode(
         self, user_id: str, name: str, mode: Any, scope: Any = "user", thread_id: str | None = None
@@ -196,8 +291,11 @@ class SkillService:
                         DO UPDATE SET mode = EXCLUDED.mode, updated_at = now()""",
                         (ws, owner, name, mode),
                     )
-        layers = await self.layers(user_id, thread_id if scope == "chat" else None)
-        return describe(skill, layers.get(name))
+        thread = thread_id if scope == "chat" else None
+        layers, plugins = await asyncio.gather(
+            self.layers(user_id, thread), self.plugin_layers(user_id, thread)
+        )
+        return describe(skill, layers.get(name), plugins.get(plugin_id(skill)))
 
     async def record(
         self, user_id: str, thread_id: str, run_id: str, skill: str, source: str, trigger: str
@@ -232,6 +330,26 @@ class SkillService:
         layers: dict[str, dict[str, str]] = {}
         for skill, mode, level in rows:
             layers.setdefault(skill, {})[level] = mode
+        return layers
+
+    async def plugin_layers(self, user_id: str, thread_id: str | None = None) -> Layers:
+        """Each plugin's choices at the three levels."""
+        ws = self.storage.workspace_id
+        async with self.storage.pool.connection() as conn:
+            cur = await conn.execute(
+                """
+                SELECT plugin, mode, CASE WHEN user_id IS NULL THEN 'workspace' ELSE 'user' END AS level
+                FROM plugin_settings
+                WHERE workspace_id = %s AND (user_id IS NULL OR user_id = %s)
+                UNION ALL
+                SELECT plugin, mode, 'chat' FROM chat_plugin_settings
+                WHERE workspace_id = %s AND user_id = %s AND thread_id = %s""",
+                (ws, user_id, ws, user_id, thread_id or ""),
+            )
+            rows = await cur.fetchall()
+        layers: dict[str, dict[str, str]] = {}
+        for plugin, mode, level in rows:
+            layers.setdefault(plugin, {})[level] = mode
         return layers
 
     async def find(self, user_id: str, name: str) -> Skill | None:
@@ -769,6 +887,18 @@ class SkillHub:
             )
             removed = cur.rowcount
             if removed:
+                # Its modes go with it: a later install, or a plugin of the same
+                # name from elsewhere, starts from its own default.
+                await conn.execute(
+                    """
+                    DELETE FROM plugin_settings WHERE workspace_id = %s AND plugin = %s""",
+                    (self.ws, f"hub:{name}"),
+                )
+                await conn.execute(
+                    """
+                    DELETE FROM chat_plugin_settings WHERE workspace_id = %s AND plugin = %s""",
+                    (self.ws, f"hub:{name}"),
+                )
                 await self._audit(conn, user_id, "skill.uninstall", {"name": name})
         return removed > 0
 

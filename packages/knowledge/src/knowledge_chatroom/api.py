@@ -864,9 +864,16 @@ class PluginServer(BaseModel):
     Its "+" menu entry; null when it isn't in the menu.
     """
     chip: str | None
-    mode: Literal["auto", "manual"] | None
+    mode: Literal["auto", "manual", "off"] | None
     """
-    In the "+" menu: auto, its tools are in every run; manual, only in chats with its chip on.
+    The mode it is in for you (and the chat in ?thread=): auto, its tools are in every run;
+    manual, only in chats with its chip on; off, in no run and not in the "+" menu. Null
+    when it isn't configured.
+
+    """
+    defaultMode: Literal["auto", "manual"] | None
+    """
+    Its mode with no choice made: MCP_SERVERS' ui.mode (auto without one). Null when it isn't configured.
     """
 
 
@@ -881,7 +888,7 @@ class RunServer(BaseModel):
     """
     mode: Literal["auto", "manual"]
     """
-    auto: in every run; manual: only in runs with its chip on (knowledge_chatroom.tools).
+    auto: in every run; manual: only in runs with its chip on (knowledge_chatroom.tools, or chipOn). Off servers are left out.
     """
     access: list[Literal["identity", "storage", "memory"]]
     """
@@ -894,6 +901,10 @@ class RunServer(BaseModel):
     chip: str | None
     """
     The chip's text while it is on in a chat.
+    """
+    chipOn: bool
+    """
+    Its chip is saved as on in this chat (the chat's mode is auto), whatever knowledge_chatroom.tools says.
     """
     config: dict[str, Any]
     """
@@ -1966,6 +1977,18 @@ class DeleteSkillResponse(BaseModel):
     """
 
 
+class SetPluginModeRequest(BaseModel):
+    mode: SkillModeOrNull
+    scope: Literal["user", "workspace", "chat"] | None = "user"
+    """
+    `workspace` needs editor access at the root.
+    """
+    thread: str | None = None
+    """
+    The chat
+    """
+
+
 class PublishHubSkillRequest(BaseModel):
     skill: str
     """
@@ -2549,6 +2572,18 @@ class PluginInfo(BaseModel):
     Names of its skills, as in GET /skills.
     """
     servers: list[PluginServer]
+    workspaceMode: SkillModeOrNull
+    """
+    Chosen for everyone in the workspace.
+    """
+    userMode: SkillModeOrNull
+    """
+    Chosen by you.
+    """
+    chatMode: SkillModeOrNull
+    """
+    Chosen for the chat in ?thread=.
+    """
 
 
 class PluginList(BaseModel):
