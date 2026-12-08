@@ -60,6 +60,9 @@ default workspace.
   a `<table>_service` policy so the API server's own work outside a signed-in user's
   transaction sees every row when its database account doesn't own the tables (#362).
   Where one account owns them, as by default, nothing changes.
+- Migration `039_guards_for_any_restricted_role.sql` runs on start: the triggers that guard
+  experiments and their comments recognize a user's own queries by the role switch rather
+  than by the name `knowledge_user`, so they also hold under `ROW_SECURITY_ROLE` (#362).
 - `knowledge_user`'s privileges are granted by `python -m api.migrate`, and by the server only
   when its database account owns the tables (#362). The server now checks them at start and
   refuses to serve storage (503, with the missing privileges in its log) instead of serving

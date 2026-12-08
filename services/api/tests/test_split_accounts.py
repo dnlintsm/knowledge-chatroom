@@ -183,14 +183,44 @@ async def test_the_app_account_waits_for_the_migrate_command_and_grants_nothing(
         assert (read.status_code, read.content) == (200, b"recipe")
         hidden = await api.get(f"/files?node={node}", headers=bob)
         assert (hidden.status_code, hidden.json()) == (404, {"error": "Node not found"})
+        made = await api.post("/experiments", headers=alice, json={"nodeId": node, "title": "X"})
+        assert made.status_code == 201, made.text
+        experiment = made.json()["id"]
+        said = await api.post(
+            f"/experiments/{experiment}/comments", headers=alice, json={"body": "first"}
+        )
+        assert said.status_code == 201, said.text
 
     # The app's own work, outside a user's transaction, sees every row (038_service_policy.sql);
     # the same login switched to the rw group, for nobody in particular, sees none.
-    assert await fetch(layout.app, "SELECT count(*) FROM files") == [(1,)]
+    every = await fetch(layout.admin, "SELECT count(*) FROM files")
+    assert every[0][0] > 0
+    assert await fetch(layout.app, "SELECT count(*) FROM files") == every
     async with await psycopg.AsyncConnection.connect(layout.app) as conn, conn.transaction():
         await conn.execute(f"SET LOCAL ROLE {layout.rw}")
         cur = await conn.execute("SELECT count(*) FROM files")
         assert await cur.fetchone() == (0,)
+
+    # The guard triggers check users' own queries under this role too, not only knowledge_user's.
+    [(alice_id,)] = await fetch(
+        layout.admin, "SELECT id::text FROM users WHERE email = 'alice@example.com'"
+    )
+    [(bob_id,)] = await fetch(
+        layout.admin, "SELECT id::text FROM users WHERE email = 'bob@example.com'"
+    )
+    for query, refused in (
+        ("UPDATE experiments SET author_id = %s WHERE id = %s", "author never changes"),
+        (
+            "UPDATE experiment_comments SET author_id = %s WHERE experiment_id = %s",
+            "stays where it was written",
+        ),
+    ):
+        async with await psycopg.AsyncConnection.connect(layout.app) as conn:
+            with pytest.raises(errors.RaiseException, match=refused):
+                async with conn.transaction():
+                    await conn.execute(f"SET LOCAL ROLE {layout.rw}")
+                    await conn.execute("SELECT set_config('app.user_id', %s, true)", (alice_id,))
+                    await conn.execute(query, (bob_id, experiment))  # pyrefly: ignore[no-matching-overload]
 
     # And it may not change the schema.
     async with await psycopg.AsyncConnection.connect(layout.app, autocommit=True) as conn:
