@@ -10,7 +10,7 @@ Environment:
     KNOWLEDGE_PUBLIC_KEY            `api`'s GET /identity/public-key; set it with login on
     AGENT_RUN_TIMEOUT_SECONDS       stop a run after this long (default 1800, 0 = never)
     LOCAL_AGENT_URL                 `api`, which serves the storage API (default http://localhost:8000)
-    MCP_SERVERS                     outside MCP servers and tool chips, the same value as `api`'s (mcp.py)
+    <VAR> named as ${VAR}           in a header or env of `api`'s MCP_SERVERS: filled from here (mcp.py)
     AGENT_PY_WORKDIR                where each user's working folder (with their skills) goes
                                     (default: a new empty temp folder)
     AGENT_WORKDIR                   off: no copy of the workspace in the working folder (workdir.py)
@@ -41,7 +41,6 @@ from fastapi.responses import StreamingResponse
 from knowledge_chatroom.identity import LoginConfigError, User, caller, login_from_env
 
 from .adapter import ChatroomAdapter
-from .mcp import servers_from_env
 from .memory import MEMORY_HEADER
 from .model import chat_models
 from .place import chatroom_props
@@ -83,7 +82,7 @@ def make_adapter(
         storage_url=storage_url(env),
         skills_root=Path(root),
         transport=transport,
-        mcp_servers=servers_from_env(env),
+        env=env,
         scripts=scripts_from_env(env),
         workdir=limits_from_env(env) if workdir_enabled(env) else None,
         idle_seconds=idle_seconds_from_env(env),

@@ -111,7 +111,7 @@ test("workspace walkthrough", async ({ page }) => {
   await expect(page.getByTestId("file-editor")).toBeVisible();
   await shot(page, "04-edit-mode");
 
-  await page.getByRole("button", { name: "Skills", exact: true }).click();
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
   await page.getByRole("treeitem", { name: /summarize/ }).click();
   await shot(page, "05-skills");
 
@@ -142,7 +142,7 @@ test("workspace walkthrough", async ({ page }) => {
 
 test("skills: modes, the / menu and the status bar", async ({ page }) => {
   await openHome(page);
-  await page.getByRole("button", { name: "Skills", exact: true }).click();
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
   const panel = page.getByTestId("skills-panel");
   const tldr = panel.locator('[data-skill="tldr"]');
   await expect(tldr).toContainText("Built-in");
@@ -151,13 +151,23 @@ test("skills: modes, the / menu and the status bar", async ({ page }) => {
   const writeSkill = panel.locator('[data-skill="write-skill"]');
   await expect(writeSkill.getByRole("radio", { name: "Manual" })).toHaveAttribute("aria-checked", "true");
   await expect(writeSkill.getByRole("radio", { name: "Auto" })).toBeDisabled();
-  await expect(page.getByTestId("skill-status")).toContainText("2 auto · 1 manual skills");
+  await expect(page.getByTestId("skill-status")).toContainText("3 auto · 1 manual skills");
+
+  // The papers plugin: its skill, and the papers server's tools in the "+" menu.
+  const papers = panel.locator('[data-plugin="builtin:papers"]');
+  await expect(papers).toContainText("Find, read, cite and save academic papers.");
+  await expect(papers.getByTestId("plugin-server")).toContainText('in the + menu as "Papers"');
+  await expect(papers.locator('[data-skill="paper-search"]')).toBeVisible();
+  await papers.scrollIntoViewIfNeeded();
+  await shot(page, "05e-plugins");
 
   // Off takes it out of the / menu; back to the default brings it back.
   await tldr.getByRole("radio", { name: "Off" }).click();
-  await expect(page.getByTestId("skill-status")).toContainText("1 auto · 1 manual skills");
+  await expect(page.getByTestId("skill-status")).toContainText("2 auto · 1 manual skills");
   await page.getByTestId("copilot-chat-textarea").fill("/");
   await expect(page.getByTestId("skill-menu")).not.toContainText("/tldr");
+  // A skill whose plugin has another name says which plugin it comes in.
+  await expect(page.getByTestId("skill-menu").getByRole("option", { name: /paper-search/ }).getByTestId("skill-menu-plugin")).toHaveText("papers");
   await tldr.getByTestId("skill-use-default").click();
   await expect(tldr.getByRole("radio", { name: "Auto" })).toHaveAttribute("aria-checked", "true");
   await page.getByTestId("copilot-chat-textarea").fill("");
@@ -181,7 +191,7 @@ test("skills: modes, the / menu and the status bar", async ({ page }) => {
 
 test("skills: defaults for everyone, your choice, and one chat's own", async ({ page }) => {
   await openHome(page);
-  await page.getByRole("button", { name: "Skills", exact: true }).click();
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
   const tldr = page.getByTestId("skills-panel").locator('[data-skill="tldr"]');
   const status = page.getByTestId("skill-status");
 
@@ -192,7 +202,7 @@ test("skills: defaults for everyone, your choice, and one chat's own", async ({ 
   // Your own choice wins until you go back to the default.
   await tldr.getByRole("radio", { name: "Auto" }).click();
   await expect(tldr.getByTestId("skill-use-default")).toBeVisible();
-  await expect(status).toContainText("2 auto · 1 manual skills");
+  await expect(status).toContainText("3 auto · 1 manual skills");
   await shot(page, "05d-skill-defaults");
 
   // Off in this chat only: the / command no longer runs it here.
@@ -201,7 +211,7 @@ test("skills: defaults for everyone, your choice, and one chat's own", async ({ 
   await expect(chat.getByTestId("skill-chat-mode")).toHaveValue("");
   await chat.getByTestId("skill-chat-mode").selectOption("off");
   await expect(page.getByTestId("chat-skills-toggle")).toHaveText("This chat · 1 changed");
-  await expect(status).toContainText("1 auto · 1 manual skills");
+  await expect(status).toContainText("2 auto · 1 manual skills");
   await shot(page, "05e-skill-this-chat");
   await page.getByTestId("chat-skills-toggle").click();
   // Your choice in the panel is unchanged.
@@ -227,7 +237,7 @@ test("skills: defaults for everyone, your choice, and one chat's own", async ({ 
 
 test("skills: Skill Studio SOP viewer and process template onboarding", async ({ page }) => {
   await openHome(page);
-  await page.getByRole("button", { name: "Skills", exact: true }).click();
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
   const panel = page.getByTestId("skills-panel");
 
   // Built-in skills open in Skill Studio beside the chat.
@@ -239,7 +249,8 @@ test("skills: Skill Studio SOP viewer and process template onboarding", async ({
   await studio.getByTestId("skill-view-raw").click();
   await expect(studio.getByTestId("skill-raw-view")).toContainText("name: tldr");
 
-  // New skill opens the 3 onboarding cards for process engineers.
+  // Unsaved draft edits are preserved when switching to another tab and back.
+  await studio.getByTestId("skill-view-sop").click();
   await page.getByRole("button", { name: "New skill" }).click();
   await expect(studio.getByTestId("skill-start-from-chat")).toBeVisible();
   await expect(studio.getByTestId("skill-start-template")).toBeVisible();
@@ -250,11 +261,59 @@ test("skills: Skill Studio SOP viewer and process template onboarding", async ({
   await studio.getByTestId("skill-template-metrology-analysis").click();
   await expect(studio.getByTestId("skill-name-input")).toHaveValue("metrology-check");
   await expect(studio.getByTestId("skill-sop-title")).toHaveValue("量測數據分析 SOP");
+  await studio.getByTestId("skill-sop-title").fill("蝕刻均勻度 SOP");
+  await page.getByRole("tab", { name: "welcome.md" }).click();
+  await page.getByRole("tab", { name: "New skill" }).click();
+  await expect(studio.getByTestId("skill-sop-title")).toHaveValue("蝕刻均勻度 SOP");
   await shot(page, "05f-skill-studio");
 
   // Save writes skills/metrology-check/SKILL.md and switches the tab to /metrology-check.
   await studio.getByTestId("skill-save-button").click();
   await expect(page.getByRole("tab", { name: "/metrology-check" })).toBeVisible();
+});
+
+test("plugins: the skills don't wait for the plugin list", async ({ page }) => {
+  // The plugin list hasn't answered: the skills show anyway, under the plugin each names.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/plugins**", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await openHome(page);
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  const panel = page.getByTestId("skills-panel");
+  const papers = panel.locator('[data-plugin="builtin:papers"]');
+  await expect(panel.locator('[data-skill="tldr"]').getByRole("radio", { name: "Auto" })).toBeVisible();
+  await expect(papers.locator('[data-skill="paper-search"]')).toBeVisible();
+  await expect(panel.getByTestId("plugin-server")).toHaveCount(0);
+  // Once it answers, the plugin's description and server join in.
+  release();
+  await expect(papers.getByTestId("plugin-server")).toContainText('in the + menu as "Papers"');
+  await expect(papers).toContainText("Find, read, cite and save academic papers.");
+});
+
+test("plugins: without skills here, the + menu's servers still show", async ({ page }) => {
+  // Files kept in the browser: the API serves no skills, but GET /plugins lists the servers.
+  await page.route("**/api/skills**", (route) => route.fulfill({ status: 404, json: { error: "Not found" } }));
+  await page.route("**/api/plugins**", (route) =>
+    route.fulfill({
+      json: {
+        plugins: [
+          {
+            id: "builtin:papers", name: "papers", title: "papers", description: "Find, read, cite and save academic papers.",
+            version: null, source: "builtin", skills: [],
+            servers: [{ name: "papers", configured: true, label: "Search papers", chip: "Papers", mode: "auto" }],
+          },
+        ],
+      },
+    }),
+  );
+  await openHome(page);
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  const papers = page.getByTestId("skills-panel").locator('[data-plugin="builtin:papers"]');
+  await expect(papers.getByTestId("plugin-server")).toContainText('in the + menu as "Papers"');
+  await expect(papers.getByTestId("skill-row")).toHaveCount(0);
 });
 
 test("Claude remembers across chats, and you see, undo and edit it", async ({ page }) => {
@@ -489,7 +548,7 @@ test("collapsed folders stay collapsed across views and reloads", async ({ page 
   await shot(page, "19-collapsed-folders");
 
   // Away to another view and back, then a reload: still as left.
-  await page.getByRole("button", { name: "Skills", exact: true }).click();
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
   await files.click();
   await expect(folder("summarize")).toHaveAttribute("aria-expanded", "false");
   await page.reload();

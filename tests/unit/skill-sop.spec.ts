@@ -15,6 +15,9 @@ test("parses and serializes SKILL.md while preserving frontmatter and SOP sectio
     'argument-hint: "[wafer-map.csv]"',
     "disable-model-invocation: true",
     "allowed-tools: Bash(python3:*)",
+    "metadata:",
+    "  author: alice",
+    '  version: "1.2"',
     "---",
     "",
     "# Etch Uniformity Check",
@@ -38,19 +41,27 @@ test("parses and serializes SKILL.md while preserving frontmatter and SOP sectio
   expect(parsed.argumentHint).toBe("[wafer-map.csv]");
   expect(parsed.modelInvocable).toBe(false);
   expect(parsed.userInvocable).toBe(true);
-  expect(parsed.extraFrontmatter).toEqual([["allowed-tools", "Bash(python3:*)"]]);
+  expect(parsed.extraFrontmatterLines).toEqual([
+    "allowed-tools: Bash(python3:*)",
+    "metadata:",
+    "  author: alice",
+    '  version: "1.2"',
+  ]);
   expect(parsed.title).toBe("Etch Uniformity Check");
   expect(parsed.intro).toBe("Standard metrology workflow for dry etch.");
   expect(parsed.sections).toHaveLength(2);
   expect(parsed.sections[0].heading).toBe("Steps");
   expect(parsed.sections[1].heading).toBe("Criteria");
 
-  const roundTrip = parseSkillSop(serializeSkillSop(parsed));
+  const edited = serializeSkillSop({ ...parsed, description: "Updated description" });
+  expect(edited).toContain("metadata:\n  author: alice\n  version: \"1.2\"");
+
+  const roundTrip = parseSkillSop(edited);
   expect(roundTrip.name).toBe(parsed.name);
-  expect(roundTrip.description).toBe(parsed.description);
+  expect(roundTrip.description).toBe("Updated description");
   expect(roundTrip.argumentHint).toBe(parsed.argumentHint);
   expect(roundTrip.modelInvocable).toBe(false);
-  expect(roundTrip.extraFrontmatter).toEqual(parsed.extraFrontmatter);
+  expect(roundTrip.extraFrontmatterLines).toEqual(parsed.extraFrontmatterLines);
   expect(roundTrip.title).toBe(parsed.title);
   expect(roundTrip.intro).toBe(parsed.intro);
   expect(roundTrip.sections.map((s) => [s.heading, s.body])).toEqual(

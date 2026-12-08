@@ -48,6 +48,7 @@ STORAGE_PREFIXES = (
     "/chats",
     "/skills",
     "/hub",
+    "/plugins",
     "/workspaces",
     "/platform",
     "/pipelines",

@@ -26,6 +26,76 @@ default workspace.
   if they shouldn't be there.
 - Saved browser state from before workspaces still moves into the default workspace once;
   that move goes in 0.6.0.
+- The built-in skills moved into built-in plugins (#360): `services/api/skills/<name>/` is
+  now `services/api/plugins/<plugin>/skills/<name>/`, read from `BUILTIN_PLUGINS_DIR` (the
+  image sets it to `/app/plugins`). A deployment that sets `BUILTIN_SKILLS_DIR` to a folder
+  of its own skills keeps them with no change: each becomes a built-in plugin of its own,
+  and one with the name of a shipped skill replaces it. The image no longer has
+  `/app/skills`, so drop `BUILTIN_SKILLS_DIR=/app/skills` if you copied it from an older
+  image's settings.
+- `MCP_SERVERS` is read by the API server only (#360): each chat run gets its MCP servers
+  from it (`GET /plugins/run`), so the chat agent needs no copy and ignores one. Keep the
+  setting on `api`, and on `agent` keep each variable a server names as `${VAR}` in its
+  headers or `env`, since `agent` still fills those in. A deployment that set
+  `MCP_SERVERS` on `agent` alone must move it to `api`. A remote backend that read its own
+  copy can keep doing so, or switch to `GET /plugins/run` (docs/remote-agent.md, step 8).
+- Migration `034_plugin_settings.sql` runs on start: it adds the tables that keep plugin
+  modes (for everyone, for each user, and for each chat). Nothing changes until someone sets
+  one. With server storage, the "+" chips a browser kept for a chat move to the server the
+  next time that chat opens there; chips for chats never opened again are dropped.
+- Migration `035_plugin_folders.sql` runs on start: files under a workspace's top-level
+  `plugins/` folder become skill files, as under `skills/`. Claude's changes to them are now
+  proposals, and the app lists them with the skills. A notes folder of your own named
+  `plugins/` at the workspace root changes kind too; move it elsewhere if it isn't a plugin.
+- Migration `036_hub_plugins.sql` runs on start: the hub's tables are renamed for plugins
+  (`hub_skills` is `hub_plugins`, `hub_skill_versions` is `hub_plugin_versions`,
+  `skill_installs` is `plugin_installs`, `hub_skill_reports` is `hub_plugin_reports`). Every
+  hub skill stays as it was, a one-skill plugin with the same versions, installs,
+  verifications, yanks and reports. Queries of your own against the old table names need
+  the new ones.
+- Migration `037_hub_server_approvals.sql` runs on start: it adds the table of MCP servers
+  that hub admins approved for hub plugins. Nothing runs from it until a hub admin approves
+  a server; `MCP_SERVERS` and its servers are unchanged.
+
+### Added
+
+- **Plugins** (#360, step 1): the Skills view is the **Plugins** view. Skills are grouped
+  under the plugin they come in, with the MCP servers each plugin uses and whether they are
+  in the "+" menu; `GET /plugins` lists them and each skill in `GET /skills` names its
+  `plugin`. The built-in `papers` plugin joins the `paper-search` skill with the `papers`
+  server and says when `MCP_SERVERS` lacks it. Modes and runs are unchanged.
+- **`GET /plugins/run`** (#360, step 2): what a chat run gets, its skills and its MCP
+  servers (each with Claude Code's config, `${VAR}` unfilled), in one answer and only for
+  a chat run's storage token. `GET /skills/run` still answers for one more release.
+- **Plugin modes** (#360, step 2): a plugin can be set to Auto, Manual or Off, for you, for
+  everyone (editors) or for one chat (`PUT /plugins/{id}`); it applies to each of its skills
+  and MCP servers that have no choice of their own at that level. MCP servers can now be
+  turned Off: an off server is in no run and not in the "+" menu. With server storage a "+"
+  chip is kept with the chat (the chat's Auto for that plugin), so it follows the chat to
+  another browser, and `GET /plugins/run` marks it `chipOn` for agents that don't get
+  `knowledge_chatroom.tools`.
+- **Workspace plugins** (#360, step 3): a workspace's `plugins/<name>/` folders in Claude
+  Code's plugin layout are plugins (`workspace:<name>`) with their skills. "Import .zip"
+  takes a Claude Code plugin as well as a skill: its slash commands (`commands/`) become
+  skills you start with `/name`, and one with hooks or LSP servers is refused (MCP servers:
+  see below). Each plugin has an Export (`GET /plugins/{id}/export`) in the same layout. The
+  import answer names the `plugin` it went to and the `commands` converted.
+- **Plugins on the hub** (#360, step 3): owners publish a workspace plugin from its header in
+  the Plugins view (`POST /hub {plugin}`), and editors install, update, fork and remove it
+  as one, with its skills. Verify, yank, reports and update diffs work as for skills. Hub
+  listings say each entry's `kind` (skill or plugin) and its `skills`, and a version's
+  detail names the file it shows (`page`).
+- **A plugin's own MCP servers, approved by hub admins** (#360, step 3): a plugin may
+  declare remote MCP servers in `.mcp.json` and ask for the user's tokens for them
+  (`chatroom.servers.<name>.access`). Import and publish accept them, but no command,
+  `${VAR}` or `X-Knowledge-*` header. On the hub each one waits until a hub admin approves
+  that server at its exact URL, granting the tokens it gets (`POST /hub/<name>/servers`); a
+  new URL waits again. Hub admins find them with **Servers to approve**
+  (`GET /hub?awaiting=servers`, `serversAwaiting` on each entry), and a version's detail lists
+  its `servers`. Approved servers of an installed plugin join chat runs while the plugin is
+  Auto. In the Plugins view each plugin server says whether it is approved, awaiting
+  approval, or (in a workspace plugin) runs only once published and approved; `PluginServer`
+  adds `approval` and `url`.
 
 ## 0.4.0
 

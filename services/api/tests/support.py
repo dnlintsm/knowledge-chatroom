@@ -20,17 +20,24 @@ DEFAULT_WS = "00000000-0000-4000-8000-000000000001"
 WS_HEADER = "X-Knowledge-Workspace"
 
 
-async def migrate(url: str) -> None:
+async def migrate(url: str, before: str | None = None) -> None:
     """
-    Applies every migration to a new test database and records it. The default
+    Applies every migration (or those before the one named `before`, then the
+    rest on a later call) to a new test database and records it. The default
     workspace gets the id DEFAULT_WS, right after 001_init.sql makes it and
     before anything refers to it.
     """
     async with await psycopg.AsyncConnection.connect(url, autocommit=True) as conn:
         await conn.execute(
-            "CREATE TABLE schema_migrations (name text PRIMARY KEY, applied_at timestamptz DEFAULT now())"
+            "CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz DEFAULT now())"
         )
+        cur = await conn.execute("SELECT name FROM schema_migrations")
+        done = {row[0] for row in await cur.fetchall()}
         for name in db.known_migrations(DEFAULT_MIGRATIONS_DIR):
+            if before is not None and name >= before:
+                break
+            if name in done:
+                continue
             async with conn.transaction():
                 await conn.execute((DEFAULT_MIGRATIONS_DIR / name).read_text())  # type: ignore[arg-type]
                 await conn.execute("INSERT INTO schema_migrations (name) VALUES (%s)", (name,))

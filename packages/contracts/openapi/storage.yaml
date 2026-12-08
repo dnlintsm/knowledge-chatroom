@@ -3350,16 +3350,22 @@ paths:
     post:
       tags: [skills]
       operationId: importSkill
-      summary: Add a skill from a .zip to the workspace's skills/ (editors)
+      summary: Add a skill or a plugin from a .zip to the workspace (editors)
       security: [{}, {user: []}]
+      description: |
+        A skill (a SKILL.md) goes to skills/<name>/. A plugin in Claude Code's layout (a
+        .claude-plugin/plugin.json) goes to plugins/<name>/: each commands/<name>.md becomes the skill
+        skills/<name>/SKILL.md that only people start, and a plugin with hooks or MCP or LSP servers of
+        its own (hooks/, .mcp.json, .lsp.json, or those keys in plugin.json) is refused, since this app
+        runs none of them. Either may be at the top of the .zip or in one folder.
       parameters:
         - name: filename
           in: query
-          description: The .zip's file name, to name the skill when the .zip has no folder.
+          description: The .zip's file name, to name the skill or plugin when the .zip has no folder and no name.
           schema: { type: string }
         - name: replace
           in: query
-          description: "`1` or `true` replaces a skill folder of that name."
+          description: "`1` or `true` replaces a skill or plugin folder of that name."
           schema: { type: string }
       requestBody:
         required: true
@@ -3373,11 +3379,20 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [name, path, files]
+                required: [name, path, files, plugin, commands]
                 properties:
                   name: { type: string }
-                  path: { type: string, description: Its SKILL.md in the workspace. }
+                  path:
+                    type: string
+                    description: Its SKILL.md, or the plugin's .claude-plugin/plugin.json, in the workspace.
                   files: { type: integer }
+                  plugin:
+                    type: string
+                    description: "The plugin it is now in: `workspace:<name>` for a plugin, else `workspace:skills`."
+                  commands:
+                    type: array
+                    items: { type: string }
+                    description: The plugin's slash commands that became skills, by their skill names.
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -3564,7 +3579,7 @@ paths:
     put:
       tags: [skills]
       operationId: enableSkillTrial
-      summary: Pin the signed-in user's proposed draft of this skill for one chat thread
+      summary: Pin the signed-in user's reviewed proposed draft of this skill for one chat thread
       security: [{}, {user: []}]
       requestBody:
         required: true
@@ -3572,9 +3587,18 @@ paths:
           application/json:
             schema:
               type: object
-              required: [thread]
+              required: [thread, files]
               properties:
                 thread: { type: string, maxLength: 200 }
+                files:
+                  type: array
+                  description: "The draft's [{path, sha256}] manifest that the author reviewed in the browser."
+                  items:
+                    type: object
+                    required: [path, sha256]
+                    properties:
+                      path: { type: string }
+                      sha256: { type: string }
       responses:
         "200":
           description: Draft pinned for this chat thread.
@@ -3585,6 +3609,7 @@ paths:
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
     delete:
@@ -3614,6 +3639,136 @@ paths:
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
+  /plugins:
+    get:
+      tags: [skills]
+      operationId: listPlugins
+      summary: Your skills and the deployment's MCP servers, grouped as plugins
+      security: [{}, {user: []}]
+      description: |
+        Built-in plugins (services/api/plugins) with their skills and the MCP_SERVERS servers they
+        name, each MCP_SERVERS server no built-in plugin names, each installed hub skill, the
+        workspace's plugins/<name>/ folders, and its skills/ folder
+        (services/api/api/plugin_catalog.py), each with the modes
+        chosen for it (PUT /plugins/{id}). Without storage (or a blob store) it still answers, as
+        GET /tools does: the plugins with a configured server, no skills, and no modes chosen.
+      parameters:
+        - name: thread
+          in: query
+          description: The chat whose modes chatMode gives.
+          schema: { type: string }
+      responses:
+        "200":
+          description: The plugins.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginList" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /plugins/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: "The plugin's id (<source>:<name>), as GET /plugins names it."
+        schema: { type: string }
+    put:
+      tags: [skills]
+      operationId: setPluginMode
+      summary: Set (or clear, with null) a plugin's mode for you, everyone, or one chat
+      security: [{}, {user: []}]
+      description: |
+        The mode applies to each of its skills and MCP servers. At one level a skill's own mode
+        (PUT /skills/{name}) wins over its plugin's; across levels the chat's wins, then yours, then
+        the workspace's. A server's mode, without a choice, is its MCP_SERVERS `ui.mode`. Off: its
+        skills and servers are in no run, and its servers leave the "+" menu. A chat's auto is how
+        the "+" menu saves a server's chip as on in that chat.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode]
+              properties:
+                mode: { $ref: "#/components/schemas/SkillModeOrNull" }
+                scope:
+                  type: string
+                  enum: [user, workspace, chat]
+                  default: user
+                  description: "`workspace` needs editor access at the root."
+                thread: { type: string, description: The chat, for scope `chat`. }
+      responses:
+        "200":
+          description: The plugin as you now see it (with that chat's mode, for scope `chat`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginInfo" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /plugins/{id}/export:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: "The plugin's id (<source>:<name>), as GET /plugins names it."
+        schema: { type: string }
+    get:
+      tags: [skills]
+      operationId: exportPlugin
+      summary: The plugin as a .zip in Claude Code's layout (<name>/.claude-plugin/plugin.json, ...)
+      security: [{}, {user: []}]
+      description: |
+        A workspace plugin is its plugins/<name>/ folder as it is. Any other plugin gets a
+        plugin.json (name, description, version) and its skills in skills/<name>/; the workspace's
+        skills/ folder is named workspace-skills. A plugin with no skills, only MCP servers, has
+        nothing to export (400).
+      responses:
+        "200":
+          description: The .zip.
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /plugins/run:
+    get:
+      tags: [skills]
+      operationId: runPlugins
+      summary: What a chat run gets, its skills and MCP servers (for the chat agent)
+      security: [{}, {storage: []}]
+      description: |
+        The skills as GET /skills/run gives them, and every MCP_SERVERS server not off for the user
+        (in the chat) with Claude Code's config for it, so the chat agent (services/agent) needs no MCP_SERVERS of its own. `${VAR}`
+        in a config's headers and env is left as written, for the agent to fill from its own
+        environment. With login on it takes only a chat run's storage token (`via` "remote", as the
+        app makes it): not the app's sign-in, and not a token an MCP server was given. Without
+        storage (or while it starts) it still answers, with no skills and the servers in their
+        MCP_SERVERS modes.
+      parameters:
+        - name: thread
+          in: query
+          description: The chat; its modes apply.
+          schema: { type: string }
+      responses:
+        "200":
+          description: The run's skills and servers.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginRun" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "500": { $ref: "#/components/responses/StorageError" }
   /hub:
     get:
       tags: [hub]
@@ -3626,6 +3781,10 @@ paths:
           in: query
           description: Words to look for in names and descriptions.
           schema: { type: string }
+        - name: awaiting
+          in: query
+          description: "servers: only the entries with servers awaiting a hub admin's approval (serversAwaiting > 0)."
+          schema: { type: string, enum: [servers] }
       responses:
         "200":
           description: The hub's skills.
@@ -3641,17 +3800,26 @@ paths:
     post:
       tags: [hub]
       operationId: publishHubSkill
-      summary: Publish a workspace skill to the hub, as a new version when it changed (owners)
+      summary: Publish a workspace skill or plugin to the hub, as a new version when it changed (owners)
       security: [{}, {user: []}]
+      description: |
+        `{skill}` publishes a workspace skill's folder; `{plugin}` publishes the workspace plugin of that
+        name (its plugins/<folder>/ as it is), refused, as on import, when it brings hooks or MCP or LSP
+        servers of its own, or has no skills. Skills and plugins share the hub's names.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [skill]
-              properties:
-                skill: { type: string, description: The workspace skill's name. }
+              oneOf:
+                - type: object
+                  required: [skill]
+                  properties:
+                    skill: { type: string, description: The workspace skill's name. }
+                - type: object
+                  required: [plugin]
+                  properties:
+                    plugin: { type: string, description: "The workspace plugin's name (workspace:<name> in GET /plugins)." }
       responses:
         "201":
           description: Published (or `unchanged`, when the newest version has the same files).
@@ -3756,7 +3924,7 @@ paths:
     post:
       tags: [hub]
       operationId: forkHubSkill
-      summary: Copy a hub skill into the workspace's skills/ to change it (editors)
+      summary: Copy a hub skill into the workspace's skills/, or a plugin into its plugins/, to change it (editors)
       security: [{}, {user: []}]
       responses:
         "201":
@@ -3768,7 +3936,7 @@ paths:
                 required: [name, path]
                 properties:
                   name: { type: string }
-                  path: { type: string, description: Its SKILL.md in the workspace. }
+                  path: { type: string, description: "Its SKILL.md, or a plugin's .claude-plugin/plugin.json, in the workspace." }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -3800,6 +3968,59 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/HubDiff" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /hub/{name}/servers:
+    parameters:
+      - $ref: "#/components/parameters/SkillName"
+    post:
+      tags: [hub]
+      operationId: approveHubServer
+      summary: Approve a hub plugin's MCP server at one exact URL, or take that back (hub admins, HUB_ADMINS)
+      security: [{}, {user: []}]
+      description: |
+        A server a hub plugin brings (.mcp.json) is in no run, and gets no token, until a hub admin
+        approves that server of that plugin at that URL. A version that moves it to another URL waits
+        again. `access` is what it is granted, at most what a version declaring it there asks for; a run
+        gets the kinds both granted and asked for by the version installed. `approved: false` takes the
+        approval back.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [server, url]
+              properties:
+                server: { type: string }
+                url: { type: string }
+                approved: { type: boolean, default: true }
+                access:
+                  type: array
+                  items: { $ref: "#/components/schemas/ServerAccess" }
+                  default: []
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name, server, url, granted]
+                properties:
+                  name: { type: string }
+                  server: { type: string }
+                  url: { type: string }
+                  granted:
+                    oneOf:
+                      - type: array
+                        items: { $ref: "#/components/schemas/ServerAccess" }
+                      - type: "null"
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -6256,7 +6477,7 @@ components:
     SkillInfo:
       type: object
       required: [name, description, argumentHint, source, path, modelInvocable, userInvocable, needsExecution,
-                 mode, defaultMode, workspaceMode, userMode, chatMode, hub]
+                 mode, defaultMode, workspaceMode, userMode, chatMode, hub, plugin]
       properties:
         name: { type: string }
         description: { type: string }
@@ -6275,12 +6496,79 @@ components:
           oneOf:
             - $ref: "#/components/schemas/HubPin"
             - type: "null"
+        plugin: { type: string, description: "The plugin it belongs to, as PluginInfo's id (e.g. builtin:papers, hub:report, workspace:skills)." }
+
+    PluginInfo:
+      type: object
+      required: [id, name, title, description, version, source, skills, servers, workspaceMode,
+                 userMode, chatMode]
+      properties:
+        id: { type: string, description: "<source>:<name>, unique among your plugins." }
+        name: { type: string }
+        title: { type: string, description: What the app shows. }
+        description: { type: string }
+        version: { type: [string, "null"], description: "From plugin.json; a hub skill's installed version." }
+        source: { type: string, enum: [builtin, deployment, hub, workspace] }
+        skills:
+          type: array
+          description: Names of its skills, as in GET /skills.
+          items: { type: string }
+        servers:
+          type: array
+          items: { $ref: "#/components/schemas/PluginServer" }
+        workspaceMode: { $ref: "#/components/schemas/SkillModeOrNull", description: "Chosen for everyone in the workspace." }
+        userMode: { $ref: "#/components/schemas/SkillModeOrNull", description: "Chosen by you." }
+        chatMode: { $ref: "#/components/schemas/SkillModeOrNull", description: "Chosen for the chat in ?thread=." }
+    PluginServer:
+      type: object
+      required: [name, configured, label, chip, mode, defaultMode, approval, url]
+      properties:
+        name: { type: string, description: "Its name in MCP_SERVERS, or in the plugin's .mcp.json." }
+        configured:
+          type: boolean
+          description: |
+            It can be in runs: MCP_SERVERS has it, or (a hub plugin's own) a hub admin approved it at its
+            URL. False: the plugin names a server this deployment lacks, or its own one is held.
+        label: { type: [string, "null"], description: "Its \"+\" menu entry; null when it isn't in the menu." }
+        chip: { type: [string, "null"] }
+        mode:
+          type: [string, "null"]
+          enum: [auto, manual, off, null]
+          description: |
+            The mode it is in for you (and the chat in ?thread=): auto, its tools are in every run;
+            manual, only in chats with its chip on; off, in no run and not in the "+" menu. Null
+            when it isn't configured.
+        defaultMode:
+          type: [string, "null"]
+          enum: [auto, manual, null]
+          description: |
+            Its mode with no choice made: MCP_SERVERS' ui.mode (auto without one); manual for a hub
+            plugin's own (it has no "+" menu entry, so it is in runs while its plugin is Auto). Null when
+            it isn't configured.
+        approval:
+          type: [string, "null"]
+          enum: [approved, awaiting, workspace, null]
+          description: |
+            For a server the plugin brings in its .mcp.json: approved, a hub admin approved it at this
+            URL; awaiting, not yet, so no run gets it; workspace, a workspace plugin's, which runs only
+            once published to the hub and approved. Null for the deployment's servers.
+        url:
+          type: [string, "null"]
+          description: The URL of a server the plugin brings; null for the deployment's servers.
+    PluginList:
+      type: object
+      required: [plugins]
+      properties:
+        plugins:
+          type: array
+          items: { $ref: "#/components/schemas/PluginInfo" }
 
     RunSkill:
       type: object
       required: [name, mode, source, userInvocable, needsExecution, files]
       properties:
         name: { type: string }
+        plugin: { type: string, description: "The plugin it comes in, as GET /plugins names it (builtin:papers)." }
         mode: { type: string, enum: [auto, manual], description: "auto: Claude may use it and /name runs it; manual: only /name." }
         source: { $ref: "#/components/schemas/SkillSource" }
         userInvocable: { type: boolean, description: "False: no /name for it." }
@@ -6288,6 +6576,40 @@ components:
         files:
           type: array
           items: { $ref: "#/components/schemas/RunSkillFile" }
+    PluginRun:
+      type: object
+      required: [skills, servers]
+      properties:
+        skills:
+          type: array
+          items: { $ref: "#/components/schemas/RunSkill" }
+        servers:
+          type: array
+          items: { $ref: "#/components/schemas/RunServer" }
+    RunServer:
+      type: object
+      required: [name, plugin, mode, access, label, chip, chipOn, config]
+      properties:
+        name: { type: string, description: "Its name in MCP_SERVERS, or a hub plugin's .mcp.json; its tools reach Claude as mcp__<name>__<tool>." }
+        plugin:
+          type: string
+          description: |
+            The plugin it belongs to, as GET /plugins names it. A hub plugin's server is here only once a
+            hub admin approved it at its URL, while the plugin is Auto, and never with ${VAR} or a command.
+        mode: { type: string, enum: [auto, manual], description: "auto: in every run; manual: only in runs with its chip on (knowledge_chatroom.tools, or chipOn). Off servers are left out." }
+        access:
+          type: array
+          description: The tokens each run sends it; trade the run's own for them at POST /identity/mcp-tokens.
+          items: { type: string, enum: [identity, storage, memory] }
+        label: { type: [string, "null"], description: "Its entry in the chat's + menu; null when it has none." }
+        chip: { type: [string, "null"], description: "The chip's text while it is on in a chat." }
+        chipOn: { type: boolean, description: "Its chip is saved as on in this chat (the chat's mode is auto), whatever knowledge_chatroom.tools says." }
+        config:
+          type: object
+          description: |
+            Claude Code's entry for it: {type: http | sse, url, headers?} or {type: stdio, command,
+            args?, env?}, with ${VAR} left unfilled.
+          additionalProperties: true
     RunSkillFile:
       type: object
       required: [path, content]
@@ -6358,10 +6680,21 @@ components:
 
     HubListing:
       type: object
-      required: [name, description, argumentHint, modelInvocable, userInvocable, needsExecution, publisher, mine,
-                 latest, verified, yanked, flags, updatedAt, installed, reports]
+      description: |
+        A hub entry: a plugin, or one skill published on its own (a one-skill plugin). For a plugin,
+        `modelInvocable`, `userInvocable` and `needsExecution` say whether any of its skills is so.
+      required: [name, kind, skills, description, argumentHint, modelInvocable, userInvocable, needsExecution,
+                 publisher, mine, latest, verified, yanked, flags, updatedAt, installed, reports, serversAwaiting]
       properties:
         name: { type: string }
+        kind:
+          type: string
+          enum: [skill, plugin]
+          description: "How `latest` is laid out: one skill folder, or a plugin folder in Claude Code's layout."
+        skills:
+          type: array
+          items: { type: string }
+          description: "The skills `latest` brings: a skill's own name, or a plugin's skills/ folders."
         description: { type: string }
         argumentHint: { type: [string, "null"] }
         modelInvocable: { type: boolean }
@@ -6376,6 +6709,11 @@ components:
         updatedAt: { $ref: "#/components/schemas/Timestamp" }
         installed: { type: [integer, "null"], description: The version installed in this workspace. }
         reports: { type: [integer, "null"], description: Open reports, for hub admins and the publisher. }
+        serversAwaiting:
+          type: integer
+          description: |
+            How many servers its versions (not yanked) bring at URLs no hub admin approved, counting each
+            server and URL once. No run gets those.
 
     HubVersion:
       type: object
@@ -6408,13 +6746,18 @@ components:
       allOf:
         - $ref: "#/components/schemas/HubListing"
         - type: object
-          required: [versions, version, skillMd, canModerate, canYank, openReports]
+          required: [versions, version, skillMd, page, canModerate, canYank, openReports, servers]
           properties:
             versions:
               type: array
               items: { $ref: "#/components/schemas/HubVersion" }
             version: { type: integer, description: The version shown. }
-            skillMd: { type: string, description: "That version's SKILL.md." }
+            skillMd:
+              type: string
+              description: "The file `page` names: a skill's SKILL.md; a plugin's README.md, else its first skill's SKILL.md."
+            page:
+              type: [string, "null"]
+              description: That file's path in the version, or null when it has none.
             canModerate: { type: boolean, description: "A hub admin: may verify and dismiss reports." }
             canYank: { type: boolean }
             openReports:
@@ -6422,6 +6765,32 @@ components:
                 - type: array
                   items: { $ref: "#/components/schemas/HubReport" }
                 - type: "null"
+            servers:
+              type: array
+              description: The MCP servers the version shown brings in its .mcp.json.
+              items: { $ref: "#/components/schemas/HubServer" }
+
+    HubServer:
+      type: object
+      required: [name, type, url, access, granted]
+      properties:
+        name: { type: string }
+        type: { type: string, enum: [http, sse] }
+        url: { type: string }
+        access:
+          type: array
+          items: { $ref: "#/components/schemas/ServerAccess" }
+          description: The tokens the plugin asks for it (chatroom.servers in its plugin.json).
+        granted:
+          description: What a hub admin granted it at this URL; null while it awaits approval.
+          oneOf:
+            - type: array
+              items: { $ref: "#/components/schemas/ServerAccess" }
+            - type: "null"
+
+    ServerAccess:
+      type: string
+      enum: [identity, storage, memory]
 
     HubList:
       type: object

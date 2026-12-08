@@ -73,10 +73,15 @@ const pythonAgent = [
   `AGENT_PY_PORT=${PY_AGENT_PORT}`,
 ].join(" ");
 
+// The mock agent's "+" menu server, so its chips are saved with the chat (nothing listens on port 9).
+const papersServer = JSON.stringify({
+  papers: { url: "http://127.0.0.1:9/mcp", ui: { label: "Search papers", chip: "Papers", icon: "book-open" } },
+});
+
 const storageServers = withStorage
   ? [{
       // With login, Alice runs the deployment (the workspace inventory).
-      command: `cd services/api && ${mode === "python-storage" ? scripted : ""} API_PY_PORT=${STORAGE_PORT} SKILL_SCRIPTS=on MEMORY=on MEMORY_LEARN=off PIPELINES=on${withLogin ? " PLATFORM_ADMINS=alice@example.com" : ""} uv run --locked python -m api.app`,
+      command: `cd services/api && ${mode === "python-storage" ? scripted : ""}${mode === "storage" ? ` MCP_SERVERS='${papersServer}'` : ""} API_PY_PORT=${STORAGE_PORT} SKILL_SCRIPTS=on MEMORY=on MEMORY_LEARN=off PIPELINES=on${withLogin ? " PLATFORM_ADMINS=alice@example.com" : ""} uv run --locked python -m api.app`,
       url: `http://localhost:${STORAGE_PORT}/health`,
     }]
   : [];

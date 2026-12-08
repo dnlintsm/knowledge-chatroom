@@ -98,7 +98,7 @@ arguments and result); `CHAT_STEPS=detailed` on the UI makes that the default. S
 
 ## Skills
 
-Built-in skills live in `services/api/skills/`; with server storage, the API also serves
+Built-in skills ship in the built-in plugins, `services/api/plugins/<plugin>/skills/`; with server storage, the API also serves
 workspace skills from `skills/<name>/SKILL.md` and skills installed from the hub. Users choose Auto, Manual, or Off, for
 themselves or one chat; editors of the workspace root set the default for everyone.
 Slash commands run only enabled skills; the status bar shows enabled and used
@@ -117,7 +117,8 @@ dismiss reports; without login the built-in user is an admin. See
 
 ## Outside MCP servers
 
-`MCP_SERVERS` connects the agent to MCP servers beside its own tools, for example
+`MCP_SERVERS`, set on the API server, connects the agent's chat runs (through
+`GET /plugins/run`) to MCP servers beside its own tools, for example
 a Python server holding the tools of an existing agent (#60). Its value is JSON,
 or a path to a JSON file, shaped like Claude's `.mcp.json`:
 

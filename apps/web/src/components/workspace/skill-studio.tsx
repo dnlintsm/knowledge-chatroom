@@ -6,7 +6,6 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -51,10 +50,12 @@ import {
   type SkillSopDocument,
   type SkillSopSection,
 } from "./skill-sop";
-import { resolveMode, ScriptsBadge, useSkills, type SkillMode } from "./skills";
+import { resolveMode } from "./plugin-groups";
+import { ScriptsBadge, useSkills, type SkillMode } from "./skills";
+import { useCurrentWorkspace } from "./current-workspace";
 import { useWorkspace } from "./store";
 import { useToolMenu } from "./tool-menu";
-import { NEW_SKILL_TAB, skillTab } from "./types";
+import { isTextFile, NEW_SKILL_TAB, skillTab } from "./types";
 import { useWorkbench } from "./workbench";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
 
@@ -77,23 +78,81 @@ export interface OpenSkillContext {
   hasPendingProposals: boolean;
 }
 
+export interface SkillDraftRecord {
+  drafts: Record<string, string>;
+  newName: string;
+  onboardingDismissed: boolean;
+  incomingUpdate: boolean;
+  seenProposalsSig: string;
+}
+
+export const EMPTY_SKILL_DRAFT: SkillDraftRecord = {
+  drafts: {},
+  newName: "",
+  onboardingDismissed: false,
+  incomingUpdate: false,
+  seenProposalsSig: "",
+};
+
+export function skillDraftKey(workspaceId: string, skillName: string): string {
+  return `${workspaceId}::${skillName || "__new__"}`;
+}
+
+export function updateSkillDraftMap(
+  map: Record<string, SkillDraftRecord>,
+  key: string,
+  updater: (prev: SkillDraftRecord) => SkillDraftRecord,
+): Record<string, SkillDraftRecord> {
+  const prev = map[key] ?? EMPTY_SKILL_DRAFT;
+  const next = updater(prev);
+  const empty =
+    Object.keys(next.drafts).length === 0 &&
+    next.newName === "" &&
+    !next.onboardingDismissed &&
+    !next.incomingUpdate;
+  if (empty) {
+    if (!(key in map)) return map;
+    const copy = { ...map };
+    delete copy[key];
+    return copy;
+  }
+  return { ...map, [key]: next };
+}
+
 interface SkillStudioState {
   openSkill: OpenSkillContext | null;
   setOpenSkill: (ctx: OpenSkillContext | null) => void;
+  draftRecords: Record<string, SkillDraftRecord>;
+  updateDraftRecord: (key: string, updater: (prev: SkillDraftRecord) => SkillDraftRecord) => void;
 }
 
 const SkillStudioContext = createContext<SkillStudioState | null>(null);
 
 export function SkillStudioProvider({ children }: { children: ReactNode }) {
   const [openSkill, setOpenSkill] = useState<OpenSkillContext | null>(null);
-  const value = useMemo(() => ({ openSkill, setOpenSkill }), [openSkill]);
+  const [draftRecords, setDraftRecords] = useState<Record<string, SkillDraftRecord>>({});
+  const updateDraftRecord = useCallback(
+    (key: string, updater: (prev: SkillDraftRecord) => SkillDraftRecord) => {
+      setDraftRecords((prev) => updateSkillDraftMap(prev, key, updater));
+    },
+    [],
+  );
+  const value = useMemo(
+    () => ({ openSkill, setOpenSkill, draftRecords, updateDraftRecord }),
+    [openSkill, draftRecords, updateDraftRecord],
+  );
   return <SkillStudioContext.Provider value={value}>{children}</SkillStudioContext.Provider>;
 }
 
 export function useSkillStudio(): SkillStudioState {
   const ctx = useContext(SkillStudioContext);
   if (!ctx) {
-    return { openSkill: null, setOpenSkill: () => {} };
+    return {
+      openSkill: null,
+      setOpenSkill: () => {},
+      draftRecords: {},
+      updateDraftRecord: () => {},
+    };
   }
   return ctx;
 }
@@ -132,12 +191,17 @@ function skillPrefix(name: string) {
  */
 export function SkillStudio({ skillName }: { skillName: string }) {
   const ws = useWorkspace();
+  const currentWorkspace = useCurrentWorkspace();
   const workbench = useWorkbench();
   const skillsCtx = useSkills();
   const tools = useToolMenu();
   const assistantName = useAssistantName();
   const threadId = useCopilotChatConfiguration()?.threadId;
-  const { setOpenSkill } = useSkillStudio();
+  const { setOpenSkill, draftRecords, updateDraftRecord } = useSkillStudio();
+
+  const workspaceKey = currentWorkspace?.id ?? "default";
+  const currentDraftKey = skillDraftKey(workspaceKey, skillName);
+  const draftRecord = draftRecords[currentDraftKey] ?? EMPTY_SKILL_DRAFT;
 
   const isNew = skillName === "";
   const [view, setView] = useState<ViewMode>("sop");
@@ -151,14 +215,41 @@ export function SkillStudio({ skillName }: { skillName: string }) {
   // Proposal contents for `skills/<skillName>/...` at root
   const [loadedProposals, setLoadedProposals] = useState<Record<string, LoadedProposal>>({});
 
-  // New-skill onboarding state
-  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
+  // New-skill onboarding UI toggle (template list)
   const [showTemplates, setShowTemplates] = useState(false);
-  const [newName, setNewName] = useState("");
 
-  // Local unsaved edits keyed by relative path inside the skill folder (e.g. "SKILL.md")
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [incomingUpdate, setIncomingUpdate] = useState(false);
+  const { drafts, newName, onboardingDismissed, incomingUpdate } = draftRecord;
+  const setDrafts = useCallback(
+    (next: Record<string, string> | ((prev: Record<string, string>) => Record<string, string>)) => {
+      updateDraftRecord(currentDraftKey, (prev) => ({
+        ...prev,
+        drafts: typeof next === "function" ? next(prev.drafts) : next,
+      }));
+    },
+    [currentDraftKey, updateDraftRecord],
+  );
+  const setNewName = useCallback(
+    (next: string | ((prev: string) => string)) => {
+      updateDraftRecord(currentDraftKey, (prev) => ({
+        ...prev,
+        newName: typeof next === "function" ? next(prev.newName) : next,
+      }));
+    },
+    [currentDraftKey, updateDraftRecord],
+  );
+  const setOnboardingDismissed = useCallback(
+    (next: boolean) => {
+      updateDraftRecord(currentDraftKey, (prev) => ({ ...prev, onboardingDismissed: next }));
+    },
+    [currentDraftKey, updateDraftRecord],
+  );
+  const setIncomingUpdate = useCallback(
+    (next: boolean) => {
+      updateDraftRecord(currentDraftKey, (prev) => ({ ...prev, incomingUpdate: next }));
+    },
+    [currentDraftKey, updateDraftRecord],
+  );
+
   const [selection, setSelection] = useState<string | null>(null);
 
   // Adding a supporting reference file
@@ -237,23 +328,27 @@ export function SkillStudio({ skillName }: { skillName: string }) {
   }, [loadDetail, proposalsSignature]);
 
   // Fetch proposal text for each open proposal under skills/<skillName>/
-  const draftsRef = useRef(drafts);
-  draftsRef.current = drafts;
-  const prevProposalsSig = useRef(proposalsSignature);
-
   useEffect(() => {
     if (!skillName || skillProposals.length === 0) {
       setLoadedProposals({});
-      prevProposalsSig.current = proposalsSignature;
+      updateDraftRecord(currentDraftKey, (prev) =>
+        prev.seenProposalsSig === proposalsSignature
+          ? prev
+          : { ...prev, seenProposalsSig: proposalsSignature },
+      );
       return;
     }
     let live = true;
     const prefix = skillPrefix(skillName);
-    const changed = prevProposalsSig.current !== proposalsSignature;
-    prevProposalsSig.current = proposalsSignature;
 
     Promise.all(
       skillProposals.map(async (p) => {
+        if (!isTextFile(p)) {
+          return [
+            p.path.slice(prefix.length),
+            { proposal: p, relPath: p.path.slice(prefix.length), content: "", sha256: p.sha256 },
+          ] as const;
+        }
         const loaded = await proposalText(p.id);
         return [
           p.path.slice(prefix.length),
@@ -268,16 +363,22 @@ export function SkillStudio({ skillName }: { skillName: string }) {
           if (!map[rel]) map[rel] = item;
         }
         setLoadedProposals(map);
-        if (changed && Object.keys(draftsRef.current).length > 0) {
-          setIncomingUpdate(true);
-        }
+        updateDraftRecord(currentDraftKey, (prev) => {
+          const changed = prev.seenProposalsSig !== "" && prev.seenProposalsSig !== proposalsSignature;
+          const dirty = Object.keys(prev.drafts).length > 0;
+          return {
+            ...prev,
+            seenProposalsSig: proposalsSignature,
+            incomingUpdate: prev.incomingUpdate || (changed && dirty),
+          };
+        });
       })
       .catch(() => {});
 
     return () => {
       live = false;
     };
-  }, [skillName, skillProposals, proposalsSignature]);
+  }, [skillName, skillProposals, proposalsSignature, currentDraftKey, updateDraftRecord]);
 
   // Base files (formal skill on server, or local workspace files)
   const baseFilesMap = useMemo(() => {
@@ -415,7 +516,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
         argumentHint: "",
         modelInvocable: true,
         userInvocable: true,
-        extraFrontmatter: [],
+        extraFrontmatterLines: [],
         title: "新製程 SOP",
         intro: "",
         sections: [
@@ -509,12 +610,54 @@ export function SkillStudio({ skillName }: { skillName: string }) {
     }
   };
 
+  const hasMyDraft = skillProposals.some((p) => p.mine);
+  const canApprove = skillProposals.some((p) => p.canDecide);
+
+  const approvalReady = useMemo(() => {
+    if (ws.storageMode === "local") return true;
+    if (loading || !detail || !skillName) return false;
+    const prefix = skillPrefix(skillName);
+    return skillProposals
+      .filter((p) => p.canDecide)
+      .every((p) => {
+        if (!isTextFile(p)) return true;
+        const rel = p.path.slice(prefix.length);
+        const loaded = loadedProposals[rel];
+        if (!loaded || !loaded.sha256) return false;
+        if (!p.isNew && !baseFilesMap.get(rel)?.sha256) return false;
+        return true;
+      });
+  }, [ws.storageMode, loading, detail, skillName, skillProposals, loadedProposals, baseFilesMap]);
+
+  const reviewedTrialFiles = useMemo(() => {
+    if (ws.storageMode !== "server" || !hasMyDraft || loading || !detail || !skillName) return null;
+    const prefix = skillPrefix(skillName);
+    const byPath = new Map<string, string>();
+    for (const [rel, f] of baseFilesMap.entries()) {
+      if (f.sha256) byPath.set(rel, f.sha256);
+    }
+    for (const p of skillProposals) {
+      if (!p.mine) continue;
+      const rel = p.path.slice(prefix.length);
+      const loaded = loadedProposals[rel];
+      const hash = isTextFile(p) ? loaded?.sha256 : p.sha256;
+      if (!hash) return null;
+      byPath.set(rel, hash);
+    }
+    return [...byPath.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([path, sha256]) => ({ path, sha256 }));
+  }, [ws.storageMode, hasMyDraft, loading, detail, skillName, baseFilesMap, skillProposals, loadedProposals]);
+
+  const tryReady = !hasMyDraft || ws.storageMode !== "server" || reviewedTrialFiles !== null;
+
   const decideAll = async (decision: "accept" | "reject" | "withdraw") => {
     const targets =
       decision === "withdraw"
         ? skillProposals.filter((p) => p.mine)
         : skillProposals.filter((p) => p.canDecide);
     if (targets.length === 0) return;
+    if (decision === "accept" && !approvalReady) return;
 
     setBusy(true);
     setNotice(null);
@@ -526,10 +669,12 @@ export function SkillStudio({ skillName }: { skillName: string }) {
         const baseFile = baseFilesMap.get(rel);
         const reviewed =
           decision === "accept"
-            ? {
-                sha256: loaded?.sha256 ?? p.sha256,
-                base: p.isNew ? null : (baseFile?.sha256 ?? undefined),
-              }
+            ? !isTextFile(p)
+              ? { sha256: p.sha256 }
+              : {
+                  sha256: loaded!.sha256!,
+                  base: p.isNew ? null : baseFile!.sha256,
+                }
             : undefined;
         await ws.decideProposal(p.id, decision, reviewed);
       }
@@ -553,9 +698,6 @@ export function SkillStudio({ skillName }: { skillName: string }) {
     }
   };
 
-  const hasMyDraft = skillProposals.some((p) => p.mine);
-  const canApprove = skillProposals.some((p) => p.canDecide);
-
   const trySkillInChat = async () => {
     if (!skillName) return;
     setNotice(null);
@@ -568,15 +710,24 @@ export function SkillStudio({ skillName }: { skillName: string }) {
         setNotice({ kind: "error", text: "請先儲存／更新草稿，再開始試跑。" });
         return;
       }
+      if (!reviewedTrialFiles) {
+        setNotice({ kind: "error", text: "草稿內容尚在載入中，請稍候再試。" });
+        return;
+      }
       setBusy(true);
       try {
         const res = await apiFetch(`/api/skills/${encodeURIComponent(skillName)}/try`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ thread: threadId }),
+          body: JSON.stringify({ thread: threadId, files: reviewedTrialFiles }),
         });
         const body = (await res.json().catch(() => ({}))) as SkillDetail & { error?: string };
-        if (!res.ok) throw new Error(body.error ?? `無法啟用草稿試跑 (${res.status})`);
+        if (!res.ok) {
+          if (res.status === 409) {
+            await Promise.all([ws.refresh(), loadDetail()]);
+          }
+          throw new Error(body.error ?? `無法啟用草稿試跑 (${res.status})`);
+        }
         setDetail(body);
         askAi(`/${skillName} `);
         setNotice({
@@ -908,7 +1059,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
             <button
               type="button"
               data-testid="skill-try-button"
-              disabled={busy}
+              disabled={busy || !tryReady}
               onClick={() => void trySkillInChat()}
               title={
                 hasMyDraft
@@ -1066,8 +1217,14 @@ export function SkillStudio({ skillName }: { skillName: string }) {
               <button
                 type="button"
                 data-testid="skill-approve-button"
-                disabled={busy || isDirty}
-                title={isDirty ? "請先儲存目前的修改再簽核" : "核准並套用到 Workspace"}
+                disabled={busy || isDirty || !approvalReady}
+                title={
+                  isDirty
+                    ? "請先儲存目前的修改再簽核"
+                    : !approvalReady
+                      ? "正在載入變更對比版本…"
+                      : "核准並套用到 Workspace"
+                }
                 onClick={() => void decideAll("accept")}
                 className="inline-flex h-6 items-center gap-1 rounded bg-[var(--primary)] px-2.5 font-medium text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer disabled:opacity-50"
               >

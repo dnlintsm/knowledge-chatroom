@@ -64,7 +64,8 @@ Storage, access, skills, memory and search (`services/api`).
 | `API_PY_PORT` | `8000` | Port the server listens on; anything but a number from 1 to 65535 stops startup. |
 | `AUTH_MODE` | required | `oidc` (login) or `local` (no login, one user); startup is refused unless this or `AUTH_SECRET` is set; same value on every process. |
 | `AUTH_SECRET` | required | The app's signing secret, at least 32 characters; required when `AUTH_MODE=oidc`, refused when `AUTH_MODE=local`; must equal the web app's. |
-| `BUILTIN_SKILLS_DIR` | services/api/skills under the repository root (found from the code's own location) | Folder the built-in skills are read from. |
+| `BUILTIN_PLUGINS_DIR` | services/api/plugins under the repository root (found from the code's own location) | Folder the built-in plugins (and their skills) are read from, one plugin folder each. |
+| `BUILTIN_SKILLS_DIR` | unset | More built-in skills in the layout before plugins (`<name>/SKILL.md`, as 0.4.0 read them); each becomes a built-in plugin of its own and replaces a plugin's skill of the same name. Prefer a plugin folder in `BUILTIN_PLUGINS_DIR`. |
 | `CLAUDE_MODEL` | `claude-sonnet-5` | Main model name; here it only decides which small model is used when `SUGGESTIONS_MODEL` is unset. |
 | `DATABASE_URL` | unset | Postgres connection string; unset means no storage, and `python -m api.migrate` refuses to run without it. |
 | `EMBEDDING_API_KEY` | unset | Bearer key for the embedding endpoint; read only when `EMBEDDING_BASE_URL` is set. |
@@ -74,7 +75,7 @@ Storage, access, skills, memory and search (`services/api`).
 | `EMBEDDING_MODEL` | `Xenova/multilingual-e5-small` | Model for search by meaning; `off` leaves search to words only. |
 | `HUB_ADMINS` | unset | Emails or login subjects, split by commas or spaces, who moderate the skill hub and verify memory packs. |
 | `MAX_UPLOAD_BYTES` | `52428800` | Largest file one upload may add, in bytes; a value that is not a positive number stops startup. |
-| `MCP_SERVERS` | unset | Outside MCP servers as JSON or a path to a JSON file; unset serves an empty tools menu; give agent-py the same value. |
+| `MCP_SERVERS` | unset | Outside MCP servers as JSON or a path to a JSON file; unset serves an empty tools menu. Chat runs get their servers from here too (`GET /plugins/run`), so agent-py needs no copy. |
 | `MEMORY` | unset | Turns on each user's memory routes when `on`, `1`, `true` or `yes` (any case); anything else is off. |
 | `MEMORY_IDLE_MINUTES` | `10` | Minutes a chat must be quiet before the learner reads it; an invalid or negative value falls back to 10. |
 | `MEMORY_LEARN` | unset | Learning from quiet chats runs with memory on unless this is `off`, `0`, `false` or `no` (any case). |
@@ -126,7 +127,6 @@ The chat agent (`services/agent`).
 | `KNOWLEDGE_PUBLIC_KEY` | unset | api-py's public key (its `GET /identity/public-key`) that checks who a run is for; set with login, refused with `AUTH_MODE=local`. |
 | `LOCAL_AGENT_URL` | `http://localhost:8000` | Base URL of api-py, where storage, skills and memory calls go. |
 | `LOG_LEVEL` | `INFO` | Python logging level name for the process. |
-| `MCP_SERVERS` | unset | Outside MCP servers as JSON or a path to a JSON file; must be the same value as api-py's. |
 | `SKILL_SCRIPTS` | unset | Exactly `on` lets skills' scripts run with Bash in Claude Code's sandbox; set the same value on api-py. |
 | `SKILL_SCRIPTS_DENY_READ` | unset | Comma-separated absolute paths that scripts also may not read; read only when `SKILL_SCRIPTS=on`. |
 
@@ -206,7 +206,7 @@ GitHub Actions sets these itself and the scripts only read them: `CI`, `GITHUB_E
 Variables this repository's code does not use as a setting of its own, but hands to
 something else.
 
-- **`${VAR}` in `MCP_SERVERS`** (api and agent): any variable named as `${NAME}` in a server's `headers` or stdio `env` is read from the process environment; unset becomes empty with a warning. `api` sends expanded headers with its tools-menu calls and only checks stdio `env`; `agent` gives both to Claude Code.
+- **`${VAR}` in `MCP_SERVERS`** (api and agent): any variable named as `${NAME}` in a server's `headers` or stdio `env` is read from the process environment; unset becomes empty with a warning. `api` sends expanded headers with its tools-menu calls and only checks stdio `env`. It gives runs the entries with `${NAME}` unfilled (`GET /plugins/run`), and `agent` fills them from its own environment before giving both to Claude Code, so set those variables on both.
 - **agent, runs with skills' scripts** (`SKILL_SCRIPTS=on` and a skill that ships scripts): the environment Claude Code gets is rebuilt (`services/agent/agent/scripts.py`):
   - Kept as they are: `PATH` (minus folders scripts cannot read), `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LANGUAGE`, `LC_*`, `TZ`, `TERM`, `TMPDIR`, `ANTHROPIC_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_*_MODEL`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`.
   - Every other variable of the server is passed as an empty string.
@@ -221,7 +221,7 @@ The images set these with `ENV`, so inside a container they differ from the defa
 
 | Image | Set to |
 | --- | --- |
-| api | `API_PY_HOST=0.0.0.0`, `API_PY_PORT=8000`, `MIGRATIONS_DIR=/app/migrations`, `BUILTIN_SKILLS_DIR=/app/skills`, `EMBEDDING_CACHE_DIR=/var/lib/knowledge/models` |
+| api | `API_PY_HOST=0.0.0.0`, `API_PY_PORT=8000`, `MIGRATIONS_DIR=/app/migrations`, `BUILTIN_PLUGINS_DIR=/app/plugins`, `EMBEDDING_CACHE_DIR=/var/lib/knowledge/models` |
 | agent | `AGENT_PY_HOST=0.0.0.0`, `AGENT_PY_PORT=9300`, `AGENT_PY_WORKDIR=/var/lib/agent-py` |
 | papers-mcp | `PAPERS_HOST=0.0.0.0`, `PAPERS_PORT=9200` |
 | lab-tools | `LAB_TOOLS_HOST=0.0.0.0`, `LAB_TOOLS_PORT=9100` |

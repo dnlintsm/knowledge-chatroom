@@ -50,9 +50,11 @@ settings and `MAX_UPLOAD_BYTES` for storage; `EMBEDDING_*`, `SEARCH_MIN_SIMILARI
 writable `EMBEDDING_CACHE_DIR` for search; `HUB_ADMINS` and `SKILL_SCRIPTS` for skills;
 `MEMORY`, `MEMORY_LEARN` and `MEMORY_IDLE_MINUTES` for memory; and `ANTHROPIC_API_KEY` (or
 `ANTHROPIC_AUTH_TOKEN`), `ANTHROPIC_BASE_URL`, `MEMORY_MODEL`, `SUGGESTIONS_MODEL` and
-`CLAUDE_MODEL` for the follow-up chips and memory's small model. Give `api` and `agent`
-the same `MCP_SERVERS`: `api` serves the chat's "+" menu from it, `agent` connects to
-the servers. The menu's servers must be reachable from both. `agent` also needs the chat
+`CLAUDE_MODEL` for the follow-up chips and memory's small model. `MCP_SERVERS` goes
+to `api` only: it serves the chat's "+" menu from it and gives each chat run its servers
+(`GET /plugins/run`), which `agent` then connects to. The menu's servers must be reachable
+from both, and a variable named as `${VAR}` in a server's headers or `env` must be set on
+`agent` too, since `agent` fills it in. `agent` also needs the chat
 model's settings (`ANTHROPIC_*`, `CLAUDE_MODEL`); see its
 [README](../services/agent/README.md).
 
@@ -98,7 +100,7 @@ another. Check them after every deployment that changes configuration.
 | `AUTH_MODE` | the UI, `api`, `agent`, every MCP server | A service without login refuses the requests the UI signs (401), or the other way round |
 | `AUTH_SECRET` | the UI and `api`, and nowhere else | `api` refuses every request as not signed in |
 | `KNOWLEDGE_PUBLIC_KEY` | `agent` and every MCP server: `api`'s key from `GET /identity/public-key` | They refuse every call. It changes whenever `AUTH_SECRET` does |
-| `MCP_SERVERS` | `api` and `agent` | The "+" menu offers tools the chat can't use, or the chat has tools the menu doesn't show |
+| `${VAR}` named in `MCP_SERVERS` | `api` (for the "+" menu's buttons) and `agent` (for chat runs) | A server refuses the calls from the side that lacks it |
 | `SKILL_SCRIPTS` | `api` and `agent` | Skill pages say scripts run when they don't, or the reverse |
 | `CLAUDE_MODEL`, `ANTHROPIC_*` | `api` and `agent`, unless you mean them to differ | Follow-up chips and memory use another model or key than the chat |
 | `STORAGE_TOKEN_SECONDS` | the UI and `api` | Tokens for outside tools expire sooner or later than intended |

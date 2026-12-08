@@ -20,7 +20,7 @@ import {
   RefreshCw,
   Search,
   Table2,
-  Sparkles,
+  Puzzle,
   Trash2,
   Upload,
   X,
@@ -72,7 +72,7 @@ export type { SidebarView };
 const VIEWS: { id: SidebarView; label: string; icon: typeof Files }[] = [
   { id: "files", label: "Files", icon: Files },
   { id: "search", label: "Search", icon: Search },
-  { id: "skills", label: "Skills", icon: Sparkles },
+  { id: "skills", label: "Plugins", icon: Puzzle },
   { id: "memory", label: "Memory", icon: Brain },
 ];
 

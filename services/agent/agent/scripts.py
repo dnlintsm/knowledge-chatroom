@@ -2,7 +2,7 @@
 
 With
 SKILL_SCRIPTS=on, a run that has a skill shipping scripts (`needsExecution`
-from GET /skills/run) also gets Bash, always inside Claude Code's sandbox
+from GET /plugins/run) also gets Bash, always inside Claude Code's sandbox
 (bubblewrap on Linux; the run fails rather than run commands unsandboxed):
 
 - no network;

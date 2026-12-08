@@ -1,7 +1,7 @@
 """File path rules, matching packages/contracts/src/files.ts for the web app.
 
-The top-level folder decides the kind of file (notes/, skills/, uploads/,
-artifacts/; anything else is a note). Lengths count UTF-16 code units and
+The top-level folder decides the kind of file (notes/, skills/ and plugins/,
+uploads/, artifacts/; anything else is a note). Lengths count UTF-16 code units and
 trim() strips JavaScript's whitespace, so a path is accepted or refused here
 exactly as there.
 """
@@ -17,6 +17,9 @@ KIND_FOLDERS: dict[str, str] = {
     "upload": "uploads",
     "artifact": "artifacts",
 }
+# Plugin folders (plugins/<name>/, Claude Code's layout) hold skills too, and are
+# treated as skills: Claude's changes to them are proposals.
+SKILL_FOLDERS = ("skills", "plugins")
 
 # What String.prototype.trim() and \s strip in JavaScript (WhiteSpace and LineTerminator).
 JS_SPACE = "\t\n\v\f\r    -     　﻿"
@@ -157,6 +160,8 @@ def normalize_path(raw: str) -> str:
 
 def kind_for_path(path: str) -> str:
     top = path.split("/")[0]
+    if top in SKILL_FOLDERS:
+        return "skill"
     return next((kind for kind, folder in KIND_FOLDERS.items() if folder == top), "note")
 
 

@@ -972,11 +972,13 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
 
     // Propose a brand-new draft skill and pin it for one chat thread.
     const draft = `conformance-draft-${stamp}`;
-    await call("PUT", `/files/skills/${draft}/SKILL.md?propose`, {
+    const draftBody = `---\nname: ${draft}\ndescription: Draft skill.\n---\n\n# Draft\n\nSteps.\n`;
+    const draftRes = await call<{ sha256: string }>("PUT", `/files/skills/${draft}/SKILL.md?propose`, {
       headers: alice,
-      body: `---\nname: ${draft}\ndescription: Draft skill.\n---\n\n# Draft\n\nSteps.\n`,
+      body: draftBody,
       expect: 201,
     });
+    const draftFiles = [{ path: "SKILL.md", sha256: draftRes.data.sha256 }];
     const draftDetail = await call<Schema["SkillDetail"]>(
       "GET",
       `/skills/${draft}/detail?thread=${thread}`,
@@ -988,15 +990,21 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("PUT", `/skills/${draft}/try`, { expect: 401 });
     await call("PUT", `/skills/${draft}/try`, {
       headers: storageToken("conformance|alice"),
-      json: { thread },
+      json: { thread, files: draftFiles },
       expect: 401,
     });
     await call("PUT", `/skills/${draft}/try`, { headers: alice, json: {}, expect: 400 });
-    await call("PUT", `/skills/${draft}/try`, { headers: bob, json: { thread }, expect: 403 });
-    await call("PUT", "/skills/no-such-skill/try", { headers: alice, json: { thread }, expect: 404 });
+    await call("PUT", `/skills/${draft}/try`, { headers: alice, json: { thread }, expect: 400 });
+    await call("PUT", `/skills/${draft}/try`, {
+      headers: alice,
+      json: { thread, files: [{ path: "SKILL.md", sha256: "0".repeat(64) }] },
+      expect: 409,
+    });
+    await call("PUT", `/skills/${draft}/try`, { headers: bob, json: { thread, files: draftFiles }, expect: 403 });
+    await call("PUT", "/skills/no-such-skill/try", { headers: alice, json: { thread, files: draftFiles }, expect: 404 });
     const pinned = await call<Schema["SkillDetail"]>("PUT", `/skills/${draft}/try`, {
       headers: alice,
-      json: { thread },
+      json: { thread, files: draftFiles },
       expect: 200,
     });
     assert.equal(pinned.data.trial?.active, true);
@@ -1029,6 +1037,85 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
       { headers: alice, expect: 200 },
     );
     assert.equal(cleared.data.active, false);
+  });
+
+  step("plugins", async () => {
+    await call("GET", "/plugins", { expect: 401 });
+    await call("GET", "/plugins", { headers: storageToken("conformance|alice"), expect: 401 });
+    const list = await call<Schema["PluginList"]>("GET", "/plugins", { headers: alice, expect: 200 });
+    const byId = new Map(list.data.plugins.map((p) => [p.id, p]));
+    // The built-in papers plugin joins the paper-search skill with the papers server.
+    assert.deepEqual(byId.get("builtin:papers")?.skills, ["paper-search"]);
+    assert.equal(byId.get("builtin:papers")?.servers[0]?.name, "papers");
+    assert.ok(byId.get("workspace:skills")?.skills.includes(skill), "the workspace's skills/ is one plugin");
+    const skills = await call<Schema["SkillList"]>("GET", "/skills", { headers: alice, expect: 200 });
+    assert.equal(skills.data.skills.find((s) => s.name === skill)?.plugin, "workspace:skills");
+    assert.equal(skills.data.skills.find((s) => s.name === "paper-search")?.plugin, "builtin:papers");
+
+    // What a chat run gets: only with a chat run's storage token (via "remote").
+    const thread = `conformance-plugins-${stamp}`;
+    const run = await call<Schema["PluginRun"]>("GET", `/plugins/run?thread=${thread}`, {
+      headers: storageToken("conformance|alice", "remote"),
+      expect: 200,
+    });
+    assert.equal(run.data.skills.find((s) => s.name === skill)?.plugin, "workspace:skills");
+    const server = run.data.servers.find((s) => s.name === "conformance")!;
+    assert.deepEqual(
+      [server.plugin, server.mode, server.access, server.label, server.config],
+      ["deployment:conformance", "auto", ["identity"], "Conformance", { type: "http", url: "http://127.0.0.1:9/mcp" }],
+    );
+    await call("GET", "/plugins/run", { expect: 401 });
+    await call("GET", "/plugins/run", { headers: alice, expect: 401 });
+    await call("GET", "/plugins/run", { headers: storageToken("conformance|alice"), expect: 401 });
+
+    // Modes: a chat's auto turns the server's chip on there; off for you takes it out of runs.
+    const id = encodeURIComponent("deployment:conformance");
+    const runServers = async (chat: string) =>
+      (
+        await call<Schema["PluginRun"]>("GET", `/plugins/run?thread=${chat}`, {
+          headers: storageToken("conformance|alice", "remote"),
+          expect: 200,
+        })
+      ).data.servers.filter((s) => s.name === "conformance");
+    const inChat = await call<Schema["PluginInfo"]>("PUT", `/plugins/${id}`, {
+      headers: alice,
+      json: { mode: "auto", scope: "chat", thread },
+      expect: 200,
+    });
+    assert.equal(inChat.data.chatMode, "auto");
+    assert.equal((await runServers(thread))[0]?.chipOn, true);
+    assert.equal((await runServers(`${thread}-other`))[0]?.chipOn, false);
+    const off = await call<Schema["PluginInfo"]>("PUT", `/plugins/${id}`, { headers: alice, json: { mode: "off" }, expect: 200 });
+    assert.deepEqual([off.data.userMode, off.data.servers[0]?.mode], ["off", "off"]);
+    assert.deepEqual(await runServers(`${thread}-other`), []);
+    await call("PUT", `/plugins/${id}`, { headers: alice, json: { mode: null }, expect: 200 });
+    await call("PUT", `/plugins/${id}`, { headers: alice, json: { mode: "sometimes" }, expect: 400 });
+    await call("PUT", `/plugins/${id}`, { headers: alice, json: { mode: "off", scope: "chat" }, expect: 400 });
+    await call("PUT", `/plugins/${id}`, { headers: bob, json: { mode: "off", scope: "workspace" }, expect: 403 });
+    await call("PUT", `/plugins/${encodeURIComponent("deployment:no-such-server")}`, { headers: alice, json: { mode: "off" }, expect: 404 });
+    await call("PUT", `/plugins/${id}`, { json: { mode: "off" }, expect: 401 });
+
+    // Export and import in Claude Code's layout. The workspace's skills/ exports as a plugin
+    // named workspace-skills; imported, it is plugins/workspace-skills/ (its skill keeps to
+    // skills/, which has it already).
+    const asZip = { ...alice, "Content-Type": "application/zip" };
+    const ownId = encodeURIComponent("workspace:skills");
+    const exported = await call("GET", `/plugins/${ownId}/export`, { headers: alice, expect: 200 });
+    assert.equal(exported.res.headers.get("content-type"), "application/zip");
+    const bytes = new Uint8Array(await (await fetch(`${BASE}/plugins/${ownId}/export`, { headers: { ...alice, [WS_HEADER]: workspace } })).arrayBuffer());
+    const imported = await call<{ plugin: string; commands: string[] }>("POST", "/skills/import", { headers: asZip, body: bytes, expect: 201 });
+    assert.deepEqual([imported.data.plugin, imported.data.commands], ["workspace:workspace-skills", []]);
+    await call("POST", "/skills/import", { headers: asZip, body: bytes, expect: 409 });
+    const listed = await call<Schema["PluginList"]>("GET", "/plugins", { headers: alice, expect: 200 });
+    assert.equal(listed.data.plugins.find((p) => p.id === "workspace:workspace-skills")?.source, "workspace");
+    await call("GET", `/plugins/${encodeURIComponent("workspace:workspace-skills")}/export`, { headers: alice, expect: 200 });
+    await call("GET", `/plugins/${id}/export`, { headers: alice, expect: 400 });
+    await call("GET", `/plugins/${encodeURIComponent("workspace:no-such-plugin")}/export`, { headers: alice, expect: 404 });
+    await call("GET", `/plugins/${ownId}/export`, { expect: 401 });
+    // The later steps see the workspace as it was.
+    for (const path of [`plugins/workspace-skills/skills/${skill}/SKILL.md`, "plugins/workspace-skills/.claude-plugin/plugin.json"]) {
+      await call("DELETE", `/files/${path}`, { headers: alice, expect: 200 });
+    }
   });
 
   step("skill hub", async () => {
@@ -1069,6 +1156,47 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("DELETE", `/hub/${skill}/install`, { headers: alice, expect: 404 });
     await call("POST", `/hub/${skill}/fork`, { headers: alice, expect: 201 });
     await call("DELETE", `/skills/${skill}`, { headers: alice, expect: 200 });
+
+    // A plugin: published from the workspace's plugins/<name>/, installed whole, forked back there.
+    const kit = `${skill}-kit`;
+    const kitFiles = [".claude-plugin/plugin.json", `skills/${kit}-weigh/SKILL.md`, ".mcp.json"];
+    const scaleUrl = "https://scale.example.com/mcp";
+    const asJson = { ...alice, "Content-Type": "application/json" };
+    await call("PUT", `/files/plugins/${kit}/${kitFiles[0]}`, { headers: asJson, body: JSON.stringify({ name: kit, description: "Conformance kit", chatroom: { servers: { scale: { access: ["storage"] } } } }), expect: 200 });
+    await call("PUT", `/files/plugins/${kit}/${kitFiles[1]}`, { headers: alice, body: `---\nname: ${kit}-weigh\ndescription: Weigh it\n---\nWeigh.\n`, expect: 200 });
+    await call("PUT", `/files/plugins/${kit}/${kitFiles[2]}`, { headers: asJson, body: JSON.stringify({ mcpServers: { scale: { type: "http", url: scaleUrl } } }), expect: 200 });
+    await call("POST", "/hub", { headers: alice, json: { plugin: kit, skill }, expect: 400 });
+    await call("POST", "/hub", { headers: alice, json: { plugin: "no-such-plugin" }, expect: 404 });
+    const published = await call<{ version: number }>("POST", "/hub", { headers: alice, json: { plugin: kit }, expect: 201 });
+    const listing = await call<Schema["HubList"]>("GET", `/hub?q=${kit}`, { headers: alice, expect: 200 });
+    assert.deepEqual(
+      listing.data.skills.filter((s) => s.name === kit).map((s) => [s.kind, s.skills]),
+      [["plugin", [`${kit}-weigh`]]],
+    );
+    const kitDetail = await call<Schema["HubDetail"]>("GET", `/hub/${kit}`, { headers: alice, expect: 200 });
+    assert.equal(kitDetail.data.page, `skills/${kit}-weigh/SKILL.md`);
+    // Its server waits for a hub admin to approve it at its URL.
+    assert.deepEqual(kitDetail.data.servers, [{ name: "scale", type: "http", url: scaleUrl, access: ["storage"], granted: null }]);
+    const awaiting = await call<Schema["HubList"]>("GET", "/hub?awaiting=servers", { headers: alice, expect: 200 });
+    assert.equal(awaiting.data.skills.find((s) => s.name === kit)?.serversAwaiting, 1);
+    await call("GET", "/hub?awaiting=nothing", { headers: alice, expect: 400 });
+    const approve = { server: "scale", url: scaleUrl, access: ["storage"] };
+    await call("POST", `/hub/${kit}/servers`, { headers: bob, json: approve, expect: 403 });
+    await call("POST", `/hub/${kit}/servers`, { headers: alice, json: { ...approve, access: ["memory"] }, expect: 400 });
+    await call("POST", `/hub/${kit}/servers`, { headers: alice, json: { ...approve, url: "https://other.example.com/mcp" }, expect: 404 });
+    const approved = await call<{ granted: string[] | null }>("POST", `/hub/${kit}/servers`, { headers: alice, json: approve, expect: 200 });
+    assert.deepEqual(approved.data.granted, ["storage"]);
+    for (const path of [...kitFiles].reverse()) await call("DELETE", `/files/plugins/${kit}/${path}`, { headers: alice, expect: 200 });
+    await call("PUT", `/hub/${kit}/install`, { headers: alice, json: { version: published.data.version }, expect: 200 });
+    const withKit = await call<Schema["PluginList"]>("GET", "/plugins", { headers: alice, expect: 200 });
+    const installedKit = withKit.data.plugins.find((p) => p.id === `hub:${kit}`);
+    assert.deepEqual(installedKit?.skills, [`${kit}-weigh`]);
+    assert.deepEqual(installedKit?.servers.map((s) => [s.name, s.approval, s.url]), [["scale", "approved", scaleUrl]]);
+    const revoked = await call<{ granted: string[] | null }>("POST", `/hub/${kit}/servers`, { headers: alice, json: { server: "scale", url: scaleUrl, approved: false }, expect: 200 });
+    assert.equal(revoked.data.granted, null);
+    const forked = await call<{ path: string }>("POST", `/hub/${kit}/fork`, { headers: alice, expect: 201 });
+    assert.equal(forked.data.path, `plugins/${kit}/.claude-plugin/plugin.json`);
+    for (const path of [...kitFiles].reverse()) await call("DELETE", `/files/plugins/${kit}/${path}`, { headers: alice, expect: 200 });
   });
 
   step("pipelines", async () => {

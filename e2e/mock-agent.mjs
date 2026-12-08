@@ -20,7 +20,7 @@
  * A message starting with "/<skill>" runs that skill: the run reports it with
  * a "skill_used" event (as the real agent does), so the preview shows the
  * skills status bar. Without STORAGE_URL, /skills answers with the built-in
- * skills and keeps their modes in memory, and GET /skills/run hands a remote
+ * skills and keeps their modes in memory, and GET /plugins/run hands a remote
  * backend's run (services/agent) the skills it gets, with a SKILL.md each.
  *
  * A message starting with "Remember" saves it as a memory note (reply-style),
@@ -44,7 +44,7 @@
  *
  * With STORAGE_URL set (the real agent server, run with DATABASE_URL), the
  * storage routes /files, /nodes, /access, /experiments, /runs, /search, /proposals, /chats,
- * /skills, /hub, /memory, /workspaces, /platform, /pipelines and /comments are forwarded there, so the preview can show server storage and the knowledge
+ * /skills, /hub, /plugins, /memory, /workspaces, /platform, /pipelines and /comments are forwarded there, so the preview can show server storage and the knowledge
  * tree without an API key.
  */
 
@@ -147,7 +147,7 @@ const TOOL_REPLIES = {
   openRun: "Switched to the other run.",
 };
 
-// The agent's built-in skills (services/api/skills/), as GET /skills lists them.
+// The built-in skills (services/api/plugins/*/skills/), as GET /skills lists them.
 const SKILLS = [
   {
     name: "analysis",
@@ -157,6 +157,15 @@ const SKILLS = [
     modelInvocable: true,
     defaultMode: "auto",
     needsExecution: true,
+  },
+  {
+    name: "paper-search",
+    plugin: "papers",
+    description:
+      "Find, read and cite academic papers with the paper search tools (mcp__papers__*). Use when the user asks for papers, prior work, related work, a literature review, or evidence from published research.",
+    argumentHint: "[topic or question]",
+    modelInvocable: true,
+    defaultMode: "auto",
   },
   {
     name: "tldr",
@@ -174,9 +183,50 @@ const SKILLS = [
     modelInvocable: false,
     defaultMode: "manual",
   },
-].map((s) => ({ needsExecution: false, ...s, source: "builtin", path: null, userInvocable: true }));
+].map(({ plugin, ...s }) => ({
+  needsExecution: false,
+  ...s,
+  source: "builtin",
+  path: null,
+  userInvocable: true,
+  plugin: `builtin:${plugin ?? s.name}`,
+}));
 
-/** A skill's SKILL.md, base64 as GET /skills/run sends it; tldr's says how to answer. */
+/** The built-in plugins, as GET /plugins lists them with the papers server in MCP_SERVERS (services/api/api/plugin_catalog.py). */
+const PLUGIN_DESCRIPTIONS = {
+  analysis: "Analyze uploaded data as a run: a new experiment with the files as inputs, a written report and recorded results.",
+  papers: "Find, read, cite and save academic papers.",
+  tldr: "Summarize the open file or your selection as a TL;DR line plus a few bullets.",
+  "write-skill": "Turn a workflow from the chat into a reusable workspace skill.",
+};
+const PLUGINS = Object.entries(PLUGIN_DESCRIPTIONS).map(([name, description]) => ({
+  id: `builtin:${name}`,
+  name,
+  title: name,
+  description,
+  version: null,
+  source: "builtin",
+  skills: SKILLS.filter((s) => s.plugin === `builtin:${name}`).map((s) => s.name),
+  servers:
+    name === "papers"
+      ? [
+          {
+            name: "papers",
+            configured: true,
+            label: TOOL_MENU[0].label,
+            chip: TOOL_MENU[0].chip,
+            mode: TOOL_MENU[0].mode,
+            defaultMode: TOOL_MENU[0].mode,
+          },
+        ]
+      : [],
+  // Modes are kept with server storage (the API's own /plugins); none here.
+  workspaceMode: null,
+  userMode: null,
+  chatMode: null,
+}));
+
+/** A skill's SKILL.md, base64 as GET /plugins/run sends it; tldr's says how to answer. */
 function skillFile(skill) {
   const body =
     skill.name === "tldr"
@@ -203,6 +253,21 @@ const SKILL_REPLY =
   "**TL;DR:** RF power drives etch rate; pressure and gas flow matter far less.\n\n" +
   "- RF power has the largest effect on etch rate.\n- Pressure is a distant second.\n- Gas flow barely moves it.";
 
+/** The skills a remote backend's run (services/agent) gets in this chat, with files. */
+function runSkills(thread) {
+  return SKILLS.map((s) => skillInfo(s, thread))
+    .filter((s) => s.mode !== "off")
+    .map((s) => ({
+      name: s.name,
+      plugin: s.plugin,
+      mode: s.mode,
+      source: s.source,
+      userInvocable: s.userInvocable,
+      needsExecution: false,
+      files: [skillFile(s)],
+    }));
+}
+
 async function handleSkills(req, res, url) {
   const parts = url.pathname
     .slice("/skills".length)
@@ -218,13 +283,9 @@ async function handleSkills(req, res, url) {
     const thread = url.searchParams.get("thread");
     return json({ skills: SKILLS.map((s) => skillInfo(s, thread)), canSetDefaults: true });
   }
-  // A remote backend's run (services/agent): the skills it gets, with files.
+  // GET /skills/run, from before GET /plugins/run.
   if (req.method === "GET" && name === "run" && !action) {
-    const thread = url.searchParams.get("thread");
-    const skills = SKILLS.map((s) => skillInfo(s, thread))
-      .filter((s) => s.mode !== "off")
-      .map((s) => ({ name: s.name, mode: s.mode, source: s.source, userInvocable: s.userInvocable, files: [skillFile(s)] }));
-    return json({ skills });
+    return json({ skills: runSkills(url.searchParams.get("thread")) });
   }
   if (req.method === "POST" && name === "used" && !action) {
     for await (const chunk of req) void chunk;
@@ -469,7 +530,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (STORAGE_URL && /^\/(files|nodes|access|experiments|runs|search|proposals|chats|skills|hub|memory|workspaces|platform|pipelines|comments)(\/|$)/.test(pathname)) {
+  if (STORAGE_URL && /^\/(files|nodes|access|experiments|runs|search|proposals|chats|skills|hub|plugins|memory|workspaces|platform|pipelines|comments)(\/|$)/.test(pathname)) {
     forward(req, res);
     return;
   }
@@ -481,6 +542,19 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === "/skills" || pathname.startsWith("/skills/")) {
     await handleSkills(req, res, url);
+    return;
+  }
+
+  // A remote backend's run: its skills, and no MCP servers (the mock suites reach no outside host).
+  if (req.method === "GET" && pathname === "/plugins/run") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ skills: runSkills(url.searchParams.get("thread")), servers: [] }));
+    return;
+  }
+
+  if (req.method === "GET" && (pathname === "/plugins" || pathname === "/plugins/")) {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ plugins: PLUGINS }));
     return;
   }
 

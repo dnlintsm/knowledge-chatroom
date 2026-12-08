@@ -13,7 +13,7 @@ test("application source builds the image that packages it", () => {
 
 test("api's migrations and built-in skills build its image", () => {
   expect(affectedImages(["services/api/migrations/0009_example.sql"])).toEqual(build("api"));
-  expect(affectedImages(["services/api/skills/tldr/SKILL.md"])).toEqual(build("api"));
+  expect(affectedImages(["services/api/plugins/tldr/skills/tldr/SKILL.md"])).toEqual(build("api"));
 });
 
 test("shared inputs build every image that uses them", () => {

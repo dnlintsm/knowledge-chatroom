@@ -10,8 +10,10 @@ SkillHub, one per deployment: owners of the workspace publish its skills as
 immutable, numbered versions (files kept as blobs); editors install one pinned
 to a version, update it, or fork it into the workspace's skills/ to change it.
 Each version is scanned when it's published (skill_catalog.scan_skill); hub
-admins (HUB_ADMINS, or the local user without login) verify versions and
-handle reports; a publisher can yank a version. Skills also move in and out
+admins (HUB_ADMINS, or the local user without login) verify versions,
+handle reports, and approve the MCP servers a hub plugin brings, each at its
+exact URL with the tokens they grant (037_hub_server_approvals.sql): until then
+no run gets one. A publisher can yank a version. Skills also move in and out
 as .zip files in the Agent Skills layout (<name>/SKILL.md + files).
 
 Everything here is the user's own doing over HTTP: Claude has no tools for the
@@ -22,14 +24,16 @@ from __future__ import annotations
 
 import asyncio
 import builtins
+import dataclasses
 import io
+import json
 import logging
 import re
 import zipfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from psycopg.types.json import Jsonb
 
@@ -38,6 +42,20 @@ from .access import parse_admins as parse_admins
 from .blobs import sha256_hex
 from .collation import collation_key
 from .paths import InvalidPathError, js_trim, mime_for_path, normalize_path, utf16_len
+from .plugin_catalog import (
+    ACCESS_KINDS,
+    MANIFEST,
+    WORKSPACE_SKILLS,
+    Layers,
+    PluginManifest,
+    builtin_plugins,
+    catalog,
+    hub_manifest,
+    plugin_files,
+    plugin_skills,
+    run_servers,
+    workspace_plugins,
+)
 from .session import FilesSession, Session
 from .skill_catalog import (
     LARGE_FILE_BYTES,
@@ -47,7 +65,6 @@ from .skill_catalog import (
     SKILL_MODES,
     Skill,
     SkillFile,
-    builtin_skills,
     chosen_mode,
     code_unit_key,
     decode_text,
@@ -56,12 +73,17 @@ from .skill_catalog import (
     is_skill_name,
     manifest_of,
     merge_skills,
+    plugin_id,
     scan_skill,
     skill_from_files,
     strict_text,
+    with_plugin,
     workspace_skills,
 )
 from .storage import Storage
+
+if TYPE_CHECKING:
+    from .tools import ExternalServer
 
 logger = logging.getLogger("api")
 
@@ -75,7 +97,7 @@ _BLOB_CACHE_SIZE = 500
 
 
 class UnknownSkillError(Exception):
-    """No such skill for this user: 404."""
+    """No such skill (or plugin) for this user: 404."""
 
 
 class InvalidModeError(ValueError):
@@ -99,9 +121,12 @@ class HubConflictError(Exception):
 
 
 class SkillService:
-    def __init__(self, storage: Storage, builtins_dir: Path, scripts: bool) -> None:
+    def __init__(
+        self, storage: Storage, plugins_dir: Path, scripts: bool, legacy_dir: Path | None = None
+    ) -> None:
         self.storage = storage
-        self.builtins = builtin_skills(builtins_dir)
+        # The built-in plugins and the skills they ship (plugin_catalog.py).
+        self.builtin_plugins, self.builtins = builtin_plugins(plugins_dir, legacy_dir)
         self.scripts = scripts
         # Skill file bytes by content hash, so unchanged files aren't fetched again.
         self._blobs: dict[str, bytes] = {}
@@ -111,25 +136,122 @@ class SkillService:
 
     async def list(self, user_id: str, thread_id: str | None = None) -> dict[str, Any]:
         """Every skill the user can see, with its modes (with `thread_id`, that chat's too)."""
-        skills, layers, role = await asyncio.gather(
-            self.skills(user_id), self.layers(user_id, thread_id), self.root_role(user_id)
+        skills, layers, plugins, role = await asyncio.gather(
+            self.skills(user_id),
+            self.layers(user_id, thread_id),
+            self.plugin_layers(user_id, thread_id),
+            self.root_role(user_id),
         )
         return {
-            "skills": [describe(skill, layers.get(skill.name)) for skill in skills],
+            "skills": [
+                describe(skill, layers.get(skill.name), plugins.get(plugin_id(skill)))
+                for skill in skills
+            ],
             "canSetDefaults": at_least(role, "editor"),
             "canPublish": at_least(role, "owner"),
             "hub": True,
             "scripts": self.scripts,
         }
 
+    async def plugins(
+        self,
+        user_id: str,
+        servers: Mapping[str, ExternalServer],
+        thread_id: str | None = None,
+    ) -> builtins.list[dict[str, Any]]:
+        """The user's plugins (built-in, the deployment's MCP servers, hub installs, the workspace's), with their modes."""
+        (in_hub, hub), (manifests, own), layers = await asyncio.gather(
+            self.hub_catalog(user_id),
+            self.workspace_catalog(user_id),
+            self.plugin_layers(user_id, thread_id),
+        )
+        skills = merge_skills(self.builtins, hub, own)
+        return catalog(
+            self.builtin_plugins, skills, servers, layers, workspace=manifests, hub=in_hub
+        )
+
+    async def export_plugin(
+        self, user_id: str, plugin: str, servers: Mapping[str, ExternalServer]
+    ) -> tuple[str, bytes]:
+        """A plugin the user has, as a .zip in Claude Code's layout under one folder: (its name, the zip).
+
+        A workspace plugin is its plugins/<name>/ folder as it is, and a hub
+        plugin its installed version's files; any other gets a plugin.json and
+        its skills, each in skills/<name>/. The
+        workspace's skills/ folder is named workspace-skills, since "skills"
+        can't be a plugin's own name.
+        """
+        (in_hub, hub), (manifests, own) = await asyncio.gather(
+            self.hub_catalog(user_id), self.workspace_catalog(user_id)
+        )
+        skills = merge_skills(self.builtins, hub, own)
+        listed = catalog(self.builtin_plugins, skills, servers, workspace=manifests, hub=in_hub)
+        found = next((p for p in listed if p["id"] == plugin), None)
+        if found is None:
+            raise UnknownSkillError(f"No plugin {plugin}")
+        files: builtins.list[tuple[str, bytes]]
+        folder = next((m.folder for m in manifests if f"workspace:{m.name}" == plugin), None)
+        pinned = (
+            await self._installed_files(found["name"])
+            if any(f"hub:{m.name}" == plugin for m in in_hub)
+            else None
+        )
+        if not (folder or found["skills"]):
+            raise HubError(f"{plugin} has no skills to export, only MCP servers")
+        if pinned is not None:
+            files = [(f.path, f.data) for f in pinned]
+            name = found["name"]
+        elif folder:
+            prefix = f"plugins/{folder}/"
+            # Every file in it, however large: a .zip that left one out would drop
+            # it from the folder when imported again with replace.
+            files = [
+                (path[len(prefix) :], data)
+                for path, data in await self._workspace_files(user_id, (prefix,), None)
+            ]
+            name = found["name"]
+        else:
+            name = (
+                "workspace-skills" if plugin == f"workspace:{WORKSPACE_SKILLS}" else found["name"]
+            )
+            manifest: dict[str, Any] = {"name": name, "description": found["description"]}
+            if found["version"] is not None:
+                manifest["version"] = found["version"]
+            if found["source"] == "builtin" and found["servers"]:
+                manifest["chatroom"] = {"servers": {s["name"]: {} for s in found["servers"]}}
+            files = [(MANIFEST.as_posix(), (json.dumps(manifest, indent=2) + "\n").encode())]
+            for skill in skills:
+                if plugin_id(skill) == plugin:
+                    files += [(f"skills/{skill.name}/{f.path}", f.data) for f in skill.files]
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path, data in files:
+                archive.writestr(f"{name}/{path}", data)
+        return name, out.getvalue()
+
+    async def _installed_files(self, name: str) -> builtins.list[SkillFile]:
+        """The files of the version of the hub entry `name` installed in the workspace."""
+        async with self.storage.pool.connection() as conn:
+            cur = await conn.execute(
+                """
+                SELECT v.files FROM plugin_installs i
+                JOIN hub_plugins h ON h.id = i.hub_plugin_id
+                JOIN hub_plugin_versions v ON v.id = i.version_id
+                WHERE i.workspace_id = %s AND h.name = %s""",
+                (self.storage.workspace_id, name),
+            )
+            row = await cur.fetchone()
+        return await self.files_of(row[0]) if row else []
+
     async def for_run(
         self, user_id: str, thread_id: str | None = None
     ) -> builtins.list[tuple[Skill, str]]:
         """The skills a run for this user (in this chat) gets: everything not off, with its mode."""
-        skills, trials, layers = await asyncio.gather(
+        skills, trials, layers, plugins = await asyncio.gather(
             self.skills(user_id),
             self._trial_skills(user_id, thread_id),
             self.layers(user_id, thread_id),
+            self.plugin_layers(user_id, thread_id),
         )
         merged = merge_skills(skills, trials) if trials else skills
         run = [
@@ -137,11 +259,85 @@ class SkillService:
                 skill,
                 "manual"
                 if skill.source == "draft"
-                else effective_mode(skill, chosen_mode(layers.get(skill.name))),
+                else effective_mode(
+                    skill,
+                    chosen_mode(with_plugin(layers.get(skill.name), plugins.get(plugin_id(skill)))),
+                ),
             )
             for skill in merged
         ]
         return [(skill, mode) for skill, mode in run if mode != "off"]
+
+    async def servers_for_run(
+        self, user_id: str, servers: Mapping[str, ExternalServer], thread_id: str | None = None
+    ) -> builtins.list[dict[str, Any]]:
+        """The MCP servers a run for this user (in this chat) gets: every one not off, and the installed hub plugins' approved ones that are on (plugin_catalog.run_servers)."""
+        (in_hub, _), layers = await asyncio.gather(
+            self.hub_catalog(user_id), self.plugin_layers(user_id, thread_id)
+        )
+        return run_servers(self.builtin_plugins, servers, layers, hub=in_hub)
+
+    async def set_plugin_mode(
+        self,
+        user_id: str,
+        plugin: str,
+        mode: Any,
+        servers: Mapping[str, ExternalServer],
+        scope: Any = "user",
+        thread_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Sets a plugin's mode at one level; None clears it there. Returns the plugin as this user now sees it."""
+        if mode is not None and mode not in SKILL_MODES:
+            raise InvalidModeError(
+                f"mode must be one of {', '.join(SKILL_MODES)}, or null to clear it"
+            )
+        if not isinstance(scope, str) or scope not in MODE_SCOPES:
+            raise InvalidModeError(f"scope must be one of {', '.join(MODE_SCOPES)}")
+        if scope == "chat" and not (thread_id and utf16_len(thread_id) <= 200):
+            raise InvalidModeError("A chat's mode needs its thread")
+        if not any(p["id"] == plugin for p in await self.plugins(user_id, servers)):
+            raise UnknownSkillError(f"No plugin {plugin}")
+        if scope == "workspace" and not at_least(await self.root_role(user_id), "editor"):
+            raise SkillForbiddenError("Only editors of the workspace can set its defaults")
+        ws = self.storage.workspace_id
+        async with self.storage.pool.connection() as conn:
+            if scope == "chat":
+                if mode is None:
+                    await conn.execute(
+                        """
+                        DELETE FROM chat_plugin_settings
+                        WHERE workspace_id = %s AND user_id = %s AND thread_id = %s AND plugin = %s""",
+                        (ws, user_id, thread_id, plugin),
+                    )
+                else:
+                    await conn.execute(
+                        """
+                        INSERT INTO chat_plugin_settings (workspace_id, user_id, thread_id, plugin, mode)
+                        VALUES (%s, %s, %s, %s, %s)
+                        ON CONFLICT (workspace_id, user_id, thread_id, plugin)
+                        DO UPDATE SET mode = EXCLUDED.mode, updated_at = now()""",
+                        (ws, user_id, thread_id, plugin, mode),
+                    )
+            else:
+                owner = None if scope == "workspace" else user_id
+                if mode is None:
+                    await conn.execute(
+                        """
+                        DELETE FROM plugin_settings
+                        WHERE workspace_id = %s AND user_id IS NOT DISTINCT FROM %s::uuid AND plugin = %s""",
+                        (ws, owner, plugin),
+                    )
+                else:
+                    await conn.execute(
+                        """
+                        INSERT INTO plugin_settings (workspace_id, user_id, plugin, mode)
+                        VALUES (%s, %s, %s, %s)
+                        ON CONFLICT (workspace_id, user_id, plugin)
+                        DO UPDATE SET mode = EXCLUDED.mode, updated_at = now()""",
+                        (ws, owner, plugin, mode),
+                    )
+        found = await self.plugins(user_id, servers, thread_id if scope == "chat" else None)
+        return next(p for p in found if p["id"] == plugin)
 
     async def set_mode(
         self, user_id: str, name: str, mode: Any, scope: Any = "user", thread_id: str | None = None
@@ -197,8 +393,11 @@ class SkillService:
                         DO UPDATE SET mode = EXCLUDED.mode, updated_at = now()""",
                         (ws, owner, name, mode),
                     )
-        layers = await self.layers(user_id, thread_id if scope == "chat" else None)
-        return describe(skill, layers.get(name))
+        thread = thread_id if scope == "chat" else None
+        layers, plugins = await asyncio.gather(
+            self.layers(user_id, thread), self.plugin_layers(user_id, thread)
+        )
+        return describe(skill, layers.get(name), plugins.get(plugin_id(skill)))
 
     async def record(
         self, user_id: str, thread_id: str, run_id: str, skill: str, source: str, trigger: str
@@ -233,6 +432,26 @@ class SkillService:
         layers: dict[str, dict[str, str]] = {}
         for skill, mode, level in rows:
             layers.setdefault(skill, {})[level] = mode
+        return layers
+
+    async def plugin_layers(self, user_id: str, thread_id: str | None = None) -> Layers:
+        """Each plugin's choices at the three levels."""
+        ws = self.storage.workspace_id
+        async with self.storage.pool.connection() as conn:
+            cur = await conn.execute(
+                """
+                SELECT plugin, mode, CASE WHEN user_id IS NULL THEN 'workspace' ELSE 'user' END AS level
+                FROM plugin_settings
+                WHERE workspace_id = %s AND (user_id IS NULL OR user_id = %s)
+                UNION ALL
+                SELECT plugin, mode, 'chat' FROM chat_plugin_settings
+                WHERE workspace_id = %s AND user_id = %s AND thread_id = %s""",
+                (ws, user_id, ws, user_id, thread_id or ""),
+            )
+            rows = await cur.fetchall()
+        layers: dict[str, dict[str, str]] = {}
+        for plugin, mode, level in rows:
+            layers.setdefault(plugin, {})[level] = mode
         return layers
 
     async def find(self, user_id: str, name: str) -> Skill | None:
@@ -407,12 +626,32 @@ class SkillService:
             "trial": trial,
         }
 
-    async def set_trial(self, user_id: str, name: str, thread_id: Any) -> dict[str, Any]:
-        """Pins the signed-in user's own proposed draft of `name` for one chat thread."""
+    async def set_trial(
+        self, user_id: str, name: str, thread_id: Any, reviewed_files: Any = None
+    ) -> dict[str, Any]:
+        """Pins the signed-in user's reviewed proposed draft of `name` for one chat thread."""
         if not is_skill_name(name):
             raise InvalidModeError("Invalid skill name")
         if not isinstance(thread_id, str) or not thread_id or utf16_len(thread_id) > 200:
             raise InvalidModeError("Say which chat thread to test this draft in")
+        if not isinstance(reviewed_files, list) or not reviewed_files:
+            raise InvalidModeError("Say which draft files you reviewed: [{path, sha256}]")
+        reviewed: dict[str, str] = {}
+        for item in reviewed_files:
+            if (
+                not isinstance(item, dict)
+                or not isinstance(item.get("path"), str)
+                or not item["path"]
+                or not isinstance(item.get("sha256"), str)
+                or not item["sha256"]
+            ):
+                raise InvalidModeError("Each reviewed file needs path and sha256")
+            if item["path"] in reviewed:
+                raise InvalidModeError("Duplicate file in reviewed draft manifest")
+            reviewed[item["path"]] = item["sha256"]
+        reviewed_manifest = [
+            {"path": path, "sha256": reviewed[path]} for path in sorted(reviewed, key=collation_key)
+        ]
         role = await self.root_role(user_id)
         if not at_least(role, "viewer"):
             raise SkillForbiddenError("You don't have access to this workspace's skills")
@@ -427,6 +666,10 @@ class SkillService:
         if parsed is None:
             raise InvalidModeError("Draft needs a valid SKILL.md")
         manifest = self._file_manifest(merged)
+        if reviewed_manifest != manifest:
+            raise HubConflictError(
+                "This draft changed since you opened it; review the latest version before testing"
+            )
         async with self._session(user_id, actor="user").scoped() as conn:
             await conn.execute(
                 """
@@ -472,34 +715,46 @@ class SkillService:
 
     async def skills(self, user_id: str) -> builtins.list[Skill]:
         # A workspace skill hides an installed hub skill of the same name (e.g. its fork).
-        hub, workspace = await asyncio.gather(self.installed(user_id), self.workspace(user_id))
+        hub, (_, workspace) = await asyncio.gather(
+            self.installed(user_id), self.workspace_catalog(user_id)
+        )
         return merge_skills(self.builtins, hub, workspace)
 
     async def installed(self, user_id: str) -> builtins.list[Skill]:
-        """The hub skills installed in the workspace, at their pinned versions."""
+        """The skills of the hub plugins installed in the workspace, at their pinned versions."""
+        return (await self.hub_catalog(user_id))[1]
+
+    async def hub_catalog(
+        self, user_id: str
+    ) -> tuple[builtins.list[PluginManifest], builtins.list[Skill]]:
+        """The hub plugins installed in the workspace and their skills, at their pinned versions.
+
+        A version in the skill layout is one skill, named for its hub entry; one in
+        the plugin layout has its plugin.json (listed), its skills/ folders and the
+        servers its .mcp.json brings, each with what a hub admin granted it at its URL.
+        """
         if not await self.root_role(user_id):
-            return []
+            return [], []
         async with self.storage.pool.connection() as conn:
             cur = await conn.execute(
                 """
-                SELECT h.name, v.version, v.files, v.verified_at IS NOT NULL AS verified,
+                SELECT h.name, v.version, v.files, v.layout, v.verified_at IS NOT NULL AS verified,
                        v.yanked_at IS NOT NULL AS yanked, v.yank_reason,
-                       (SELECT max(version) FROM hub_skill_versions
-                        WHERE hub_skill_id = h.id AND yanked_at IS NULL) AS latest
-                FROM skill_installs i
-                JOIN hub_skills h ON h.id = i.hub_skill_id
-                JOIN hub_skill_versions v ON v.id = i.version_id
+                       (SELECT max(version) FROM hub_plugin_versions
+                        WHERE hub_plugin_id = h.id AND yanked_at IS NULL) AS latest,
+                       (SELECT coalesce(jsonb_agg(jsonb_build_array(a.server, a.url, a.access)), '[]')
+                        FROM hub_server_approvals a WHERE a.hub_plugin_id = h.id) AS approvals
+                FROM plugin_installs i
+                JOIN hub_plugins h ON h.id = i.hub_plugin_id
+                JOIN hub_plugin_versions v ON v.id = i.version_id
                 WHERE i.workspace_id = %s
                 ORDER BY h.name""",
                 (self.storage.workspace_id,),
             )
             rows = await cur.fetchall()
 
-        async def one(row: tuple) -> Skill | None:
-            name, version, files, verified, yanked, yank_reason, latest = row
-            skill = skill_from_files(name, await self.files_of(files), "hub", None)
-            if skill is None:
-                return None
+        async def one(row: tuple) -> tuple[PluginManifest | None, builtins.list[Skill]]:
+            name, version, listed, layout, verified, yanked, yank_reason, latest, approvals = row
             pin = {
                 "version": version,
                 "latest": latest if latest is not None else version,
@@ -507,18 +762,47 @@ class SkillService:
                 "yanked": yanked,
                 "yankReason": yank_reason,
             }
-            return skill.with_hub(name, pin)
+            files = await self.files_of(listed)
+            if layout == "skill":
+                skill = skill_from_files(name, files, "hub", None)
+                return None, [skill.with_hub(name, pin)] if skill else []
+            granted = {(server, url): tuple(access) for server, url, access in approvals}
+            manifest = dataclasses.replace(hub_manifest(name, files, granted), hub_version=version)
+            return manifest, [
+                dataclasses.replace(skill, hub=pin) for skill in plugin_skills(name, files, "hub")
+            ]
 
-        return [s for s in await asyncio.gather(*(one(r) for r in rows)) if s is not None]
+        found = await asyncio.gather(*(one(r) for r in rows))
+        manifests = [m for m, _ in found if m is not None]
+        return manifests, [skill for _, skills in found for skill in skills]
 
-    async def workspace(self, user_id: str) -> builtins.list[Skill]:
-        """skills/<name>/... at the workspace root, as far as the user may read it."""
+    async def workspace_catalog(
+        self, user_id: str
+    ) -> tuple[builtins.list[PluginManifest], builtins.list[Skill]]:
+        """The workspace's plugins/<name>/ folders, and its skills: skills/<name>/ first, then the plugins'.
+
+        As far as the user may read the workspace root.
+        """
+        files = await self._workspace_files(user_id)
+        own = workspace_skills(files)
+        manifests, in_plugins = workspace_plugins(files, taken=(s.name for s in own))
+        return manifests, own + in_plugins
+
+    async def _workspace_files(
+        self,
+        user_id: str,
+        prefixes: tuple[str, ...] = ("skills/", "plugins/"),
+        limit: int | None = _MB,
+    ) -> builtins.list[tuple[str, bytes]]:
+        """The files under `prefixes` at the workspace root, up to `limit` bytes each (None: all)."""
         try:
             files = await self._session(user_id).files(None)
         except ForbiddenError:
             return []  # No access to the workspace root: no workspace skills.
         infos = [
-            f for f in await files.list() if f["path"].startswith("skills/") and f["size"] <= _MB
+            f
+            for f in await files.list()
+            if f["path"].startswith(prefixes) and (limit is None or f["size"] <= limit)
         ]
 
         async def read(info: dict[str, Any]) -> tuple[str, bytes] | None:
@@ -528,11 +812,12 @@ class SkillService:
                 if found is None:
                     return None
                 data = found[1]
-                self._remember(info["sha256"], data)
+                if len(data) <= _MB:
+                    self._remember(info["sha256"], data)
             return info["path"], data
 
         read_files = await asyncio.gather(*(read(i) for i in infos))
-        return workspace_skills([f for f in read_files if f is not None])
+        return [f for f in read_files if f is not None]
 
     def _remember(self, sha256: str, data: bytes) -> None:
         if len(self._blobs) >= _BLOB_CACHE_SIZE:
@@ -542,21 +827,34 @@ class SkillService:
 
 # Hub skills with their newest version that isn't yanked (else the newest),
 # this workspace's install and the open reports; the WHERE is added.
-_LISTINGS = """
+# The servers that versions of hub entry h (not yanked) bring, at URLs no hub admin approved.
+_AWAITING = """
+    FROM hub_plugin_versions av
+    CROSS JOIN LATERAL jsonb_array_elements(coalesce(av.manifest->'servers', '[]'::jsonb)) s
+    WHERE av.hub_plugin_id = h.id AND av.yanked_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM hub_server_approvals a
+                      WHERE a.hub_plugin_id = h.id AND a.server = s->>'name' AND a.url = s->>'url')"""
+_LISTINGS = (
+    """
     SELECT h.id::text, h.name, h.owner_id::text, h.updated_at, v.id::text AS version_id, v.version AS latest,
-           v.manifest, v.files, v.flags, v.verified_at IS NOT NULL AS verified, v.yanked_at IS NOT NULL AS yanked,
+           v.manifest, v.files, v.layout, v.flags, v.verified_at IS NOT NULL AS verified,
+           v.yanked_at IS NOT NULL AS yanked,
            coalesce(u.name, u.email) AS publisher, iv.version AS installed,
-           (SELECT count(*)::int FROM hub_skill_reports r
-            WHERE r.hub_skill_id = h.id AND r.dismissed_at IS NULL) AS reports
-    FROM hub_skills h
+           (SELECT count(*)::int FROM hub_plugin_reports r
+            WHERE r.hub_plugin_id = h.id AND r.dismissed_at IS NULL) AS reports,
+           (SELECT count(DISTINCT (s->>'name') || ' ' || (s->>'url'))::int"""
+    + _AWAITING
+    + """) AS servers_awaiting
+    FROM hub_plugins h
     JOIN LATERAL (
-      SELECT id, version, manifest, files, flags, verified_at, yanked_at FROM hub_skill_versions
-      WHERE hub_skill_id = h.id ORDER BY (yanked_at IS NULL) DESC, version DESC LIMIT 1
+      SELECT id, version, manifest, files, layout, flags, verified_at, yanked_at FROM hub_plugin_versions
+      WHERE hub_plugin_id = h.id ORDER BY (yanked_at IS NULL) DESC, version DESC LIMIT 1
     ) v ON true
     LEFT JOIN users u ON u.id = h.owner_id
-    LEFT JOIN skill_installs i ON i.hub_skill_id = h.id AND i.workspace_id = %s
-    LEFT JOIN hub_skill_versions iv ON iv.id = i.version_id
+    LEFT JOIN plugin_installs i ON i.hub_plugin_id = h.id AND i.workspace_id = %s
+    LEFT JOIN hub_plugin_versions iv ON iv.id = i.version_id
 """
+)
 _LISTING_KEYS = [
     "id",
     "name",
@@ -566,12 +864,14 @@ _LISTING_KEYS = [
     "latest",
     "manifest",
     "files",
+    "layout",
     "flags",
     "verified",
     "yanked",
     "publisher",
     "installed",
     "reports",
+    "servers_awaiting",
 ]
 
 
@@ -585,12 +885,18 @@ class SkillHub:
     def ws(self) -> str:
         return self.storage.workspace_id
 
-    async def list(self, user_id: str, query: str = "") -> dict[str, Any]:
-        """The hub's skills, newest first; `query` matches names and descriptions."""
+    async def list(self, user_id: str, query: str = "", awaiting: bool = False) -> dict[str, Any]:
+        """The hub's skills, newest first; `query` matches names and descriptions.
+
+        `awaiting`: only the entries with servers awaiting a hub admin's approval.
+        """
         role = await self._open(user_id, "viewer")
         like = "%" + re.sub(r"[\\%_]", lambda m: "\\" + m.group(0), js_trim(query)) + "%"
+        held = f" AND EXISTS (SELECT 1 {_AWAITING})" if awaiting else ""
         rows = await self._listings(
-            "WHERE h.name ILIKE %s OR v.manifest->>'description' ILIKE %s ORDER BY h.updated_at DESC LIMIT 100",
+            "WHERE (h.name ILIKE %s OR v.manifest->>'description' ILIKE %s)"
+            + held
+            + " ORDER BY h.updated_at DESC LIMIT 100",
             (like, like),
         )
         await self._scanned(rows)
@@ -612,11 +918,11 @@ class SkillHub:
         async with self.storage.pool.connection() as conn:
             cur = await conn.execute(
                 """
-                SELECT v.id::text AS version_id, v.version, v.published_at, v.files, v.manifest, v.flags,
+                SELECT v.id::text AS version_id, v.version, v.published_at, v.files, v.layout, v.manifest, v.flags,
                        v.verified_at IS NOT NULL AS verified, v.yanked_at IS NOT NULL AS yanked, v.yank_reason,
                        coalesce(u.name, u.email) AS published_by
-                FROM hub_skill_versions v LEFT JOIN users u ON u.id = v.published_by
-                WHERE v.hub_skill_id = %s
+                FROM hub_plugin_versions v LEFT JOIN users u ON u.id = v.published_by
+                WHERE v.hub_plugin_id = %s
                 ORDER BY v.version DESC""",
                 (row["id"],),
             )
@@ -627,17 +933,18 @@ class SkillHub:
         shown = next((v for v in versions if v["version"] == wanted), None)
         if shown is None:
             raise HubNotFoundError(f"{name} has no version {version}")
-        main = next((f for f in shown["files"] if f["path"] == "SKILL.md"), None)
+        main = _front_page(shown["files"], shown["layout"])
         admin = await self.is_admin(user_id)
         mine = row["owner_id"] == user_id
+        granted = await self._approvals(row["id"])
         open_reports = None
         if admin or mine:
             async with self.storage.pool.connection() as conn:
                 cur = await conn.execute(
                     """
                     SELECT r.id::text, r.version, r.reason, r.created_at, coalesce(u.name, u.email) AS reporter
-                    FROM hub_skill_reports r LEFT JOIN users u ON u.id = r.reporter_id
-                    WHERE r.hub_skill_id = %s AND r.dismissed_at IS NULL
+                    FROM hub_plugin_reports r LEFT JOIN users u ON u.id = r.reporter_id
+                    WHERE r.hub_plugin_id = %s AND r.dismissed_at IS NULL
                     ORDER BY r.created_at DESC""",
                     (row["id"],),
                 )
@@ -670,10 +977,98 @@ class SkillHub:
             ],
             "version": shown["version"],
             "skillMd": decode_text(await self.skills.blob(main["sha256"])) if main else "",
+            "page": main["path"] if main else None,
             "canModerate": admin,
             "canYank": admin or mine,
             "openReports": open_reports,
+            # The servers this version brings, each with what a hub admin granted it
+            # at its URL (null: awaiting approval).
+            "servers": [
+                {
+                    "name": server["name"],
+                    "type": server["type"],
+                    "url": server["url"],
+                    "access": server["access"],
+                    "granted": granted.get((server["name"], server["url"])),
+                }
+                for server in shown["manifest"].get("servers", [])
+            ],
         }
+
+    async def _approvals(self, hub_id: str) -> dict[tuple[str, str], builtins.list[str]]:
+        """What hub admins granted the servers of hub entry `hub_id`, by (server, URL)."""
+        async with self.storage.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT server, url, access FROM hub_server_approvals WHERE hub_plugin_id = %s",
+                (hub_id,),
+            )
+            return {
+                (server, url): [k for k in ACCESS_KINDS if k in access]
+                for server, url, access in await cur.fetchall()
+            }
+
+    async def set_server_approval(
+        self, user_id: str, name: str, server: Any, url: Any, approved: bool, access: Any
+    ) -> dict[str, Any]:
+        """Approves a hub plugin's server at one exact URL, granting it `access`, or takes that back (hub admins).
+
+        The URL must be one a version of the plugin declares for that server, and
+        the access no more than a version declaring it there asks for. A run gets
+        an approved server of an installed version, with the kinds both granted and
+        asked for by that version.
+        """
+        await self._open(user_id, "viewer")
+        if not await self.is_admin(user_id):
+            raise SkillForbiddenError("Only hub admins can approve a plugin's servers")
+        if not isinstance(server, str) or not isinstance(url, str):
+            raise HubError("Say which server and URL: {server, url}")
+        if approved and (
+            not isinstance(access, builtins.list) or not all(isinstance(k, str) for k in access)
+        ):
+            raise HubError('access must list what it gets: "identity", "storage", "memory"')
+        async with self.storage.pool.connection() as conn, conn.transaction():
+            cur = await conn.execute(
+                """
+                SELECT h.id::text, s->'access'
+                FROM hub_plugins h
+                JOIN hub_plugin_versions v ON v.hub_plugin_id = h.id
+                CROSS JOIN LATERAL jsonb_array_elements(coalesce(v.manifest->'servers', '[]'::jsonb)) s
+                WHERE h.name = %s AND s->>'name' = %s AND s->>'url' = %s""",
+                (name, server, url),
+            )
+            found = await cur.fetchall()
+            if not found:
+                cur = await conn.execute("SELECT 1 FROM hub_plugins WHERE name = %s", (name,))
+                if await cur.fetchone() is None:
+                    raise HubNotFoundError(f"No plugin named {name} on the hub")
+                raise HubNotFoundError(f"No version of {name} has the server {server} at {url}")
+            hub_id = found[0][0]
+            target = {"name": name, "server": server, "url": url}
+            if not approved:
+                await conn.execute(
+                    "DELETE FROM hub_server_approvals WHERE hub_plugin_id = %s AND server = %s AND url = %s",
+                    (hub_id, server, url),
+                )
+                await self._audit(conn, user_id, "skill.server.revoke", target)
+                return {**target, "granted": None}
+            asked = {k for _, kinds in found for k in kinds or []}
+            if extra := sorted(set(access) - asked):
+                raise HubError(
+                    f"{server} doesn't ask for {', '.join(extra)}: grant only what a version asks for"
+                    + (f" ({', '.join(k for k in ACCESS_KINDS if k in asked)})" if asked else "")
+                )
+            granted = [k for k in ACCESS_KINDS if k in access]
+            await conn.execute(
+                """
+                INSERT INTO hub_server_approvals (hub_plugin_id, server, url, access, approved_by)
+                VALUES (%s, %s, %s, %s, %s)
+                ON CONFLICT (hub_plugin_id, server, url)
+                DO UPDATE SET access = EXCLUDED.access, approved_by = EXCLUDED.approved_by,
+                              approved_at = now()""",
+                (hub_id, server, url, granted, user_id),
+            )
+            await self._audit(conn, user_id, "skill.server.approve", {**target, "access": granted})
+        return {**target, "granted": granted}
 
     async def diff(
         self, user_id: str, name: str, before_version: int, after_version: int
@@ -684,7 +1079,7 @@ class SkillHub:
             cur = await conn.execute(
                 """
                 SELECT v.id::text AS version_id, v.version, v.files, v.flags
-                FROM hub_skills h JOIN hub_skill_versions v ON v.hub_skill_id = h.id
+                FROM hub_plugins h JOIN hub_plugin_versions v ON v.hub_plugin_id = h.id
                 WHERE h.name = %s AND v.version IN (%s, %s)""",
                 (name, before_version, after_version),
             )
@@ -738,10 +1133,10 @@ class SkillHub:
         async with self.storage.pool.connection() as conn, conn.transaction():
             cur = await conn.execute(
                 """
-                UPDATE hub_skill_versions v
+                UPDATE hub_plugin_versions v
                 SET verified_at = CASE WHEN %s THEN now() END, verified_by = %s
-                FROM hub_skills h
-                WHERE v.hub_skill_id = h.id AND h.name = %s AND v.version = %s""",
+                FROM hub_plugins h
+                WHERE v.hub_plugin_id = h.id AND h.name = %s AND v.version = %s""",
                 (verified, user_id if verified else None, name, version),
             )
             if not cur.rowcount:
@@ -760,7 +1155,7 @@ class SkillHub:
             raise HubError("Keep the reason under 500 characters")
         async with self.storage.pool.connection() as conn:
             cur = await conn.execute(
-                "SELECT owner_id::text FROM hub_skills WHERE name = %s", (name,)
+                "SELECT owner_id::text FROM hub_plugins WHERE name = %s", (name,)
             )
             hub = await cur.fetchone()
         if hub is None:
@@ -770,10 +1165,10 @@ class SkillHub:
         async with self.storage.pool.connection() as conn, conn.transaction():
             cur = await conn.execute(
                 """
-                UPDATE hub_skill_versions v
+                UPDATE hub_plugin_versions v
                 SET yanked_at = CASE WHEN %s THEN now() END, yanked_by = %s, yank_reason = %s
-                FROM hub_skills h
-                WHERE v.hub_skill_id = h.id AND h.name = %s AND v.version = %s""",
+                FROM hub_plugins h
+                WHERE v.hub_plugin_id = h.id AND h.name = %s AND v.version = %s""",
                 (
                     yanked,
                     user_id if yanked else None,
@@ -806,9 +1201,9 @@ class SkillHub:
             cur = await conn.execute(
                 """
                 SELECT id, EXISTS (
-                  SELECT 1 FROM hub_skill_versions WHERE hub_skill_id = hub_skills.id AND version = %s
+                  SELECT 1 FROM hub_plugin_versions WHERE hub_plugin_id = hub_plugins.id AND version = %s
                 ) AS has_version
-                FROM hub_skills WHERE name = %s""",
+                FROM hub_plugins WHERE name = %s""",
                 (version if version is not None else 0, name),
             )
             hub = await cur.fetchone()
@@ -819,9 +1214,9 @@ class SkillHub:
         async with self.storage.pool.connection() as conn, conn.transaction():
             cur = await conn.execute(
                 """
-                INSERT INTO hub_skill_reports (hub_skill_id, version, reporter_id, reason)
+                INSERT INTO hub_plugin_reports (hub_plugin_id, version, reporter_id, reason)
                 VALUES (%s, %s, %s, %s)
-                ON CONFLICT (hub_skill_id, reporter_id) WHERE dismissed_at IS NULL
+                ON CONFLICT (hub_plugin_id, reporter_id) WHERE dismissed_at IS NULL
                 DO UPDATE SET reason = EXCLUDED.reason, version = EXCLUDED.version, created_at = now()
                 RETURNING id::text""",
                 (hub[0], version, user_id, why),
@@ -840,9 +1235,9 @@ class SkillHub:
         async with self.storage.pool.connection() as conn, conn.transaction():
             cur = await conn.execute(
                 """
-                UPDATE hub_skill_reports r SET dismissed_at = now(), dismissed_by = %s
-                FROM hub_skills h
-                WHERE r.hub_skill_id = h.id AND h.name = %s AND r.id = %s AND r.dismissed_at IS NULL""",
+                UPDATE hub_plugin_reports r SET dismissed_at = now(), dismissed_by = %s
+                FROM hub_plugins h
+                WHERE r.hub_plugin_id = h.id AND h.name = %s AND r.id = %s AND r.dismissed_at IS NULL""",
                 (user_id, name, report_id),
             )
             if not cur.rowcount:
@@ -882,8 +1277,66 @@ class SkillHub:
                 f"{name} is too big to publish: a skill may have at most {MAX_FILES} files and "
                 f"{MAX_SKILL_BYTES // _MB} MB, each file {MAX_SKILL_FILE_BYTES // _MB} MB"
             )
+        return await self._publish_version(
+            user_id, name, builtins.list(skill.files), manifest_of(skill), "skill"
+        )
+
+    async def publish_plugin(self, user_id: str, name: str) -> dict[str, Any]:
+        """
+        Publishes the workspace's plugin (its plugins/<folder>/ folder, as it is)
+        as the next version of the hub plugin of that name, as publish does a
+        skill. One with hooks or LSP servers, or a server this app would never run
+        in its .mcp.json, is refused, as on import, and so is one without skills.
+        Its servers are held until a hub admin approves each (set_server_approval).
+        """
+        await self._open(user_id, "owner", "Only owners of the workspace can publish to the hub")
+        manifests, _ = await self.skills.workspace_catalog(user_id)
+        found = next((m for m in manifests if m.name == name), None)
+        if found is None or found.folder is None:
+            raise HubNotFoundError(f"The workspace has no plugin named {name}")
+        prefix = f"plugins/{found.folder}/"
+        listed = await self.skills._workspace_files(user_id, (prefix,), None)
+        if (
+            len(listed) > MAX_FILES
+            or sum(len(d) for _, d in listed) > MAX_SKILL_BYTES
+            or any(len(d) > MAX_SKILL_FILE_BYTES for _, d in listed)
+        ):
+            raise HubError(
+                f"{name} is too big to publish: a plugin may have at most {MAX_FILES} files and "
+                f"{MAX_SKILL_BYTES // _MB} MB, each file {MAX_SKILL_FILE_BYTES // _MB} MB"
+            )
+        try:
+            manifest, files, _ = plugin_files(
+                [SkillFile(path[len(prefix) :], data) for path, data in listed], name
+            )
+        except ValueError as err:
+            raise HubError(str(err)) from err
+        skills = plugin_skills(name, files, "hub")
+        if not skills:
+            raise HubError(f"{name} has no skills to publish: add skills/<name>/SKILL.md")
+        record: dict[str, Any] = {
+            "description": found.description,
+            "argumentHint": None,
+            "modelInvocable": any(s.model_invocable for s in skills),
+            "userInvocable": any(s.user_invocable for s in skills),
+            "needsExecution": any(s.needs_execution for s in skills),
+            "skills": [s.name for s in skills],
+        }
+        if manifest.declared:
+            record["servers"] = [d.record() for d in manifest.declared]
+        return await self._publish_version(user_id, name, files, record, "plugin")
+
+    async def _publish_version(
+        self,
+        user_id: str,
+        name: str,
+        given: builtins.list[SkillFile],
+        manifest: dict[str, Any],
+        layout: str,
+    ) -> dict[str, Any]:
+        """Adds these files as the next version of the hub entry `name` (made, owned by this user, if new)."""
         files = []
-        for file in sorted(skill.files, key=lambda f: collation_key(f.path)):
+        for file in sorted(given, key=lambda f: collation_key(f.path)):
             sha256 = sha256_hex(file.data)
             await self.storage.require_blobs().put(sha256, file.data, mime_for_path(file.path))
             files.append({"path": file.path, "sha256": sha256, "size": len(file.data)})
@@ -891,17 +1344,17 @@ class SkillHub:
 
         async with self.storage.pool.connection() as conn, conn.transaction():
             await conn.execute(
-                "INSERT INTO hub_skills (name, owner_id) VALUES (%s, %s) ON CONFLICT (name) DO NOTHING",
+                "INSERT INTO hub_plugins (name, owner_id) VALUES (%s, %s) ON CONFLICT (name) DO NOTHING",
                 (name, user_id),
             )
             cur = await conn.execute(
-                "SELECT id, owner_id::text FROM hub_skills WHERE name = %s FOR UPDATE", (name,)
+                "SELECT id, owner_id::text FROM hub_plugins WHERE name = %s FOR UPDATE", (name,)
             )
             hub_id, owner = await cur.fetchone()  # pyrefly: ignore[not-iterable]
             if owner != user_id:
                 raise SkillForbiddenError(f"{name} on the hub was published by someone else")
             cur = await conn.execute(
-                "SELECT version, fingerprint FROM hub_skill_versions WHERE hub_skill_id = %s ORDER BY version DESC LIMIT 1",
+                "SELECT version, fingerprint FROM hub_plugin_versions WHERE hub_plugin_id = %s ORDER BY version DESC LIMIT 1",
                 (hub_id,),
             )
             latest = await cur.fetchone()
@@ -910,19 +1363,21 @@ class SkillHub:
             version = (latest[0] if latest else 0) + 1
             await conn.execute(
                 """
-                INSERT INTO hub_skill_versions (hub_skill_id, version, manifest, files, fingerprint, published_by, flags)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                INSERT INTO hub_plugin_versions
+                  (hub_plugin_id, version, manifest, files, fingerprint, published_by, flags, layout)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
                 (
                     hub_id,
                     version,
-                    Jsonb(manifest_of(skill)),
+                    Jsonb(manifest),
                     Jsonb(files),
                     fingerprint,
                     user_id,
-                    Jsonb(scan_skill(skill.files)),
+                    Jsonb(scan_skill(tuple(given))),
+                    layout,
                 ),
             )
-            await conn.execute("UPDATE hub_skills SET updated_at = now() WHERE id = %s", (hub_id,))
+            await conn.execute("UPDATE hub_plugins SET updated_at = now() WHERE id = %s", (hub_id,))
             await self._audit(conn, user_id, "skill.publish", {"name": name, "version": version})
         return {"name": name, "version": version, "unchanged": False}
 
@@ -936,9 +1391,9 @@ class SkillHub:
             cur = await conn.execute(
                 f"""
                 SELECT h.id, v.id, v.version, v.yanked_at IS NOT NULL AS yanked, v.yank_reason,
-                       i.version_id AS current
-                FROM hub_skills h JOIN hub_skill_versions v ON v.hub_skill_id = h.id
-                LEFT JOIN skill_installs i ON i.hub_skill_id = h.id AND i.workspace_id = %s
+                       i.version_id AS current, v.layout
+                FROM hub_plugins h JOIN hub_plugin_versions v ON v.hub_plugin_id = h.id
+                LEFT JOIN plugin_installs i ON i.hub_plugin_id = h.id AND i.workspace_id = %s
                 WHERE h.name = %s {pinned}
                 ORDER BY (v.yanked_at IS NULL) DESC, v.version DESC LIMIT 1""",  # pyrefly: ignore[bad-argument-type]
                 (self.ws, name) if version is None else (self.ws, name, version),
@@ -950,12 +1405,12 @@ class SkillHub:
                 if version is None
                 else f"{name} has no version {version}"
             )
-        hub_id, version_id, found, yanked, yank_reason, current = row
+        hub_id, version_id, found, yanked, yank_reason, current, layout = row
         if yanked and current != version_id:
             why = f" ({yank_reason})" if yank_reason else ""
             raise HubError(f"{name} v{found} was yanked{why}, so it can't be installed")
         # A workspace skill of that name would hide the install (forking is what replaces one with the other).
-        existing = await self.skills.find(user_id, name)
+        existing = await self.skills.find(user_id, name) if layout == "skill" else None
         if existing and existing.source == "workspace":
             raise HubConflictError(
                 f"The workspace already has a skill named {name}; rename or remove it to install this one"
@@ -963,9 +1418,9 @@ class SkillHub:
         async with self.storage.pool.connection() as conn, conn.transaction():
             await conn.execute(
                 """
-                INSERT INTO skill_installs (workspace_id, hub_skill_id, version_id, installed_by)
+                INSERT INTO plugin_installs (workspace_id, hub_plugin_id, version_id, installed_by)
                 VALUES (%s, %s, %s, %s)
-                ON CONFLICT (workspace_id, hub_skill_id)
+                ON CONFLICT (workspace_id, hub_plugin_id)
                 DO UPDATE SET version_id = EXCLUDED.version_id, installed_by = EXCLUDED.installed_by,
                               installed_at = now()""",
                 (self.ws, hub_id, version_id, user_id),
@@ -978,25 +1433,40 @@ class SkillHub:
         async with self.storage.pool.connection() as conn, conn.transaction():
             cur = await conn.execute(
                 """
-                DELETE FROM skill_installs i USING hub_skills h
-                WHERE i.hub_skill_id = h.id AND h.name = %s AND i.workspace_id = %s""",
+                DELETE FROM plugin_installs i USING hub_plugins h
+                WHERE i.hub_plugin_id = h.id AND h.name = %s AND i.workspace_id = %s""",
                 (name, self.ws),
             )
             removed = cur.rowcount
             if removed:
+                # Its modes go with it: a later install, or a plugin of the same
+                # name from elsewhere, starts from its own default.
+                await conn.execute(
+                    """
+                    DELETE FROM plugin_settings WHERE workspace_id = %s AND plugin = %s""",
+                    (self.ws, f"hub:{name}"),
+                )
+                await conn.execute(
+                    """
+                    DELETE FROM chat_plugin_settings WHERE workspace_id = %s AND plugin = %s""",
+                    (self.ws, f"hub:{name}"),
+                )
                 await self._audit(conn, user_id, "skill.uninstall", {"name": name})
         return removed > 0
 
     async def fork(self, user_id: str, name: str) -> dict[str, Any]:
-        """Copies the installed version (else the latest) into the workspace's skills/<name>/, replacing the install."""
+        """Copies the installed version (else the latest) into the workspace, replacing the install.
+
+        A skill goes to skills/<name>/, a plugin to plugins/<name>/.
+        """
         await self._open(user_id, "editor", "Forking skills needs editor access to the workspace")
         async with self.storage.pool.connection() as conn:
             cur = await conn.execute(
                 """
-                SELECT v.files
-                FROM hub_skills h
-                JOIN hub_skill_versions v ON v.hub_skill_id = h.id
-                LEFT JOIN skill_installs i ON i.hub_skill_id = h.id AND i.workspace_id = %s
+                SELECT v.files, v.layout
+                FROM hub_plugins h
+                JOIN hub_plugin_versions v ON v.hub_plugin_id = h.id
+                LEFT JOIN plugin_installs i ON i.hub_plugin_id = h.id AND i.workspace_id = %s
                 WHERE h.name = %s
                 ORDER BY (v.id = i.version_id) DESC NULLS LAST, (v.yanked_at IS NULL) DESC, v.version DESC
                 LIMIT 1""",
@@ -1005,9 +1475,12 @@ class SkillHub:
             row = await cur.fetchone()
         if row is None:
             raise HubNotFoundError(f"No skill named {name} on the hub")
-        await self._write_skill(user_id, name, await self.skills.files_of(row[0]), replace=False)
+        files, layout = row
+        folder = f"skills/{name}/" if layout == "skill" else f"plugins/{name}/"
+        await self._write_folder(user_id, folder, await self.skills.files_of(files), replace=False)
         await self.uninstall(user_id, name)
-        return {"name": name, "path": f"skills/{name}/SKILL.md"}
+        main = "SKILL.md" if layout == "skill" else MANIFEST.as_posix()
+        return {"name": name, "path": folder + main}
 
     async def export_zip(self, user_id: str, name: str) -> bytes:
         """A skill you can see (any source) as a .zip: <name>/SKILL.md and its files."""
@@ -1024,32 +1497,65 @@ class SkillHub:
         self, user_id: str, data: bytes, *, replace: bool = False, filename: str | None = None
     ) -> dict[str, Any]:
         """
-        Adds a skill from a .zip to the workspace as skills/<name>/. Its SKILL.md
-        may be at the top of the zip or in one folder. With `replace`, an
-        existing skill folder of that name is replaced; otherwise that's a conflict.
+        Adds a skill or a plugin from a .zip to the workspace. A skill (a
+        SKILL.md) goes to skills/<name>/; a plugin in Claude Code's layout (a
+        .claude-plugin/plugin.json) to plugins/<name>/ (plugin_catalog.plugin_files).
+        Either may be at the top of the zip or in one folder. With `replace`,
+        an existing folder of that name is replaced; otherwise that's a conflict.
         """
         if not at_least(await self.skills.root_role(user_id), "editor"):
             raise SkillForbiddenError("Importing skills needs editor access to the workspace")
         entries = read_zip(data)
         folders = {e.path.split("/")[0] for e in entries}
-        if any(e.path == "SKILL.md" for e in entries):
-            stem = re.sub(r"\.zip\Z", "", filename or "", flags=re.IGNORECASE | re.ASCII).lower()
-            folder = re.sub(r"^-+|-+$", "", re.sub(r"[^a-z0-9-]+", "-", stem))
-            files = entries
+        stem = re.sub(r"\.zip\Z", "", filename or "", flags=re.IGNORECASE | re.ASCII).lower()
+        named = re.sub(r"^-+|-+$", "", re.sub(r"[^a-z0-9-]+", "-", stem))
+        manifest = MANIFEST.as_posix()
+        if any(e.path in ("SKILL.md", manifest) for e in entries):
+            folder, files = named, entries
         elif len(folders) == 1 and any(
-            e.path == f"{next(iter(folders))}/SKILL.md" for e in entries
+            e.path in (f"{f}/SKILL.md", f"{f}/{manifest}") for f in folders for e in entries
         ):
             folder = next(iter(folders))
             files = [SkillFile(e.path[len(folder) + 1 :], e.data) for e in entries]
         else:
-            raise HubError("The zip needs a SKILL.md, at its top or in a single folder")
+            raise HubError(
+                "The zip needs a SKILL.md, or a plugin's .claude-plugin/plugin.json,"
+                " at its top or in a single folder"
+            )
+        if any(f.path == manifest for f in files):
+            return await self._import_plugin(user_id, files, folder, replace=replace)
         skill = skill_from_files(
             folder if is_skill_name(folder) else "imported-skill", files, "workspace", None
         )
         if skill is None:
             raise HubError("SKILL.md has no usable name: give it `name:` in its front matter")
-        await self._write_skill(user_id, skill.name, files, replace=replace)
-        return {"name": skill.name, "path": f"skills/{skill.name}/SKILL.md", "files": len(files)}
+        await self._write_folder(user_id, f"skills/{skill.name}/", files, replace=replace)
+        return {
+            "name": skill.name,
+            "path": f"skills/{skill.name}/SKILL.md",
+            "files": len(files),
+            "plugin": f"workspace:{WORKSPACE_SKILLS}",
+            "commands": [],
+        }
+
+    async def _import_plugin(
+        self, user_id: str, files: builtins.list[SkillFile], folder: str, *, replace: bool
+    ) -> dict[str, Any]:
+        try:
+            manifest, kept, commands = plugin_files(
+                files, folder if is_skill_name(folder) else "imported-plugin"
+            )
+        except ValueError as err:
+            raise HubError(str(err)) from err
+        prefix = f"plugins/{manifest.name}/"
+        await self._write_folder(user_id, prefix, kept, replace=replace)
+        return {
+            "name": manifest.name,
+            "path": prefix + MANIFEST.as_posix(),
+            "files": len(kept),
+            "plugin": f"workspace:{manifest.name}",
+            "commands": commands,
+        }
 
     async def delete_skill(self, user_id: str, name: str) -> dict[str, Any]:
         """
@@ -1072,15 +1578,15 @@ class SkillHub:
             await session.remove(file["path"])
         return {"name": name, "deleted": len(files)}
 
-    async def _write_skill(
-        self, user_id: str, name: str, files: builtins.list[SkillFile], *, replace: bool
+    async def _write_folder(
+        self, user_id: str, prefix: str, files: builtins.list[SkillFile], *, replace: bool
     ) -> None:
-        """Writes a skill's files to skills/<name>/ as the user."""
+        """Writes a skill's or plugin's files to the folder `prefix` as the user."""
         session: FilesSession = await self.skills._session(user_id, "user").files(None)
-        prefix = f"skills/{name}/"
         existing = [f for f in await session.list() if f["path"].startswith(prefix)]
         if existing and not replace:
-            raise HubConflictError(f"The workspace already has a skill folder {prefix}")
+            kind = "plugin" if prefix.startswith("plugins/") else "skill"
+            raise HubConflictError(f"The workspace already has a {kind} folder {prefix}")
         for file in files:
             await session.write(prefix + file.path, file.data)
         kept = {prefix + f.path for f in files}
@@ -1120,7 +1626,7 @@ class SkillHub:
             row["flags"] = scan_skill(await self.skills.files_of(row["files"]))
             async with self.storage.pool.connection() as conn:
                 await conn.execute(
-                    "UPDATE hub_skill_versions SET flags = %s WHERE id = %s",
+                    "UPDATE hub_plugin_versions SET flags = %s WHERE id = %s",
                     (Jsonb(row["flags"]), row["version_id"]),
                 )
 
@@ -1132,9 +1638,13 @@ class SkillHub:
     @staticmethod
     def _listing(row: dict[str, Any], user_id: str, admin: bool) -> dict[str, Any]:
         mine = row["owner_id"] == user_id
+        manifest = {k: v for k, v in row["manifest"].items() if k not in ("skills", "servers")}
         return {
-            **row["manifest"],
+            **manifest,
             "name": row["name"],
+            "kind": row["layout"],
+            # A version in the skill layout is the one skill of its name.
+            "skills": row["manifest"].get("skills", [row["name"]]),
             "publisher": row["publisher"],
             "mine": mine,
             "latest": row["latest"],
@@ -1144,7 +1654,18 @@ class SkillHub:
             "updatedAt": iso(row["updated_at"]),
             "installed": row["installed"],
             "reports": row["reports"] if admin or mine else None,
+            "serversAwaiting": row["servers_awaiting"],
         }
+
+
+def _front_page(files: builtins.list[dict[str, Any]], layout: str) -> dict[str, Any] | None:
+    """The file the hub shows for a version: a skill's SKILL.md; a plugin's README.md, else its first skill's SKILL.md."""
+    if layout == "skill":
+        return next((f for f in files if f["path"] == "SKILL.md"), None)
+    by_path = sorted(files, key=lambda f: code_unit_key(f["path"]))
+    return next((f for f in by_path if f["path"].lower() == "readme.md"), None) or next(
+        (f for f in by_path if re.fullmatch(r"skills/[^/]+/SKILL\.md", f["path"])), None
+    )
 
 
 _IGNORED = re.compile(r"(^|/)(__MACOSX/|\.DS_Store\Z|Thumbs\.db\Z)")

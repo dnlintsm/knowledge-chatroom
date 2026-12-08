@@ -43,21 +43,22 @@ then [file storage](#file-storage) and its access rules, and finally the
 ### Skills
 
 Skills are `SKILL.md` folders in the [Claude Code / Agent Skills](https://docs.claude.com/en/docs/agents-and-tools/agent-skills/overview)
-layout. Claude gets the built-in ones (`services/api/skills/`), skills installed from the
-[skill hub](#skill-hub), and the workspace's own `skills/<name>/` at the root (with
-[file storage](#file-storage)); a workspace skill hides a hub or built-in one of the same name.
-In the **Skills** view each one is set to:
+layout. Claude gets the built-in ones (in the built-in [plugins](#plugins), `services/api/plugins/`), skills installed from the
+[skill hub](#skill-hub), and the workspace's own `skills/<name>/` and `plugins/<name>/skills/<name>/`
+at the root (with [file storage](#file-storage)); a workspace skill hides a hub or built-in one of the same name.
+In the **Plugins** view (the rail's puzzle icon) each one is set to:
 
 - **Auto:** Claude uses it when it fits, and `/name` runs it.
 - **Manual:** only when you type `/name` in the chat.
 - **Off:** not available.
 
 A mode can be chosen at three levels, and the most specific one applies: **for everyone**
-(set in the Skills view by editors and owners of the workspace root), **yours** (the Skills
+(set in the Plugins view by editors and owners of the workspace root), **yours** (the Plugins
 view's Auto / Manual / Off, with "Use default" to go back), and **this chat** (the "This chat"
 button under the input). Anyone who can read a skill can use it; adding or changing one
-takes edit access to the workspace's `skills/` folder. When Claude writes a skill, it becomes a
-proposed change that someone with edit access accepts, and Claude never turns skills on or off.
+takes edit access to the workspace's `skills/` (or `plugins/`) folder. When Claude writes a skill, or
+any file under `plugins/`, it becomes a proposed change that someone with edit access accepts, and
+Claude never turns skills on or off.
 Clicking any skill (or **New skill**) opens the **Skill Studio** tab in the middle pane
 (`GET /api/skills/<name>/detail`), showing its SOP sections, supporting files, safety scan
 flags, diffs and raw `SKILL.md` beside the chat, and syncing unsaved edits to Claude as
@@ -94,7 +95,7 @@ host must have; the run fails rather than run a command unsandboxed):
   variable as an empty string, and drops its own virtualenv from `PATH`.
 
 Commands run without a permission prompt because they're sandboxed; `!` commands in a SKILL.md
-stay off. The Skills view marks a skill with scripts with a terminal icon when they run, and a
+stay off. The Plugins view marks a skill with scripts with a terminal icon when they run, and a
 warning when they don't. Python or other interpreters the scripts need must be installed on the
 agent host.
 
@@ -142,17 +143,21 @@ the workspace like on a local project:
 
 ### Skill hub
 
-With file storage, a deployment has one skill hub (`011_skill_hub.sql`), opened with
-**Browse hub** in the Skills view:
+With file storage, a deployment has one hub (`011_skill_hub.sql`; since `036_hub_plugins.sql` its
+tables are `hub_plugins`, `hub_plugin_versions`, `plugin_installs` and `hub_plugin_reports`), opened
+with **Browse hub** in the Plugins view. Each entry is a [plugin](#plugins): a workspace plugin
+(`plugins/<name>/`, published from its header with all its skills), or one workspace skill published
+on its own, which is a one-skill plugin. A version's `layout` says which (`plugin` or `skill`); every
+version published before plugins is a skill, and everything below applies to both:
 
-- **Publish** (owners of the workspace root) snapshots a workspace skill as the next numbered
+- **Publish** (owners of the workspace root) snapshots a workspace skill or plugin as the next numbered
   version. A version never changes: its files are stored as blobs by content hash, and
   publishing unchanged files adds no version. Whoever publishes a name first owns it on the hub.
 - **Install** (editors) pins a version for the whole workspace. Hub skills start as **Manual**,
   so someone else's instructions reach Claude only when a user runs `/name`, until someone
   makes them Auto. A newer version shows as **Update to vN** on the skill's row.
-- **Fork** (editors) copies the installed version into `skills/<name>/` to change it there,
-  and removes the install it replaces.
+- **Fork** (editors) copies the installed version into `skills/<name>/` (a plugin into
+  `plugins/<name>/`) to change it there, and removes the install it replaces.
 - **Export** downloads any skill as a `.zip` in the Agent Skills layout (`<name>/SKILL.md`, ...),
   which Claude Code reads too; **Import .zip** (editors) adds one as `skills/<name>/`, asking
   before it replaces a folder that exists. A skill may have up to 200 files and 5 MB.
@@ -176,13 +181,92 @@ Trust (`012_hub_trust.sql`) helps people decide what to install:
   flags, and updates only when confirmed.
 
 Claude has no tools for the hub: installing, publishing and forking are the user's own
-actions. `GET /api/hub?q=` lists and searches, `GET /api/hub/<name>?version=` shows a version's
-SKILL.md, `POST /api/hub {skill}` publishes, `PUT|DELETE /api/hub/<name>/install` installs
+actions. `GET /api/hub?q=` lists and searches (each entry says its `kind` and `skills`),
+`GET /api/hub/<name>?version=` shows a version's SKILL.md (a plugin's README.md, else its first
+skill's), `POST /api/hub {skill}` or `{plugin}` publishes, `PUT|DELETE /api/hub/<name>/install` installs
 (`{version?}`) or removes, `POST /api/hub/<name>/fork` forks, and `GET /api/skills/<name>/export`
 and `POST /api/skills/import?replace=1` move `.zip` files. For trust:
 `GET /api/hub/<name>/diff?from=&to=`, `POST /api/hub/<name>/verify {version, verified}`,
 `POST /api/hub/<name>/yank {version, yanked, reason?}`, `POST /api/hub/<name>/reports
-{reason, version?}` and `DELETE /api/hub/<name>/reports?id=`.
+{reason, version?}`, `DELETE /api/hub/<name>/reports?id=` and, for a plugin's own servers,
+`POST /api/hub/<name>/servers {server, url, approved, access?}`.
+
+### Plugins
+
+A plugin is what people switch on: skills and the MCP servers they use, in one folder in
+[Claude Code's plugin layout](https://code.claude.com/docs/en/plugins) (issue #360):
+
+```
+papers/
+  .claude-plugin/plugin.json   {"name": "papers", "description": "...", "chatroom": {"servers": {"papers": {}}}}
+  skills/paper-search/SKILL.md
+```
+
+`chatroom.servers` names the deployment's servers (`MCP_SERVERS`) the plugin's skills use. A hub
+plugin may also bring servers of its own in `.mcp.json`; those wait for a hub admin's approval
+([below](#a-plugins-own-servers)), so only the operator and the hub admins decide what Claude
+connects to. The built-in plugins are in `services/api/plugins/` (`BUILTIN_PLUGINS_DIR`), one
+per built-in skill, plus `papers`, which joins the `paper-search` skill with the `papers`
+server. `GET /plugins` (`services/api/api/plugin_catalog.py`) lists a user's plugins:
+
+| Source | What it holds |
+| --- | --- |
+| Built-in | its skills (unless a hub or workspace skill of the same name hides them) and the servers it names; one `MCP_SERVERS` lacks is marked as not configured |
+| Deployment | each `MCP_SERVERS` server no built-in plugin names, on its own |
+| Hub | each installed hub plugin with its skills (a skill published on its own is a plugin of its own) and its own servers, approved or awaiting approval |
+| Workspace | each `plugins/<name>/` folder with a `.claude-plugin/plugin.json`, and the `skills/` folder as one plugin named `skills` |
+
+Each skill in `GET /skills` names its plugin (`plugin`, e.g. `builtin:papers`). Without file
+storage there are no skills to serve, but the "+" menu still works, so `GET /plugins` then
+lists only the plugins with a configured server. A deployment that set `BUILTIN_SKILLS_DIR` (a
+folder of skill folders, as before plugins) keeps those skills, each as a built-in plugin of
+its own. The Plugins view groups the skills under their plugin and shows each plugin's servers and whether they
+are in the "+" menu; the `/` menu names the plugin beside a skill whose name differs from it.
+
+A plugin has the same modes as a skill (Auto, Manual, Off) at the same three levels: everyone
+in the workspace (editors set it), you, and one chat (`PUT /plugins/{id}`, kept in
+`plugin_settings` and `chat_plugin_settings`). A plugin's mode reaches each of its skills
+and servers: across levels the chat's wins, then yours, then everyone's, and at one level a
+skill's own choice wins over its plugin's. With no choice anywhere, a skill has its default
+and a server its `ui.mode` (Auto without one). For a server, Auto means its tools are in
+every run, Manual only in chats where its chip is on, and Off in no run and not in the "+"
+menu. `GET /plugins/run` (below) leaves out what is off.
+
+A workspace's own plugins are its `plugins/<name>/` folders, in the same layout (`workspace:<name>`;
+the name `skills` is the `skills/` folder's). Their skills are `skills/<name>/` inside them; a
+skill whose name `skills/` or an earlier plugin (by folder) already has is left out. Their
+`chatroom.servers` is not read, and the servers in their `.mcp.json` are listed but never run:
+they run once the plugin is published to the hub and a hub admin approves them. Files under `plugins/` are of kind
+`skill`, so Claude's changes to them are proposals, as under `skills/`. "Import .zip" in the
+Plugins view (`POST /skills/import`) takes a plugin from Claude Code as well as a skill: a zip with
+`.claude-plugin/plugin.json` at its top or in one folder goes to `plugins/<name>/`, each
+`commands/<name>.md` becomes the skill `skills/<name>/SKILL.md` with `disable-model-invocation: true`
+(a slash command people start, as Claude Code's commands are), and a plugin with `hooks/`, `.lsp.json`,
+or `hooks`, `mcpServers` or `lspServers` in `plugin.json` is refused, since this app runs none of
+them (its MCP servers belong in `.mcp.json`). Each
+plugin's Export (`GET /plugins/{id}/export`) downloads it in that layout: a workspace plugin as its
+folder is, any other as a `plugin.json` and its skills.
+
+#### A plugin's own servers
+
+A plugin's `.mcp.json` (`{"mcpServers": {"<name>": {"type": "http" | "sse", "url": "...",
+"headers": {...}}}}`, at most 8) declares MCP servers of its own, and `chatroom.servers` in its
+`plugin.json` may ask for the user's tokens for each: `{"<name>": {"access": ["identity",
+"storage", "memory"]}}`. Only remote servers with a literal URL and headers are accepted on
+import and publish: a command, `${VAR}`, or an `X-Knowledge-*` header is refused, since those
+would run on, read, or speak for the agent's host, and stay with `MCP_SERVERS`.
+
+On the hub (`037_hub_server_approvals.sql`) such a server is held: it is in no run and gets
+no token until a hub admin approves that server of that plugin at that exact URL, granting at
+most the tokens a version asks for (`POST /api/hub/<name>/servers {server, url, approved,
+access}`). A version that moves it to another URL waits again. Each hub entry counts its
+servers awaiting approval (`serversAwaiting`), and `GET /api/hub?awaiting=servers` lists those
+entries, which admins open with **Servers to approve** in the hub browser; a version's page
+shows its servers with what they ask for and were granted. An installed plugin's approved
+servers join `GET /plugins/run` while the plugin is Auto (they have no "+" menu entry, and new
+installs start Manual), each with the tokens both granted and asked for by the installed
+version, and never under a name `MCP_SERVERS` or another plugin already uses. The API server
+doesn't call them itself.
 
 ### Runs are experiments
 
@@ -239,7 +323,7 @@ is no separate run folder or mode (issue #82):
   finished again with other results. The new run's provenance and front matter name the old
   one (`rerun_of`) by id only, since the old run may be a draft its viewers can't see; the
   panel links back to it for those who can see it.
-- **Analysis** is the built-in `analysis` skill (`services/api/skills/analysis/`, Auto by default):
+- **Analysis** is the built-in `analysis` skill (`services/api/plugins/analysis/skills/analysis/`, Auto by default):
   Claude starts a run with the user's files as inputs, reads them from the run, writes the
   report from `reference/report-template.md` and records the results. With
   `SKILL_SCRIPTS=on` it can also profile the run's copy of CSV inputs with its
@@ -411,10 +495,16 @@ Outside MCP servers whose `MCP_SERVERS` entry has a `ui` block show up in the ch
 "+" menu (issue #151). The API server lists them at `GET /tools` and
 runs single calls for the app's buttons at `POST /tools/<server>/<tool>`
 (`services/api/api/tools.py`, proxied as `/api/tools`), only for tools the block lists.
-Picking one puts a chip above the message box; the chips each chat has on are kept in the
-browser (`apps/web/src/components/workspace/tool-chips.ts`, `tool-menu.tsx`) and sent with every run
-as `forwardedProps.knowledge_chatroom.tools`, and the agent then tells Claude to answer with
-that server's tools. The configuration is in
+Picking one puts a chip above the message box. With server storage a chip on is the chat's
+mode for the server's plugin set to Auto (`PUT /plugins/{id}` with scope `chat`), so it
+follows the chat to other browsers, and `GET /plugins/run` marks the server `chipOn` for that
+chat; chips a browser kept for a chat before move to the server when the chat opens. Without
+server storage the chips stay in the browser (`apps/web/src/components/workspace/tool-chips.ts`,
+`tool-menu.tsx`). Either way they are sent with every run as
+`forwardedProps.knowledge_chatroom.tools`, and the agent then tells Claude to answer with
+the tools of each server whose chip is on. The agent doesn't read `MCP_SERVERS`: each run asks the API server for its
+skills and servers (`GET /plugins/run`, with the run's storage token), and fills in `${VAR}`
+in a server's headers and `env` from its own environment. The configuration is in
 [Development](development.md#outside-mcp-servers).
 
 Paper search (`services/papers-mcp`) is the first such server. Results of its

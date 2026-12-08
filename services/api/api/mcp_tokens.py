@@ -1,7 +1,7 @@
 """Tokens for a remote backend's outside MCP servers.
 
 A remote backend's chat agent (AGENT_URL, e.g. services/agent) connects to
-the servers in its own MCP_SERVERS and forwards the user to them with tokens
+the servers GET /plugins/run gives its run (this server's MCP_SERVERS) and forwards the user to them with tokens
 signed for each: an identity token signed for "mcp:<name>" (forwardIdentity), a
 storage token via "mcp:<name>" (storageAccess) and a memory token via
 "mcp:<name>" for the chat (memoryAccess). It never holds AUTH_SECRET, so it

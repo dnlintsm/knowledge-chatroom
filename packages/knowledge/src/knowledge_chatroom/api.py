@@ -844,6 +844,92 @@ class SkillInfo(BaseModel):
     userMode: SkillModeOrNull
     chatMode: SkillModeOrNull
     hub: HubPin | None
+    plugin: str
+    """
+    The plugin it belongs to, as PluginInfo's id (e.g. builtin:papers, hub:report, workspace:skills).
+    """
+
+
+class PluginServer(BaseModel):
+    name: str
+    """
+    Its name in MCP_SERVERS, or in the plugin's .mcp.json.
+    """
+    configured: bool
+    """
+    It can be in runs: MCP_SERVERS has it, or (a hub plugin's own) a hub admin approved it at its
+    URL. False: the plugin names a server this deployment lacks, or its own one is held.
+
+    """
+    label: str | None
+    """
+    Its "+" menu entry; null when it isn't in the menu.
+    """
+    chip: str | None
+    mode: Literal["auto", "manual", "off"] | None
+    """
+    The mode it is in for you (and the chat in ?thread=): auto, its tools are in every run;
+    manual, only in chats with its chip on; off, in no run and not in the "+" menu. Null
+    when it isn't configured.
+
+    """
+    defaultMode: Literal["auto", "manual"] | None
+    """
+    Its mode with no choice made: MCP_SERVERS' ui.mode (auto without one); manual for a hub
+    plugin's own (it has no "+" menu entry, so it is in runs while its plugin is Auto). Null when
+    it isn't configured.
+
+    """
+    approval: Literal["approved", "awaiting", "workspace"] | None
+    """
+    For a server the plugin brings in its .mcp.json: approved, a hub admin approved it at this
+    URL; awaiting, not yet, so no run gets it; workspace, a workspace plugin's, which runs only
+    once published to the hub and approved. Null for the deployment's servers.
+
+    """
+    url: str | None
+    """
+    The URL of a server the plugin brings; null for the deployment's servers.
+    """
+
+
+class RunServer(BaseModel):
+    name: str
+    """
+    Its name in MCP_SERVERS, or a hub plugin's .mcp.json; its tools reach Claude as mcp__<name>__<tool>.
+    """
+    plugin: str
+    """
+    The plugin it belongs to, as GET /plugins names it. A hub plugin's server is here only once a
+    hub admin approved it at its URL, while the plugin is Auto, and never with ${VAR} or a command.
+
+    """
+    mode: Literal["auto", "manual"]
+    """
+    auto: in every run; manual: only in runs with its chip on (knowledge_chatroom.tools, or chipOn). Off servers are left out.
+    """
+    access: list[Literal["identity", "storage", "memory"]]
+    """
+    The tokens each run sends it; trade the run's own for them at POST /identity/mcp-tokens.
+    """
+    label: str | None
+    """
+    Its entry in the chat's + menu; null when it has none.
+    """
+    chip: str | None
+    """
+    The chip's text while it is on in a chat.
+    """
+    chipOn: bool
+    """
+    Its chip is saved as on in this chat (the chat's mode is auto), whatever knowledge_chatroom.tools says.
+    """
+    config: dict[str, Any]
+    """
+    Claude Code's entry for it: {type: http | sse, url, headers?} or {type: stdio, command,
+    args?, env?}, with ${VAR} left unfilled.
+
+    """
 
 
 class RunSkillFile(BaseModel):
@@ -916,7 +1002,21 @@ class ScanFlag(BaseModel):
 
 
 class HubListing(BaseModel):
+    """
+    A hub entry: a plugin, or one skill published on its own (a one-skill plugin). For a plugin,
+    `modelInvocable`, `userInvocable` and `needsExecution` say whether any of its skills is so.
+
+    """
+
     name: str
+    kind: Literal["skill", "plugin"]
+    """
+    How `latest` is laid out: one skill folder, or a plugin folder in Claude Code's layout.
+    """
+    skills: list[str]
+    """
+    The skills `latest` brings: a skill's own name, or a plugin's skills/ folders.
+    """
     description: str
     argumentHint: str | None
     modelInvocable: bool
@@ -952,6 +1052,12 @@ class HubListing(BaseModel):
     """
     Open reports
     """
+    serversAwaiting: int
+    """
+    How many servers its versions (not yanked) bring at URLs no hub admin approved, counting each
+    server and URL once. No run gets those.
+
+    """
 
 
 class HubVersion(BaseModel):
@@ -975,22 +1081,7 @@ class HubReport(BaseModel):
     createdAt: Timestamp
 
 
-class HubDetail(HubListing):
-    versions: list[HubVersion]
-    version: int
-    """
-    The version shown.
-    """
-    skillMd: str
-    """
-    That version's SKILL.md.
-    """
-    canModerate: bool
-    """
-    A hub admin: may verify and dismiss reports.
-    """
-    canYank: bool
-    openReports: list[HubReport] | None
+type ServerAccess = Literal["identity", "storage", "memory"]
 
 
 class HubList(BaseModel):
@@ -1897,9 +1988,17 @@ class ImportSkillResponse(BaseModel):
     name: str
     path: str
     """
-    Its SKILL.md in the workspace.
+    Its SKILL.md, or the plugin's .claude-plugin/plugin.json, in the workspace.
     """
     files: int
+    plugin: str
+    """
+    The plugin it is now in: `workspace:<name>` for a plugin, else `workspace:skills`.
+    """
+    commands: list[str]
+    """
+    The plugin's slash commands that became skills, by their skill names.
+    """
 
 
 class RecordSkillUseRequest(BaseModel):
@@ -1938,8 +2037,17 @@ class DeleteSkillResponse(BaseModel):
     """
 
 
+class File1(BaseModel):
+    path: str
+    sha256: str
+
+
 class EnableSkillTrialRequest(BaseModel):
     thread: Annotated[str, Field(max_length=200)]
+    files: list[File1]
+    """
+    The draft's [{path, sha256}] manifest that the author reviewed in the browser.
+    """
 
 
 class DisableSkillTrialResponse(BaseModel):
@@ -1947,11 +2055,33 @@ class DisableSkillTrialResponse(BaseModel):
     active: bool
 
 
-class PublishHubSkillRequest(BaseModel):
+class SetPluginModeRequest(BaseModel):
+    mode: SkillModeOrNull
+    scope: Literal["user", "workspace", "chat"] | None = "user"
+    """
+    `workspace` needs editor access at the root.
+    """
+    thread: str | None = None
+    """
+    The chat
+    """
+
+
+class PublishHubSkillRequest1(BaseModel):
     skill: str
     """
     The workspace skill's name.
     """
+
+
+class PublishHubSkillRequest2(BaseModel):
+    plugin: str
+    """
+    The workspace plugin's name (workspace:<name> in GET /plugins).
+    """
+
+
+type PublishHubSkillRequest = PublishHubSkillRequest1 | PublishHubSkillRequest2
 
 
 class PublishHubSkillResponse(BaseModel):
@@ -1981,8 +2111,22 @@ class ForkHubSkillResponse(BaseModel):
     name: str
     path: str
     """
-    Its SKILL.md in the workspace.
+    Its SKILL.md, or a plugin's .claude-plugin/plugin.json, in the workspace.
     """
+
+
+class ApproveHubServerRequest(BaseModel):
+    server: str
+    url: str
+    approved: bool | None = True
+    access: list[ServerAccess] | None = []
+
+
+class ApproveHubServerResponse(BaseModel):
+    name: str
+    server: str
+    url: str
+    granted: list[ServerAccess] | None
 
 
 class VerifyHubSkillRequest(BaseModel):
@@ -2509,8 +2653,51 @@ class ExperimentUpload(BaseModel):
     files: list[FileInfo]
 
 
+class PluginInfo(BaseModel):
+    id: str
+    """
+    <source>:<name>, unique among your plugins.
+    """
+    name: str
+    title: str
+    """
+    What the app shows.
+    """
+    description: str
+    version: str | None
+    """
+    From plugin.json; a hub skill's installed version.
+    """
+    source: Literal["builtin", "deployment", "hub", "workspace"]
+    skills: list[str]
+    """
+    Names of its skills, as in GET /skills.
+    """
+    servers: list[PluginServer]
+    workspaceMode: SkillModeOrNull
+    """
+    Chosen for everyone in the workspace.
+    """
+    userMode: SkillModeOrNull
+    """
+    Chosen by you.
+    """
+    chatMode: SkillModeOrNull
+    """
+    Chosen for the chat in ?thread=.
+    """
+
+
+class PluginList(BaseModel):
+    plugins: list[PluginInfo]
+
+
 class RunSkill(BaseModel):
     name: str
+    plugin: str | None = None
+    """
+    The plugin it comes in, as GET /plugins names it (builtin:papers).
+    """
     mode: Literal["auto", "manual"]
     """
     auto: Claude may use it and /name runs it; manual: only /name.
@@ -2527,6 +2714,11 @@ class RunSkill(BaseModel):
     files: list[RunSkillFile]
 
 
+class PluginRun(BaseModel):
+    skills: list[RunSkill]
+    servers: list[RunServer]
+
+
 class SkillDetail(BaseModel):
     name: str
     skill: SkillInfo | None
@@ -2534,6 +2726,20 @@ class SkillDetail(BaseModel):
     flags: list[ScanFlag]
     proposedFlags: list[ScanFlag]
     trial: SkillTrialState | None
+
+
+class HubServer(BaseModel):
+    name: str
+    type: Literal["http", "sse"]
+    url: str
+    access: list[ServerAccess]
+    """
+    The tokens the plugin asks for it (chatroom.servers in its plugin.json).
+    """
+    granted: list[ServerAccess] | None
+    """
+    What a hub admin granted it at this URL; null while it awaits approval.
+    """
 
 
 class ListExperimentsResponse(BaseModel):
@@ -2631,6 +2837,32 @@ class RunExecution(BaseModel):
     ranAs: ExecutionIdentity
     authorizedBy: ExecutionAuthority
     finishedBy: FinishedBy | None = None
+
+
+class HubDetail(HubListing):
+    versions: list[HubVersion]
+    version: int
+    """
+    The version shown.
+    """
+    skillMd: str
+    """
+    The file `page` names: a skill's SKILL.md; a plugin's README.md, else its first skill's SKILL.md.
+    """
+    page: str | None
+    """
+    That file's path in the version, or null when it has none.
+    """
+    canModerate: bool
+    """
+    A hub admin: may verify and dismiss reports.
+    """
+    canYank: bool
+    openReports: list[HubReport] | None
+    servers: list[HubServer]
+    """
+    The MCP servers the version shown brings in its .mcp.json.
+    """
 
 
 class ListPlatformWorkspacesResponse(BaseModel):

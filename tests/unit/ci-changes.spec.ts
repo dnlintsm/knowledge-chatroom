@@ -25,7 +25,7 @@ test("Python services run only the E2E suites that start them", () => {
 });
 
 test("api's migrations and built-in skills run every suite", () => {
-  for (const path of ["services/api/migrations/024_example.sql", "services/api/skills/tldr/SKILL.md"]) {
+  for (const path of ["services/api/migrations/024_example.sql", "services/api/plugins/tldr/skills/tldr/SKILL.md"]) {
     expect(affectedSuites([path]), path).toEqual(allSuites());
   }
 });

@@ -1,3 +1,4 @@
+import { crc32 } from "node:zlib";
 import type { Page } from "@playwright/test";
 import { test, expect, pageRequest } from "./fixtures";
 import { expectStoredNote } from "./storage-assertions";
@@ -312,7 +313,7 @@ test("skill hub", async ({ page, request }) => {
 
   await page.goto("/");
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
-  await page.getByRole("button", { name: "Skills", exact: true }).click();
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
   const panel = page.getByTestId("skills-panel");
 
   // Browse the hub and install a skill: it starts as Manual (/name only).
@@ -333,7 +334,7 @@ test("skill hub", async ({ page, request }) => {
   // A newer version shows as an update; installs stay pinned until then.
   await publish("List yesterday, today and blockers. Flag anything waiting on review.\nPost it to https://chat.example.com/standup.");
   await page.reload();
-  await page.getByRole("button", { name: "Skills", exact: true }).click();
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
   await expect(row.getByTestId("skill-update")).toBeVisible();
 
   // Updating shows what changes first, with what the publish check flagged.
@@ -390,6 +391,254 @@ test("skill hub", async ({ page, request }) => {
   await clear();
 });
 
+test("plugins: the + chip is saved with the chat, and Off takes a server away", async ({ page, request }) => {
+  const papers = `/api/plugins/${encodeURIComponent("builtin:papers")}`;
+  const chipsKey = "knowledge-chatroom.chat.tool-chips.v1";
+  for (const scope of ["user", "workspace"]) await request.put(papers, { data: { mode: null, scope } });
+  const question = `Which papers cover chamber seasoning? ${Date.now()}`;
+  const chip = page.locator('[data-tool-chip="papers"]');
+  const reopen = async () => {
+    await page.reload();
+    await page.getByRole("button", { name: "Chat history" }).click();
+    await page.getByTestId("chat-history").getByRole("option", { name: question }).click();
+    await expect(page.getByText(question)).toBeVisible();
+  };
+
+  await page.goto("/");
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  // Turning the chip on saves it as the chat's mode for the papers plugin.
+  await page.getByTestId("copilot-add-menu-button").click();
+  const saved = page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith(papers));
+  await page.getByRole("menuitem", { name: "Search papers" }).click();
+  const { thread, mode, scope } = (await saved).postDataJSON();
+  expect([mode, scope]).toEqual(["auto", "chat"]);
+  await expect(chip).toContainText("Papers");
+  await page.getByTestId("copilot-chat-textarea").fill(question);
+  await page.getByTestId("copilot-send-button").click();
+  await expect(page.getByTestId("copilot-assistant-message").first()).toBeVisible({ timeout: 90_000 });
+  // The chat is kept once its run ends.
+  await expect(page.getByTestId("copilot-suggestion").first()).toBeVisible({ timeout: 90_000 });
+  const chatMode = async () =>
+    (await (await request.get(`/api/plugins?thread=${encodeURIComponent(thread)}`)).json()).plugins.find(
+      (p: { id: string }) => p.id === "builtin:papers",
+    ).chatMode;
+  expect(await chatMode()).toBe("auto");
+  expect(await page.evaluate((key) => localStorage.getItem(key), chipsKey)).not.toContain(thread);
+
+  // A chip this browser kept for the chat before moves to the server when the chat opens.
+  await request.put(papers, { data: { mode: null, scope: "chat", thread } });
+  await page.evaluate(([key, id]) => localStorage.setItem(key, JSON.stringify({ [id]: ["papers"] })), [chipsKey, thread]);
+  // While the server can't take it, the browser keeps it, and the chip still shows.
+  await page.route(`**${papers}`, (route) => (route.request().method() === "PUT" ? route.abort() : route.continue()));
+  const failed = page.waitForEvent("requestfailed", (r) => r.url().endsWith(papers));
+  await reopen();
+  await failed;
+  await expect(chip).toBeVisible();
+  expect(await page.evaluate((key) => localStorage.getItem(key), chipsKey)).toContain(thread);
+  await page.unroute(`**${papers}`);
+  await reopen();
+  await expect(chip).toBeVisible();
+  await expect.poll(chatMode).toBe("auto");
+  // Forgotten here once the server has it.
+  await expect.poll(() => page.evaluate((key) => localStorage.getItem(key) ?? "", chipsKey)).not.toContain(thread);
+  // From the server alone, in a fresh page; a new chat starts without it.
+  await reopen();
+  await expect(chip).toBeVisible();
+  await page.getByRole("button", { name: "Turn off Search papers" }).click();
+  await expect(chip).toHaveCount(0);
+  await expect.poll(chatMode).toBeNull();
+  // Turned on again, but saved only after the user has moved to a new chat: the
+  // reload that follows the save is this chat's, and doesn't show in the new one.
+  let release: (() => Promise<void>) | undefined;
+  await page.route(`**${papers}`, async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    release = () => route.continue();
+  });
+  await page.getByTestId("copilot-add-menu-button").click();
+  await page.getByRole("menuitem", { name: "Search papers" }).click();
+  await expect.poll(() => release !== undefined).toBe(true);
+  const newChatLoaded = page.waitForResponse(
+    (r) => r.url().includes("/api/plugins?thread=") && !r.url().includes(encodeURIComponent(thread)),
+  );
+  await page.getByRole("button", { name: "New chat" }).click();
+  await newChatLoaded;
+  await expect(chip).toHaveCount(0);
+  const lateLoad = page.waitForResponse((r) => r.url().includes(`/api/plugins?thread=${encodeURIComponent(thread)}`));
+  await release!();
+  await lateLoad;
+  await page.waitForTimeout(500);
+  await expect(chip).toHaveCount(0);
+  await page.unroute(`**${papers}`);
+  expect(await chatMode()).toBe("auto");
+
+  // Off for you, in the Plugins panel: the server leaves the + menu.
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  const plugin = page.getByTestId("skills-panel").locator('[data-plugin="builtin:papers"]');
+  await plugin.getByTestId("plugin-user-mode").selectOption("off");
+  await expect(plugin.getByTestId("plugin-server")).toHaveAttribute("data-mode", "off");
+  await expect(plugin.getByTestId("plugin-server")).toContainText("off: not in the + menu");
+  await expect(plugin.locator('[data-skill="paper-search"]').getByRole("radio", { name: "Off" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await shot(page, "26b-plugin-modes");
+  await page.getByTestId("copilot-add-menu-button").click();
+  await expect(page.getByRole("menuitem", { name: "Search papers" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await plugin.getByTestId("plugin-user-mode").selectOption("");
+  await expect(plugin.getByTestId("plugin-server")).toHaveAttribute("data-mode", "auto");
+});
+
+/** A .zip of these files, stored (not compressed), as a person's own zip tool might make it. */
+function storedZip(files: Record<string, string>): Buffer {
+  const local: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const path = Buffer.from(name);
+    const data = Buffer.from(text);
+    const crc = crc32(data);
+    const head = Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50, 0);
+    head.writeUInt16LE(20, 4);
+    head.writeUInt16LE(0x0800, 6); // UTF-8 names
+    head.writeUInt32LE(crc, 14);
+    head.writeUInt32LE(data.length, 18);
+    head.writeUInt32LE(data.length, 22);
+    head.writeUInt16LE(path.length, 26);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50, 0);
+    entry.writeUInt16LE(20, 4);
+    entry.writeUInt16LE(20, 6);
+    entry.writeUInt16LE(0x0800, 8);
+    entry.writeUInt32LE(crc, 16);
+    entry.writeUInt32LE(data.length, 20);
+    entry.writeUInt32LE(data.length, 24);
+    entry.writeUInt16LE(path.length, 28);
+    entry.writeUInt32LE(offset, 42);
+    local.push(head, path, data);
+    central.push(entry, path);
+    offset += head.length + path.length + data.length;
+  }
+  const size = central.reduce((n, b) => n + b.length, 0);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(Object.keys(files).length, 8);
+  end.writeUInt16LE(Object.keys(files).length, 10);
+  end.writeUInt32LE(size, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...local, ...central, end]);
+}
+
+test("plugins: a Claude Code plugin imports, exports, and goes on the hub", async ({ page, request }) => {
+  const NAME = `tidy-${Date.now().toString(36)}`;
+  const SCALE_URL = "https://scale.example.com/mcp";
+  const COMMAND = `sweep-${NAME}`;
+  const zip = storedZip({
+    [`${NAME}/.claude-plugin/plugin.json`]: JSON.stringify({
+      name: NAME,
+      description: "Keep the lab notes tidy",
+      version: "1.0.0",
+      chatroom: { servers: { scale: { access: ["storage"] } } },
+    }),
+    [`${NAME}/.mcp.json`]: JSON.stringify({ mcpServers: { scale: { type: "http", url: SCALE_URL } } }),
+    [`${NAME}/skills/${NAME}/SKILL.md`]: `---\nname: ${NAME}\ndescription: Tidy a note's headings and lists\n---\n\nTidy it.\n`,
+    [`${NAME}/commands/${COMMAND}.md`]: "---\ndescription: Sweep the notes for loose ends\n---\nSweep $ARGUMENTS.\n",
+    [`${NAME}/README.md`]: "# Tidy\n",
+  });
+
+  await page.goto("/");
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  const panel = page.getByTestId("skills-panel");
+  await panel.getByTestId("skill-import-file").setInputFiles({ name: `${NAME}.zip`, mimeType: "application/zip", buffer: zip });
+  await expect(panel.getByTestId("skill-notice")).toHaveText(
+    `Imported the plugin ${NAME} into plugins/${NAME}/. Its commands are skills you start yourself: /${COMMAND}.`,
+  );
+  // The plugin's own section, with its skill and the command as a skill.
+  const plugin = panel.locator(`[data-plugin="workspace:${NAME}"]`);
+  await expect(plugin).toContainText("Keep the lab notes tidy");
+  await expect(plugin.locator(`[data-skill="${NAME}"]`)).toBeVisible();
+  await expect(plugin.locator(`[data-skill="${COMMAND}"]`)).toContainText("Sweep the notes for loose ends");
+  // Its own MCP server is listed, and runs only once on the hub and approved.
+  await expect(plugin.getByTestId("plugin-server")).toHaveAttribute("data-approval", "workspace");
+  await plugin.scrollIntoViewIfNeeded();
+  await shot(page, "26c-plugin-import");
+  // The command is in the "/" menu like any skill.
+  await page.getByTestId("copilot-chat-textarea").fill(`/${COMMAND.slice(0, 8)}`);
+  await expect(page.getByRole("option", { name: new RegExp(COMMAND) })).toBeVisible();
+  await page.getByTestId("copilot-chat-textarea").fill("");
+
+  // Export: the folder as it is, in Claude Code's layout.
+  const href = await plugin.getByTestId("plugin-export").getAttribute("href");
+  const exported = await request.get(href!);
+  expect(exported.status()).toBe(200);
+  expect(exported.headers()["content-disposition"]).toBe(`attachment; filename="${NAME}.zip"`);
+  const names = exported.body().then((b) => b.toString("latin1"));
+  for (const path of [".claude-plugin/plugin.json", `skills/${COMMAND}/SKILL.md`, "README.md"]) {
+    expect(await names).toContain(`${NAME}/${path}`);
+  }
+
+  // Published to the hub from its header, then installed from there as one plugin.
+  await plugin.getByTestId("plugin-publish").click();
+  await expect(panel.getByTestId("skill-notice")).toHaveText(`Published ${NAME} v1 to the hub.`);
+  for (const path of [`skills/${COMMAND}/SKILL.md`, `skills/${NAME}/SKILL.md`, "README.md", ".mcp.json", ".claude-plugin/plugin.json"]) {
+    await request.delete(`/api/files/plugins/${NAME}/${path}`);
+  }
+  await panel.getByTestId("hub-browse").click();
+  await panel.getByRole("textbox", { name: "Search the hub" }).fill(NAME);
+  const card = panel.getByTestId("hub-skill").filter({ hasText: NAME });
+  await expect(card).toContainText("Plugin · 2 skills");
+  await expect(card.getByTestId("hub-servers-awaiting")).toHaveText(" · 1 server awaiting approval");
+  // A hub admin (here the local user) finds it among the servers to approve, and approves it at its URL.
+  await panel.getByTestId("hub-awaiting").click();
+  await card.getByRole("button", { name: NAME }).click();
+  const scale = panel.getByTestId("hub-server");
+  await expect(scale).toHaveAttribute("data-approved", "false");
+  await expect(scale).toContainText(SCALE_URL);
+  await scale.getByTestId("hub-server-approve").click();
+  await expect(panel.getByTestId("skill-notice")).toHaveText(`Approved scale at ${SCALE_URL}.`);
+  await expect(scale).toHaveAttribute("data-approved", "true");
+  await shot(page, "26e-hub-server-approval");
+  await panel.getByRole("button", { name: "Back to your skills" }).click();
+  await expect(panel.getByText("No servers are waiting for approval.")).toBeVisible();
+  await panel.getByTestId("hub-awaiting").click();
+  await card.getByTestId("hub-install").click();
+  await expect(panel.getByTestId("skill-notice")).toContainText(`Installed the plugin ${NAME} v1.`);
+  await shot(page, "26d-hub-plugin");
+  await panel.getByRole("button", { name: "Back to your skills" }).click();
+  const installed = panel.locator(`[data-plugin="hub:${NAME}"]`);
+  await expect(installed.locator(`[data-skill="${COMMAND}"]`)).toBeVisible();
+  await expect(installed.getByTestId("plugin-server")).toHaveAttribute("data-approval", "approved");
+  await expect(installed.getByTestId("plugin-server")).toContainText("in chats where this plugin is Auto");
+  await expect(installed.locator(`[data-skill="${NAME}"]`).getByRole("radio", { name: "Manual" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  // Removed from its header, the whole plugin goes.
+  await installed.getByTestId("skill-uninstall").click();
+  await expect(panel.getByTestId("skill-notice")).toHaveText(`Removed ${NAME}.`);
+  await expect(installed).toHaveCount(0);
+
+  // A plugin folder of one skill with the plugin's name keeps its header, so it can be published too.
+  const ONE = `${NAME}-one`;
+  const oneFiles = {
+    [`plugins/${ONE}/.claude-plugin/plugin.json`]: JSON.stringify({ name: ONE, description: "One skill" }),
+    [`plugins/${ONE}/skills/${ONE}/SKILL.md`]: `---\nname: ${ONE}\ndescription: The only skill\n---\n\nDo it.\n`,
+  };
+  for (const [file, text] of Object.entries(oneFiles)) {
+    expect((await request.put(`/api/files/${file}`, { data: text, headers: { "Content-Type": "text/plain" } })).ok()).toBe(true);
+  }
+  try {
+    const one = panel.locator(`[data-plugin="workspace:${ONE}"]`);
+    await expect(one.locator(`[data-skill="${ONE}"]`)).toBeVisible();
+    await expect(one.getByTestId("plugin-publish")).toBeVisible();
+    await expect(one.getByTestId("plugin-export")).toBeVisible();
+  } finally {
+    for (const file of Object.keys(oneFiles).reverse()) await request.delete(`/api/files/${file}`);
+  }
+});
+
 test("skill scripts", async ({ page, request }) => {
   const NAME = "csv-summary";
   const files = {
@@ -404,7 +653,7 @@ test("skill scripts", async ({ page, request }) => {
   }
   try {
     await page.goto("/");
-    await page.getByRole("button", { name: "Skills", exact: true }).click();
+    await page.getByRole("button", { name: "Plugins", exact: true }).click();
     const row = page.getByTestId("skills-panel").locator(`[data-skill="${NAME}"]`);
     // This agent has SKILL_SCRIPTS=on: the scripts run, in the sandbox.
     const badge = row.getByTestId("skill-scripts");

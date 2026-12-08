@@ -189,6 +189,9 @@ def test_writes_in_a_node_and_to_skills_are_proposals(api):
     assert dict(api.requests[-1].url.params) == {"node": NODE, "propose": "", "note": "why"}
     out, _ = call(api, "write_file", path="skills/demo/SKILL.md", content="x")
     assert "the workspace" in out and "propose" in api.requests[-1].url.params
+    # A plugin folder holds skills too.
+    call(api, "write_file", path="plugins/demo/skills/demo/SKILL.md", content="x")
+    assert "propose" in api.requests[-1].url.params
 
 
 def test_read_file_numbers_lines_and_pages(api):

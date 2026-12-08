@@ -16,8 +16,8 @@ export interface SkillSopDocument {
   argumentHint: string;
   modelInvocable: boolean;
   userInvocable: boolean;
-  /** Preserves any frontmatter fields the SOP UI doesn't edit directly (e.g. allowed-tools). */
-  extraFrontmatter: [string, string][];
+  /** Preserves any untouched frontmatter blocks verbatim (e.g. nested metadata maps, allowed-tools). */
+  extraFrontmatterLines: string[];
   title: string;
   /** Optional introductory lines before the first `##` section. */
   intro: string;
@@ -34,7 +34,7 @@ export interface ProcessSkillTemplate {
 
 const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const FRONTMATTER_RE = /^\ufeff?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
-const FIELD_RE = /^([A-Za-z][A-Za-z0-9_-]*)\s*:\s*(.*)$/;
+const TOP_LEVEL_FIELD_RE = /^([A-Za-z][A-Za-z0-9_-]*)\s*:(.*)$/;
 const QUOTED_RE = /^(['"])([\s\S]*)\1$/;
 
 export function isValidSkillName(name: string): boolean {
@@ -74,7 +74,7 @@ export function parseSkillSop(markdown: string, fallbackName = ""): SkillSopDocu
   const normalized = markdown.replace(/\r\n/g, "\n");
   const fmMatch = FRONTMATTER_RE.exec(normalized);
   const fields = new Map<string, string>();
-  const extraFrontmatter: [string, string][] = [];
+  const extraFrontmatterLines: string[] = [];
   const knownKeys = new Set([
     "name",
     "description",
@@ -84,14 +84,21 @@ export function parseSkillSop(markdown: string, fallbackName = ""): SkillSopDocu
   ]);
 
   if (fmMatch) {
-    for (const line of fmMatch[1].split("\n")) {
-      const m = FIELD_RE.exec(line);
-      if (!m) continue;
-      const key = m[1].toLowerCase();
-      const value = unquote(m[2]);
-      fields.set(key, value);
-      if (!knownKeys.has(key)) {
-        extraFrontmatter.push([m[1], value]);
+    const fmLines = fmMatch[1].split("\n");
+    let keepingCurrentBlock = false;
+    for (const line of fmLines) {
+      const m = TOP_LEVEL_FIELD_RE.exec(line);
+      if (m) {
+        const key = m[1].toLowerCase();
+        if (knownKeys.has(key)) {
+          fields.set(key, unquote(m[2]));
+          keepingCurrentBlock = false;
+        } else {
+          extraFrontmatterLines.push(line);
+          keepingCurrentBlock = true;
+        }
+      } else if (keepingCurrentBlock || /^[ \t]*#/.test(line)) {
+        extraFrontmatterLines.push(line);
       }
     }
   }
@@ -148,7 +155,7 @@ export function parseSkillSop(markdown: string, fallbackName = ""): SkillSopDocu
       argumentHint: fields.get("argument-hint") || "",
       modelInvocable: (fields.get("disable-model-invocation") || "").toLowerCase() !== "true",
       userInvocable: (fields.get("user-invocable") || "").toLowerCase() !== "false",
-      extraFrontmatter,
+      extraFrontmatterLines,
       title,
       intro: "",
       sections: [{ id: "sec-0", heading: "Steps", body: intro }],
@@ -161,7 +168,7 @@ export function parseSkillSop(markdown: string, fallbackName = ""): SkillSopDocu
     argumentHint: fields.get("argument-hint") || "",
     modelInvocable: (fields.get("disable-model-invocation") || "").toLowerCase() !== "true",
     userInvocable: (fields.get("user-invocable") || "").toLowerCase() !== "false",
-    extraFrontmatter,
+    extraFrontmatterLines,
     title,
     intro,
     sections,
@@ -181,8 +188,8 @@ export function serializeSkillSop(doc: SkillSopDocument): string {
   if (!doc.userInvocable) {
     fm.push("user-invocable: false");
   }
-  for (const [key, value] of doc.extraFrontmatter) {
-    fm.push(`${key}: ${formatYamlValue(value)}`);
+  for (const line of doc.extraFrontmatterLines) {
+    fm.push(line);
   }
   fm.push("---");
 
@@ -216,7 +223,7 @@ export const PROCESS_SKILL_TEMPLATES: ProcessSkillTemplate[] = [
       argumentHint: "[量測 CSV 檔案與批號/規格條件]",
       modelInvocable: true,
       userInvocable: true,
-      extraFrontmatter: [],
+      extraFrontmatterLines: [],
       title: "量測數據分析 SOP",
       intro: "收到製程量測數據時，依以下標準流程檢查數據品質、計算統計值並輸出結論。",
       sections: [
@@ -261,7 +268,7 @@ export const PROCESS_SKILL_TEMPLATES: ProcessSkillTemplate[] = [
       argumentHint: "[異常現象描述、受影響批號與相關紀錄檔]",
       modelInvocable: true,
       userInvocable: true,
-      extraFrontmatter: [],
+      extraFrontmatterLines: [],
       title: "製程異常排查 Checklist",
       intro: "透過結構化排除法快速收斂異常範圍，避免遺漏關鍵比對項目。",
       sections: [
@@ -305,7 +312,7 @@ export const PROCESS_SKILL_TEMPLATES: ProcessSkillTemplate[] = [
       argumentHint: "[實驗名稱或交接對象]",
       modelInvocable: true,
       userInvocable: true,
-      extraFrontmatter: [],
+      extraFrontmatterLines: [],
       title: "實驗交接與報告整理",
       intro: "確保接班工程師或主管在 1 分鐘內掌握實驗目的、關鍵數據與待辦事項。",
       sections: [

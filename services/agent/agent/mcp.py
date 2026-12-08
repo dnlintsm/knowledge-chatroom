@@ -1,22 +1,23 @@
 """Outside MCP servers and the chat's tool chips.
 
-MCP_SERVERS is the setting `api` reads too, in the same shape (Claude's
-.mcp.json: {"mcpServers": {"<name>": {...}}}, or the bare map; JSON or a path
-to a JSON file), so give both the same value: the chat's "+" menu comes from
-`api`'s GET /tools, and the chips it shows name these servers.
+`api` alone reads MCP_SERVERS: each run gets its servers from GET /plugins/run
+(skills.py fetches it), so this agent no longer needs the setting. Each server
+comes as {name, plugin, mode, access, label, chip, chipOn, config}:
 
-- type "http" (default), "sse" or "stdio"; ${VAR} in headers and env comes
-  from this agent's environment.
-- forwardIdentity, storageAccess, memoryAccess (http/sse): each run sends the
-  server the user's identity signed for "mcp:<name>", a storage token and a
+- config is Claude Code's entry for it (type "http", "sse" or "stdio"), with
+  ${VAR} in headers and env left for this agent to fill from its own
+  environment, so a secret never travels with the answer.
+- access names the tokens it gets (identity, storage, memory): each run sends
+  the server the user's identity signed for "mcp:<name>", a storage token and a
   memory token for the chat. This agent holds no AUTH_SECRET, so it trades the
   run's own tokens for them at `api` (POST /identity/mcp-tokens).
-- ui (http/sse): the server's chip. While it is on in this chat
-  (knowledge_chatroom.tools), the prompt tells Claude to use its tools; a
-  "manual" server is only in runs with its chip on.
+- label and chip, for a server in the chat's "+" menu: while its chip is on in
+  this chat (knowledge_chatroom.tools, or chipOn: the chat's saved choice), the
+  prompt tells Claude to use its tools. mode "manual": only in runs with its
+  chip on. A server the user turned off isn't in the answer.
 
-Every tool of a configured server is allowed. A bad entry is logged and left
-out; a server that is down leaves its tools out of the run.
+Every tool of a server given is allowed. A bad entry is logged and left out; a
+server that is down leaves its tools out of the run.
 """
 
 from __future__ import annotations
@@ -26,7 +27,6 @@ import logging
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, Literal
 
 from ag_ui.core import RunAgentInput
@@ -55,7 +55,6 @@ class ToolUi:
 
     label: str
     chip: str
-    mode: Literal["auto", "manual"] = "auto"
 
 
 @dataclass(frozen=True)
@@ -63,6 +62,10 @@ class McpServer:
     config: dict[str, Any]
     kinds: tuple[Kind, ...] = ()
     ui: ToolUi | None = None
+    # auto: in every run; manual: only in runs with its chip on.
+    mode: Literal["auto", "manual"] = "auto"
+    # Its chip is saved as on for this chat.
+    chip_on: bool = False
 
 
 @dataclass
@@ -92,96 +95,73 @@ def _strings(value: Any, env: Mapping[str, str], where: str) -> dict[str, str] |
     return {k: _expand(v, env, f"{where}.{k}") for k, v in value.items()}
 
 
-def _ui(raw: Any) -> ToolUi:
-    if not isinstance(raw, dict):
-        raise ValueError("ui must be an object")
-
-    def text(key: str, most: int) -> str | None:
-        value = raw.get(key)
-        if value is None:
-            return None
-        if not isinstance(value, str) or not value.strip() or len(value) > most:
-            raise ValueError(f"ui.{key} must be a string of at most {most} characters")
-        return value.strip()
-
-    label = text("label", 40)
-    if not label:
-        raise ValueError("ui needs a label")
-    mode = raw.get("mode", "auto")
-    if mode not in ("auto", "manual"):
-        raise ValueError('ui.mode must be "auto" or "manual"')
-    return ToolUi(label=label, chip=text("chip", 24) or label, mode=mode)
+def _text(value: Any, most: int, what: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip() or len(value) > most:
+        raise ValueError(f"{what} must be a string of at most {most} characters")
+    return value.strip()
 
 
-def _server(name: str, raw: Any, env: Mapping[str, str]) -> McpServer:
+def _server(name: str, raw: dict[str, Any], env: Mapping[str, str]) -> McpServer:
     if not _NAME.match(name):
         raise ValueError("names may use letters, digits, _ and - only")
     if name == SERVER_NAME:
         raise ValueError("that name is the agent's own tool server")
-    if not isinstance(raw, dict):
-        raise ValueError("must be an object")
-    kinds: tuple[Kind, ...] = tuple(
-        kind
-        for kind, key in (
-            ("identity", "forwardIdentity"),
-            ("storage", "storageAccess"),
-            ("memory", "memoryAccess"),
-        )
-        if raw.get(key) is True
-    )
-    kind = raw.get("type", "http")
+    given = raw.get("config")
+    if not isinstance(given, dict):
+        raise ValueError("needs a config")
+    access = raw.get("access") or []
+    if not isinstance(access, list):
+        raise ValueError("access must be a list")
+    kinds: tuple[Kind, ...] = tuple(k for k in HEADERS if k in access)
+    kind = given.get("type", "http")
     if kind == "stdio":
-        command, args = raw.get("command"), raw.get("args")
+        command, args = given.get("command"), given.get("args")
         if not isinstance(command, str) or not command:
             raise ValueError("stdio needs a command")
         if args is not None and not (
             isinstance(args, list) and all(isinstance(a, str) for a in args)
         ):
             raise ValueError("args must be a list of strings")
-        if kinds or raw.get("ui") is not None:
-            raise ValueError(
-                "forwardIdentity, storageAccess, memoryAccess and ui need an http or sse server"
-            )
+        if kinds or raw.get("label") is not None:
+            raise ValueError("tokens and a menu entry need an http or sse server")
         config: dict[str, Any] = {"type": "stdio", "command": command}
         if args:
             config["args"] = args
-        if (env_vars := _strings(raw.get("env"), env, f"{name}.env")) is not None:
+        if (env_vars := _strings(given.get("env"), env, f"{name}.env")) is not None:
             config["env"] = env_vars
         return McpServer(config)
     if kind not in ("http", "sse"):
         raise ValueError(f"unknown type {json.dumps(kind)}")
-    url = raw.get("url")
+    url = given.get("url")
     if not isinstance(url, str) or not re.match(r"^https?://", url):
         raise ValueError("needs an http(s) url")
-    headers = _strings(raw.get("headers"), env, f"{name}.headers")
+    headers = _strings(given.get("headers"), env, f"{name}.headers")
     for header in HEADERS.values():
         if headers and any(h.lower() == header.lower() for h in headers):
-            raise ValueError(
-                f"{header} is set by the agent (forwardIdentity, storageAccess, memoryAccess)"
-            )
+            raise ValueError(f"{header} is set by the agent (the tokens in access)")
     # alwaysLoad: the run has no tool search, so tools must not be deferred.
     config = {"type": kind, "url": url, "alwaysLoad": True}
     if headers:
         config["headers"] = headers
-    return McpServer(config, kinds, _ui(raw["ui"]) if raw.get("ui") is not None else None)
+    label = _text(raw.get("label"), 40, "label")
+    # Up to 40: `api` gives the label (at most 40) as the chip when ui.chip is unset.
+    ui = ToolUi(label, _text(raw.get("chip"), 40, "chip") or label) if label else None
+    mode = raw.get("mode", "auto")
+    if mode not in ("auto", "manual"):
+        raise ValueError('mode must be "auto" or "manual"')
+    return McpServer(config, kinds, ui, mode, ui is not None and raw.get("chipOn") is True)
 
 
-def servers_from_env(env: Mapping[str, str]) -> dict[str, McpServer]:
-    """The configured servers; bad entries are logged and left out."""
-    setting = (env.get("MCP_SERVERS") or "").strip()
-    if not setting:
-        return {}
-    try:
-        parsed = json.loads(setting if setting.startswith("{") else Path(setting).read_text())
-    except (OSError, ValueError) as err:
-        logger.error("MCP_SERVERS isn't readable JSON; no outside MCP servers: %s", err)
-        return {}
-    servers_map = parsed.get("mcpServers", parsed) if isinstance(parsed, dict) else None
-    if not isinstance(servers_map, dict):
-        logger.error("MCP_SERVERS must be an object of servers; no outside MCP servers")
-        return {}
+def servers_from_run(entries: Any, env: Mapping[str, str]) -> dict[str, McpServer]:
+    """The servers in GET /plugins/run's answer, ${VAR} filled from `env`; bad entries are logged and left out."""
     servers: dict[str, McpServer] = {}
-    for name, raw in servers_map.items():
+    for raw in entries if isinstance(entries, list) else []:
+        name = raw.get("name") if isinstance(raw, dict) else None
+        if not isinstance(name, str):
+            logger.error("skipping an MCP server without a name")
+            continue
         try:
             servers[name] = _server(name, raw, env)
         except ValueError as err:
@@ -190,13 +170,11 @@ def servers_from_env(env: Mapping[str, str]) -> dict[str, McpServer]:
 
 
 def chips_from(input_data: RunAgentInput, servers: Mapping[str, McpServer]) -> list[str]:
-    """The chips on in this chat, kept to servers in the "+" menu."""
+    """The chips on in this chat, kept to servers in the "+" menu: those the run sends, then those saved for the chat."""
     tools = chatroom_props(input_data).get("tools")
-    if not isinstance(tools, list):
-        return []
-    return list(
-        dict.fromkeys(t for t in tools if isinstance(t, str) and t in servers and servers[t].ui)
-    )
+    sent = [t for t in tools if isinstance(t, str)] if isinstance(tools, list) else []
+    saved = [name for name, server in servers.items() if server.chip_on]
+    return list(dict.fromkeys(t for t in [*sent, *saved] if t in servers and servers[t].ui))
 
 
 def chip_prompt(chips: Sequence[str], servers: Mapping[str, McpServer]) -> str:
@@ -239,7 +217,7 @@ def run_servers(
     """The run's configs (manual servers only with their chip on, each with its tokens) and chip prompt."""
     configs: dict[str, dict[str, Any]] = {}
     for name, server in servers.items():
-        if server.ui and server.ui.mode == "manual" and name not in chips:
+        if server.mode == "manual" and name not in chips:
             continue
         config = dict(server.config)
         given = tokens.get(name) or {}

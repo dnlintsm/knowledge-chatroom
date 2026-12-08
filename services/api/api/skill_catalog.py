@@ -1,8 +1,9 @@
 """Skills Claude can use: how SKILL.md folders are read, limited and checked.
 
 SKILL.md folders in the Claude Code / Agent Skills layout, from three sources:
-built-in ones shipped with the agent (services/api/skills/), skills installed
-from the hub (skills.py), and the workspace's own skills/<name>/ files. Each
+built-in ones shipped in the app's plugins (services/api/plugins/<plugin>/skills/,
+plugin_catalog.py), skills installed from the hub (skills.py), and the
+workspace's own skills/<name>/ files. Each
 has a mode: auto (Claude may use it on its own, and /name runs it), manual
 (only /name runs it) or off.
 
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -87,6 +89,9 @@ class Skill:
     files: tuple[SkillFile, ...]
     # For a hub skill: {version, latest, verified, yanked, yankReason}.
     hub: dict[str, Any] | None = field(default=None, compare=False)
+    # The built-in, hub or workspace plugin it ships in; None for a hub skill
+    # published on its own and the workspace's skills/ folder (plugin_catalog.py).
+    plugin: str | None = field(default=None, compare=False)
 
     def with_hub(self, name: str, hub: dict[str, Any]) -> Skill:
         return replace(self, name=name, hub=hub)
@@ -107,6 +112,22 @@ def parse_front_matter(text: str) -> dict[str, str]:
             value = value[1:-1]
         fields[found.group(1).lower()] = value
     return fields
+
+
+def with_front_matter(text: str, fields: Mapping[str, str]) -> str:
+    """A markdown file with these front matter fields set first, replacing any of the same names."""
+    match = _FRONT_MATTER.match(text)
+    kept: list[str] = []
+    body = text
+    if match:
+        wanted = {k.lower() for k in fields}
+        for line in _LINES.split(match.group(1)):
+            found = _FIELD.match(line)
+            if not (found and found.group(1).lower() in wanted):
+                kept.append(line)
+        body = text[match.end() :]
+    head = [f"{k}: {v}" for k, v in fields.items()] + kept
+    return "---\n" + "\n".join(head) + "\n---\n" + body
 
 
 def skill_from_files(
@@ -184,18 +205,17 @@ def _read_tree(directory: Path, prefix: str = "") -> list[SkillFile]:
     return found
 
 
-def builtin_skills(directory: Path) -> list[Skill]:
-    """The skills shipped in services/api/skills/."""
+def folder_skills(directory: Path, source: str, plugin: str | None = None) -> list[Skill]:
+    """The skills in a folder of skill folders (<directory>/<name>/SKILL.md), by folder name."""
     try:
         with os.scandir(directory) as entries:
             folders = sorted((e.name for e in entries if e.is_dir()), key=code_unit_key)
     except OSError:
         return []
     skills = [
-        skill_from_files(folder, _read_tree(directory / folder), "builtin", None)
-        for folder in folders
+        skill_from_files(folder, _read_tree(directory / folder), source, None) for folder in folders
     ]
-    return [s for s in skills if s is not None]
+    return [replace(s, plugin=plugin) for s in skills if s is not None]
 
 
 def merge_skills(*lists: list[Skill]) -> list[Skill]:
@@ -222,14 +242,31 @@ def effective_mode(skill: Skill, chosen: str | None) -> str:
     return mode
 
 
-def chosen_mode(layers: dict[str, str] | None) -> str | None:
+def with_plugin(own: Mapping[str, str] | None, plugin: Mapping[str, str] | None) -> dict[str, str]:
+    """A skill's choices at each level, its plugin's where the skill has none there.
+
+    So the most specific level still wins (the plugin off in a chat beats the skill
+    on for you), and at one level the skill's own choice beats its plugin's.
+    """
+    own, plugin = own or {}, plugin or {}
+    return {
+        level: mode
+        for level in ("workspace", "user", "chat")
+        if (mode := own.get(level) or plugin.get(level))
+    }
+
+
+def chosen_mode(layers: Mapping[str, str] | None) -> str | None:
     """The most specific choice: the chat's, else the user's, else the workspace's."""
     if not layers:
         return None
     return layers.get("chat") or layers.get("user") or layers.get("workspace")
 
 
-def describe(skill: Skill, layers: dict[str, str] | None = None) -> dict[str, Any]:
+def describe(
+    skill: Skill, layers: dict[str, str] | None = None, plugin: Mapping[str, str] | None = None
+) -> dict[str, Any]:
+    """A skill for GET /skills: its own choices at each level, and the mode that applies with its plugin's (`plugin`)."""
     layers = layers or {}
     return {
         "name": skill.name,
@@ -240,13 +277,29 @@ def describe(skill: Skill, layers: dict[str, str] | None = None) -> dict[str, An
         "modelInvocable": skill.model_invocable,
         "userInvocable": skill.user_invocable,
         "needsExecution": skill.needs_execution,
-        "mode": effective_mode(skill, chosen_mode(layers)),
+        "mode": effective_mode(skill, chosen_mode(with_plugin(layers, plugin))),
         "defaultMode": default_mode(skill),
         "workspaceMode": layers.get("workspace"),
         "userMode": layers.get("user"),
         "chatMode": layers.get("chat"),
         "hub": skill.hub,
+        "plugin": plugin_id(skill),
     }
+
+
+def plugin_id(skill: Skill) -> str:
+    """The plugin a skill belongs to, as GET /plugins names it: <source>:<name>.
+
+    A built-in skill is in its plugin's folder; a hub skill is in its hub plugin,
+    or a plugin of its own when it was published as one skill;
+    the workspace's skills/ folder is one plugin, "skills", and each of its
+    plugins/<name>/ folders another.
+    """
+    if skill.source == "builtin":
+        return f"builtin:{skill.plugin or skill.name}"
+    if skill.source == "hub":
+        return f"hub:{skill.plugin or skill.name}"
+    return f"workspace:{skill.plugin or 'skills'}"
 
 
 def manifest_of(skill: Skill) -> dict[str, Any]:
