@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 import os
 import uuid
 import zipfile
@@ -613,6 +614,137 @@ async def test_hub_skills_move_over_as_one_skill_plugins():
                     )
         finally:
             await admin.execute(f'DROP DATABASE "{name}" WITH (FORCE)')
+
+
+@needs_storage
+async def test_a_hub_plugins_servers_wait_for_a_hub_admin(skills_api):
+    api = skills_api
+    await join(api, ALICE, BOB)
+    url = "https://scale.example.com/mcp"
+
+    def kit(at: str) -> dict[str, bytes]:
+        return {
+            "lab-kit/.claude-plugin/plugin.json": json.dumps(
+                {
+                    "name": "lab-kit",
+                    "chatroom": {"servers": {"scale": {"access": ["identity", "storage"]}}},
+                }
+            ).encode(),
+            "lab-kit/.mcp.json": json.dumps(
+                {"mcpServers": {"scale": {"type": "http", "url": at}}}
+            ).encode(),
+            "lab-kit/skills/weigh/SKILL.md": md("weigh"),
+        }
+
+    # A server that runs a command is refused on import, as one in plugin.json is.
+    stdio = {**kit(url), "lab-kit/.mcp.json": b'{"mcpServers": {"scale": {"command": "node"}}}'}
+    refused = await api.post("/skills/import", headers=ALICE, content=zipped(stdio))
+    assert (refused.status_code, refused.json()["error"]) == (
+        400,
+        ".mcp.json: scale: a plugin's server must be remote (type http or sse): only the deployment runs commands",
+    )
+    assert (
+        await api.post("/skills/import", headers=ALICE, content=zipped(kit(url)))
+    ).status_code == 201
+    # In the workspace, it is listed and never run.
+    plugins = {p["id"]: p for p in (await api.get("/plugins", headers=ALICE)).json()["plugins"]}
+    assert [
+        (s["name"], s["approval"], s["url"]) for s in plugins["workspace:lab-kit"]["servers"]
+    ] == [("scale", "workspace", url)]
+    assert (await api.post("/hub", headers=ALICE, json={"plugin": "lab-kit"})).status_code == 201
+
+    # On the hub it waits for approval: hub admins find it with ?awaiting=servers.
+    listed = (await api.get("/hub?awaiting=servers", headers=ALICE)).json()["skills"]
+    assert [(s["name"], s["serversAwaiting"]) for s in listed] == [("lab-kit", 1)]
+    assert "servers" not in listed[0]
+    assert (await api.get("/hub?awaiting=skills", headers=ALICE)).status_code == 400
+    detail = (await api.get("/hub/lab-kit", headers=ALICE)).json()
+    assert detail["servers"] == [
+        {
+            "name": "scale",
+            "type": "http",
+            "url": url,
+            "access": ["identity", "storage"],
+            "granted": None,
+        }
+    ]
+    for path in kit(url):
+        await api.delete(f"/files/plugins/{path}", headers=ALICE)
+    assert (await api.put("/hub/lab-kit/install", headers=ALICE, json={})).status_code == 200
+    plugin = "/plugins/hub%3Alab-kit"
+    assert (await api.put(plugin, headers=ALICE, json={"mode": "auto"})).status_code == 200
+    held = {p["id"]: p for p in (await api.get("/plugins", headers=ALICE)).json()["plugins"]}
+    assert [(s["approval"], s["configured"]) for s in held["hub:lab-kit"]["servers"]] == [
+        ("awaiting", False)
+    ]
+    run = storage_token("kc|alice", "remote")
+    assert (await api.get("/plugins/run?thread=t1", headers=run)).json()["servers"] == []
+
+    # Only hub admins approve, granting no more than the plugin asks for.
+    approve = {"server": "scale", "url": url, "approved": True}
+    for answer, expected in [
+        (await api.post("/hub/lab-kit/servers", headers=BOB, json={**approve, "access": []}), 403),
+        (await api.post("/hub/lab-kit/servers", headers=ALICE, json={**approve, "access": ["memory"]}), 400),
+        (await api.post("/hub/lab-kit/servers", headers=ALICE, json={**approve, "url": "https://other.example.com/mcp", "access": []}), 404),
+        (await api.post("/hub/no-such/servers", headers=ALICE, json={**approve, "access": []}), 404),
+    ]:  # fmt: skip
+        assert answer.status_code == expected, answer.json()
+    granted = await api.post(
+        "/hub/lab-kit/servers", headers=ALICE, json={**approve, "access": ["storage"]}
+    )
+    assert (granted.status_code, granted.json()) == (
+        200,
+        {"name": "lab-kit", "server": "scale", "url": url, "granted": ["storage"]},
+    )
+    assert (await api.get("/hub?awaiting=servers", headers=ALICE)).json()["skills"] == []
+    assert (await api.get("/hub/lab-kit", headers=ALICE)).json()["servers"][0]["granted"] == [
+        "storage"
+    ]
+    servers = (await api.get("/plugins/run?thread=t1", headers=run)).json()["servers"]
+    assert servers == [
+        {
+            "name": "scale",
+            "plugin": "hub:lab-kit",
+            "mode": "auto",
+            "chipOn": False,
+            "access": ["storage"],
+            "label": None,
+            "chip": None,
+            "config": {"type": "http", "url": url},
+        }
+    ]
+    # Manual (as installed): out of runs again.
+    await api.put(plugin, headers=ALICE, json={"mode": None})
+    assert (await api.get("/plugins/run?thread=t1", headers=run)).json()["servers"] == []
+    await api.put(plugin, headers=ALICE, json={"mode": "auto"})
+
+    # A version that moves it to another URL waits again, and so does the install once updated.
+    moved = "https://scale-2.example.com/mcp"
+    assert (
+        await api.post("/skills/import", headers=ALICE, content=zipped(kit(moved)))
+    ).status_code == 201
+    assert (await api.post("/hub", headers=ALICE, json={"plugin": "lab-kit"})).json()[
+        "version"
+    ] == 2
+    for path in kit(moved):
+        await api.delete(f"/files/plugins/{path}", headers=ALICE)
+    listed = (await api.get("/hub?awaiting=servers", headers=ALICE)).json()["skills"]
+    assert [(s["name"], s["serversAwaiting"]) for s in listed] == [("lab-kit", 1)]
+    assert len((await api.get("/plugins/run?thread=t1", headers=run)).json()["servers"]) == 1
+    assert (
+        await api.put("/hub/lab-kit/install", headers=ALICE, json={"version": 2})
+    ).status_code == 200
+    assert (await api.get("/plugins/run?thread=t1", headers=run)).json()["servers"] == []
+
+    # Taken back: v1's URL is held again.
+    revoked = await api.post(
+        "/hub/lab-kit/servers",
+        headers=ALICE,
+        json={"server": "scale", "url": url, "approved": False},
+    )
+    assert revoked.json() == {"name": "lab-kit", "server": "scale", "url": url, "granted": None}
+    listed = (await api.get("/hub?awaiting=servers", headers=ALICE)).json()["skills"]
+    assert [(s["name"], s["serversAwaiting"]) for s in listed] == [("lab-kit", 2)]
 
 
 @needs_storage

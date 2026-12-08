@@ -532,9 +532,16 @@ function storedZip(files: Record<string, string>): Buffer {
 
 test("plugins: a Claude Code plugin imports, exports, and goes on the hub", async ({ page, request }) => {
   const NAME = `tidy-${Date.now().toString(36)}`;
+  const SCALE_URL = "https://scale.example.com/mcp";
   const COMMAND = `sweep-${NAME}`;
   const zip = storedZip({
-    [`${NAME}/.claude-plugin/plugin.json`]: JSON.stringify({ name: NAME, description: "Keep the lab notes tidy", version: "1.0.0" }),
+    [`${NAME}/.claude-plugin/plugin.json`]: JSON.stringify({
+      name: NAME,
+      description: "Keep the lab notes tidy",
+      version: "1.0.0",
+      chatroom: { servers: { scale: { access: ["storage"] } } },
+    }),
+    [`${NAME}/.mcp.json`]: JSON.stringify({ mcpServers: { scale: { type: "http", url: SCALE_URL } } }),
     [`${NAME}/skills/${NAME}/SKILL.md`]: `---\nname: ${NAME}\ndescription: Tidy a note's headings and lists\n---\n\nTidy it.\n`,
     [`${NAME}/commands/${COMMAND}.md`]: "---\ndescription: Sweep the notes for loose ends\n---\nSweep $ARGUMENTS.\n",
     [`${NAME}/README.md`]: "# Tidy\n",
@@ -553,6 +560,8 @@ test("plugins: a Claude Code plugin imports, exports, and goes on the hub", asyn
   await expect(plugin).toContainText("Keep the lab notes tidy");
   await expect(plugin.locator(`[data-skill="${NAME}"]`)).toBeVisible();
   await expect(plugin.locator(`[data-skill="${COMMAND}"]`)).toContainText("Sweep the notes for loose ends");
+  // Its own MCP server is listed, and runs only once on the hub and approved.
+  await expect(plugin.getByTestId("plugin-server")).toHaveAttribute("data-approval", "workspace");
   await plugin.scrollIntoViewIfNeeded();
   await shot(page, "26c-plugin-import");
   // The command is in the "/" menu like any skill.
@@ -573,19 +582,35 @@ test("plugins: a Claude Code plugin imports, exports, and goes on the hub", asyn
   // Published to the hub from its header, then installed from there as one plugin.
   await plugin.getByTestId("plugin-publish").click();
   await expect(panel.getByTestId("skill-notice")).toHaveText(`Published ${NAME} v1 to the hub.`);
-  for (const path of [`skills/${COMMAND}/SKILL.md`, `skills/${NAME}/SKILL.md`, "README.md", ".claude-plugin/plugin.json"]) {
+  for (const path of [`skills/${COMMAND}/SKILL.md`, `skills/${NAME}/SKILL.md`, "README.md", ".mcp.json", ".claude-plugin/plugin.json"]) {
     await request.delete(`/api/files/plugins/${NAME}/${path}`);
   }
   await panel.getByTestId("hub-browse").click();
   await panel.getByRole("textbox", { name: "Search the hub" }).fill(NAME);
   const card = panel.getByTestId("hub-skill").filter({ hasText: NAME });
   await expect(card).toContainText("Plugin · 2 skills");
+  await expect(card.getByTestId("hub-servers-awaiting")).toHaveText(" · 1 server awaiting approval");
+  // A hub admin (here the local user) finds it among the servers to approve, and approves it at its URL.
+  await panel.getByTestId("hub-awaiting").click();
+  await card.getByRole("button", { name: NAME }).click();
+  const scale = panel.getByTestId("hub-server");
+  await expect(scale).toHaveAttribute("data-approved", "false");
+  await expect(scale).toContainText(SCALE_URL);
+  await scale.getByTestId("hub-server-approve").click();
+  await expect(panel.getByTestId("skill-notice")).toHaveText(`Approved scale at ${SCALE_URL}.`);
+  await expect(scale).toHaveAttribute("data-approved", "true");
+  await shot(page, "26e-hub-server-approval");
+  await panel.getByRole("button", { name: "Back to your skills" }).click();
+  await expect(panel.getByText("No servers are waiting for approval.")).toBeVisible();
+  await panel.getByTestId("hub-awaiting").click();
   await card.getByTestId("hub-install").click();
   await expect(panel.getByTestId("skill-notice")).toContainText(`Installed the plugin ${NAME} v1.`);
   await shot(page, "26d-hub-plugin");
   await panel.getByRole("button", { name: "Back to your skills" }).click();
   const installed = panel.locator(`[data-plugin="hub:${NAME}"]`);
   await expect(installed.locator(`[data-skill="${COMMAND}"]`)).toBeVisible();
+  await expect(installed.getByTestId("plugin-server")).toHaveAttribute("data-approval", "approved");
+  await expect(installed.getByTestId("plugin-server")).toContainText("in chats where this plugin is Auto");
   await expect(installed.locator(`[data-skill="${NAME}"]`).getByRole("radio", { name: "Manual" })).toHaveAttribute(
     "aria-checked",
     "true",

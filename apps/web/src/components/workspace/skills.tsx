@@ -457,8 +457,14 @@ function PluginServerLine({ server, plugin }: { server: PluginInfo["servers"][nu
   const mode = serverMode(server, plugin, ["user", "workspace"]);
   const chip = server.chip ?? server.label;
   let state: string;
-  if (!server.configured) state = "not set up on this server (MCP_SERVERS)";
+  if (server.approval === "workspace")
+    state = `declared at ${server.url}; it runs only once this plugin is on the hub and a hub admin approves it`;
+  else if (server.approval === "awaiting")
+    state = `awaiting a hub admin's approval of ${server.url}: ${assistantName} doesn't have its tools yet`;
+  else if (!server.configured) state = "not set up on this server (MCP_SERVERS)";
   else if (mode === "off") state = `off: not in the + menu, and ${assistantName} doesn't have its tools`;
+  else if (!chip && mode === "manual")
+    state = `approved at ${server.url}; ${assistantName} has its tools in chats where this plugin is Auto`;
   else if (!chip) state = `${assistantName} has its tools in every chat`;
   else if (mode === "manual") state = `in the + menu as "${chip}": its tools only in chats where it's on`;
   else state = `in the + menu as "${chip}"; ${assistantName} has its tools in every chat`;
@@ -467,6 +473,7 @@ function PluginServerLine({ server, plugin }: { server: PluginInfo["servers"][nu
       data-testid="plugin-server"
       data-server={server.name}
       data-configured={server.configured}
+      data-approval={server.approval ?? undefined}
       data-mode={mode ?? undefined}
       className={cn("mt-1 flex items-start gap-1.5 text-xs", server.configured ? "text-[var(--muted-foreground)]" : "text-amber-700 dark:text-amber-400")}
     >

@@ -6,9 +6,16 @@ A plugin is a folder in Claude Code's plugin layout:
     skills/<name>/SKILL.md       its skills (skill_catalog.py reads them)
 
 `chatroom.servers` names the MCP servers the plugin's skills use, as
-{"<server>": {}}. For now these are the deployment's own servers (MCP_SERVERS,
-tools.py), named here and never defined here, so a plugin can't bring a server
-URL or ask for the user's tokens. The built-in plugins ship in
+{"<server>": {}}. A built-in plugin names the deployment's own servers
+(MCP_SERVERS, tools.py) and never defines one. A hub plugin may also bring its
+own remote servers in `.mcp.json` ({"mcpServers": {"<name>": {type: http | sse,
+url, headers?}}}), asking for the user's tokens in chatroom.servers as
+{"<name>": {"access": ["identity" | "storage" | "memory"]}}. Those are held:
+none is in a run, or gets a token, until a hub admin approves that server of
+that plugin at that exact URL and grants the access it gets (hub_server_approvals,
+skills.py). A server that runs a command, or uses ${VAR} (the agent's
+environment), only comes from the deployment. A workspace plugin's .mcp.json is
+kept so it can be published, and is never run. The built-in plugins ship in
 services/api/plugins/ (BUILTIN_PLUGINS_DIR). A folder of skill folders in the
 layout from before plugins (BUILTIN_SKILLS_DIR) still loads: each of its skills
 is a built-in plugin of its own, and replaces a plugin skill of the same name.
@@ -19,7 +26,7 @@ GET /plugins lists what a user has, grouped:
   hides a built-in one, as before) and the servers they name; a server
   MCP_SERVERS doesn't have is listed as not configured;
 - each installed hub plugin, with its skills (a hub entry published as one
-  skill is a one-skill plugin);
+  skill is a one-skill plugin) and its own servers, approved or awaiting approval;
 - the workspace's skills/ folder, as one plugin named "skills";
 - each server in MCP_SERVERS that no built-in plugin names, as a one-server plugin.
 
@@ -29,7 +36,9 @@ servers follow it, else their `ui.mode`: Off leaves a server out of runs and the
 "+" menu, and a chat's Auto is its chip being on there. Its skills follow it at
 each level where the skill has no choice of its own (skill_catalog.with_plugin).
 GET /plugins/run gives a chat run its skills and these servers (run_servers), so
-the agent needs no MCP_SERVERS of its own.
+the agent needs no MCP_SERVERS of its own. A hub plugin's approved servers have
+no "+" menu entry: they are in a chat's runs while the plugin is Auto for the
+user, everyone or that chat, and new installs start Manual.
 """
 
 from __future__ import annotations
@@ -71,12 +80,48 @@ WORKSPACE_SKILLS = "skills"
 _WORKSPACE_PLUGIN_FILE = re.compile(r"\Aplugins/([^/]+)/([\s\S]+)\Z")
 _PLUGIN_SKILL_FILE = re.compile(r"\Askills/([^/]+)/([\s\S]+)\Z")
 _COMMAND_FILE = re.compile(r"\Acommands/([\s\S]+)\.md\Z", re.IGNORECASE)
-# What a Claude Code plugin may bring that this app never runs: hooks, and MCP or
-# LSP servers it defines itself.
-_REFUSED_FILE = re.compile(r"\A(hooks/|\.mcp\.json\Z|\.lsp\.json\Z)")
+# What a Claude Code plugin may bring that this app never runs: hooks and LSP
+# servers. Its MCP servers are read from .mcp.json only.
+_REFUSED_FILE = re.compile(r"\A(hooks/|\.lsp\.json\Z)")
 _REFUSED_KEYS = ("hooks", "mcpServers", "lspServers")
+MCP_FILE = ".mcp.json"
+# The tokens a server may be given (mcp_tokens.KINDS).
+ACCESS_KINDS = ("identity", "storage", "memory")
+_MAX_SERVERS = 8
+_MAX_URL = 2048
+_MAX_HEADERS = 16
+_URL = re.compile(r"\Ahttps?://[^\s]+\Z")
+# Names the agent's own tool server uses, and headers it sets itself (the tokens).
+_RESERVED_SERVERS = {"copilotkit"}
+_AGENT_HEADERS = {"x-knowledge-user", "x-knowledge-storage", "x-knowledge-memory"}
 # Listing order: what ships with the app, then the deployment's, then the workspace's.
 _SOURCE_ORDER = {"builtin": 0, "deployment": 1, "hub": 2, "workspace": 3}
+
+
+@dataclass(frozen=True)
+class DeclaredServer:
+    """An MCP server a plugin brings in its .mcp.json: remote, with literal headers."""
+
+    name: str
+    type: str  # http | sse
+    url: str
+    headers: tuple[tuple[str, str], ...] = ()
+    # The tokens the plugin asks for it (chatroom.servers.<name>.access).
+    access: tuple[str, ...] = ()
+    # What a hub admin granted it at this URL; None: not approved.
+    granted: tuple[str, ...] | None = None
+
+    @property
+    def config(self) -> dict[str, Any]:
+        """Its Claude Code entry, as GET /plugins/run gives it."""
+        config: dict[str, Any] = {"type": self.type, "url": self.url}
+        if self.headers:
+            config["headers"] = dict(self.headers)
+        return config
+
+    def record(self) -> dict[str, Any]:
+        """As a hub version's manifest keeps it (the hub lists and approves these)."""
+        return {"name": self.name, "type": self.type, "url": self.url, "access": list(self.access)}
 
 
 @dataclass(frozen=True)
@@ -88,6 +133,12 @@ class PluginManifest:
     servers: tuple[str, ...]
     # A workspace plugin's folder under plugins/.
     folder: str | None = None
+    # The tokens it asks for each server: chatroom.servers.<name>.access.
+    access: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    # The servers its .mcp.json brings (hub and workspace plugins).
+    declared: tuple[DeclaredServer, ...] = ()
+    # An installed hub plugin's pinned version.
+    hub_version: int | None = None
 
 
 def parse_manifest(raw: Any, folder: str) -> PluginManifest:
@@ -108,15 +159,114 @@ def parse_manifest(raw: Any, folder: str) -> PluginManifest:
         raise ValueError("chatroom must be an object")
     servers = extra.get("servers", {})
     if not isinstance(servers, dict) or not all(
-        isinstance(k, str) and _SERVER_NAME.fullmatch(k) and v == {} for k, v in servers.items()
+        isinstance(k, str) and _SERVER_NAME.fullmatch(k) and _access(v) is not None
+        for k, v in servers.items()
     ):
         raise ValueError(
-            'chatroom.servers must name MCP_SERVERS servers, as {"<name>": {}}; '
-            "a plugin can't define a server yet"
+            'chatroom.servers must name servers, as {"<name>": {}} or '
+            '{"<name>": {"access": ["identity" | "storage" | "memory"]}}'
         )
+    access = tuple((k, a) for k, v in servers.items() if (a := _access(v)))
     return PluginManifest(
-        name=name, description=description.strip(), version=version, servers=tuple(servers)
+        name=name,
+        description=description.strip(),
+        version=version,
+        servers=tuple(servers),
+        access=access,
     )
+
+
+def _access(value: Any) -> tuple[str, ...] | None:
+    """chatroom.servers.<name>: {} or {"access": [kinds]}, as the kinds asked for; None when it isn't."""
+    if not isinstance(value, dict) or set(value) - {"access"}:
+        return None
+    kinds = value.get("access", [])
+    if not isinstance(kinds, list) or not all(k in ACCESS_KINDS for k in kinds):
+        return None
+    return tuple(k for k in ACCESS_KINDS if k in kinds)
+
+
+def declared_servers(
+    files: Iterable[SkillFile], manifest: PluginManifest
+) -> tuple[DeclaredServer, ...]:
+    """The MCP servers a plugin's .mcp.json brings, with the access its plugin.json asks for each.
+
+    Only remote servers (http or sse) with a literal URL and headers: a command, or
+    ${VAR} (filled from the agent's environment), only comes from the deployment.
+    ValueError says what is wrong.
+    """
+    raw = next((f.data for f in files if f.path == MCP_FILE), None)
+    if raw is None:
+        if asked := [name for name, _ in manifest.access]:
+            raise ValueError(
+                f"chatroom.servers asks for tokens for {', '.join(asked)}, which .mcp.json doesn't declare"
+            )
+        return ()
+    try:
+        data = json.loads(decode_text(raw))
+    except ValueError as err:
+        raise ValueError(".mcp.json isn't valid JSON") from err
+    servers = data.get("mcpServers") if isinstance(data, dict) else None
+    if not isinstance(servers, dict) or set(data) - {"mcpServers"}:
+        raise ValueError('.mcp.json must be {"mcpServers": {"<name>": {...}}}')
+    if len(servers) > _MAX_SERVERS:
+        raise ValueError(f".mcp.json may declare at most {_MAX_SERVERS} servers")
+    asked = dict(manifest.access)
+    if unknown := sorted(set(asked) - set(servers)):
+        raise ValueError(
+            f"chatroom.servers asks for tokens for {', '.join(unknown)}, which .mcp.json doesn't declare"
+        )
+    declared = []
+    for name, entry in servers.items():
+        declared.append(_declared(name, entry, asked.get(name, ())))
+    return tuple(declared)
+
+
+def _declared(name: str, entry: Any, access: tuple[str, ...]) -> DeclaredServer:
+    where = f".mcp.json: {name}"
+    if not _SERVER_NAME.fullmatch(name) or name in _RESERVED_SERVERS:
+        raise ValueError(f"{where}: name it with letters, digits, _ and - (not copilotkit)")
+    if not isinstance(entry, dict):
+        raise ValueError(f"{where} must be an object")
+    if "command" in entry or entry.get("type") == "stdio":
+        raise ValueError(
+            f"{where}: a plugin's server must be remote (type http or sse): "
+            "only the deployment runs commands"
+        )
+    if extra := sorted(set(entry) - {"type", "url", "headers"}):
+        raise ValueError(
+            f"{where}: this app reads only type, url and headers, not {', '.join(extra)}"
+        )
+    kind = entry.get("type")
+    if kind not in ("http", "sse"):
+        raise ValueError(f'{where}: type must be "http" or "sse"')
+    url = entry.get("url")
+    if not isinstance(url, str) or len(url) > _MAX_URL or not _URL.match(url):
+        raise ValueError(f"{where}: url must be an http(s) URL of at most {_MAX_URL} characters")
+    headers = entry.get("headers", {})
+    if (
+        not isinstance(headers, dict)
+        or len(headers) > _MAX_HEADERS
+        or not all(isinstance(k, str) and isinstance(v, str) for k, v in headers.items())
+    ):
+        raise ValueError(f"{where}: headers must map at most {_MAX_HEADERS} names to strings")
+    if any(k.lower() in _AGENT_HEADERS for k in headers):
+        raise ValueError(f"{where}: the X-Knowledge-* headers carry the tokens granted to it")
+    if "${" in url or any("${" in k or "${" in v for k, v in headers.items()):
+        raise ValueError(
+            f"{where}: ${{VAR}} reads the agent's environment, so only the deployment's servers use it"
+        )
+    return DeclaredServer(name, kind, url, tuple(headers.items()), access)
+
+
+def readable_servers(
+    files: Iterable[SkillFile], manifest: PluginManifest
+) -> tuple[DeclaredServer, ...]:
+    """declared_servers, or none when .mcp.json can't be used (it was checked when published or imported)."""
+    try:
+        return declared_servers(files, manifest)
+    except ValueError:
+        return ()
 
 
 def builtin_plugins(
@@ -154,7 +304,9 @@ def workspace_plugins(
     inside it. A folder without one, a second plugin with a name already used, and
     one named "skills" (the workspace's skills/ folder) are left out, as is a skill
     whose name `taken` (the workspace's skills/) or an earlier plugin already has.
-    A workspace plugin can't use MCP servers yet: chatroom.servers is not read.
+    A workspace plugin's servers never run: chatroom.servers is not read, and its
+    .mcp.json servers are listed (declared) only, to be approved once published
+    to the hub.
     """
     folders: dict[str, dict[str, bytes]] = {}
     for path, data in files:
@@ -175,8 +327,9 @@ def workspace_plugins(
             continue
         if manifest.name == WORKSPACE_SKILLS or any(p.name == manifest.name for p in plugins):
             continue
-        plugins.append(replace(manifest, servers=(), folder=folder))
         files_here = [SkillFile(rel, data) for rel, data in own.items()]
+        declared = readable_servers(files_here, manifest)
+        plugins.append(replace(manifest, servers=(), folder=folder, declared=declared))
         for skill in plugin_skills(manifest.name, files_here, "workspace", f"plugins/{folder}/"):
             if skill.name not in names:
                 names.add(skill.name)
@@ -184,14 +337,27 @@ def workspace_plugins(
     return plugins, skills
 
 
-def hub_manifest(name: str, files: Iterable[SkillFile]) -> PluginManifest:
-    """A hub plugin version's plugin.json, named for its hub entry, without servers (it can't use any yet)."""
+def hub_manifest(
+    name: str,
+    files: Iterable[SkillFile],
+    approvals: Mapping[tuple[str, str], tuple[str, ...]] | None = None,
+) -> PluginManifest:
+    """A hub plugin version's plugin.json, named for its hub entry, with the servers its .mcp.json brings.
+
+    `approvals` are what hub admins granted, by (server, URL): a server without
+    one is held. It names no deployment servers (chatroom.servers is not read).
+    """
+    files = list(files)
     raw = next((f.data for f in files if f.path == MANIFEST.as_posix()), b"{}")
     try:
         manifest = parse_manifest(json.loads(decode_text(raw)), name)
     except ValueError:
         manifest = PluginManifest(name=name, description="", version=None, servers=())
-    return replace(manifest, name=name, servers=())
+    declared = tuple(
+        replace(d, granted=(approvals or {}).get((d.name, d.url)))
+        for d in readable_servers(files, manifest)
+    )
+    return replace(manifest, name=name, servers=(), declared=declared)
 
 
 def plugin_skills(
@@ -218,8 +384,9 @@ def plugin_files(
     """A plugin from a zip in Claude Code's layout, as the workspace keeps it in plugins/<name>/.
 
     `files` hold .claude-plugin/plugin.json; `folder` names the plugin when it
-    doesn't. A plugin that brings hooks or MCP or LSP servers of its own is
-    refused, since this app runs none of them. Each commands/<name>.md becomes
+    doesn't. A plugin that brings hooks or LSP servers is refused, since this
+    app runs neither, and so is one whose .mcp.json has a server this app would
+    never run (declared_servers). Each commands/<name>.md becomes
     skills/<name>/SKILL.md, a skill only people start, since slash commands are
     skills here. Returns the manifest, the files to write and the commands
     converted; ValueError says what is wrong.
@@ -235,13 +402,14 @@ def plugin_files(
     )
     if refused:
         raise ValueError(
-            "This app doesn't run a plugin's hooks or its own MCP or LSP servers: "
-            f"remove {', '.join(refused)}"
+            "This app doesn't run a plugin's hooks or LSP servers, and reads its MCP "
+            f"servers from .mcp.json only: remove {', '.join(refused)}"
         )
     try:
         manifest = parse_manifest(raw, folder)
     except ValueError as err:
         raise ValueError(f"plugin.json: {err}") from err
+    manifest = replace(manifest, declared=declared_servers(files, manifest))
     if manifest.name == WORKSPACE_SKILLS:
         raise ValueError(
             f"A plugin can't be named \"{WORKSPACE_SKILLS}\": that is the workspace's skills/ folder"
@@ -346,6 +514,41 @@ def _server(
         # null when it isn't configured.
         "mode": server_mode(found, layers) if found else None,
         "defaultMode": server_mode(found) if found else None,
+        # The deployment's servers need no approval; their URLs aren't shown.
+        "approval": None,
+        "url": None,
+    }
+
+
+# A hub plugin's server with no mode chosen: new installs start Manual.
+_HUB_SERVER_DEFAULT = "manual"
+
+
+def hub_server_mode(layers: Mapping[str, str] | None) -> str:
+    """A hub plugin's server's mode: its plugin's most specific choice, else manual.
+
+    It has no "+" menu entry, so manual leaves it out of runs: it is in a chat's
+    runs while its plugin is Auto (for everyone, the user or that chat).
+    """
+    layers = layers or {}
+    return next((layers[level] for level in _LEVELS if layers.get(level)), _HUB_SERVER_DEFAULT)
+
+
+def _declared_server(
+    server: DeclaredServer, layers: Mapping[str, str] | None, source: str
+) -> dict[str, Any]:
+    approved = source == "hub" and server.granted is not None
+    return {
+        "name": server.name,
+        "configured": approved,
+        "label": None,
+        "chip": None,
+        "mode": hub_server_mode(layers) if approved else None,
+        "defaultMode": _HUB_SERVER_DEFAULT if approved else None,
+        # approved: a hub admin approved it at this URL; awaiting: not yet;
+        # workspace: a workspace plugin's, which runs only once published and approved.
+        "approval": ("approved" if approved else "awaiting") if source == "hub" else "workspace",
+        "url": server.url,
     }
 
 
@@ -364,12 +567,15 @@ def run_servers(
     builtins: Iterable[PluginManifest],
     servers: Mapping[str, ExternalServer],
     layers: Layers | None = None,
+    hub: Iterable[PluginManifest] = (),
 ) -> list[dict[str, Any]]:
     """The servers for GET /plugins/run: each one's Claude Code config, the tokens it gets and its "+" menu entry.
 
     The config keeps ${VAR} as written: the agent fills it from its own environment,
     so a secret in it never travels with the answer. A server that is off for the
-    user (or in the chat) is left out.
+    user (or in the chat) is left out. `hub` are the installed hub plugins: each
+    approved server of one that is Auto joins, with the tokens both granted and
+    asked for; a held one never does, nor one with the name of a server already in.
     """
     plugins = server_plugins(builtins, servers)
     layers = layers or {}
@@ -394,6 +600,28 @@ def run_servers(
                 "config": server.config,
             }
         )
+    taken = set(servers)
+    for manifest in sorted(hub, key=lambda m: code_unit_key(m.name)):
+        plugin = f"hub:{manifest.name}"
+        for declared in manifest.declared:
+            # A plugin that isn't Auto takes no name, so it can't keep another's server out.
+            if declared.granted is None or declared.name in taken:
+                continue
+            if hub_server_mode(layers.get(plugin)) != "auto":
+                continue
+            taken.add(declared.name)
+            run.append(
+                {
+                    "name": declared.name,
+                    "plugin": plugin,
+                    "mode": "auto",
+                    "chipOn": False,
+                    "access": [k for k in declared.access if k in declared.granted],
+                    "label": None,
+                    "chip": None,
+                    "config": declared.config,
+                }
+            )
     return run
 
 
@@ -475,9 +703,31 @@ def catalog(
             "version": str(version) if version is not None else None,
             "source": "hub",
             "skills": [skill.name],
-            "servers": [],
+            "servers": [
+                _declared_server(d, layers.get(plugin_id(skill)), "hub")
+                for d in (manifest.declared if manifest else ())
+            ],
         }
         plugins.append(entry)
+    # A hub plugin whose skills are all hidden by the workspace's still lists its servers,
+    # which still run while it is Auto, so it can be switched off.
+    for manifest in hub:
+        if manifest.declared and f"hub:{manifest.name}" not in from_hub:
+            plugins.append(
+                {
+                    "id": f"hub:{manifest.name}",
+                    "name": manifest.name,
+                    "title": manifest.name,
+                    "description": manifest.description,
+                    "version": str(manifest.hub_version) if manifest.hub_version else None,
+                    "source": "hub",
+                    "skills": [],
+                    "servers": [
+                        _declared_server(d, layers.get(f"hub:{manifest.name}"), "hub")
+                        for d in manifest.declared
+                    ],
+                }
+            )
     for manifest in workspace:
         plugins.append(
             {
@@ -488,7 +738,7 @@ def catalog(
                 "version": manifest.version,
                 "source": "workspace",
                 "skills": by_plugin.get(f"workspace:{manifest.name}", []),
-                "servers": [],
+                "servers": [_declared_server(d, None, "workspace") for d in manifest.declared],
             }
         )
     if own := by_plugin.get("workspace:skills"):

@@ -240,8 +240,11 @@ An outside MCP server's memory token (`memoryAccess`, `via` `mcp:<name>`) gets o
    menu, and `chipOn` true when its chip is saved as on for this chat (with server storage
    the app keeps chips with the chat, so count a server as chipped when it is in
    `knowledge_chatroom.tools` or has `chipOn`). A server the user turned off isn't in the
-   answer, and `mode` is the one the user's choices give. Use it rather than a copy of
-   `MCP_SERVERS`. For each server you run:
+   answer, and `mode` is the one the user's choices give. It can also hold a hub plugin's
+   own server, once a hub admin approved it at its URL: such a server has no `label`, its
+   `config` has no `${VAR}`, and `access` is only what the admin granted, so give it no more
+   tokens than `access` names. Use the answer rather than a copy of `MCP_SERVERS`. For each
+   server you run:
    - **Connect to the same MCP server, under the same name.** For paper search that is
      `papers` (`services/papers-mcp`), so its tools reach the chat as
      `mcp__papers__search_papers` and friends. The chat shows paper cards for any

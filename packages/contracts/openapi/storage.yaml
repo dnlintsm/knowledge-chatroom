@@ -3691,6 +3691,10 @@ paths:
           in: query
           description: Words to look for in names and descriptions.
           schema: { type: string }
+        - name: awaiting
+          in: query
+          description: "servers: only the entries with servers awaiting a hub admin's approval (serversAwaiting > 0)."
+          schema: { type: string, enum: [servers] }
       responses:
         "200":
           description: The hub's skills.
@@ -3874,6 +3878,59 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/HubDiff" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /hub/{name}/servers:
+    parameters:
+      - $ref: "#/components/parameters/SkillName"
+    post:
+      tags: [hub]
+      operationId: approveHubServer
+      summary: Approve a hub plugin's MCP server at one exact URL, or take that back (hub admins, HUB_ADMINS)
+      security: [{}, {user: []}]
+      description: |
+        A server a hub plugin brings (.mcp.json) is in no run, and gets no token, until a hub admin
+        approves that server of that plugin at that URL. A version that moves it to another URL waits
+        again. `access` is what it is granted, at most what a version declaring it there asks for; a run
+        gets the kinds both granted and asked for by the version installed. `approved: false` takes the
+        approval back.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [server, url]
+              properties:
+                server: { type: string }
+                url: { type: string }
+                approved: { type: boolean, default: true }
+                access:
+                  type: array
+                  items: { $ref: "#/components/schemas/ServerAccess" }
+                  default: []
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name, server, url, granted]
+                properties:
+                  name: { type: string }
+                  server: { type: string }
+                  url: { type: string }
+                  granted:
+                    oneOf:
+                      - type: array
+                        items: { $ref: "#/components/schemas/ServerAccess" }
+                      - type: "null"
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -6374,10 +6431,14 @@ components:
         chatMode: { $ref: "#/components/schemas/SkillModeOrNull", description: "Chosen for the chat in ?thread=." }
     PluginServer:
       type: object
-      required: [name, configured, label, chip, mode, defaultMode]
+      required: [name, configured, label, chip, mode, defaultMode, approval, url]
       properties:
-        name: { type: string, description: Its name in MCP_SERVERS. }
-        configured: { type: boolean, description: "MCP_SERVERS has it; false: the plugin names a server this deployment lacks." }
+        name: { type: string, description: "Its name in MCP_SERVERS, or in the plugin's .mcp.json." }
+        configured:
+          type: boolean
+          description: |
+            It can be in runs: MCP_SERVERS has it, or (a hub plugin's own) a hub admin approved it at its
+            URL. False: the plugin names a server this deployment lacks, or its own one is held.
         label: { type: [string, "null"], description: "Its \"+\" menu entry; null when it isn't in the menu." }
         chip: { type: [string, "null"] }
         mode:
@@ -6390,7 +6451,20 @@ components:
         defaultMode:
           type: [string, "null"]
           enum: [auto, manual, null]
-          description: "Its mode with no choice made: MCP_SERVERS' ui.mode (auto without one). Null when it isn't configured."
+          description: |
+            Its mode with no choice made: MCP_SERVERS' ui.mode (auto without one); manual for a hub
+            plugin's own (it has no "+" menu entry, so it is in runs while its plugin is Auto). Null when
+            it isn't configured.
+        approval:
+          type: [string, "null"]
+          enum: [approved, awaiting, workspace, null]
+          description: |
+            For a server the plugin brings in its .mcp.json: approved, a hub admin approved it at this
+            URL; awaiting, not yet, so no run gets it; workspace, a workspace plugin's, which runs only
+            once published to the hub and approved. Null for the deployment's servers.
+        url:
+          type: [string, "null"]
+          description: The URL of a server the plugin brings; null for the deployment's servers.
     PluginList:
       type: object
       required: [plugins]
@@ -6426,8 +6500,12 @@ components:
       type: object
       required: [name, plugin, mode, access, label, chip, chipOn, config]
       properties:
-        name: { type: string, description: "Its name in MCP_SERVERS; its tools reach Claude as mcp__<name>__<tool>." }
-        plugin: { type: string, description: "The plugin it belongs to, as GET /plugins names it." }
+        name: { type: string, description: "Its name in MCP_SERVERS, or a hub plugin's .mcp.json; its tools reach Claude as mcp__<name>__<tool>." }
+        plugin:
+          type: string
+          description: |
+            The plugin it belongs to, as GET /plugins names it. A hub plugin's server is here only once a
+            hub admin approved it at its URL, while the plugin is Auto, and never with ${VAR} or a command.
         mode: { type: string, enum: [auto, manual], description: "auto: in every run; manual: only in runs with its chip on (knowledge_chatroom.tools, or chipOn). Off servers are left out." }
         access:
           type: array
@@ -6475,7 +6553,7 @@ components:
         A hub entry: a plugin, or one skill published on its own (a one-skill plugin). For a plugin,
         `modelInvocable`, `userInvocable` and `needsExecution` say whether any of its skills is so.
       required: [name, kind, skills, description, argumentHint, modelInvocable, userInvocable, needsExecution,
-                 publisher, mine, latest, verified, yanked, flags, updatedAt, installed, reports]
+                 publisher, mine, latest, verified, yanked, flags, updatedAt, installed, reports, serversAwaiting]
       properties:
         name: { type: string }
         kind:
@@ -6500,6 +6578,11 @@ components:
         updatedAt: { $ref: "#/components/schemas/Timestamp" }
         installed: { type: [integer, "null"], description: The version installed in this workspace. }
         reports: { type: [integer, "null"], description: Open reports, for hub admins and the publisher. }
+        serversAwaiting:
+          type: integer
+          description: |
+            How many servers its versions (not yanked) bring at URLs no hub admin approved, counting each
+            server and URL once. No run gets those.
 
     HubVersion:
       type: object
@@ -6532,7 +6615,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/HubListing"
         - type: object
-          required: [versions, version, skillMd, page, canModerate, canYank, openReports]
+          required: [versions, version, skillMd, page, canModerate, canYank, openReports, servers]
           properties:
             versions:
               type: array
@@ -6551,6 +6634,32 @@ components:
                 - type: array
                   items: { $ref: "#/components/schemas/HubReport" }
                 - type: "null"
+            servers:
+              type: array
+              description: The MCP servers the version shown brings in its .mcp.json.
+              items: { $ref: "#/components/schemas/HubServer" }
+
+    HubServer:
+      type: object
+      required: [name, type, url, access, granted]
+      properties:
+        name: { type: string }
+        type: { type: string, enum: [http, sse] }
+        url: { type: string }
+        access:
+          type: array
+          items: { $ref: "#/components/schemas/ServerAccess" }
+          description: The tokens the plugin asks for it (chatroom.servers in its plugin.json).
+        granted:
+          description: What a hub admin granted it at this URL; null while it awaits approval.
+          oneOf:
+            - type: array
+              items: { $ref: "#/components/schemas/ServerAccess" }
+            - type: "null"
+
+    ServerAccess:
+      type: string
+      enum: [identity, storage, memory]
 
     HubList:
       type: object

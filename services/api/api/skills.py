@@ -10,8 +10,10 @@ SkillHub, one per deployment: owners of the workspace publish its skills as
 immutable, numbered versions (files kept as blobs); editors install one pinned
 to a version, update it, or fork it into the workspace's skills/ to change it.
 Each version is scanned when it's published (skill_catalog.scan_skill); hub
-admins (HUB_ADMINS, or the local user without login) verify versions and
-handle reports; a publisher can yank a version. Skills also move in and out
+admins (HUB_ADMINS, or the local user without login) verify versions,
+handle reports, and approve the MCP servers a hub plugin brings, each at its
+exact URL with the tokens they grant (037_hub_server_approvals.sql): until then
+no run gets one. A publisher can yank a version. Skills also move in and out
 as .zip files in the Agent Skills layout (<name>/SKILL.md + files).
 
 Everything here is the user's own doing over HTTP: Claude has no tools for the
@@ -40,6 +42,7 @@ from .blobs import sha256_hex
 from .collation import collation_key
 from .paths import InvalidPathError, js_trim, mime_for_path, normalize_path, utf16_len
 from .plugin_catalog import (
+    ACCESS_KINDS,
     MANIFEST,
     WORKSPACE_SKILLS,
     Layers,
@@ -262,10 +265,11 @@ class SkillService:
     async def servers_for_run(
         self, user_id: str, servers: Mapping[str, ExternalServer], thread_id: str | None = None
     ) -> builtins.list[dict[str, Any]]:
-        """The MCP servers a run for this user (in this chat) gets: every one not off (plugin_catalog.run_servers)."""
-        return run_servers(
-            self.builtin_plugins, servers, await self.plugin_layers(user_id, thread_id)
+        """The MCP servers a run for this user (in this chat) gets: every one not off, and the installed hub plugins' approved ones that are on (plugin_catalog.run_servers)."""
+        (in_hub, _), layers = await asyncio.gather(
+            self.hub_catalog(user_id), self.plugin_layers(user_id, thread_id)
         )
+        return run_servers(self.builtin_plugins, servers, layers, hub=in_hub)
 
     async def set_plugin_mode(
         self,
@@ -482,7 +486,8 @@ class SkillService:
         """The hub plugins installed in the workspace and their skills, at their pinned versions.
 
         A version in the skill layout is one skill, named for its hub entry; one in
-        the plugin layout has its plugin.json (listed) and its skills/ folders.
+        the plugin layout has its plugin.json (listed), its skills/ folders and the
+        servers its .mcp.json brings, each with what a hub admin granted it at its URL.
         """
         if not await self.root_role(user_id):
             return [], []
@@ -492,7 +497,9 @@ class SkillService:
                 SELECT h.name, v.version, v.files, v.layout, v.verified_at IS NOT NULL AS verified,
                        v.yanked_at IS NOT NULL AS yanked, v.yank_reason,
                        (SELECT max(version) FROM hub_plugin_versions
-                        WHERE hub_plugin_id = h.id AND yanked_at IS NULL) AS latest
+                        WHERE hub_plugin_id = h.id AND yanked_at IS NULL) AS latest,
+                       (SELECT coalesce(jsonb_agg(jsonb_build_array(a.server, a.url, a.access)), '[]')
+                        FROM hub_server_approvals a WHERE a.hub_plugin_id = h.id) AS approvals
                 FROM plugin_installs i
                 JOIN hub_plugins h ON h.id = i.hub_plugin_id
                 JOIN hub_plugin_versions v ON v.id = i.version_id
@@ -503,7 +510,7 @@ class SkillService:
             rows = await cur.fetchall()
 
         async def one(row: tuple) -> tuple[PluginManifest | None, builtins.list[Skill]]:
-            name, version, listed, layout, verified, yanked, yank_reason, latest = row
+            name, version, listed, layout, verified, yanked, yank_reason, latest, approvals = row
             pin = {
                 "version": version,
                 "latest": latest if latest is not None else version,
@@ -515,7 +522,8 @@ class SkillService:
             if layout == "skill":
                 skill = skill_from_files(name, files, "hub", None)
                 return None, [skill.with_hub(name, pin)] if skill else []
-            manifest = hub_manifest(name, files)
+            granted = {(server, url): tuple(access) for server, url, access in approvals}
+            manifest = dataclasses.replace(hub_manifest(name, files, granted), hub_version=version)
             return manifest, [
                 dataclasses.replace(skill, hub=pin) for skill in plugin_skills(name, files, "hub")
             ]
@@ -575,13 +583,24 @@ class SkillService:
 
 # Hub skills with their newest version that isn't yanked (else the newest),
 # this workspace's install and the open reports; the WHERE is added.
-_LISTINGS = """
+# The servers that versions of hub entry h (not yanked) bring, at URLs no hub admin approved.
+_AWAITING = """
+    FROM hub_plugin_versions av
+    CROSS JOIN LATERAL jsonb_array_elements(coalesce(av.manifest->'servers', '[]'::jsonb)) s
+    WHERE av.hub_plugin_id = h.id AND av.yanked_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM hub_server_approvals a
+                      WHERE a.hub_plugin_id = h.id AND a.server = s->>'name' AND a.url = s->>'url')"""
+_LISTINGS = (
+    """
     SELECT h.id::text, h.name, h.owner_id::text, h.updated_at, v.id::text AS version_id, v.version AS latest,
            v.manifest, v.files, v.layout, v.flags, v.verified_at IS NOT NULL AS verified,
            v.yanked_at IS NOT NULL AS yanked,
            coalesce(u.name, u.email) AS publisher, iv.version AS installed,
            (SELECT count(*)::int FROM hub_plugin_reports r
-            WHERE r.hub_plugin_id = h.id AND r.dismissed_at IS NULL) AS reports
+            WHERE r.hub_plugin_id = h.id AND r.dismissed_at IS NULL) AS reports,
+           (SELECT count(DISTINCT (s->>'name') || ' ' || (s->>'url'))::int"""
+    + _AWAITING
+    + """) AS servers_awaiting
     FROM hub_plugins h
     JOIN LATERAL (
       SELECT id, version, manifest, files, layout, flags, verified_at, yanked_at FROM hub_plugin_versions
@@ -591,6 +610,7 @@ _LISTINGS = """
     LEFT JOIN plugin_installs i ON i.hub_plugin_id = h.id AND i.workspace_id = %s
     LEFT JOIN hub_plugin_versions iv ON iv.id = i.version_id
 """
+)
 _LISTING_KEYS = [
     "id",
     "name",
@@ -607,6 +627,7 @@ _LISTING_KEYS = [
     "publisher",
     "installed",
     "reports",
+    "servers_awaiting",
 ]
 
 
@@ -620,12 +641,18 @@ class SkillHub:
     def ws(self) -> str:
         return self.storage.workspace_id
 
-    async def list(self, user_id: str, query: str = "") -> dict[str, Any]:
-        """The hub's skills, newest first; `query` matches names and descriptions."""
+    async def list(self, user_id: str, query: str = "", awaiting: bool = False) -> dict[str, Any]:
+        """The hub's skills, newest first; `query` matches names and descriptions.
+
+        `awaiting`: only the entries with servers awaiting a hub admin's approval.
+        """
         role = await self._open(user_id, "viewer")
         like = "%" + re.sub(r"[\\%_]", lambda m: "\\" + m.group(0), js_trim(query)) + "%"
+        held = f" AND EXISTS (SELECT 1 {_AWAITING})" if awaiting else ""
         rows = await self._listings(
-            "WHERE h.name ILIKE %s OR v.manifest->>'description' ILIKE %s ORDER BY h.updated_at DESC LIMIT 100",
+            "WHERE (h.name ILIKE %s OR v.manifest->>'description' ILIKE %s)"
+            + held
+            + " ORDER BY h.updated_at DESC LIMIT 100",
             (like, like),
         )
         await self._scanned(rows)
@@ -665,6 +692,7 @@ class SkillHub:
         main = _front_page(shown["files"], shown["layout"])
         admin = await self.is_admin(user_id)
         mine = row["owner_id"] == user_id
+        granted = await self._approvals(row["id"])
         open_reports = None
         if admin or mine:
             async with self.storage.pool.connection() as conn:
@@ -709,7 +737,94 @@ class SkillHub:
             "canModerate": admin,
             "canYank": admin or mine,
             "openReports": open_reports,
+            # The servers this version brings, each with what a hub admin granted it
+            # at its URL (null: awaiting approval).
+            "servers": [
+                {
+                    "name": server["name"],
+                    "type": server["type"],
+                    "url": server["url"],
+                    "access": server["access"],
+                    "granted": granted.get((server["name"], server["url"])),
+                }
+                for server in shown["manifest"].get("servers", [])
+            ],
         }
+
+    async def _approvals(self, hub_id: str) -> dict[tuple[str, str], builtins.list[str]]:
+        """What hub admins granted the servers of hub entry `hub_id`, by (server, URL)."""
+        async with self.storage.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT server, url, access FROM hub_server_approvals WHERE hub_plugin_id = %s",
+                (hub_id,),
+            )
+            return {
+                (server, url): [k for k in ACCESS_KINDS if k in access]
+                for server, url, access in await cur.fetchall()
+            }
+
+    async def set_server_approval(
+        self, user_id: str, name: str, server: Any, url: Any, approved: bool, access: Any
+    ) -> dict[str, Any]:
+        """Approves a hub plugin's server at one exact URL, granting it `access`, or takes that back (hub admins).
+
+        The URL must be one a version of the plugin declares for that server, and
+        the access no more than a version declaring it there asks for. A run gets
+        an approved server of an installed version, with the kinds both granted and
+        asked for by that version.
+        """
+        await self._open(user_id, "viewer")
+        if not await self.is_admin(user_id):
+            raise SkillForbiddenError("Only hub admins can approve a plugin's servers")
+        if not isinstance(server, str) or not isinstance(url, str):
+            raise HubError("Say which server and URL: {server, url}")
+        if approved and (
+            not isinstance(access, builtins.list) or not all(isinstance(k, str) for k in access)
+        ):
+            raise HubError('access must list what it gets: "identity", "storage", "memory"')
+        async with self.storage.pool.connection() as conn, conn.transaction():
+            cur = await conn.execute(
+                """
+                SELECT h.id::text, s->'access'
+                FROM hub_plugins h
+                JOIN hub_plugin_versions v ON v.hub_plugin_id = h.id
+                CROSS JOIN LATERAL jsonb_array_elements(coalesce(v.manifest->'servers', '[]'::jsonb)) s
+                WHERE h.name = %s AND s->>'name' = %s AND s->>'url' = %s""",
+                (name, server, url),
+            )
+            found = await cur.fetchall()
+            if not found:
+                cur = await conn.execute("SELECT 1 FROM hub_plugins WHERE name = %s", (name,))
+                if await cur.fetchone() is None:
+                    raise HubNotFoundError(f"No plugin named {name} on the hub")
+                raise HubNotFoundError(f"No version of {name} has the server {server} at {url}")
+            hub_id = found[0][0]
+            target = {"name": name, "server": server, "url": url}
+            if not approved:
+                await conn.execute(
+                    "DELETE FROM hub_server_approvals WHERE hub_plugin_id = %s AND server = %s AND url = %s",
+                    (hub_id, server, url),
+                )
+                await self._audit(conn, user_id, "skill.server.revoke", target)
+                return {**target, "granted": None}
+            asked = {k for _, kinds in found for k in kinds or []}
+            if extra := sorted(set(access) - asked):
+                raise HubError(
+                    f"{server} doesn't ask for {', '.join(extra)}: grant only what a version asks for"
+                    + (f" ({', '.join(k for k in ACCESS_KINDS if k in asked)})" if asked else "")
+                )
+            granted = [k for k in ACCESS_KINDS if k in access]
+            await conn.execute(
+                """
+                INSERT INTO hub_server_approvals (hub_plugin_id, server, url, access, approved_by)
+                VALUES (%s, %s, %s, %s, %s)
+                ON CONFLICT (hub_plugin_id, server, url)
+                DO UPDATE SET access = EXCLUDED.access, approved_by = EXCLUDED.approved_by,
+                              approved_at = now()""",
+                (hub_id, server, url, granted, user_id),
+            )
+            await self._audit(conn, user_id, "skill.server.approve", {**target, "access": granted})
+        return {**target, "granted": granted}
 
     async def diff(
         self, user_id: str, name: str, before_version: int, after_version: int
@@ -926,8 +1041,9 @@ class SkillHub:
         """
         Publishes the workspace's plugin (its plugins/<folder>/ folder, as it is)
         as the next version of the hub plugin of that name, as publish does a
-        skill. One with hooks or MCP or LSP servers of its own is refused, as on
-        import, and so is one without skills.
+        skill. One with hooks or LSP servers, or a server this app would never run
+        in its .mcp.json, is refused, as on import, and so is one without skills.
+        Its servers are held until a hub admin approves each (set_server_approval).
         """
         await self._open(user_id, "owner", "Only owners of the workspace can publish to the hub")
         manifests, _ = await self.skills.workspace_catalog(user_id)
@@ -946,7 +1062,7 @@ class SkillHub:
                 f"{MAX_SKILL_BYTES // _MB} MB, each file {MAX_SKILL_FILE_BYTES // _MB} MB"
             )
         try:
-            _, files, _ = plugin_files(
+            manifest, files, _ = plugin_files(
                 [SkillFile(path[len(prefix) :], data) for path, data in listed], name
             )
         except ValueError as err:
@@ -954,7 +1070,7 @@ class SkillHub:
         skills = plugin_skills(name, files, "hub")
         if not skills:
             raise HubError(f"{name} has no skills to publish: add skills/<name>/SKILL.md")
-        record = {
+        record: dict[str, Any] = {
             "description": found.description,
             "argumentHint": None,
             "modelInvocable": any(s.model_invocable for s in skills),
@@ -962,6 +1078,8 @@ class SkillHub:
             "needsExecution": any(s.needs_execution for s in skills),
             "skills": [s.name for s in skills],
         }
+        if manifest.declared:
+            record["servers"] = [d.record() for d in manifest.declared]
         return await self._publish_version(user_id, name, files, record, "plugin")
 
     async def _publish_version(
@@ -1276,7 +1394,7 @@ class SkillHub:
     @staticmethod
     def _listing(row: dict[str, Any], user_id: str, admin: bool) -> dict[str, Any]:
         mine = row["owner_id"] == user_id
-        manifest = {k: v for k, v in row["manifest"].items() if k != "skills"}
+        manifest = {k: v for k, v in row["manifest"].items() if k not in ("skills", "servers")}
         return {
             **manifest,
             "name": row["name"],
@@ -1292,6 +1410,7 @@ class SkillHub:
             "updatedAt": iso(row["updated_at"]),
             "installed": row["installed"],
             "reports": row["reports"] if admin or mine else None,
+            "serversAwaiting": row["servers_awaiting"],
         }
 
 

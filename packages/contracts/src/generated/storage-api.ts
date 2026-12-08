@@ -2002,6 +2002,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hub/{name}/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A skill's name (lowercase letters, digits and dashes). */
+                name: components["parameters"]["SkillName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a hub plugin's MCP server at one exact URL, or take that back (hub admins, HUB_ADMINS)
+         * @description A server a hub plugin brings (.mcp.json) is in no run, and gets no token, until a hub admin
+         *     approves that server of that plugin at that URL. A version that moves it to another URL waits
+         *     again. `access` is what it is granted, at most what a version declaring it there asks for; a run
+         *     gets the kinds both granted and asked for by the version installed. `approved: false` takes the
+         *     approval back.
+         */
+        post: operations["approveHubServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hub/{name}/verify": {
         parameters: {
             query?: never;
@@ -3447,9 +3474,12 @@ export interface components {
             chatMode: components["schemas"]["SkillModeOrNull"];
         };
         PluginServer: {
-            /** @description Its name in MCP_SERVERS. */
+            /** @description Its name in MCP_SERVERS, or in the plugin's .mcp.json. */
             name: string;
-            /** @description MCP_SERVERS has it; false: the plugin names a server this deployment lacks. */
+            /**
+             * @description It can be in runs: MCP_SERVERS has it, or (a hub plugin's own) a hub admin approved it at its
+             *     URL. False: the plugin names a server this deployment lacks, or its own one is held.
+             */
             configured: boolean;
             /** @description Its "+" menu entry; null when it isn't in the menu. */
             label: string | null;
@@ -3462,10 +3492,21 @@ export interface components {
              */
             mode: "auto" | "manual" | "off" | null;
             /**
-             * @description Its mode with no choice made: MCP_SERVERS' ui.mode (auto without one). Null when it isn't configured.
+             * @description Its mode with no choice made: MCP_SERVERS' ui.mode (auto without one); manual for a hub
+             *     plugin's own (it has no "+" menu entry, so it is in runs while its plugin is Auto). Null when
+             *     it isn't configured.
              * @enum {string|null}
              */
             defaultMode: "auto" | "manual" | null;
+            /**
+             * @description For a server the plugin brings in its .mcp.json: approved, a hub admin approved it at this
+             *     URL; awaiting, not yet, so no run gets it; workspace, a workspace plugin's, which runs only
+             *     once published to the hub and approved. Null for the deployment's servers.
+             * @enum {string|null}
+             */
+            approval: "approved" | "awaiting" | "workspace" | null;
+            /** @description The URL of a server the plugin brings; null for the deployment's servers. */
+            url: string | null;
         };
         PluginList: {
             plugins: components["schemas"]["PluginInfo"][];
@@ -3491,9 +3532,12 @@ export interface components {
             servers: components["schemas"]["RunServer"][];
         };
         RunServer: {
-            /** @description Its name in MCP_SERVERS; its tools reach Claude as mcp__<name>__<tool>. */
+            /** @description Its name in MCP_SERVERS, or a hub plugin's .mcp.json; its tools reach Claude as mcp__<name>__<tool>. */
             name: string;
-            /** @description The plugin it belongs to, as GET /plugins names it. */
+            /**
+             * @description The plugin it belongs to, as GET /plugins names it. A hub plugin's server is here only once a
+             *     hub admin approved it at its URL, while the plugin is Auto, and never with ${VAR} or a command.
+             */
             plugin: string;
             /**
              * @description auto: in every run; manual: only in runs with its chip on (knowledge_chatroom.tools, or chipOn). Off servers are left out.
@@ -3574,6 +3618,11 @@ export interface components {
             installed: number | null;
             /** @description Open reports */
             reports: number | null;
+            /**
+             * @description How many servers its versions (not yanked) bring at URLs no hub admin approved, counting each
+             *     server and URL once. No run gets those.
+             */
+            serversAwaiting: number;
         };
         HubVersion: {
             version: number;
@@ -3606,7 +3655,21 @@ export interface components {
             canModerate: boolean;
             canYank: boolean;
             openReports: components["schemas"]["HubReport"][] | null;
+            /** @description The MCP servers the version shown brings in its .mcp.json. */
+            servers: components["schemas"]["HubServer"][];
         };
+        HubServer: {
+            name: string;
+            /** @enum {string} */
+            type: "http" | "sse";
+            url: string;
+            /** @description The tokens the plugin asks for it (chatroom.servers in its plugin.json). */
+            access: components["schemas"]["ServerAccess"][];
+            /** @description What a hub admin granted it at this URL; null while it awaits approval. */
+            granted: components["schemas"]["ServerAccess"][] | null;
+        };
+        /** @enum {string} */
+        ServerAccess: "identity" | "storage" | "memory";
         HubList: {
             skills: components["schemas"]["HubListing"][];
             canInstall: boolean;
@@ -8025,6 +8088,8 @@ export interface operations {
             query?: {
                 /** @description Words to look for in names and descriptions. */
                 q?: string;
+                /** @description servers: only the entries with servers awaiting a hub admin's approval (serversAwaiting > 0). */
+                awaiting?: "servers";
             };
             header?: never;
             path?: never;
@@ -8249,6 +8314,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HubDiff"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    approveHubServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A skill's name (lowercase letters, digits and dashes). */
+                name: components["parameters"]["SkillName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    server: string;
+                    url: string;
+                    /** @default true */
+                    approved?: boolean;
+                    /** @default [] */
+                    access?: components["schemas"]["ServerAccess"][];
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        name: string;
+                        server: string;
+                        url: string;
+                        granted: components["schemas"]["ServerAccess"][] | null;
+                    };
                 };
             };
             400: components["responses"]["BadRequest"];

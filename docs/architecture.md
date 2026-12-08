@@ -182,7 +182,8 @@ skill's), `POST /api/hub {skill}` or `{plugin}` publishes, `PUT|DELETE /api/hub/
 and `POST /api/skills/import?replace=1` move `.zip` files. For trust:
 `GET /api/hub/<name>/diff?from=&to=`, `POST /api/hub/<name>/verify {version, verified}`,
 `POST /api/hub/<name>/yank {version, yanked, reason?}`, `POST /api/hub/<name>/reports
-{reason, version?}` and `DELETE /api/hub/<name>/reports?id=`.
+{reason, version?}`, `DELETE /api/hub/<name>/reports?id=` and, for a plugin's own servers,
+`POST /api/hub/<name>/servers {server, url, approved, access?}`.
 
 ### Plugins
 
@@ -195,8 +196,9 @@ papers/
   skills/paper-search/SKILL.md
 ```
 
-`chatroom.servers` names the deployment's servers (`MCP_SERVERS`) the plugin's skills use; a
-plugin can't define a server or ask for tokens, so only the operator decides what Claude
+`chatroom.servers` names the deployment's servers (`MCP_SERVERS`) the plugin's skills use. A hub
+plugin may also bring servers of its own in `.mcp.json`; those wait for a hub admin's approval
+([below](#a-plugins-own-servers)), so only the operator and the hub admins decide what Claude
 connects to. The built-in plugins are in `services/api/plugins/` (`BUILTIN_PLUGINS_DIR`), one
 per built-in skill, plus `papers`, which joins the `paper-search` skill with the `papers`
 server. `GET /plugins` (`services/api/api/plugin_catalog.py`) lists a user's plugins:
@@ -205,7 +207,7 @@ server. `GET /plugins` (`services/api/api/plugin_catalog.py`) lists a user's plu
 | --- | --- |
 | Built-in | its skills (unless a hub or workspace skill of the same name hides them) and the servers it names; one `MCP_SERVERS` lacks is marked as not configured |
 | Deployment | each `MCP_SERVERS` server no built-in plugin names, on its own |
-| Hub | each installed hub plugin with its skills (a skill published on its own is a plugin of its own) |
+| Hub | each installed hub plugin with its skills (a skill published on its own is a plugin of its own) and its own servers, approved or awaiting approval |
 | Workspace | each `plugins/<name>/` folder with a `.claude-plugin/plugin.json`, and the `skills/` folder as one plugin named `skills` |
 
 Each skill in `GET /skills` names its plugin (`plugin`, e.g. `builtin:papers`). Without file
@@ -222,21 +224,43 @@ and servers: across levels the chat's wins, then yours, then everyone's, and at 
 skill's own choice wins over its plugin's. With no choice anywhere, a skill has its default
 and a server its `ui.mode` (Auto without one). For a server, Auto means its tools are in
 every run, Manual only in chats where its chip is on, and Off in no run and not in the "+"
-menu. `GET /plugins/run` (below) leaves out what is off. A hub plugin's MCP servers are not
-read until hub admins can approve them (#360).
+menu. `GET /plugins/run` (below) leaves out what is off.
 
 A workspace's own plugins are its `plugins/<name>/` folders, in the same layout (`workspace:<name>`;
 the name `skills` is the `skills/` folder's). Their skills are `skills/<name>/` inside them; a
-skill whose name `skills/` or an earlier plugin (by folder) already has is left out. They can't use
-MCP servers yet, so their `chatroom.servers` is not read. Files under `plugins/` are of kind
+skill whose name `skills/` or an earlier plugin (by folder) already has is left out. Their
+`chatroom.servers` is not read, and the servers in their `.mcp.json` are listed but never run:
+they run once the plugin is published to the hub and a hub admin approves them. Files under `plugins/` are of kind
 `skill`, so Claude's changes to them are proposals, as under `skills/`. "Import .zip" in the
 Plugins view (`POST /skills/import`) takes a plugin from Claude Code as well as a skill: a zip with
 `.claude-plugin/plugin.json` at its top or in one folder goes to `plugins/<name>/`, each
 `commands/<name>.md` becomes the skill `skills/<name>/SKILL.md` with `disable-model-invocation: true`
-(a slash command people start, as Claude Code's commands are), and a plugin with `hooks/`, `.mcp.json`,
-`.lsp.json` or those keys in `plugin.json` is refused, since this app runs none of them. Each
+(a slash command people start, as Claude Code's commands are), and a plugin with `hooks/`, `.lsp.json`,
+or `hooks`, `mcpServers` or `lspServers` in `plugin.json` is refused, since this app runs none of
+them (its MCP servers belong in `.mcp.json`). Each
 plugin's Export (`GET /plugins/{id}/export`) downloads it in that layout: a workspace plugin as its
 folder is, any other as a `plugin.json` and its skills.
+
+#### A plugin's own servers
+
+A plugin's `.mcp.json` (`{"mcpServers": {"<name>": {"type": "http" | "sse", "url": "...",
+"headers": {...}}}}`, at most 8) declares MCP servers of its own, and `chatroom.servers` in its
+`plugin.json` may ask for the user's tokens for each: `{"<name>": {"access": ["identity",
+"storage", "memory"]}}`. Only remote servers with a literal URL and headers are accepted on
+import and publish: a command, `${VAR}`, or an `X-Knowledge-*` header is refused, since those
+would run on, read, or speak for the agent's host, and stay with `MCP_SERVERS`.
+
+On the hub (`037_hub_server_approvals.sql`) such a server is held: it is in no run and gets
+no token until a hub admin approves that server of that plugin at that exact URL, granting at
+most the tokens a version asks for (`POST /api/hub/<name>/servers {server, url, approved,
+access}`). A version that moves it to another URL waits again. Each hub entry counts its
+servers awaiting approval (`serversAwaiting`), and `GET /api/hub?awaiting=servers` lists those
+entries, which admins open with **Servers to approve** in the hub browser; a version's page
+shows its servers with what they ask for and were granted. An installed plugin's approved
+servers join `GET /plugins/run` while the plugin is Auto (they have no "+" menu entry, and new
+installs start Manual), each with the tokens both granted and asked for by the installed
+version, and never under a name `MCP_SERVERS` or another plugin already uses. The API server
+doesn't call them itself.
 
 ### Runs are experiments
 

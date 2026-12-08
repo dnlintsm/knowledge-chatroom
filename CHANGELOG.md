@@ -53,6 +53,9 @@ default workspace.
   hub skill stays as it was, a one-skill plugin with the same versions, installs,
   verifications, yanks and reports. Queries of your own against the old table names need
   the new ones.
+- Migration `037_hub_server_approvals.sql` runs on start: it adds the table of MCP servers
+  that hub admins approved for hub plugins. Nothing runs from it until a hub admin approves
+  a server; `MCP_SERVERS` and its servers are unchanged.
 
 ### Added
 
@@ -74,14 +77,25 @@ default workspace.
 - **Workspace plugins** (#360, step 3): a workspace's `plugins/<name>/` folders in Claude
   Code's plugin layout are plugins (`workspace:<name>`) with their skills. "Import .zip"
   takes a Claude Code plugin as well as a skill: its slash commands (`commands/`) become
-  skills you start with `/name`, and one with hooks or MCP or LSP servers of its own is
-  refused. Each plugin has an Export (`GET /plugins/{id}/export`) in the same layout. The
+  skills you start with `/name`, and one with hooks or LSP servers is refused (MCP servers:
+  see below). Each plugin has an Export (`GET /plugins/{id}/export`) in the same layout. The
   import answer names the `plugin` it went to and the `commands` converted.
 - **Plugins on the hub** (#360, step 3): owners publish a workspace plugin from its header in
   the Plugins view (`POST /hub {plugin}`), and editors install, update, fork and remove it
   as one, with its skills. Verify, yank, reports and update diffs work as for skills. Hub
   listings say each entry's `kind` (skill or plugin) and its `skills`, and a version's
   detail names the file it shows (`page`).
+- **A plugin's own MCP servers, approved by hub admins** (#360, step 3): a plugin may
+  declare remote MCP servers in `.mcp.json` and ask for the user's tokens for them
+  (`chatroom.servers.<name>.access`). Import and publish accept them, but no command,
+  `${VAR}` or `X-Knowledge-*` header. On the hub each one waits until a hub admin approves
+  that server at its exact URL, granting the tokens it gets (`POST /hub/<name>/servers`); a
+  new URL waits again. Hub admins find them with **Servers to approve**
+  (`GET /hub?awaiting=servers`, `serversAwaiting` on each entry), and a version's detail lists
+  its `servers`. Approved servers of an installed plugin join chat runs while the plugin is
+  Auto. In the Plugins view each plugin server says whether it is approved, awaiting
+  approval, or (in a workspace plugin) runs only once published and approved; `PluginServer`
+  adds `approval` and `url`.
 
 ## 0.4.0
 
