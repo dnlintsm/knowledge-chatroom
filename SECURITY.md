@@ -45,6 +45,10 @@ statements is a vulnerability; a consequence of one is not.
 - **PostgreSQL** is reached only by `services/api`. Access rules are checked in the app, and again
   by Postgres row-level security when the database user may use the restricted role
   (`/health` says `rowSecurity`; `ROW_SECURITY=required` refuses to serve without it).
+  The server's account may be one for data only (DML): then the schema's account
+  (`MIGRATION_DATABASE_URL`) is given only to the `python -m api.migrate` deploy step, and the
+  running server can't change the schema or grant privileges. Its work outside a signed-in
+  user's transaction sees every row (`038_service_policy.sql`), as the tables' owner does.
 
 ### Modes
 

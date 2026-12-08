@@ -13,9 +13,9 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, LiteralString
 
-from psycopg import AsyncConnection
+from psycopg import AsyncConnection, sql
 from psycopg_pool import AsyncConnectionPool
 
 from .access import AccessService
@@ -30,22 +30,45 @@ logger = logging.getLogger("api")
 # The LISTEN/NOTIFY channel change events travel on (events.py reads the payload).
 EVENTS_CHANNEL = "workspace_files"
 
-# What prepare_row_security() grants APP_ROLE.
-_READ = "workspaces, node_types, blobs, nodes, files, file_versions, experiments, users, blob_texts, blob_chunks, proposals, run_reads"
-_WRITE = "blobs, nodes, files, file_versions, experiments, audit_log, blob_texts, blob_chunks, proposals, run_reads"
-_MEMORY = (
+# What the restricted role needs, table by table: `python -m api.migrate` (or a
+# server whose account owns the tables) grants it to APP_ROLE; a role the
+# database's admins manage (ROW_SECURITY_ROLE) must already have it.
+_READ: LiteralString = "workspaces, node_types, blobs, nodes, files, file_versions, experiments, users, blob_texts, blob_chunks, proposals, run_reads"
+_WRITE: LiteralString = "blobs, nodes, files, file_versions, experiments, audit_log, blob_texts, blob_chunks, proposals, run_reads"
+_MEMORY: LiteralString = (
     "memories, memory_versions, memory_events, memory_settings, memory_incognito_chats, memory_inbox, "
     "memory_learned_chats, shared_memories, shared_memory_versions, shared_memory_proposals, shared_memory_settings"
 )
+TABLE_PRIVILEGES: tuple[tuple[LiteralString, LiteralString], ...] = (
+    ("SELECT", _READ),
+    ("INSERT", _WRITE),
+    ("UPDATE", "nodes, files, experiments, proposals"),
+    # An Experiment's Runs (029_runs.sql).
+    ("SELECT, INSERT, UPDATE", "runs"),
+    # Who works on an experiment (025_experiment_maintainers.sql).
+    ("SELECT, INSERT, DELETE", "experiment_collaborators"),
+    # Discussion on Experiments (031_comments.sql).
+    ("SELECT, INSERT, UPDATE", "experiment_comments"),
+    ("SELECT, INSERT, DELETE", "experiment_comment_versions"),
+    ("SELECT, INSERT, UPDATE, DELETE", "chats, chat_runs"),
+    ("SELECT, INSERT", "chat_snapshot_messages"),
+    ("SELECT, INSERT, UPDATE, DELETE", _MEMORY),
+    ("SELECT", "memory_pack_installs, hub_memory_packs, hub_memory_pack_versions"),
+)
+SEQUENCES = ("audit_log_id_seq",)
+# The advisory lock schema changes take (db.MIGRATE_LOCK): grants are one too.
+_LOCK = "SELECT pg_advisory_xact_lock(hashtext('knowledge-chatroom:migrate'))"
 
 
 @dataclass
 class Storage:
     pool: AsyncConnectionPool
     workspace_id: str
-    # Whether users' queries also run as APP_ROLE, so Postgres checks access too.
+    # Whether users' queries also run as the restricted role, so Postgres checks access too.
     row_security: bool
     access: AccessService
+    # That role: APP_ROLE, or ROW_SECURITY_ROLE.
+    role: str = APP_ROLE
     # The blob store and change events, for /files; None in tests that leave them out.
     blobs: BlobStore | None = None
     events: EventHub | None = None
@@ -94,82 +117,163 @@ class Storage:
         await conn.execute("SELECT pg_notify(%s, %s)", (EVENTS_CHANNEL, payload))
 
 
-async def prepare_row_security(conn: AsyncConnection) -> bool:
+def _pairs() -> list[tuple[str, str]]:
+    """(table, privilege) for every privilege in TABLE_PRIVILEGES."""
+    return [
+        (table.strip(), privilege.strip())
+        for privileges, tables in TABLE_PRIVILEGES
+        for table in tables.split(",")
+        for privilege in privileges.split(",")
+    ]
+
+
+async def grant_app_role(conn: AsyncConnection, role: str = APP_ROLE) -> None:
     """
-    Whether APP_ROLE can be used, after granting it what the services need.
-    Every start runs this; the grants are idempotent.
+    Grants `role` what the services need. Only the tables' owner can: the
+    migrate command runs this, and so does a server whose account owns them.
+    Idempotent; the caller holds the migration lock.
+    """
+    who = sql.Identifier(role)
+    await conn.execute(
+        sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(
+            sql.Identifier(await _current_schema(conn)), who
+        )
+    )
+    for privileges, tables in TABLE_PRIVILEGES:
+        await conn.execute(
+            sql.SQL("GRANT {} ON {} TO {}").format(sql.SQL(privileges), sql.SQL(tables), who)
+        )
+    for sequence in SEQUENCES:
+        await conn.execute(
+            sql.SQL("GRANT USAGE ON SEQUENCE {} TO {}").format(sql.Identifier(sequence), who)
+        )
+
+
+async def missing_privileges(conn: AsyncConnection, role: str) -> list[str]:
+    """What `role` lacks of what the services need, as "SELECT on nodes"; empty when nothing."""
+    pairs = _pairs()
+    cur = await conn.execute(
+        """
+        SELECT 'USAGE on schema ' || current_schema()
+        WHERE NOT has_schema_privilege(%(role)s, current_schema(), 'USAGE')
+        UNION ALL
+        SELECT p || ' on ' || t
+        FROM unnest(%(tables)s::text[], %(privileges)s::text[]) AS x(t, p)
+        WHERE to_regclass(t) IS NULL OR NOT has_table_privilege(%(role)s, t, p)
+        UNION ALL
+        SELECT 'USAGE on sequence ' || s
+        FROM unnest(%(sequences)s::text[]) AS y(s)
+        WHERE to_regclass(s) IS NULL OR NOT has_sequence_privilege(%(role)s, s, 'USAGE')""",
+        {
+            "role": role,
+            "tables": [t for t, _ in pairs],
+            "privileges": [p for _, p in pairs],
+            "sequences": list(SEQUENCES),
+        },
+    )
+    return [what for (what,) in await cur.fetchall()]
+
+
+async def _current_schema(conn: AsyncConnection) -> str:
+    cur = await conn.execute("SELECT current_schema()")
+    row = await cur.fetchone()
+    assert row is not None
+    return row[0]
+
+
+async def prepare_row_security(conn: AsyncConnection, role: str = APP_ROLE) -> bool:
+    """
+    Whether `role` can be used for users' queries. APP_ROLE gets what the
+    services need first when this account owns the tables (one account for
+    schema and data, the default); otherwise the migrate command granted it,
+    or for a role the database's admins manage, they did. MissingPrivilegesError
+    when the role can be used but lacks some of it: its queries would fail.
     """
     async with conn.transaction():
-        await conn.execute("SELECT pg_advisory_xact_lock(hashtext('knowledge-chatroom:migrate'))")
+        await conn.execute(_LOCK)
         cur = await conn.execute(
             """
-            SELECT r.oid IS NOT NULL AND (me.rolsuper OR pg_has_role(current_user, r.oid, 'MEMBER')) AS ok
+            SELECT r.oid IS NOT NULL AND (me.rolsuper OR pg_has_role(current_user, r.oid, 'MEMBER')),
+                   coalesce((SELECT pg_has_role(current_user, relowner, 'USAGE')
+                             FROM pg_class WHERE oid = to_regclass('nodes')), false)
             FROM pg_roles me LEFT JOIN pg_roles r ON r.rolname = %s
             WHERE me.rolname = current_user""",
-            (APP_ROLE,),
+            (role,),
         )
         row = await cur.fetchone()
         if not row or not row[0]:
             return False
-        cur = await conn.execute("SELECT current_schema()")
-        (schema,) = await cur.fetchone()  # pyrefly: ignore[not-iterable]
-        role = APP_ROLE
-        quoted = '"' + schema.replace('"', '""') + '"'
-        grants = [
-            f"GRANT USAGE ON SCHEMA {quoted} TO {role}",
-            f"GRANT SELECT ON {_READ} TO {role}",
-            f"GRANT INSERT ON {_WRITE} TO {role}",
-            f"GRANT UPDATE ON nodes, files, experiments, proposals TO {role}",
-            # An Experiment's Runs (029_runs.sql).
-            f"GRANT SELECT, INSERT, UPDATE ON runs TO {role}",
-            # Who works on an experiment (025_experiment_maintainers.sql).
-            f"GRANT SELECT, INSERT, DELETE ON experiment_collaborators TO {role}",
-            # Discussion on Experiments (031_comments.sql).
-            f"GRANT SELECT, INSERT, UPDATE ON experiment_comments TO {role}",
-            f"GRANT SELECT, INSERT, DELETE ON experiment_comment_versions TO {role}",
-            f"GRANT USAGE ON SEQUENCE audit_log_id_seq TO {role}",
-            f"GRANT SELECT, INSERT, UPDATE, DELETE ON chats, chat_runs TO {role}",
-            f"GRANT SELECT, INSERT ON chat_snapshot_messages TO {role}",
-            f"GRANT SELECT, INSERT, UPDATE, DELETE ON {_MEMORY} TO {role}",
-            f"GRANT SELECT ON memory_pack_installs, hub_memory_packs, hub_memory_pack_versions TO {role}",
-        ]
-        for statement in grants:
-            await conn.execute(statement)  # pyrefly: ignore[no-matching-overload]
-        return True
+        if role == APP_ROLE and row[1]:
+            await grant_app_role(conn, role)
+        missing = await missing_privileges(conn, role)
+    if missing:
+        raise MissingPrivilegesError(role, missing)
+    return True
 
 
-class RowSecurityOffError(RuntimeError):
-    """ROW_SECURITY=required, and this database user can't use the restricted role."""
+class RowSecurityRefusedError(RuntimeError):
+    """Storage isn't served: Postgres can't enforce access as required."""
 
-    def __init__(self) -> None:
+
+class RowSecurityOffError(RowSecurityRefusedError):
+    """Row-level security is required, and this database user can't use the restricted role."""
+
+    def __init__(self, role: str = APP_ROLE) -> None:
+        if role == APP_ROLE:
+            hint = (
+                f"(see 004_row_security.sql), and ROW_SECURITY=required. An admin can run "
+                f"CREATE ROLE {role} NOLOGIN; GRANT {role} TO <this user>;"
+            )
+        else:
+            hint = f"(ROW_SECURITY_ROLE). An admin can run GRANT {role} TO <this user>;"
         super().__init__(
-            f"row-level security is off: this database user can't use role {APP_ROLE} "
-            f"(see 004_row_security.sql), and ROW_SECURITY=required. An admin can run "
-            f"CREATE ROLE {APP_ROLE} NOLOGIN; GRANT {APP_ROLE} TO <this user>;"
+            f"row-level security is off: this database user can't use role {role} {hint}"
         )
 
 
+class MissingPrivilegesError(RowSecurityRefusedError):
+    """The restricted role can be used but lacks privileges the services need."""
+
+    def __init__(self, role: str, missing: list[str]) -> None:
+        self.missing = missing
+        shown = ", ".join(missing[:8]) + (
+            f" and {len(missing) - 8} more" if len(missing) > 8 else ""
+        )
+        fix = (
+            "run `python -m api.migrate` with the account that owns the schema (MIGRATION_DATABASE_URL)"
+            if role == APP_ROLE
+            else "the database's admins must grant them (ROW_SECURITY_ROLE)"
+        )
+        super().__init__(f"role {role} lacks {shown}: {fix}")
+
+
 async def open_storage(
-    pool: AsyncConnectionPool, s3: S3Settings | None = None, *, require_row_security: bool = False
+    pool: AsyncConnectionPool,
+    s3: S3Settings | None = None,
+    *,
+    require_row_security: bool = False,
+    role: str = APP_ROLE,
 ) -> Storage:
     """
     The storage of the default workspace; the database must be migrated. Without
-    `s3`, no file routes. RowSecurityOffError when `require_row_security` and
-    Postgres can't enforce access for this database user.
+    `s3`, no file routes. Users' queries run as the restricted `role`.
+    RowSecurityOffError when `require_row_security` and Postgres can't enforce
+    access for this database user; MissingPrivilegesError when the role lacks
+    privileges, as its queries would fail.
     """
     async with pool.connection() as conn:
-        row_security = await prepare_row_security(conn)
+        row_security = await prepare_row_security(conn, role)
         cur = await conn.execute("SELECT id FROM workspaces WHERE slug = 'default'")
         row = await cur.fetchone()
     if not row:
         raise RuntimeError("Workspace default not found")
     if not row_security and require_row_security:
-        raise RowSecurityOffError
+        raise RowSecurityOffError(role)
     if not row_security:
         logger.warning(
             "row-level security is off: this database user can't use role %s (see 004_row_security.sql). "
             "Access is still checked by the app.",
-            APP_ROLE,
+            role,
         )
     workspace_id = str(row[0])
     blobs = None
@@ -181,6 +285,7 @@ async def open_storage(
         pool=pool,
         workspace_id=workspace_id,
         row_security=row_security,
+        role=role,
         access=AccessService(pool, workspace_id),
         blobs=blobs,
         events=EventHub(pool.conninfo, EVENTS_CHANNEL),

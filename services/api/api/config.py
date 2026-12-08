@@ -3,18 +3,27 @@
 API_PY_HOST / API_PY_PORT
                      where this server listens (default 127.0.0.1:8000, the
                      address the app and `agent` know as LOCAL_AGENT_URL)
-DATABASE_URL         Postgres (only this server connects to it); unset: no storage
+DATABASE_URL         Postgres (only this server connects to it); unset: no storage.
+                     An account for data only (DML) also works: the migrate
+                     command applies the migrations with MIGRATION_DATABASE_URL,
+                     which this server never reads
 AUTH_MODE, AUTH_SECRET
                      login, with the rules of packages/contracts/src/auth-mode.ts
 MIGRATIONS_DIR       the SQL migrations to apply and expect in the database
                      (default services/api/migrations in this repository)
 MIGRATIONS           off: don't apply them, only wait for another process to
                      (another server, or `python -m api.migrate`);
-                     otherwise this server does
+                     otherwise this server does, when its database account may
+                     change the schema (db.can_migrate)
 ROW_SECURITY         required: don't serve storage unless Postgres enforces
                      access too (row-level security, storage.py); otherwise
                      a database user who can't use the restricted role only
                      gets a log line, and /health says rowSecurity: off
+ROW_SECURITY_ROLE    the restricted role users' queries run as (default
+                     knowledge_user, which this server or the migrate command
+                     grants). Another role is one the database's admins manage:
+                     nothing is granted to it, row-level security is required,
+                     and storage isn't served while it lacks a privilege
 S3_*                 the blob store (blobs.py)
 MAX_UPLOAD_BYTES     the largest file one upload may add (default 52428800, 50 MB)
 EMBEDDING_MODEL, EMBEDDING_CACHE_DIR, EMBEDDING_BASE_URL, EMBEDDING_API_KEY,
@@ -56,6 +65,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .blobs import S3Settings
+from .db import APP_ROLE
 from .paths import JS_SPACE
 from .semantic import EmbeddingSettings, embedding_settings
 
@@ -116,6 +126,22 @@ def row_security_required(env: Mapping[str, str]) -> bool:
     raise ConfigError(f"ROW_SECURITY must be required or optional, not {value!r}")
 
 
+# A role name as Postgres folds an unquoted identifier: what an admin types in GRANT.
+_ROLE_NAME = re.compile(r"[a-z_][a-z0-9_$]{0,62}")
+
+
+def row_security_role(env: Mapping[str, str]) -> str:
+    """ROW_SECURITY_ROLE: the restricted role, APP_ROLE unless set."""
+    value = (env.get("ROW_SECURITY_ROLE") or "").strip()
+    if not value:
+        return APP_ROLE
+    if not _ROLE_NAME.fullmatch(value):
+        raise ConfigError(
+            f"ROW_SECURITY_ROLE must be a role name in lower case (letters, digits, _ or $), not {value!r}"
+        )
+    return value
+
+
 @dataclass(frozen=True)
 class Settings:
     database_url: str | None
@@ -124,8 +150,11 @@ class Settings:
     host: str = "127.0.0.1"
     # Whether this server applies the migrations (MIGRATIONS not off), or waits for another process to.
     migrations: bool = True
-    # ROW_SECURITY=required: storage isn't served while row-level security is off.
+    # ROW_SECURITY=required (or a ROW_SECURITY_ROLE of the admins'): storage isn't
+    # served while row-level security is off.
     row_security_required: bool = False
+    # The role users' queries run as (ROW_SECURITY_ROLE).
+    row_security_role: str = APP_ROLE
     port: int = 8000
     # The blob store; without one the file, experiment, proposal and skill routes answer 404.
     s3: S3Settings | None = None
@@ -166,7 +195,8 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         auth_secret=auth_secret(env),
         migrations_dir=Path(env.get("MIGRATIONS_DIR") or DEFAULT_MIGRATIONS_DIR),
         migrations=env.get("MIGRATIONS") != "off",
-        row_security_required=row_security_required(env),
+        row_security_required=row_security_required(env) or row_security_role(env) != APP_ROLE,
+        row_security_role=row_security_role(env),
         host=env.get("API_PY_HOST") or "127.0.0.1",
         port=int(port),
         s3=S3Settings.from_env(env),

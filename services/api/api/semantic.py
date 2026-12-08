@@ -259,6 +259,18 @@ class ModelChangedError(Exception):
         )
 
 
+class SchemaNotPreparedError(RuntimeError):
+    """The database isn't set up for this model's vectors, and this account may not set it up."""
+
+    def __init__(self, model: str, dims: int, recorded: tuple[str, int] | None) -> None:
+        now = f"{recorded[0]} ({recorded[1]} dimensions)" if recorded else "no model"
+        super().__init__(
+            f"the database is set up for {now}, not {model} ({dims} dimensions), and this database "
+            "account may not change it: run `python -m api.migrate` with MIGRATION_DATABASE_URL and "
+            "the same EMBEDDING_* settings. Until then search matches words only"
+        )
+
+
 class SemanticIndex:
     """Keeps blob_chunks.embedding filled for `embedder`, and embeds queries; `ready` once the database can hold its vectors."""
 
@@ -278,6 +290,8 @@ class SemanticIndex:
         Makes sure pgvector is on and blob_chunks has a column for this model's
         vectors (a different model or size starts the column over). Returns
         whether search by meaning can be used; False without pgvector.
+        SchemaNotPreparedError when the column isn't this model's and this
+        database account may not change it (`python -m api.migrate` does).
         """
         # pgvector first, so a database without it never loads the model.
         if not await self._enable_vectors():
@@ -291,6 +305,26 @@ class SemanticIndex:
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtext('knowledge-chatroom:migrate'))"
             )
+            # The column and its index are schema: only the owner of blob_chunks
+            # changes them. An account for data only (beside one that owns the
+            # schema) uses what the migrate command set up, if it is this model's.
+            cur = await conn.execute(
+                """
+                SELECT pg_has_role(current_user, relowner, 'USAGE'),
+                       to_regclass('search_embedding') IS NOT NULL
+                FROM pg_class WHERE oid = 'blob_chunks'::regclass"""
+            )
+            owner, recorded_table = await cur.fetchone() or (False, False)
+            if not owner:
+                recorded = None
+                if recorded_table:
+                    cur = await conn.execute("SELECT model, dims FROM search_embedding")
+                    recorded = await cur.fetchone()
+                if recorded != (model, dims):
+                    raise SchemaNotPreparedError(model, dims, recorded)
+                self.dims = dims
+                self.ready = True
+                return True
             await conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS search_embedding (
@@ -421,10 +455,17 @@ class SemanticIndex:
             self._task = None
 
     async def _run(self) -> None:
+        waiting = False
         while not self.ready:
             try:
                 if not await self.prepare():
                     return  # no pgvector: nothing to retry
+            except SchemaNotPreparedError as err:
+                # The migrate command may be running now: look again, saying so once.
+                if not waiting:
+                    logger.warning("[search] %s", err)
+                    waiting = True
+                await asyncio.sleep(RETRY_SECONDS)
             except Exception:
                 logger.exception(
                     "[search] could not load %s; trying again in a minute", self.embedder.model

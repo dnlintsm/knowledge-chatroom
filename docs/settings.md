@@ -67,7 +67,7 @@ Storage, access, skills, memory and search (`services/api`).
 | `BUILTIN_PLUGINS_DIR` | services/api/plugins under the repository root (found from the code's own location) | Folder the built-in plugins (and their skills) are read from, one plugin folder each. |
 | `BUILTIN_SKILLS_DIR` | unset | More built-in skills in the layout before plugins (`<name>/SKILL.md`, as 0.4.0 read them); each becomes a built-in plugin of its own and replaces a plugin's skill of the same name. Prefer a plugin folder in `BUILTIN_PLUGINS_DIR`. |
 | `CLAUDE_MODEL` | `claude-sonnet-5` | Main model name; here it only decides which small model is used when `SUGGESTIONS_MODEL` is unset. |
-| `DATABASE_URL` | unset | Postgres connection string; unset means no storage, and `python -m api.migrate` refuses to run without it. |
+| `DATABASE_URL` | unset | Postgres connection string; unset means no storage. An account for data only (DML) works: the server then leaves the migrations to `python -m api.migrate`. That command uses it when `MIGRATION_DATABASE_URL` is unset, and refuses to run without either. |
 | `EMBEDDING_API_KEY` | unset | Bearer key for the embedding endpoint; read only when `EMBEDDING_BASE_URL` is set. |
 | `EMBEDDING_BASE_URL` | unset | OpenAI-style embedding endpoint to use instead of the local model; needs `EMBEDDING_MODEL` or startup is refused. Passages of workspace files are sent there, and with `MEMORY=on` so is the text of users' personal memory notes when Claude searches them; api-py logs a warning at startup and the Memory panel tells each user. |
 | `EMBEDDING_CACHE_DIR` | .cache/knowledge-chatroom/models under the user's home folder | Folder the local embedding model is downloaded to. |
@@ -80,13 +80,15 @@ Storage, access, skills, memory and search (`services/api`).
 | `MEMORY_IDLE_MINUTES` | `10` | Minutes a chat must be quiet before the learner reads it; an invalid or negative value falls back to 10. |
 | `MEMORY_LEARN` | unset | Learning from quiet chats runs with memory on unless this is `off`, `0`, `false` or `no` (any case). |
 | `MEMORY_MODEL` | unset | Model for memory import and learning; unset uses the suggestions model. |
-| `MIGRATIONS` | unset | `off` makes the server wait for another process to apply the SQL migrations; any other value applies them at startup. |
+| `MIGRATION_DATABASE_URL` | unset | Read only by `python -m api.migrate`: the account that owns the schema (DDL), beside a `DATABASE_URL` for data only. With it the command also grants `knowledge_user` its privileges (unless `ROW_SECURITY_ROLE` names another role) and sets up search by meaning for the `EMBEDDING_*` settings, which it then needs too. Give it to the migrate step, not the server. |
+| `MIGRATIONS` | unset | `off` makes the server wait for another process to apply the SQL migrations; any other value applies them at startup when the server's database account may change the schema, and otherwise also waits. |
 | `MIGRATIONS_DIR` | services/api/migrations under the repository root (found from the code's own location) | Folder of SQL migrations to apply and expect in the database. |
 | `PIPELINE_KEY_MAX_DAYS` | `365` | The longest a pipeline key may last, in whole days from 1 to 3650; anything else stops startup. |
 | `PIPELINES` | unset | `on` lets Members make pipelines (`/pipelines`) and lets their keys reach the storage routes; anything else answers 404 there and refuses keys. |
 | `PLATFORM_ADMINS` | unset | Emails or login subjects, split by commas or spaces, who see the workspace inventory and may add an Owner; unset means nobody. |
 | `RECOVERY_IDLE_DAYS` | `90` | Days since last sign-in within which a member counts as holding Full access; must be a whole number of at least 1. |
 | `ROW_SECURITY` | `optional` | `required` refuses to serve storage unless Postgres row-level security is enforced; `optional` only logs it; other values stop startup. |
+| `ROW_SECURITY_ROLE` | `knowledge_user` | The restricted role each signed-in user's queries switch to. Another role is one the database's admins manage: nothing is granted to it, row-level security is required, and storage isn't served while the role lacks a privilege the server needs. Must be a lower-case role name; also read by `python -m api.migrate`. |
 | `S3_ACCESS_KEY_ID` | unset | Access key for the blob store; without both keys boto3 looks for credentials itself. |
 | `S3_BUCKET` | `knowledge` | Bucket the file bytes are kept in. |
 | `S3_ENDPOINT` | unset | URL of the S3-compatible store; unset uses AWS S3. |

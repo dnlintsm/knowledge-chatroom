@@ -1,12 +1,14 @@
 """Postgres connection pool, migrations and row-level security.
 
 This server applies the SQL migrations (MIGRATIONS_DIR) under an advisory lock,
-unless MIGRATIONS=off, when it waits for another process to apply them.
+unless MIGRATIONS=off or its database account can't change the schema (one kept
+for data only, beside another that owns the schema): then it waits for another
+process to apply them (`python -m api.migrate`, with MIGRATION_DATABASE_URL).
 Either way it checks that the database has exactly the ones it was built for,
 and refuses a database with migrations it doesn't know.
-Each signed-in user's queries run in one transaction as APP_ROLE with
-`app.user_id` set, so the row-level security policies
-(004_row_security.sql) back up every access check.
+Each signed-in user's queries run in one transaction as the restricted role
+(APP_ROLE, or ROW_SECURITY_ROLE) with `app.user_id` set, so the row-level
+security policies (004_row_security.sql) back up every access check.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
-from psycopg import AsyncConnection
+from psycopg import AsyncConnection, sql
 from psycopg_pool import AsyncConnectionPool
 
 APP_ROLE = "knowledge_user"
@@ -100,6 +102,23 @@ async def migrate(pool: AsyncConnectionPool, directory: Path) -> list[str]:
         return applied
 
 
+async def can_migrate(conn: AsyncConnection) -> bool:
+    """
+    Whether this database account may change the schema: create in it and, once
+    the migrations have begun, act as the owner of what they made. An account
+    for data only (DML) may not; the migrate command, run with the schema's
+    account, applies them instead.
+    """
+    cur = await conn.execute(
+        """
+        SELECT has_schema_privilege(current_schema(), 'CREATE')
+           AND coalesce((SELECT pg_has_role(current_user, relowner, 'USAGE')
+                         FROM pg_class WHERE oid = to_regclass('schema_migrations')), true)"""
+    )
+    row = await cur.fetchone()
+    return bool(row and row[0])
+
+
 def open_pool(database_url: str) -> AsyncConnectionPool:
     """
     A small pool, opened by the app's lifespan (await pool.open()). Statements
@@ -111,9 +130,11 @@ def open_pool(database_url: str) -> AsyncConnectionPool:
 
 
 @asynccontextmanager
-async def as_user(pool: AsyncConnectionPool, user_id: str) -> AsyncGenerator[AsyncConnection]:
-    """One transaction as APP_ROLE for `user_id`, so row-level security decides what it sees."""
+async def as_user(
+    pool: AsyncConnectionPool, user_id: str, role: str = APP_ROLE
+) -> AsyncGenerator[AsyncConnection]:
+    """One transaction as the restricted `role` for `user_id`, so row-level security decides what it sees."""
     async with pool.connection() as conn, conn.transaction():
-        await conn.execute(f"SET LOCAL ROLE {APP_ROLE}")
+        await conn.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(role)))
         await conn.execute("SELECT set_config('app.user_id', %s, true)", (user_id,))
         yield conn

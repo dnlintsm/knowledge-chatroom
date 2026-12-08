@@ -292,7 +292,9 @@ class Session:
     async def scoped(self) -> AsyncGenerator[AsyncConnection]:
         """One transaction for this principal: as the restricted role when row security is on."""
         if self.storage.row_security:
-            async with as_user(self.storage.pool, self.principal.user_id) as conn:
+            async with as_user(
+                self.storage.pool, self.principal.user_id, self.storage.role
+            ) as conn:
                 yield conn
         else:
             async with self.storage.pool.connection() as conn, conn.transaction():
