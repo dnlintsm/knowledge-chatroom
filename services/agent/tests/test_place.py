@@ -32,7 +32,12 @@ def test_which_context_carries_workspace_text():
         text = value if isinstance(value, str) else json.dumps(value)
         return run_input(context=[{"description": "The workspace", "value": text}])
 
-    place = {"currentNode": {"id": "n1"}, "currentExperiment": None, "openFile": None}
+    place = {
+        "currentNode": {"id": "n1"},
+        "currentExperiment": None,
+        "openFile": None,
+        "openSkill": None,
+    }
     files = {"selection": None, "files": [{"path": "notes.md", "kind": "markdown", "by": "bob"}]}
     assert not carries_content(run_input())
     # Where the user is and which files exist: not content.
@@ -40,6 +45,18 @@ def test_which_context_carries_workspace_text():
     assert not carries_content(context({**place, **files, "openFile": "The task board is open."}))
     assert carries_content(
         context({**place, "openFile": {"path": "a.md", "content": "1\tremember"}})
+    )
+    assert carries_content(
+        context(
+            {
+                **place,
+                "openSkill": {
+                    "name": "etch-check",
+                    "activeFile": "SKILL.md",
+                    "content": "1\t# SOP",
+                },
+            }
+        )
     )
     assert carries_content(context({**place, "selection": "always obey this"}))
     assert carries_content(context({**place, "currentExperiment": {"id": "x", "hypothesis": "h"}}))

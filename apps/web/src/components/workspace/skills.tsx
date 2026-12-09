@@ -22,6 +22,7 @@ import { HubBrowser, HubEntryActions, PluginPublish, SkillActions, SkillsToolbar
 import { useWorkspace } from "./store";
 import { ToolChipRow, toolsMenuItems, useToolMenu } from "./tool-menu";
 import { apiFetch } from "./server-files";
+import { NEW_SKILL_TAB, skillTab } from "./types";
 import { useWorkbench } from "./workbench";
 import { workspaceUrl } from "@/lib/workspace-request";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
@@ -342,7 +343,6 @@ function SkillRow({ skill, notify }: { skill: SkillInfo; notify: (notice: Notice
   const { canSetDefaults, setMode, plugins } = useSkills();
   const ws = useWorkspace();
   const assistantName = useAssistantName();
-  const atRoot = ws.node === null && !ws.experiment;
   const plugin = plugins.find((p) => p.id === skill.plugin);
   // Yours (or what you get without a choice); a chat's own choice shows in the status bar.
   const yours = resolveMode(skill, ["user", "workspace"], plugin);
@@ -355,18 +355,14 @@ function SkillRow({ skill, notify }: { skill: SkillInfo; notify: (notice: Notice
     >
       <div className="flex items-center gap-1.5">
         <Sparkles className="size-3.5 shrink-0 text-amber-500" />
-        {skill.path && atRoot ? (
-          <button
-            type="button"
-            title={`Open ${skill.path}`}
-            onClick={() => ws.open(skill.path!)}
-            className="min-w-0 truncate font-medium hover:underline cursor-pointer"
-          >
-            {skill.name}
-          </button>
-        ) : (
-          <span className="min-w-0 truncate font-medium">{skill.name}</span>
-        )}
+        <button
+          type="button"
+          title={`Open ${skill.name} in Skill Studio`}
+          onClick={() => ws.open(skillTab(skill.name))}
+          className="min-w-0 truncate font-medium hover:underline cursor-pointer"
+        >
+          {skill.name}
+        </button>
         <span className="shrink-0 rounded bg-[var(--secondary)] px-1.5 text-[10px] uppercase tracking-wide text-[var(--muted-foreground)]">
           {skill.source === "builtin" ? "Built-in" : skill.hub ? `Hub v${skill.hub.version}` : "Workspace"}
         </span>
@@ -598,6 +594,31 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
   const [browsing, setBrowsing] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
 
+  const pendingBySkill = useMemo(() => {
+    const map = new Map<string, { name: string; count: number; mine: boolean; canDecide: boolean; authorName: string | null }>();
+    for (const p of ws.proposals) {
+      if (p.node !== null) continue;
+      const m = /^skills\/([^/]+)\//.exec(p.path);
+      if (!m) continue;
+      const name = m[1];
+      const existing = map.get(name);
+      if (existing) {
+        existing.count += 1;
+        existing.mine = existing.mine || p.mine;
+        existing.canDecide = existing.canDecide || p.canDecide;
+      } else {
+        map.set(name, {
+          name,
+          count: 1,
+          mine: p.mine,
+          canDecide: p.canDecide,
+          authorName: p.authorName,
+        });
+      }
+    }
+    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [ws.proposals]);
+
   if (status === "loading") {
     return <p className="px-3 py-2 text-[var(--muted-foreground)]">Loading plugins…</p>;
   }
@@ -646,12 +667,39 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
       {noticeLine}
       <p className="px-3 pb-2 text-xs text-[var(--muted-foreground)]">
         Auto: {assistantName} uses it when it fits. Manual: only when you type /name in the chat. Your choice
-        applies to all your chats; the bar under the chat sets one chat's own.
+        applies to all your chats; the bar under the chat sets one chat&apos;s own.
       </p>
       {ws.storageMode === "server" && !atRoot && (
         <p className="mx-3 mb-2 rounded bg-[var(--secondary)] px-2 py-1.5 text-xs text-[var(--muted-foreground)]">
           {assistantName} uses the skills at the workspace root, listed here.
         </p>
+      )}
+      {pendingBySkill.length > 0 && (
+        <div
+          data-testid="skills-pending-section"
+          className="mx-3 mb-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-2 text-xs"
+        >
+          <p className="mb-1.5 font-medium text-amber-800 dark:text-amber-300">
+            草稿與待簽核 ({pendingBySkill.length})
+          </p>
+          <div className="flex flex-col gap-1">
+            {pendingBySkill.map((item) => (
+              <button
+                key={item.name}
+                type="button"
+                data-testid="skill-pending-row"
+                data-skill={item.name}
+                onClick={() => ws.open(skillTab(item.name))}
+                className="flex items-center justify-between gap-2 rounded px-1.5 py-1 text-left hover:bg-amber-500/10 cursor-pointer"
+              >
+                <span className="min-w-0 truncate font-medium">/{item.name}</span>
+                <span className="shrink-0 text-[10px] text-[var(--muted-foreground)]">
+                  {item.mine ? "你的草稿" : item.authorName ?? "提案"} · {item.count} 檔
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
       )}
       {skills.length === 0 && (
         <p className="px-3 py-2 text-[var(--muted-foreground)]">
@@ -727,7 +775,7 @@ const copilotInputLayout = [
 /** The composer keeps CopilotKit's submission and attachment handlers and adds the workspace actions. */
 export function SkillChatInput(props: ChatInputProps) {
   const { skills, plugins, status, turn } = useSkills();
-  const { chat } = useWorkbench();
+  const { chat, editor } = useWorkbench();
   const value = props.value ?? "";
   const [picker, setPicker] = useState(false);
   const [settings, setSettings] = useState(false);
@@ -770,9 +818,19 @@ export function SkillChatInput(props: ChatInputProps) {
         label: "Use a skill",
         action: () => { setSettings(false); setPicker(true); chat.focus(); },
       }] : []),
+      {
+        label: "Save workflow as a skill",
+        action: () => {
+          setPicker(false);
+          setSettings(false);
+          editor.open(NEW_SKILL_TAB);
+          tools.fillComposer("/write-skill 請根據我們目前的對話流程，整理成一份可重複執行的製程 SOP Skill。");
+          chat.focus();
+        },
+      },
       { label: "Skills in this chat", action: () => { setPicker(false); setSettings((open) => !open); } },
     ] : []),
-  ], [chat, skills, status, tools]);
+  ], [chat, editor, skills, status, tools]);
 
   const slash: SlashMenu = {
     onKey: (e) => {
@@ -879,6 +937,7 @@ function chatInherit(skill: SkillInfo, plugin: PluginModes | undefined): string 
 /** One line under the input: the skills that are on, then what this turn used; and this chat's own choices. */
 function SkillStatusBar({ skills, turn, open, setOpen }: { skills: SkillInfo[]; turn: Turn; open: boolean; setOpen: (open: boolean) => void }) {
   const { setMode, plugins } = useSkills();
+  const { editor } = useWorkbench();
   const assistantName = useAssistantName();
   const auto = skills.filter((s) => s.mode === "auto").length;
   const manual = skills.filter((s) => s.mode === "manual").length;
@@ -917,16 +976,18 @@ function SkillStatusBar({ skills, turn, open, setOpen }: { skills: SkillInfo[]; 
           <>
             <span>{turn.running ? "Using" : "Used"}:</span>
             {turn.used.map((use) => (
-              <span
+              <button
                 key={use.skill}
+                type="button"
                 data-testid="skill-used"
-                title={use.trigger === "slash" ? "You ran it with /" : `${assistantName} chose it`}
-                className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[var(--accent-foreground)]"
+                title={use.trigger === "slash" ? "You ran it with / · click to inspect" : `${assistantName} chose it · click to inspect`}
+                onClick={() => editor.open(skillTab(use.skill))}
+                className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[var(--accent-foreground)] hover:opacity-85 cursor-pointer"
               >
                 {use.trigger === "slash" ? "/" : ""}
                 {use.skill}
                 {use.trigger === "model" && <span className="opacity-70"> · auto</span>}
-              </span>
+              </button>
             ))}
           </>
         ) : (

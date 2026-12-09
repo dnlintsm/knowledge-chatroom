@@ -796,7 +796,7 @@ type SkillMode = Literal["auto", "manual", "off"]
 type SkillModeOrNull = SkillMode | None
 
 
-type SkillSource = Literal["builtin", "workspace", "hub"]
+type SkillSource = Literal["builtin", "workspace", "hub", "draft"]
 
 
 class HubPin(BaseModel):
@@ -960,6 +960,35 @@ class SkillList(BaseModel):
     scripts: bool
     """
     Skills' scripts run (SKILL_SCRIPTS=on).
+    """
+
+
+class SkillContentFile(BaseModel):
+    path: str
+    """
+    Path inside the skill folder, e.g. SKILL.md or reference/template.md.
+    """
+    size: int
+    sha256: str
+    binary: bool
+    content: str | None
+    """
+    UTF-8 text content; null for binary files.
+    """
+
+
+class SkillTrialState(BaseModel):
+    active: bool
+    """
+    Whether this chat thread is currently pinned to test the user's draft.
+    """
+    stale: bool
+    """
+    True when the user's draft changed since it was pinned for this chat.
+    """
+    scriptsStripped: bool
+    """
+    True when scripts in the draft are withheld because the user is not an editor.
     """
 
 
@@ -2008,6 +2037,24 @@ class DeleteSkillResponse(BaseModel):
     """
 
 
+class File1(BaseModel):
+    path: str
+    sha256: str
+
+
+class EnableSkillTrialRequest(BaseModel):
+    thread: Annotated[str, Field(max_length=200)]
+    files: list[File1]
+    """
+    The draft's [{path, sha256}] manifest that the author reviewed in the browser.
+    """
+
+
+class DisableSkillTrialResponse(BaseModel):
+    name: str
+    active: bool
+
+
 class SetPluginModeRequest(BaseModel):
     mode: SkillModeOrNull
     scope: Literal["user", "workspace", "chat"] | None = "user"
@@ -2670,6 +2717,15 @@ class RunSkill(BaseModel):
 class PluginRun(BaseModel):
     skills: list[RunSkill]
     servers: list[RunServer]
+
+
+class SkillDetail(BaseModel):
+    name: str
+    skill: SkillInfo | None
+    files: list[SkillContentFile]
+    flags: list[ScanFlag]
+    proposedFlags: list[ScanFlag]
+    trial: SkillTrialState | None
 
 
 class HubServer(BaseModel):

@@ -955,6 +955,88 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
         assert.equal(res.status, 401, `${method} ${path} with a storage token`);
       }
     }
+
+    // Skill detail & per-chat draft trial (GET /skills/{name}/detail, PUT|DELETE /skills/{name}/try).
+    await call("GET", `/skills/${skill}/detail`, { expect: 401 });
+    await call("GET", `/skills/${skill}/detail`, { headers: storageToken("conformance|alice"), expect: 401 });
+    await call("GET", "/skills/no-such-skill/detail", { headers: alice, expect: 404 });
+    const detail = await call<Schema["SkillDetail"]>(
+      "GET",
+      `/skills/${skill}/detail?thread=${thread}`,
+      { headers: alice, expect: 200 },
+    );
+    assert.equal(detail.data.name, skill);
+    assert.equal(detail.data.skill?.source, "workspace");
+    assert.ok(detail.data.files.some((f) => f.path === "SKILL.md" && !f.binary));
+    assert.equal(detail.data.trial?.active, false);
+
+    // Propose a brand-new draft skill and pin it for one chat thread.
+    const draft = `conformance-draft-${stamp}`;
+    const draftBody = `---\nname: ${draft}\ndescription: Draft skill.\n---\n\n# Draft\n\nSteps.\n`;
+    const draftRes = await call<{ sha256: string }>("PUT", `/files/skills/${draft}/SKILL.md?propose`, {
+      headers: alice,
+      body: draftBody,
+      expect: 201,
+    });
+    const draftFiles = [{ path: "SKILL.md", sha256: draftRes.data.sha256 }];
+    const draftDetail = await call<Schema["SkillDetail"]>(
+      "GET",
+      `/skills/${draft}/detail?thread=${thread}`,
+      { headers: alice, expect: 200 },
+    );
+    assert.equal(draftDetail.data.skill, null);
+    assert.equal(draftDetail.data.trial?.active, false);
+
+    await call("PUT", `/skills/${draft}/try`, { expect: 401 });
+    await call("PUT", `/skills/${draft}/try`, {
+      headers: storageToken("conformance|alice"),
+      json: { thread, files: draftFiles },
+      expect: 401,
+    });
+    await call("PUT", `/skills/${draft}/try`, { headers: alice, json: {}, expect: 400 });
+    await call("PUT", `/skills/${draft}/try`, { headers: alice, json: { thread }, expect: 400 });
+    await call("PUT", `/skills/${draft}/try`, {
+      headers: alice,
+      json: { thread, files: [{ path: "SKILL.md", sha256: "0".repeat(64) }] },
+      expect: 409,
+    });
+    await call("PUT", `/skills/${draft}/try`, { headers: bob, json: { thread, files: draftFiles }, expect: 403 });
+    await call("PUT", "/skills/no-such-skill/try", { headers: alice, json: { thread, files: draftFiles }, expect: 404 });
+    const pinned = await call<Schema["SkillDetail"]>("PUT", `/skills/${draft}/try`, {
+      headers: alice,
+      json: { thread, files: draftFiles },
+      expect: 200,
+    });
+    assert.equal(pinned.data.trial?.active, true);
+    assert.equal(pinned.data.trial?.stale, false);
+
+    const runWithDraft = await call<{ skills: Schema["RunSkill"][] }>(
+      "GET",
+      `/skills/run?thread=${thread}`,
+      { headers: storageToken("conformance|alice"), expect: 200 },
+    );
+    const trialSkill = runWithDraft.data.skills.find((s) => s.name === draft)!;
+    assert.equal(trialSkill.source, "draft");
+    assert.equal(trialSkill.mode, "manual");
+
+    const usedDraft = await call<{ source: string }>("POST", "/skills/used", {
+      headers: storageToken("conformance|alice"),
+      json: { thread, run: "r2", skill: draft, trigger: "slash" },
+      expect: 200,
+    });
+    assert.equal(usedDraft.data.source, "draft");
+
+    await call("DELETE", `/skills/${draft}/try`, { headers: alice, expect: 400 });
+    await call("DELETE", `/skills/${draft}/try?thread=${thread}`, {
+      headers: storageToken("conformance|alice"),
+      expect: 401,
+    });
+    const cleared = await call<{ name: string; active: boolean }>(
+      "DELETE",
+      `/skills/${draft}/try?thread=${thread}`,
+      { headers: alice, expect: 200 },
+    );
+    assert.equal(cleared.data.active, false);
   });
 
   step("plugins", async () => {
