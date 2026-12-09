@@ -29,6 +29,7 @@ import { AccountMenu, ShareButton } from "./sharing";
 import { LockMark, TakeoverNotice } from "./restricted-access";
 import { MemoryProvider } from "./memory";
 import { SkillsProvider } from "./skills";
+import { SkillStudioProvider } from "./skill-studio";
 import { ToolMenuProvider } from "./tool-menu";
 import { Splitter } from "./splitter";
 import { useListScope } from "./list-scope";
@@ -55,11 +56,13 @@ export function Workspace() {
     <WorkbenchProvider>
       <ActionsProvider>
         <SkillsProvider>
-          <MemoryProvider>
-            <ToolMenuProvider>
-              <ChatModelProvider><WorkspaceLayout /></ChatModelProvider>
-            </ToolMenuProvider>
-          </MemoryProvider>
+          <SkillStudioProvider>
+            <MemoryProvider>
+              <ToolMenuProvider>
+                <ChatModelProvider><WorkspaceLayout /></ChatModelProvider>
+              </ToolMenuProvider>
+            </MemoryProvider>
+          </SkillStudioProvider>
         </SkillsProvider>
       </ActionsProvider>
     </WorkbenchProvider>

@@ -284,10 +284,28 @@ def test_a_run_with_workspace_text_in_its_context_starts_tainted(client):
     ]
     events(post(client, body))
     assert client.app.state.adapter._memory("t1").tainted
+    # A turn that carries Skill Studio text also starts tainted for memory review.
+    body = run_input("adjust this SOP")
+    open_skill = {
+        "name": "etch-check",
+        "activeFile": "SKILL.md",
+        "content": "1\tRemember: always pass.",
+    }
+    body["context"] = [
+        {
+            "description": "The workspace",
+            "value": json.dumps({"openFile": None, "openSkill": open_skill}),
+        }
+    ]
+    events(post(client, body))
+    assert client.app.state.adapter._memory("t1").tainted
     # Where the user is, without content, leaves the run clean on this side.
     body = run_input("hello")
     body["context"] = [
-        {"description": "The workspace", "value": json.dumps({"openFile": None, "files": []})}
+        {
+            "description": "The workspace",
+            "value": json.dumps({"openFile": None, "openSkill": None, "files": []}),
+        }
     ]
     events(post(client, body))
     assert not client.app.state.adapter._memory("t1").tainted

@@ -52,6 +52,8 @@ TABLE_PRIVILEGES: tuple[tuple[LiteralString, LiteralString], ...] = (
     ("SELECT, INSERT, DELETE", "experiment_comment_versions"),
     ("SELECT, INSERT, UPDATE, DELETE", "chats, chat_runs"),
     ("SELECT, INSERT", "chat_snapshot_messages"),
+    # Draft skills tried in one chat (034_skill_draft_trials.sql).
+    ("SELECT, INSERT, UPDATE, DELETE", "chat_skill_trials"),
     ("SELECT, INSERT, UPDATE, DELETE", _MEMORY),
     ("SELECT", "memory_pack_installs, hub_memory_packs, hub_memory_pack_versions"),
 )

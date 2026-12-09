@@ -93,7 +93,10 @@ statements is a vulnerability; a consequence of one is not.
   archive, delete or restore experiments or their runs, change roles, or delete files. It
   can start and finish runs of experiments the user works on; a finished run can't be
   changed by anyone. It reads an experiment's discussion and may propose a thread's
-  conclusion to the node, but never posts, edits, resolves or removes comments.
+  conclusion to the node, but never posts, edits, resolves or removes comments. When an
+  author tests their own unapproved skill draft in one chat (`PUT /skills/<name>/try`),
+  the user explicitly pins the reviewed file hashes from the browser (storage tokens are
+  refused), and non-editor drafts never run scripts.
 - **A pipeline** (`PIPELINES=on`) is work that runs on its own with a key. It acts for its
   owner, a member of the workspace, and never past them: only the places (nodes and
   Experiments) and operations (read, write, runs, upload) it was given, with Claude's limits

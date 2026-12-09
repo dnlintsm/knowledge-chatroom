@@ -31,6 +31,7 @@ import logging
 import re
 import zipfile
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -60,6 +61,7 @@ from .skill_catalog import (
     LARGE_FILE_BYTES,
     MAX_SKILL_BYTES,
     MAX_SKILL_FILE_BYTES,
+    SCRIPT_FILE,
     SKILL_MODES,
     Skill,
     SkillFile,
@@ -245,20 +247,24 @@ class SkillService:
         self, user_id: str, thread_id: str | None = None
     ) -> builtins.list[tuple[Skill, str]]:
         """The skills a run for this user (in this chat) gets: everything not off, with its mode."""
-        skills, layers, plugins = await asyncio.gather(
+        skills, trials, layers, plugins = await asyncio.gather(
             self.skills(user_id),
+            self._trial_skills(user_id, thread_id),
             self.layers(user_id, thread_id),
             self.plugin_layers(user_id, thread_id),
         )
+        merged = merge_skills(skills, trials) if trials else skills
         run = [
             (
                 skill,
-                effective_mode(
+                "manual"
+                if skill.source == "draft"
+                else effective_mode(
                     skill,
                     chosen_mode(with_plugin(layers.get(skill.name), plugins.get(plugin_id(skill)))),
                 ),
             )
-            for skill in skills
+            for skill in merged
         ]
         return [(skill, mode) for skill, mode in run if mode != "off"]
 
@@ -451,6 +457,244 @@ class SkillService:
     async def find(self, user_id: str, name: str) -> Skill | None:
         """The skill named so, with its files, as this user sees it."""
         return next((s for s in await self.skills(user_id) if s.name == name), None)
+
+    async def find_for_thread(
+        self, user_id: str, name: str, thread_id: str | None = None
+    ) -> Skill | None:
+        """The skill as this chat sees it, including a pinned draft trial."""
+        if thread_id:
+            trial = next(
+                (s for s in await self._trial_skills(user_id, thread_id) if s.name == name), None
+            )
+            if trial is not None:
+                return trial
+        return await self.find(user_id, name)
+
+    async def _proposed_skill_files(
+        self, user_id: str, name: str, *, mine_only: bool = False
+    ) -> builtins.list[SkillFile]:
+        """Newest open proposals under skills/<name>/ at the workspace root."""
+        prefix = f"skills/{name}/"
+        try:
+            listed = await self._session(user_id, actor="user").proposals(node=None, status="open")
+        except ForbiddenError:
+            return []
+        chosen: dict[str, dict[str, Any]] = {}
+        for item in listed:
+            path = item.get("path", "")
+            if not path.startswith(prefix):
+                continue
+            if mine_only and not item.get("mine"):
+                continue
+            rel = path[len(prefix) :]
+            if rel and rel not in chosen:
+                chosen[rel] = item
+        if not chosen:
+            return []
+        entries = list(chosen.items())
+        blobs = await asyncio.gather(*(self.blob(item["sha256"]) for _, item in entries))
+        return [
+            SkillFile(rel, data)
+            for (rel, _), data in zip(entries, blobs, strict=True)
+            if len(data) <= MAX_SKILL_FILE_BYTES
+        ]
+
+    @staticmethod
+    def _merge_draft_files(
+        base: Iterable[SkillFile], proposed: Iterable[SkillFile]
+    ) -> builtins.list[SkillFile]:
+        by_path = {f.path: f for f in base}
+        for f in proposed:
+            by_path[f.path] = f
+        return sorted(by_path.values(), key=lambda f: collation_key(f.path))
+
+    @staticmethod
+    def _file_manifest(files: Iterable[SkillFile]) -> builtins.list[dict[str, str]]:
+        return [
+            {"path": f.path, "sha256": sha256_hex(f.data)}
+            for f in sorted(files, key=lambda item: collation_key(item.path))
+        ]
+
+    async def _trial_row(
+        self, user_id: str, name: str, thread_id: str
+    ) -> builtins.list[dict[str, str]] | None:
+        async with self._session(user_id, actor="user").scoped() as conn:
+            cur = await conn.execute(
+                """
+                SELECT files FROM chat_skill_trials
+                WHERE workspace_id = %s AND user_id = %s AND thread_id = %s AND skill = %s""",
+                (self.storage.workspace_id, user_id, thread_id, name),
+            )
+            row = await cur.fetchone()
+        return list(row[0]) if row and isinstance(row[0], list) else None
+
+    async def _trial_skills(self, user_id: str, thread_id: str | None) -> builtins.list[Skill]:
+        """Draft skills the user explicitly pinned for this chat thread."""
+        if not thread_id or utf16_len(thread_id) > 200:
+            return []
+        role = await self.root_role(user_id)
+        if not at_least(role, "viewer"):
+            return []
+        async with self._session(user_id, actor="user").scoped() as conn:
+            cur = await conn.execute(
+                """
+                SELECT skill, files FROM chat_skill_trials
+                WHERE workspace_id = %s AND user_id = %s AND thread_id = %s
+                ORDER BY skill""",
+                (self.storage.workspace_id, user_id, thread_id),
+            )
+            rows = await cur.fetchall()
+        if not rows:
+            return []
+        can_run_scripts = at_least(role, "editor")
+
+        async def load_one(name: str, files_json: Any) -> Skill | None:
+            if not is_skill_name(name) or not isinstance(files_json, list):
+                return None
+            loaded = await self.files_of(files_json)
+            if not can_run_scripts:
+                loaded = [f for f in loaded if not SCRIPT_FILE.search(f.path)]
+            skill = skill_from_files(name, loaded, "draft", f"skills/{name}/SKILL.md")
+            if skill is None:
+                return None
+            # Keep the folder name as the slash command and strip script execution for non-editors.
+            return replace(
+                skill,
+                name=name,
+                needs_execution=skill.needs_execution if can_run_scripts else False,
+            )
+
+        loaded_skills = await asyncio.gather(*(load_one(name, files) for name, files in rows))
+        return [s for s in loaded_skills if s is not None]
+
+    async def detail(self, user_id: str, name: str, thread_id: str | None = None) -> dict[str, Any]:
+        """Full files, scan flags and optional per-chat draft trial state for a skill."""
+        if not is_skill_name(name):
+            raise InvalidModeError("Invalid skill name")
+        if thread_id is not None and (not thread_id or utf16_len(thread_id) > 200):
+            raise InvalidModeError("Invalid thread")
+        skill, layers, role, proposed_all, proposed_mine = await asyncio.gather(
+            self.find(user_id, name),
+            self.layers(user_id, thread_id),
+            self.root_role(user_id),
+            self._proposed_skill_files(user_id, name, mine_only=False),
+            self._proposed_skill_files(user_id, name, mine_only=True),
+        )
+        if skill is None and not proposed_all:
+            raise UnknownSkillError(f"No skill named {name}")
+        base_files = sorted(skill.files, key=lambda f: collation_key(f.path)) if skill else []
+        flags = scan_skill(base_files) if base_files else []
+        if proposed_all:
+            merged_all = self._merge_draft_files(base_files, proposed_all)
+            proposed_flags = scan_skill(merged_all)
+        else:
+            proposed_flags = flags
+        files_out: builtins.list[dict[str, Any]] = []
+        for f in base_files:
+            text = None if b"\0" in f.data else strict_text(f.data)
+            files_out.append(
+                {
+                    "path": f.path,
+                    "size": len(f.data),
+                    "sha256": sha256_hex(f.data),
+                    "binary": text is None,
+                    "content": text,
+                }
+            )
+        trial: dict[str, bool] | None = None
+        if thread_id is not None:
+            pinned = await self._trial_row(user_id, name, thread_id)
+            if pinned is not None:
+                mine_merged = (
+                    self._merge_draft_files(base_files, proposed_mine) if proposed_mine else []
+                )
+                mine_manifest = self._file_manifest(mine_merged) if mine_merged else []
+                trial = {
+                    "active": True,
+                    "stale": pinned != mine_manifest,
+                    "scriptsStripped": (not at_least(role, "editor"))
+                    and any(SCRIPT_FILE.search(item.get("path", "")) for item in pinned),
+                }
+            else:
+                trial = {"active": False, "stale": False, "scriptsStripped": False}
+        return {
+            "name": name,
+            "skill": describe(skill, layers.get(skill.name)) if skill else None,
+            "files": files_out,
+            "flags": flags,
+            "proposedFlags": proposed_flags,
+            "trial": trial,
+        }
+
+    async def set_trial(
+        self, user_id: str, name: str, thread_id: Any, reviewed_files: Any = None
+    ) -> dict[str, Any]:
+        """Pins the signed-in user's reviewed proposed draft of `name` for one chat thread."""
+        if not is_skill_name(name):
+            raise InvalidModeError("Invalid skill name")
+        if not isinstance(thread_id, str) or not thread_id or utf16_len(thread_id) > 200:
+            raise InvalidModeError("Say which chat thread to test this draft in")
+        if not isinstance(reviewed_files, list) or not reviewed_files:
+            raise InvalidModeError("Say which draft files you reviewed: [{path, sha256}]")
+        reviewed: dict[str, str] = {}
+        for item in reviewed_files:
+            if (
+                not isinstance(item, dict)
+                or not isinstance(item.get("path"), str)
+                or not item["path"]
+                or not isinstance(item.get("sha256"), str)
+                or not item["sha256"]
+            ):
+                raise InvalidModeError("Each reviewed file needs path and sha256")
+            if item["path"] in reviewed:
+                raise InvalidModeError("Duplicate file in reviewed draft manifest")
+            reviewed[item["path"]] = item["sha256"]
+        reviewed_manifest = [
+            {"path": path, "sha256": reviewed[path]} for path in sorted(reviewed, key=collation_key)
+        ]
+        role = await self.root_role(user_id)
+        if not at_least(role, "viewer"):
+            raise SkillForbiddenError("You don't have access to this workspace's skills")
+        skill, proposed_mine = await asyncio.gather(
+            self.find(user_id, name),
+            self._proposed_skill_files(user_id, name, mine_only=True),
+        )
+        if not proposed_mine:
+            raise UnknownSkillError(f"No open draft for skill {name}")
+        merged = self._merge_draft_files(skill.files if skill else (), proposed_mine)
+        parsed = skill_from_files(name, merged, "draft", f"skills/{name}/SKILL.md")
+        if parsed is None:
+            raise InvalidModeError("Draft needs a valid SKILL.md")
+        manifest = self._file_manifest(merged)
+        if reviewed_manifest != manifest:
+            raise HubConflictError(
+                "This draft changed since you opened it; review the latest version before testing"
+            )
+        async with self._session(user_id, actor="user").scoped() as conn:
+            await conn.execute(
+                """
+                INSERT INTO chat_skill_trials (workspace_id, user_id, thread_id, skill, files)
+                VALUES (%s, %s, %s, %s, %s)
+                ON CONFLICT (workspace_id, user_id, thread_id, skill)
+                DO UPDATE SET files = EXCLUDED.files, updated_at = now()""",
+                (self.storage.workspace_id, user_id, thread_id, name, Jsonb(manifest)),
+            )
+        return await self.detail(user_id, name, thread_id)
+
+    async def clear_trial(self, user_id: str, name: str, thread_id: Any) -> dict[str, Any]:
+        """Clears this chat thread's pinned draft trial for `name`."""
+        if not is_skill_name(name):
+            raise InvalidModeError("Invalid skill name")
+        if not isinstance(thread_id, str) or not thread_id or utf16_len(thread_id) > 200:
+            raise InvalidModeError("Say which chat thread to clear the draft from")
+        async with self._session(user_id, actor="user").scoped() as conn:
+            await conn.execute(
+                """
+                DELETE FROM chat_skill_trials
+                WHERE workspace_id = %s AND user_id = %s AND thread_id = %s AND skill = %s""",
+                (self.storage.workspace_id, user_id, thread_id, name),
+            )
+        return {"name": name, "active": False}
 
     async def root_role(self, user_id: str) -> Role | None:
         return await self.storage.access.role(user_id, None)
