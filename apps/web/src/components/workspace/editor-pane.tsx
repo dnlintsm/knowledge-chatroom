@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Bot, Brain, Code, Eye, FileDiff, FlaskConical, ListTodo, Lock, Pencil, Table2, TriangleAlert, X } from "lucide-react";
+import { Bot, Brain, Code, Eye, FileDiff, FlaskConical, ListTodo, Lock, Pencil, Sparkles, Table2, TriangleAlert, X } from "lucide-react";
 import { defaultRehypePlugins, Streamdown } from "streamdown";
 import { ExampleCanvas } from "@/components/example-canvas";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,7 @@ import { Diff, ReviewPanel } from "./review-panel";
 import { hasRole } from "./roles";
 import { ALL_EXPERIMENTS } from "./runs";
 import { blocksForLines, lineOffsets, localImagesOnly, sourceLines, type LineRange } from "./file-refs";
+import { SkillStudio } from "./skill-studio";
 import { useWorkspace } from "./store";
 import { useWorkbench } from "./workbench";
 import {
@@ -28,10 +29,12 @@ import {
   fileName,
   isBuiltInTab,
   isMarkdown,
+  isSkillTab,
   MEMORY_TAB,
   previewKind,
   REVIEW_TAB,
   RUNS_TAB,
+  skillNameFromTab,
   TASKS_TAB,
   type WorkspaceFile,
 } from "./types";
@@ -94,7 +97,13 @@ export function EditorPane() {
       <div className="flex h-10 shrink-0 items-stretch border-b border-[var(--border)] bg-[var(--secondary)]">
         <div ref={tabsRef} role="tablist" className="flex min-w-0 flex-1 overflow-x-auto">
           {tabs.map((tab) => {
-            const builtIn = isBuiltInTab(tab) ? BUILT_IN_TABS[tab] : null;
+            const skillTabName = isSkillTab(tab) ? skillNameFromTab(tab) : null;
+            const builtIn =
+              skillTabName !== null
+                ? { label: skillTabName ? `/${skillTabName}` : "New skill", icon: Sparkles }
+                : isBuiltInTab(tab)
+                  ? BUILT_IN_TABS[tab]
+                  : null;
             const file = builtIn ? null : getFile(tab);
             const selected = tab === active;
             return (
@@ -217,6 +226,8 @@ export function EditorPane() {
           <RunsPanel />
         ) : active === MEMORY_TAB ? (
           <MemoryEditor />
+        ) : skillNameFromTab(active) !== null ? (
+          <SkillStudio key={active!} skillName={skillNameFromTab(active)!} />
         ) : storageMode === "loading" ? (
           <FileLoading label={ws.storageDown ? "Waiting for the storage server…" : undefined} />
         ) : activeFile?.unloaded ? (

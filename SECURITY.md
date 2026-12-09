@@ -45,6 +45,10 @@ statements is a vulnerability; a consequence of one is not.
 - **PostgreSQL** is reached only by `services/api`. Access rules are checked in the app, and again
   by Postgres row-level security when the database user may use the restricted role
   (`/health` says `rowSecurity`; `ROW_SECURITY=required` refuses to serve without it).
+  The server's account may be one for data only (DML): then the schema's account
+  (`MIGRATION_DATABASE_URL`) is given only to the `python -m api.migrate` deploy step, and the
+  running server can't change the schema or grant privileges. Its work outside a signed-in
+  user's transaction sees every row (`038_service_policy.sql`), as the tables' owner does.
 
 ### Modes
 
@@ -89,7 +93,10 @@ statements is a vulnerability; a consequence of one is not.
   archive, delete or restore experiments or their runs, change roles, or delete files. It
   can start and finish runs of experiments the user works on; a finished run can't be
   changed by anyone. It reads an experiment's discussion and may propose a thread's
-  conclusion to the node, but never posts, edits, resolves or removes comments.
+  conclusion to the node, but never posts, edits, resolves or removes comments. When an
+  author tests their own unapproved skill draft in one chat (`PUT /skills/<name>/try`),
+  the user explicitly pins the reviewed file hashes from the browser (storage tokens are
+  refused), and non-editor drafts never run scripts.
 - **A pipeline** (`PIPELINES=on`) is work that runs on its own with a key. It acts for its
   owner, a member of the workspace, and never past them: only the places (nodes and
   Experiments) and operations (read, write, runs, upload) it was given, with Claude's limits

@@ -235,6 +235,43 @@ test("skills: defaults for everyone, your choice, and one chat's own", async ({ 
   await expect(tldr).toContainText("Default");
 });
 
+test("skills: Skill Studio SOP viewer and process template onboarding", async ({ page }) => {
+  await openHome(page);
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  const panel = page.getByTestId("skills-panel");
+
+  // Built-in skills open in Skill Studio beside the chat.
+  await panel.locator('[data-skill="tldr"]').getByRole("button", { name: "tldr" }).click();
+  const studio = page.getByTestId("skill-studio");
+  await expect(studio).toContainText("/tldr");
+  await expect(studio).toContainText("Built-in");
+  await expect(studio.getByTestId("skill-sop-view")).toBeVisible();
+  await studio.getByTestId("skill-view-raw").click();
+  await expect(studio.getByTestId("skill-raw-view")).toContainText("name: tldr");
+
+  // Unsaved draft edits are preserved when switching to another tab and back.
+  await studio.getByTestId("skill-view-sop").click();
+  await page.getByRole("button", { name: "New skill" }).click();
+  await expect(studio.getByTestId("skill-start-from-chat")).toBeVisible();
+  await expect(studio.getByTestId("skill-start-template")).toBeVisible();
+  await expect(studio.getByTestId("skill-start-interview")).toBeVisible();
+
+  // Picking a process SOP template populates the SOP editor.
+  await studio.getByTestId("skill-start-template").click();
+  await studio.getByTestId("skill-template-metrology-analysis").click();
+  await expect(studio.getByTestId("skill-name-input")).toHaveValue("metrology-check");
+  await expect(studio.getByTestId("skill-sop-title")).toHaveValue("量測數據分析 SOP");
+  await studio.getByTestId("skill-sop-title").fill("蝕刻均勻度 SOP");
+  await page.getByRole("tab", { name: "welcome.md" }).click();
+  await page.getByRole("tab", { name: "New skill" }).click();
+  await expect(studio.getByTestId("skill-sop-title")).toHaveValue("蝕刻均勻度 SOP");
+  await shot(page, "05f-skill-studio");
+
+  // Save writes skills/metrology-check/SKILL.md and switches the tab to /metrology-check.
+  await studio.getByTestId("skill-save-button").click();
+  await expect(page.getByRole("tab", { name: "/metrology-check" })).toBeVisible();
+});
+
 test("plugins: the skills don't wait for the plugin list", async ({ page }) => {
   // The plugin list hasn't answered: the skills show anyway, under the plugin each names.
   let release!: () => void;

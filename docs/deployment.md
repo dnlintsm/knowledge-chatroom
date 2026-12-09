@@ -177,7 +177,8 @@ Migrations (`services/api/migrations`) apply when the Python API server starts
 `uv run --locked python -m api.migrate` in `services/api` with `DATABASE_URL` as a
 deploy step, or `python -m api.migrate` in the `api` image). Back up database metadata and blob contents
 before a migration or service upgrade. The database account needs migration
-privileges. `004_row_security.sql` establishes the restricted `knowledge_user`
+privileges, or the migrations run as a deploy step with another account (see
+[Separate schema and data accounts](#separate-schema-and-data-accounts)). `004_row_security.sql` establishes the restricted `knowledge_user`
 role when permitted; `005_experiments.sql` extends those policies to experiments.
 When the database account can't create or use that role, access is checked by the app
 only, and `/health` says `rowSecurity: "off"`. Set `ROW_SECURITY=required` to make that
@@ -185,6 +186,45 @@ a failed health check instead of a log line.
 If startup reports RLS is off, an administrator must create/grant that role as
 documented in [Architecture](architecture.md) and restart. Verify its enabled state
 for deployments that depend on database-enforced access.
+
+### Separate schema and data accounts
+
+Some database admins keep the account that changes the schema (DDL) apart from the one
+the application runs as (DML), and create every role and grant themselves. The API server
+supports this: it never changes the schema or grants anything from an account that may not.
+
+What the admins provide, with example names:
+
+| Role | Kind | Used for |
+| --- | --- | --- |
+| `app_owner` | NOLOGIN group | Owns the database's schema, tables, functions and sequences. |
+| `app_migrator` | LOGIN, member of `app_owner` | `python -m api.migrate`. Its sessions must act as `app_owner` (`ALTER ROLE app_migrator SET role = app_owner`, or `options=-c role=app_owner` in its connection string), so what the migrations create belongs to the group. |
+| `app_rw` | NOLOGIN group | `SELECT, INSERT, UPDATE, DELETE` on tables and `USAGE, SELECT` on sequences, through `ALTER DEFAULT PRIVILEGES FOR ROLE app_owner`, plus `USAGE` on the schema. Also the role each signed-in user's queries switch to, so row-level security applies. |
+| `app_login` | LOGIN, member of `app_rw` | The API server (`DATABASE_URL`). No `BYPASSRLS` needed, and no default role (`ALTER ROLE ... SET role`): its own work relies on being itself. |
+
+The admins also install the `ltree`, `pg_trgm` and `vector` extensions, and must not leave
+`CREATE` on the schema to `PUBLIC` (Postgres 14 and older grant it by default).
+
+Then:
+
+- **Migrate step** (before each new server version starts): run `python -m api.migrate` with
+  `MIGRATION_DATABASE_URL` set to the migrator's connection string,
+  `ROW_SECURITY_ROLE=app_rw`, and the same `EMBEDDING_*` settings as the server. It applies
+  the migrations and sets up the column for search by meaning; with a local model it loads
+  the model once to measure its vectors, so give it `EMBEDDING_CACHE_DIR` too.
+- **Server**: `DATABASE_URL` with the app login and `ROW_SECURITY_ROLE=app_rw`. Don't give it
+  `MIGRATION_DATABASE_URL`. It sees that its account may not change the schema and waits
+  (storage routes answer 503) until the migrate step is done, then checks that `app_rw` has
+  every privilege it needs. If one is missing, it refuses storage and logs which; it looks
+  again every few seconds, so a grant from the admins takes effect without a restart.
+  A different `EMBEDDING_MODEL` (or size) than the migrate step's keeps search on words, with
+  a log line, until the migrate step runs with it.
+
+Check `GET /health` answers `{"status": "ok", "rowSecurity": "on"}`.
+
+With the default `knowledge_user` instead of an admins' role, the migrate step grants it its
+privileges; the admins only create it and grant it to the app login
+(`CREATE ROLE knowledge_user NOLOGIN; GRANT knowledge_user TO app_login;`).
 
 **Upgrading from earlier releases (`api_py` / `agent_py` rename):** the Python service
 directories and importable packages are now `services/api` (`api`) and `services/agent`
@@ -226,7 +266,9 @@ recognized legacy run starts. If you need to investigate text left in an older
 message after repair, the database backup retains the original run events.
 
 Use the API service's `DATABASE_URL` with the database owner or a role that can
-read and update all chat rows. From `services/api`, count the proposed changes
+read and update all chat rows. With [separate schema and data accounts](#separate-schema-and-data-accounts),
+use the migrator's connection string: the app login is subject to row-level security,
+which the command refuses. From `services/api`, count the proposed changes
 with `uv run --locked python -m api.repair_chat_history`. In the API container,
 run `python -m api.repair_chat_history`.
 

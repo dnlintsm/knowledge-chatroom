@@ -30,7 +30,7 @@ from .platform import Platform, parse_admins
 from .routes import ROUTERS, STORAGE_PREFIXES
 from .search import SearchService
 from .semantic import SemanticIndex, remote_host
-from .storage import RowSecurityOffError, Storage, open_storage
+from .storage import RowSecurityRefusedError, Storage, open_storage
 from .unserved import ALL_METHODS as METHODS
 from .unserved import not_served
 from .workspaces import Workspaces
@@ -59,7 +59,7 @@ async def _try_storage(app: FastAPI, pool: AsyncConnectionPool, settings: Settin
             app.state.schema = None
             logger.warning("can't read the database's migrations yet: %s", err)
             return False
-        if found.state is db.SchemaState.BEHIND and settings.migrations:
+        if found.state is db.SchemaState.BEHIND and await _applies_migrations(app, pool, settings):
             try:
                 applied = await db.migrate(pool, settings.migrations_dir)
                 found = await db.schema(pool, settings.migrations_dir)
@@ -73,10 +73,14 @@ async def _try_storage(app: FastAPI, pool: AsyncConnectionPool, settings: Settin
             return False
         try:
             storage = await open_storage(
-                pool, settings.s3, require_row_security=settings.row_security_required
+                pool,
+                settings.s3,
+                require_row_security=settings.row_security_required,
+                role=settings.row_security_role,
             )
-        except RowSecurityOffError as err:
-            # Not served until an admin grants the role; said once, checked again each poll.
+        except RowSecurityRefusedError as err:
+            # Not served until an admin grants the role (or the migrate command
+            # grants it what it lacks); said once, checked again each poll.
             if not app.state.row_security_refused:
                 logger.error("not serving storage: %s", err)
             app.state.row_security = "off"
@@ -93,6 +97,29 @@ async def _try_storage(app: FastAPI, pool: AsyncConnectionPool, settings: Settin
         app.state.storage = storage
         logger.info("serving storage routes: %s", ", ".join(STORAGE_PREFIXES))
         return True
+
+
+async def _applies_migrations(app: FastAPI, pool: AsyncConnectionPool, settings: Settings) -> bool:
+    """
+    Whether this server applies the migrations: not with MIGRATIONS=off, nor
+    when its database account may not change the schema (one for data only).
+    Then another process does: `python -m api.migrate`.
+    """
+    if not settings.migrations:
+        return False
+    if app.state.can_migrate is None:
+        try:
+            async with pool.connection() as conn:
+                app.state.can_migrate = await db.can_migrate(conn)
+        except Exception as err:  # Asked again on the next poll, as the database may be down.
+            logger.warning("can't tell whether this database account may migrate yet: %s", err)
+            return False
+        if not app.state.can_migrate:
+            logger.warning(
+                "this database account may not change the schema, so the migrations are left to "
+                "`python -m api.migrate` with the account that may (MIGRATION_DATABASE_URL)"
+            )
+    return app.state.can_migrate
 
 
 def _start_search(app: FastAPI, storage: Storage, settings: Settings) -> None:
@@ -160,18 +187,20 @@ async def _serve_storage_when_ready(
             )
             return
         polls += 1
-        if (
-            found
-            and found.state is db.SchemaState.BEHIND
-            and not settings.migrations
-            and polls % WAITING_REMINDER_POLLS == 0
-        ):
+        if found and found.state is db.SchemaState.BEHIND and polls % WAITING_REMINDER_POLLS == 0:
             # Nothing here will ever apply them: say what would, now and then.
-            logger.warning(
-                "still waiting for another process to apply %s (MIGRATIONS=off): "
-                "run `python -m api.migrate`, or start a server without MIGRATIONS=off",
-                ", ".join(found.missing),
-            )
+            if not settings.migrations:
+                logger.warning(
+                    "still waiting for another process to apply %s (MIGRATIONS=off): "
+                    "run `python -m api.migrate`, or start a server without MIGRATIONS=off",
+                    ", ".join(found.missing),
+                )
+            elif app.state.can_migrate is False:
+                logger.warning(
+                    "still waiting for another process to apply %s: this database account may "
+                    "not change the schema; run `python -m api.migrate` with MIGRATION_DATABASE_URL",
+                    ", ".join(found.missing),
+                )
         await asyncio.sleep(SCHEMA_POLL_SECONDS)
 
 
@@ -202,6 +231,8 @@ def create_app(settings: Settings) -> FastAPI:
         # The storage behind the storage routes; None while it isn't open (no database, or not ready yet).
         app.state.storage = None
         app.state.storage_lock = asyncio.Lock()
+        # Whether the database account may change the schema; None until asked (_applies_migrations).
+        app.state.can_migrate = None
         # Background work started with storage (the search indexer), stopped on shutdown.
         app.state.jobs = []
 

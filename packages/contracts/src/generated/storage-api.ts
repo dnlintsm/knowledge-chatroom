@@ -1791,6 +1791,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/skills/{name}/detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A skill's name (lowercase letters, digits and dashes). */
+                name: components["parameters"]["SkillName"];
+            };
+            cookie?: never;
+        };
+        /** Full files, scan flags and draft trial state for a skill (or proposed skill) */
+        get: operations["getSkillDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/skills/{name}/try": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A skill's name (lowercase letters, digits and dashes). */
+                name: components["parameters"]["SkillName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Pin the signed-in user's reviewed proposed draft of this skill for one chat thread */
+        put: operations["enableSkillTrial"];
+        post?: never;
+        /** Clear this chat thread's pinned draft trial for a skill */
+        delete: operations["disableSkillTrial"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/plugins": {
         parameters: {
             query?: never;
@@ -3419,7 +3460,7 @@ export interface components {
         SkillMode: "auto" | "manual" | "off";
         SkillModeOrNull: components["schemas"]["SkillMode"] | null;
         /** @enum {string} */
-        SkillSource: "builtin" | "workspace" | "hub";
+        SkillSource: "builtin" | "workspace" | "hub" | "draft";
         /** @description An installed hub skill's version, the newest one to update to, and their standing. */
         HubPin: {
             version: number;
@@ -3576,6 +3617,31 @@ export interface components {
             hub: boolean;
             /** @description Skills' scripts run (SKILL_SCRIPTS=on). */
             scripts: boolean;
+        };
+        SkillContentFile: {
+            /** @description Path inside the skill folder, e.g. SKILL.md or reference/template.md. */
+            path: string;
+            size: number;
+            sha256: string;
+            binary: boolean;
+            /** @description UTF-8 text content; null for binary files. */
+            content: string | null;
+        };
+        SkillTrialState: {
+            /** @description Whether this chat thread is currently pinned to test the user's draft. */
+            active: boolean;
+            /** @description True when the user's draft changed since it was pinned for this chat. */
+            stale: boolean;
+            /** @description True when scripts in the draft are withheld because the user is not an editor. */
+            scriptsStripped: boolean;
+        };
+        SkillDetail: {
+            name: string;
+            skill: components["schemas"]["SkillInfo"] | null;
+            files: components["schemas"]["SkillContentFile"][];
+            flags: components["schemas"]["ScanFlag"][];
+            proposedFlags: components["schemas"]["ScanFlag"][];
+            trial: components["schemas"]["SkillTrialState"] | null;
         };
         ScanFlag: {
             /** @enum {string} */
@@ -7957,6 +8023,111 @@ export interface operations {
             401: components["responses"]["SignIn"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    getSkillDetail: {
+        parameters: {
+            query?: {
+                /** @description Include this chat's mode and draft trial state. */
+                thread?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A skill's name (lowercase letters, digits and dashes). */
+                name: components["parameters"]["SkillName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The skill's details and files. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    enableSkillTrial: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A skill's name (lowercase letters, digits and dashes). */
+                name: components["parameters"]["SkillName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    thread: string;
+                    /** @description The draft's [{path, sha256}] manifest that the author reviewed in the browser. */
+                    files: {
+                        path: string;
+                        sha256: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Draft pinned for this chat thread. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    disableSkillTrial: {
+        parameters: {
+            query: {
+                /** @description The chat thread to stop testing the draft in. */
+                thread: string;
+            };
+            header?: never;
+            path: {
+                /** @description A skill's name (lowercase letters, digits and dashes). */
+                name: components["parameters"]["SkillName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Draft trial cleared. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        name: string;
+                        active: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
             500: components["responses"]["StorageError"];
             503: components["responses"]["Starting"];
         };

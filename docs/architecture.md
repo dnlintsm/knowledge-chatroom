@@ -59,6 +59,12 @@ button under the input). Anyone who can read a skill can use it; adding or chang
 takes edit access to the workspace's `skills/` (or `plugins/`) folder. When Claude writes a skill, or
 any file under `plugins/`, it becomes a proposed change that someone with edit access accepts, and
 Claude never turns skills on or off.
+Clicking any skill (or **New skill**) opens the **Skill Studio** tab in the middle pane
+(`GET /api/skills/<name>/detail`), showing its SOP sections, supporting files, safety scan
+flags, diffs and raw `SKILL.md` beside the chat, and syncing unsaved edits to Claude as
+`openSkill`. Before an editor approves a proposed skill, its author can pin their own draft
+snapshot for one chat (`PUT|DELETE /api/skills/<name>/try`, `034_skill_draft_trials.sql`) to
+test `/name` in that chat only; non-editor drafts never run scripts.
 
 Typing `/` in the chat lists the skills you can run; the line under the
 input says which skills are on and which ones the current turn used. By default skills are
@@ -808,6 +814,15 @@ For local setup, see [Development](development.md).
   `CREATE ROLE knowledge_user NOLOGIN; GRANT knowledge_user TO <app user>;` before the next
   start. With `ROW_SECURITY=required` the server doesn't serve storage in that state: `/health`
   answers 503 until the role is granted (it checks again every few seconds).
+  The server grants the role its privileges only when its database account owns the tables;
+  otherwise `python -m api.migrate` does, with the schema's account, and the server checks
+  them and refuses storage while one is missing. `ROW_SECURITY_ROLE` names another restricted
+  role that the database's admins manage; nothing is granted to it. The app's own work
+  outside a user's transaction (indexer, learner, workspace lookups) runs as the login, which
+  sees every row: as the tables' owner by default, or through the `<table>_service` policies
+  (`038_service_policy.sql`, `current_user = session_user`) for an account that only reads
+  and writes data. A user's transaction has switched role, so only the per-user policies
+  apply to it.
 - **Download links**: set `S3_PUBLIC_URL` to the object store's address as browsers reach it
   (e.g. `http://localhost:8333` with `docker compose`, or `https://s3.<region>.amazonaws.com`)
   and images and other binary files download straight from the store. After the access

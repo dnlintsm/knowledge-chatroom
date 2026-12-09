@@ -82,3 +82,16 @@ def test_row_security_is_optional_unless_required():
     assert settings_from_env({**base, "ROW_SECURITY": " Required "}).row_security_required is True
     with pytest.raises(ConfigError, match="ROW_SECURITY must be required or optional"):
         settings_from_env({**base, "ROW_SECURITY": "on"})
+
+
+def test_a_row_security_role_of_the_admins_is_required():
+    base = {"AUTH_MODE": "local"}
+    default = settings_from_env(base)
+    assert (default.row_security_role, default.row_security_required) == ("knowledge_user", False)
+    theirs = settings_from_env({**base, "ROW_SECURITY_ROLE": " app_files_rw "})
+    assert (theirs.row_security_role, theirs.row_security_required) == ("app_files_rw", True)
+    named = settings_from_env({**base, "ROW_SECURITY_ROLE": "knowledge_user"})
+    assert named.row_security_required is False
+    for bad in ("App_RW", "rw; DROP TABLE nodes", "1rw", "x" * 64):
+        with pytest.raises(ConfigError, match="ROW_SECURITY_ROLE must be a role name"):
+            settings_from_env({**base, "ROW_SECURITY_ROLE": bad})

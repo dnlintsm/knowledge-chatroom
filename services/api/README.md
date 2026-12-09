@@ -93,7 +93,10 @@ never both apply one. Then it checks the database:
 - **Migrations it doesn't know:** the database is newer than this server, so it
   refuses to start.
 
-With `MIGRATIONS=off`, it only waits for another process to apply them.
+With `MIGRATIONS=off`, it only waits for another process to apply them. It also waits when
+its database account may not change the schema (one for data only, beside an account that
+owns the schema): `python -m api.migrate` then applies them with `MIGRATION_DATABASE_URL`
+([deployment guide](../../docs/deployment.md#separate-schema-and-data-accounts)).
 
 ## Run it
 
@@ -111,7 +114,9 @@ uv run python -m api.app          # http://127.0.0.1:8000
 | `DATABASE_URL` | unset | Postgres. Only api-py connects to it. Unset means no storage. |
 | `AUTH_MODE`, `AUTH_SECRET` | | Login: `oidc` with the app's `AUTH_SECRET`, or `local` for none. One of them is required: with neither, api-py refuses to start (`pnpm dev` passes `local`). Without login, a request signed for a user is answered 401. |
 | `MIGRATIONS_DIR` | `services/api/migrations` | The migrations to apply and expect. |
-| `MIGRATIONS` | unset | `off`: don't apply the migrations, wait for another process to. Otherwise api-py applies them. |
+| `MIGRATIONS` | unset | `off`: don't apply the migrations, wait for another process to. Otherwise api-py applies them, when its database account may change the schema. |
+| `MIGRATION_DATABASE_URL` | unset | Read only by `python -m api.migrate`: the account that owns the schema, beside a `DATABASE_URL` for data only. |
+| `ROW_SECURITY`, `ROW_SECURITY_ROLE` | `optional`, `knowledge_user` | `required` refuses storage while Postgres can't enforce access; `ROW_SECURITY_ROLE` names a restricted role the database's admins manage instead of `knowledge_user` (and implies `required`). |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_FORCE_PATH_STYLE`, `S3_PUBLIC_URL` | | The blob store. Only api-py reads these. |
 | `MAX_UPLOAD_BYTES` | `52428800` (50 MB) | The largest file one upload may add. |
 | `HUB_ADMINS`, `SKILL_SCRIPTS` | unset | Who moderates the skill hub (and verifies memory packs), and `on` when skills' scripts run (set it on agent-py too, which runs them). |

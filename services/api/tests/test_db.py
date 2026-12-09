@@ -192,8 +192,8 @@ async def test_row_security_off_is_reported_and_refused_when_required(database, 
     can_use_role = False
     prepare = storage_module.prepare_row_security
 
-    async def prepare_or_not(conn) -> bool:
-        return await prepare(conn) if can_use_role else False
+    async def prepare_or_not(conn, role=db.APP_ROLE) -> bool:
+        return await prepare(conn, role) if can_use_role else False
 
     monkeypatch.setattr(storage_module, "prepare_row_security", prepare_or_not)
 
@@ -278,5 +278,5 @@ async def test_migrations_off_is_served_once_the_migrate_command_ran(database, m
         assert (await api.get("/health")).json() == {"status": "ok", "rowSecurity": "on"}
     await anyio.to_thread.run_sync(migrate.main, env)
     assert capsys.readouterr().out == "nothing to apply: the database is up to date\n"
-    with pytest.raises(SystemExit, match="DATABASE_URL is not set"):
+    with pytest.raises(SystemExit, match="neither MIGRATION_DATABASE_URL nor DATABASE_URL is set"):
         migrate.main({})

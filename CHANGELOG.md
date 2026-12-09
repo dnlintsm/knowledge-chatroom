@@ -56,9 +56,27 @@ default workspace.
 - Migration `037_hub_server_approvals.sql` runs on start: it adds the table of MCP servers
   that hub admins approved for hub plugins. Nothing runs from it until a hub admin approves
   a server; `MCP_SERVERS` and its servers are unchanged.
+- Migration `038_service_policy.sql` runs on start: each table with row-level security gets
+  a `<table>_service` policy so the API server's own work outside a signed-in user's
+  transaction sees every row when its database account doesn't own the tables (#362).
+  Where one account owns them, as by default, nothing changes.
+- Migration `039_guards_for_any_restricted_role.sql` runs on start: the triggers that guard
+  experiments and their comments recognize a user's own queries by the role switch rather
+  than by the name `knowledge_user`, so they also hold under `ROW_SECURITY_ROLE` (#362).
+- `knowledge_user`'s privileges are granted by `python -m api.migrate`, and by the server only
+  when its database account owns the tables (#362). The server now checks them at start and
+  refuses to serve storage (503, with the missing privileges in its log) instead of serving
+  queries that fail. A deployment where `DATABASE_URL`'s account isn't the tables' owner and
+  `rowSecurity` was `"on"` runs `python -m api.migrate` with the owner's account once.
 
 ### Added
 
+- **Separate schema and data accounts** (#362): the API server runs on a Postgres account for
+  data only (DML). It leaves the migrations to `python -m api.migrate`, which reads
+  `MIGRATION_DATABASE_URL`, the schema's account, and also sets up search by meaning there.
+  `ROW_SECURITY_ROLE` names a restricted role the database's admins manage instead of
+  `knowledge_user`, so the app grants nothing. See
+  [Separate schema and data accounts](docs/deployment.md#separate-schema-and-data-accounts).
 - **Plugins** (#360, step 1): the Skills view is the **Plugins** view. Skills are grouped
   under the plugin they come in, with the MCP servers each plugin uses and whether they are
   in the "+" menu; `GET /plugins` lists them and each skill in `GET /skills` names its
