@@ -814,6 +814,15 @@ For local setup, see [Development](development.md).
   `CREATE ROLE knowledge_user NOLOGIN; GRANT knowledge_user TO <app user>;` before the next
   start. With `ROW_SECURITY=required` the server doesn't serve storage in that state: `/health`
   answers 503 until the role is granted (it checks again every few seconds).
+  The server grants the role its privileges only when its database account owns the tables;
+  otherwise `python -m api.migrate` does, with the schema's account, and the server checks
+  them and refuses storage while one is missing. `ROW_SECURITY_ROLE` names another restricted
+  role that the database's admins manage; nothing is granted to it. The app's own work
+  outside a user's transaction (indexer, learner, workspace lookups) runs as the login, which
+  sees every row: as the tables' owner by default, or through the `<table>_service` policies
+  (`038_service_policy.sql`, `current_user = session_user`) for an account that only reads
+  and writes data. A user's transaction has switched role, so only the per-user policies
+  apply to it.
 - **Download links**: set `S3_PUBLIC_URL` to the object store's address as browsers reach it
   (e.g. `http://localhost:8333` with `docker compose`, or `https://s3.<region>.amazonaws.com`)
   and images and other binary files download straight from the store. After the access
