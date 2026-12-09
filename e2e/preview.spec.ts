@@ -579,6 +579,137 @@ test("file toolbar: collapse all, filter and new file in a folder", async ({ pag
   await expect(page.getByRole("tab", { name: /notes\.md/ })).toBeVisible();
 });
 
+test("hide technical files in the Files sidebar", async ({ page }) => {
+  await openHome(page);
+
+  const hideBox = page.getByRole("checkbox", { name: "Hide technical files" });
+  await expect(hideBox).not.toBeChecked();
+
+  const createFile = async (path: string) => {
+    await page.getByRole("button", { name: "New file", exact: true }).click();
+    const box = page.getByRole("textbox", { name: "New file path" });
+    await box.fill(path);
+    await box.press("Enter");
+    await expect(page.locator(`[role="treeitem"][title="${path}"]`)).toBeVisible();
+  };
+
+  await createFile("runs/etch-2026-10-01/trace.log");
+  await createFile(".places.json");
+  await createFile("runs/etch-2026-10-01/params.json");
+  await createFile("tools/.mcp.json");
+  await createFile("plugins/tidy/.claude-plugin/plugin.json");
+
+  // Select a non-technical file so none of the technical files stays shown as active.
+  await page.locator(`[role="treeitem"][title="${REPORT}"]`).click();
+
+  // Enable hiding with the keyboard.
+  await hideBox.focus();
+  await expect(hideBox).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(hideBox).toBeChecked();
+
+  await expect(page.locator('[role="treeitem"][title="runs/etch-2026-10-01/trace.log"]')).toHaveCount(0);
+  await expect(page.locator('[role="treeitem"][title=".places.json"]')).toHaveCount(0);
+  await expect(page.locator('[role="treeitem"][title="runs/etch-2026-10-01/params.json"]')).toBeVisible();
+  await expect(page.locator('[role="treeitem"][title="tools/.mcp.json"]')).toBeVisible();
+  await expect(page.locator('[role="treeitem"][title="plugins/tidy/.claude-plugin/plugin.json"]')).toBeVisible();
+  const hiddenNotice = page.getByTestId("hidden-files-notice");
+  await expect(hiddenNotice).toContainText("2 files hidden");
+  await expect(hiddenNotice.getByRole("button", { name: "Show all" })).toBeVisible();
+
+  // Keep the label and action visible at the 180 px minimum sidebar width.
+  const splitter = page.getByRole("separator", { name: "Resize sidebar" });
+  const splitterBox = await splitter.boundingBox();
+  if (!splitterBox) throw new Error("Sidebar splitter has no bounding box.");
+  await page.mouse.move(splitterBox.x + splitterBox.width / 2, splitterBox.y + splitterBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(splitterBox.x - 120, splitterBox.y + splitterBox.height / 2);
+  await page.mouse.up();
+  const sidePanel = page.getByTestId("side-panel");
+  const panelBox = await sidePanel.boundingBox();
+  if (!panelBox) throw new Error("Side panel has no bounding box.");
+  expect(Math.round(panelBox.width)).toBe(180);
+  const labelBox = await page.getByText("Hide technical files").boundingBox();
+  const showAllBox = await hiddenNotice.getByRole("button", { name: "Show all" }).boundingBox();
+  if (!labelBox || !showAllBox) throw new Error("Hide toggle or Show all button has no bounding box.");
+  expect(labelBox.x + labelBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width + 1);
+  expect(showAllBox.x + showAllBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width + 1);
+  await shot(page, "35d-hide-technical-files");
+  await splitter.dblclick();
+
+  // Preference persists across page reloads.
+  await page.reload();
+  await expect(hideBox).toBeChecked();
+  await expect(page.getByTestId("hidden-files-notice")).toContainText("2 files hidden");
+  await expect(page.locator('[role="treeitem"][title="runs/etch-2026-10-01/trace.log"]')).toHaveCount(0);
+  await expect(page.locator('[role="treeitem"][title="runs/etch-2026-10-01/params.json"]')).toBeVisible();
+
+  // Name filter reports hidden matches and reveals them without changing the saved setting.
+  await page.getByRole("button", { name: "Filter files" }).click();
+  const searchbox = page.getByRole("searchbox", { name: "Filter files by name" });
+  await searchbox.fill("trace");
+  await expect(page.getByTestId("hidden-matches-notice")).toContainText("1 matching file is hidden");
+  await expect(page.getByText("No file names match")).toHaveCount(0);
+  await page.getByRole("button", { name: "Show matches" }).click();
+  await expect(page.locator('[role="treeitem"][title="runs/etch-2026-10-01/trace.log"]')).toBeVisible();
+  await expect(searchbox).toHaveValue("trace");
+  await expect(hideBox).toBeChecked();
+  await searchbox.press("Escape");
+  await expect(searchbox).toHaveCount(0);
+  await expect(hideBox).toBeChecked();
+  await expect(page.locator('[role="treeitem"][title="runs/etch-2026-10-01/trace.log"]')).toHaveCount(0);
+
+  // Creating a technical file or renaming a non-active file to a technical extension keeps it visible.
+  await createFile("notes/debug.log");
+  await page.locator(`[role="treeitem"][title="${REPORT}"]`).click();
+  await expect(page.locator('[role="treeitem"][title="notes/debug.log"]')).toBeVisible();
+
+  const readingList = page.locator('[role="treeitem"][title="notes/reading-list.md"]');
+  await readingList.hover();
+  await readingList.getByRole("button", { name: "Rename notes/reading-list.md" }).click();
+  const renameBox = page.getByRole("textbox", { name: "New name for notes/reading-list.md" });
+  await renameBox.fill("reading-list.log");
+  await renameBox.press("Enter");
+  await expect(page.locator('[role="treeitem"][title="notes/reading-list.log"]')).toBeVisible();
+
+  if (process.env.E2E_MODE !== "live") {
+    // Opening a hidden file from a chat citation reveals it and opens its collapsed parent folders.
+    await page.getByRole("button", { name: "runs", exact: true }).click();
+    await expect(page.getByRole("button", { name: "runs", exact: true })).toHaveAttribute("aria-expanded", "false");
+    await send(page, "Please cite trace.log");
+    const citedTrace = fileRef(page, "trace.log:1");
+    await expect(citedTrace).toBeVisible(reply);
+    await citedTrace.click();
+    await expect(page.getByRole("tab", { name: /trace\.log/ })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("button", { name: "runs", exact: true })).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator('[role="treeitem"][title="runs/etch-2026-10-01/trace.log"]')).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  }
+
+  // Multi-file upload offers to show hidden files from the batch while opening the last file.
+  await page.getByTestId("upload-input").setInputFiles([
+    { name: "batch-a.jsonl", mimeType: "application/json", buffer: Buffer.from('{"a":1}\n') },
+    { name: "batch-b.log", mimeType: "text/plain", buffer: Buffer.from("ok\n") },
+    { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello\n") },
+  ]);
+  await expect(page.locator('[role="treeitem"][title="uploads/notes.txt"]')).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator('[role="treeitem"][title="uploads/batch-a.jsonl"]')).toHaveCount(0);
+  await expect(page.locator('[role="treeitem"][title="uploads/batch-b.log"]')).toHaveCount(0);
+  const uploadsNotice = page.getByTestId("hidden-uploads-notice");
+  await expect(uploadsNotice).toContainText("2 uploaded files are hidden");
+  await uploadsNotice.getByRole("button", { name: "Show uploaded files" }).click();
+  await expect(page.locator('[role="treeitem"][title="uploads/batch-a.jsonl"]')).toBeVisible();
+  await expect(page.locator('[role="treeitem"][title="uploads/batch-b.log"]')).toBeVisible();
+  await expect(uploadsNotice).toHaveCount(0);
+
+  // Show all turns off the filter and restores remaining hidden files.
+  await page.getByRole("button", { name: "Show all" }).click();
+  await expect(hideBox).not.toBeChecked();
+  await expect(page.locator('[role="treeitem"][title=".places.json"]')).toBeVisible();
+});
+
 test("rename a file", async ({ page }) => {
   const NOTES = "notes";
   await gotoReport(page);

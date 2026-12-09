@@ -25,6 +25,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
@@ -36,14 +37,23 @@ import {
   ancestorFolders,
   buildTree,
   filterFiles,
+  filterWithHidden,
   folderOf,
   folderPaths,
+  isTechnicalFile,
   newFilePath,
+  partitionTechnicalFiles,
   type Folder,
 } from "./file-tree";
 import { useCurrentWorkspace } from "./current-workspace";
 import { KnowledgeTree } from "./knowledge-tree";
-import { persistCollapsedFolders, readCollapsedFolders, savedState } from "./local-persistence";
+import {
+  persistCollapsedFolders,
+  persistHideTechnicalFiles,
+  readCollapsedFolders,
+  readHideTechnicalFiles,
+  savedState,
+} from "./local-persistence";
 import { experimentPlace, type PlaceId } from "./server-files";
 import type { SidebarView } from "./layout";
 import { placeName, StateBadge, StatusBadge } from "./experiment-panel";
@@ -61,6 +71,7 @@ import {
   fileName,
   FileExistsError,
   FileMovingError,
+  isBuiltInTab,
   RUNS_TAB,
   TASKS_TAB,
   type WorkspaceFile,
@@ -144,7 +155,10 @@ export function SidePanel({ view }: { view: SidebarView }) {
     const written = await uploadFiles(list, write, (path) =>
       notify(`${path} is being renamed, so the upload was skipped.`, "warning"),
     );
-    if (written.length) open(written[written.length - 1]);
+    if (written.length) {
+      open(written[written.length - 1]);
+      explorer.uploaded(written);
+    }
   };
 
   const newSkill = () => {
@@ -380,10 +394,14 @@ function FileRow({
   file,
   label,
   depth = 0,
+  muted = false,
+  onRenamed,
 }: {
   file: WorkspaceFile;
   label?: string;
   depth?: number;
+  muted?: boolean;
+  onRenamed?: (from: string, to: string) => void;
 }) {
   const { active, remove, rename, canEdit } = useWorkspace();
   const assistantName = useAssistantName();
@@ -405,9 +423,10 @@ function FileRow({
     }
     const folder = file.path.slice(0, file.path.length - name.length);
     try {
-      await rename(file.path, folder + trimmed);
+      const moved = await rename(file.path, folder + trimmed);
       setRenaming(false);
       setError(null);
+      onRenamed?.(file.path, moved.path);
     } catch (err) {
       setError(
         err instanceof FileExistsError
@@ -461,7 +480,9 @@ function FileRow({
       )}
     >
       <FileIcon file={file} />
-      <span className="min-w-0 flex-1 truncate">{label ?? name}</span>
+      <span className={cn("min-w-0 flex-1 truncate", !selected && muted && "text-[var(--muted-foreground)]")}>
+        {label ?? name}
+      </span>
       {file.author === "agent" && (
         <Bot className="size-3.5 shrink-0 text-[var(--muted-foreground)]" aria-label={`Written by ${assistantName}`} />
       )}
@@ -597,29 +618,186 @@ function useCollapsedFolders() {
 type CollapsedFolders = ReturnType<typeof useCollapsedFolders>;
 
 /**
- * State behind the Files view's toolbar: folders, the name filter, the
- * new-file box, and requests to scroll a new file into view.
+ * Whether technical files (`.jsonl`, `.log`, dotfiles/dotfolders except
+ * `.mcp.json` and `.claude-plugin/...`) are hidden in the Files view.
+ * Opt-in on first use, persisted per user and workspace.
+ */
+function useHideTechnicalFiles(): [boolean, (next: boolean) => void] {
+  const workspaceId = useCurrentWorkspace()?.id ?? null;
+  const [hide, setHideState] = useState(false);
+  useEffect(() => {
+    const storage = localStorageOrNull();
+    setHideState(storage ? readHideTechnicalFiles(storage) : false);
+  }, [workspaceId]);
+  const setHide = useCallback((next: boolean) => {
+    setHideState(next);
+    const storage = localStorageOrNull();
+    if (storage) persistHideTechnicalFiles(storage, next);
+  }, []);
+  return [hide, setHide];
+}
+
+/**
+ * State behind the Files view's toolbar: folders, technical-file hiding,
+ * the name filter, the new-file box, and requests to reveal a file.
  */
 function useExplorer() {
-  const { files, refresh, storageMode } = useWorkspace();
+  const { files, active, openCount, reveal: focusReveal, node, experiment, refresh, storageMode } = useWorkspace();
   const { notify } = useWorkbench();
   const folders = useCollapsedFolders();
-  const tree = useMemo(() => buildTree(files), [files]);
-  const allFolders = useMemo(() => folderPaths(tree), [tree]);
+  const [hideTechnical, setHideTechnicalPref] = useHideTechnicalFiles();
+  const place: PlaceId = experiment ? experimentPlace(experiment.id) : node;
+  const activePath = active && !isBuiltInTab(active) ? active : null;
+
+  // Files the user just created, renamed, or explicitly revealed from an upload
+  // stay visible in the tree for this place until hiding is toggled off.
+  const [revealedState, setRevealedState] = useState<{ place: PlaceId; paths: Set<string> }>({
+    place,
+    paths: NO_FOLDERS,
+  });
+  const revealedPaths = useMemo(
+    () => (revealedState.place === place ? revealedState.paths : NO_FOLDERS),
+    [revealedState, place],
+  );
+
+  // Ancestor folders temporarily opened to reveal a cited or externally opened
+  // file without altering the user's persisted collapsed folders.
+  const [tempOpenState, setTempOpenState] = useState<{ place: PlaceId; forPath: string | null; paths: Set<string> }>({
+    place,
+    forPath: null,
+    paths: NO_FOLDERS,
+  });
+  const tempOpenFolders = useMemo(
+    () => (tempOpenState.place === place && tempOpenState.forPath === activePath ? tempOpenState.paths : NO_FOLDERS),
+    [tempOpenState, place, activePath],
+  );
+
+  const [uploadedBatch, setUploadedBatch] = useState<{ place: PlaceId; paths: string[] } | null>(null);
+  const [hiddenMatchesState, setHiddenMatchesState] = useState<{ place: PlaceId; show: boolean }>({
+    place,
+    show: false,
+  });
+  const showHiddenMatches = hiddenMatchesState.place === place ? hiddenMatchesState.show : false;
+
   const [filterOpen, setFilterOpen] = useState(false);
-  const [query, setQuery] = useState("");
+  const [query, setQueryState] = useState("");
   /** The new-file box, with what it starts with; null when closed. */
   const [newFile, setNewFile] = useState<string | null>(null);
-  const [reveal, setReveal] = useState<{ path: string; at: number } | null>(null);
+  const [reveal, setReveal] = useState<{ path: string; at: number; focus?: boolean } | null>(null);
   const revealed = useCallback(() => setReveal(null), []);
   const [refreshing, setRefreshing] = useState(false);
+  const justActedPathRef = useRef<string | null>(null);
 
-  const allCollapsed = allFolders.length > 0 && allFolders.every((p) => folders.collapsed.has(p));
+  const prevOpenRef = useRef({ place, openCount });
+  useEffect(() => {
+    const prev = prevOpenRef.current;
+    prevOpenRef.current = { place, openCount };
+    if (prev.place !== place || prev.openCount === openCount) return;
+    if (!activePath) return;
+    const isCitation = focusReveal?.path === activePath;
+    if (justActedPathRef.current === activePath && !isCitation) {
+      justActedPathRef.current = null;
+      return;
+    }
+    justActedPathRef.current = null;
+    if (!isCitation && !(hideTechnical && isTechnicalFile(activePath))) return;
+    const ancestors = ancestorFolders(activePath);
+    if (ancestors.length) {
+      setTempOpenState({ place, forPath: activePath, paths: new Set(ancestors) });
+    }
+    // Never steal focus from the editor when opening from a chat citation or search hit.
+    setReveal({ path: activePath, at: Date.now(), focus: false });
+  }, [place, openCount, activePath, focusReveal, hideTechnical]);
+
+  const effectiveCollapsed = useMemo(
+    () =>
+      tempOpenFolders.size
+        ? new Set([...folders.collapsed].filter((p) => !tempOpenFolders.has(p)))
+        : folders.collapsed,
+    [folders.collapsed, tempOpenFolders],
+  );
+  const effectiveFolders: CollapsedFolders = {
+    collapsed: effectiveCollapsed,
+    expand: folders.expand,
+    toggle(path: string) {
+      if (tempOpenFolders.has(path)) {
+        setTempOpenState((prev) => {
+          if (prev.place !== place || prev.forPath !== activePath || !prev.paths.has(path)) return prev;
+          const next = new Set(prev.paths);
+          next.delete(path);
+          return { ...prev, paths: next };
+        });
+        if (!folders.collapsed.has(path)) folders.toggle(path);
+        return;
+      }
+      folders.toggle(path);
+    },
+    set(next: Set<string>) {
+      setTempOpenState({ place, forPath: null, paths: NO_FOLDERS });
+      folders.set(next);
+    },
+  };
+
+  const { visible: visibleFiles, hiddenCount } = useMemo(
+    () => partitionTechnicalFiles(files, { hide: hideTechnical, revealed: revealedPaths, active: activePath }),
+    [files, hideTechnical, revealedPaths, activePath],
+  );
+  const tree = useMemo(() => buildTree(visibleFiles), [visibleFiles]);
+  const allFolders = useMemo(() => folderPaths(tree), [tree]);
+
+  const hiddenUploaded = useMemo(() => {
+    if (!hideTechnical || !uploadedBatch || uploadedBatch.place !== place) return [];
+    const present = new Set(files.map((f) => f.path));
+    return uploadedBatch.paths.filter(
+      (p) => present.has(p) && isTechnicalFile(p) && p !== activePath && !revealedPaths.has(p),
+    );
+  }, [hideTechnical, uploadedBatch, place, files, activePath, revealedPaths]);
+
+  const allCollapsed = allFolders.length > 0 && allFolders.every((p) => effectiveCollapsed.has(p));
   const filtering = filterOpen && query.trim() !== "";
 
+  const setHideTechnical = useCallback(
+    (next: boolean) => {
+      setHideTechnicalPref(next);
+      setRevealedState({ place, paths: NO_FOLDERS });
+      setUploadedBatch(null);
+      setTempOpenState({ place, forPath: null, paths: NO_FOLDERS });
+      setHiddenMatchesState({ place, show: false });
+    },
+    [setHideTechnicalPref, place],
+  );
+
+  const setQuery = useCallback(
+    (next: string) => {
+      setQueryState(next);
+      if (!next.trim()) setHiddenMatchesState({ place, show: false });
+    },
+    [place],
+  );
+
   return {
-    folders,
+    folders: effectiveFolders,
     files,
+    visibleFiles,
+    hiddenCount,
+    hideTechnical,
+    setHideTechnical,
+    showHiddenMatches,
+    revealFilterMatches() {
+      setHiddenMatchesState({ place, show: true });
+    },
+    hiddenUploaded,
+    showUploadedFiles() {
+      if (!hiddenUploaded.length || !uploadedBatch || uploadedBatch.place !== place) return;
+      const technicalInBatch = uploadedBatch.paths.filter(isTechnicalFile);
+      setRevealedState((prev) => {
+        const next = new Set(prev.place === place ? prev.paths : []);
+        for (const p of technicalInBatch) next.add(p);
+        return { place, paths: next };
+      });
+      folders.expand(technicalInBatch.flatMap(ancestorFolders));
+      setUploadedBatch(null);
+    },
     filterOpen,
     query,
     filtering,
@@ -632,14 +810,16 @@ function useExplorer() {
     hasFolders: allFolders.length > 0,
     canRefresh: storageMode === "server",
     toggleAll() {
-      folders.set(allCollapsed ? new Set() : new Set(allFolders));
+      effectiveFolders.set(allCollapsed ? new Set() : new Set(allFolders));
     },
     toggleFilter() {
-      if (filterOpen) setQuery("");
+      if (filterOpen) setQueryState("");
+      setHiddenMatchesState({ place, show: false });
       setFilterOpen(!filterOpen);
     },
     closeFilter() {
-      setQuery("");
+      setQueryState("");
+      setHiddenMatchesState({ place, show: false });
       setFilterOpen(false);
     },
     /** Opens the new-file box in `folder` ("a/b/"), or notes/ by default. */
@@ -659,8 +839,34 @@ function useExplorer() {
     created(path: string) {
       setNewFile(null);
       if (filtering && !filterFiles([{ path }], query).length) setQuery("");
+      setRevealedState((prev) => {
+        const next = new Set(prev.place === place ? prev.paths : []);
+        next.add(path);
+        return { place, paths: next };
+      });
       folders.expand(ancestorFolders(path));
+      justActedPathRef.current = path;
       setReveal({ path, at: Date.now() });
+    },
+    /** Keeps a file visible and focused if renamed to a technical path. */
+    renamed(from: string, to: string) {
+      setRevealedState((prev) => {
+        const next = new Set(prev.place === place ? prev.paths : []);
+        next.delete(from);
+        next.add(to);
+        return { place, paths: next };
+      });
+      folders.expand(ancestorFolders(to));
+      setReveal({ path: to, at: Date.now() });
+    },
+    /** Tracks uploaded files so hidden ones from a multi-file upload can be surfaced. */
+    uploaded(written: string[]) {
+      if (!written.length) return;
+      const last = written[written.length - 1];
+      folders.expand(ancestorFolders(last));
+      justActedPathRef.current = last;
+      setUploadedBatch(written.length > 1 ? { place, paths: written } : null);
+      setReveal({ path: last, at: Date.now(), focus: false });
     },
     async refresh() {
       setRefreshing(true);
@@ -708,18 +914,91 @@ function ExplorerTools({ explorer }: { explorer: Explorer }) {
   );
 }
 
-/** The Files view: the filter and new-file boxes when open, then the tree. */
+/** The Files view: the hide toggle, filter and new-file boxes, then the tree. */
 function FilesView({ explorer, canEdit }: { explorer: Explorer; canEdit: boolean }) {
   const { storageMode, experiment, node, placeRole } = useWorkspace();
   // A folder of a node, or of the root, becomes an Experiment; one inside an Experiment doesn't.
   const canImport = storageMode === "server" && !experiment && placeRole !== null;
   const [importing, setImporting] = useState<{ node: string | null; folder: string } | null>(null);
-  const shown = useMemo(
-    () => (explorer.filtering ? filterFiles(explorer.files, explorer.query) : explorer.files),
-    [explorer.files, explorer.filtering, explorer.query],
+  const { shown, totalMatches, hiddenMatches } = useMemo(
+    () =>
+      explorer.filtering
+        ? filterWithHidden(explorer.files, explorer.visibleFiles, explorer.query, explorer.showHiddenMatches)
+        : { shown: explorer.visibleFiles, totalMatches: explorer.visibleFiles.length, hiddenMatches: 0 },
+    [explorer.filtering, explorer.files, explorer.visibleFiles, explorer.query, explorer.showHiddenMatches],
+  );
+  const hiddenMatchesNotice = hiddenMatches > 0 && (
+    <p
+      data-testid="hidden-matches-notice"
+      className="flex flex-wrap items-center gap-x-1 px-3 py-2 text-[12px] leading-snug text-[var(--muted-foreground)]"
+    >
+      <span>
+        {hiddenMatches} {hiddenMatches === 1 ? "matching file is" : "matching files are"} hidden
+      </span>
+      <span aria-hidden="true">·</span>
+      <button
+        type="button"
+        onClick={explorer.revealFilterMatches}
+        className="cursor-pointer rounded font-medium text-brand-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] pointer-coarse:py-1"
+      >
+        Show matches
+      </button>
+    </p>
   );
   return (
     <>
+      <div className="px-3 pb-1.5">
+        <div className="flex min-h-6 items-center gap-2 pointer-coarse:min-h-10">
+          <Checkbox
+            id="hide-technical-files"
+            checked={explorer.hideTechnical}
+            onCheckedChange={(checked) => explorer.setHideTechnical(checked === true)}
+            className="size-4 rounded pointer-coarse:size-5"
+          />
+          <label
+            htmlFor="hide-technical-files"
+            className="min-w-0 flex-1 cursor-pointer select-none text-[12px] leading-snug text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+          >
+            Hide technical files
+          </label>
+        </div>
+        <div aria-live="polite" className="text-[12px] text-[var(--muted-foreground)]">
+          {explorer.hideTechnical && explorer.hiddenCount > 0 && (
+            <p data-testid="hidden-files-notice" className="mt-0.5 flex flex-wrap items-center gap-x-1 leading-snug">
+              <span>
+                {explorer.hiddenCount} {explorer.hiddenCount === 1 ? "file" : "files"} hidden
+              </span>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => explorer.setHideTechnical(false)}
+                className="cursor-pointer rounded font-medium text-brand-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] pointer-coarse:py-1"
+              >
+                Show all
+              </button>
+            </p>
+          )}
+        </div>
+        {explorer.hiddenUploaded.length > 0 && (
+          <p
+            data-testid="hidden-uploads-notice"
+            className="mt-1 flex flex-wrap items-center gap-x-1 text-[12px] leading-snug text-[var(--muted-foreground)]"
+          >
+            <span>
+              {explorer.hiddenUploaded.length}{" "}
+              {explorer.hiddenUploaded.length === 1 ? "uploaded file is" : "uploaded files are"} hidden
+            </span>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={explorer.showUploadedFiles}
+              className="cursor-pointer rounded font-medium text-brand-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] pointer-coarse:py-1"
+            >
+              Show uploaded files
+            </button>
+          </p>
+        )}
+      </div>
       {explorer.filterOpen && (
         <div className="flex h-8 items-center gap-1 px-3 pb-1">
           <input
@@ -746,35 +1025,44 @@ function FilesView({ explorer, canEdit }: { explorer: Explorer; canEdit: boolean
           )}
         </div>
       )}
-      {explorer.filtering && !shown.length ? (
+      {explorer.filtering && totalMatches === 0 ? (
         <p className="px-3 py-2 text-[var(--muted-foreground)]">No file names match “{explorer.query.trim()}”.</p>
+      ) : explorer.filtering && !shown.length ? (
+        hiddenMatchesNotice
+      ) : !explorer.filtering && !shown.length && explorer.hiddenCount > 0 && explorer.newFile === null ? (
+        <p className="px-3 py-2 text-[var(--muted-foreground)]">Only technical files are here.</p>
       ) : (
-        <FileTreeView
-          files={shown}
-          folders={explorer.folders}
-          // Matches show wherever they are, inside collapsed folders too.
-          allOpen={explorer.filtering}
-          reveal={explorer.reveal}
-          onRevealed={explorer.revealed}
-          onNewFileIn={canEdit ? (folder) => explorer.startNewFile(`${folder}/`) : undefined}
-          onImportFolder={canImport ? (folder) => setImporting({ node, folder }) : undefined}
-          newFile={
-            explorer.newFile !== null && canEdit
-              ? {
-                  folder: folderOf(explorer.newFile).replace(/\/$/, ""),
-                  input: (depth) => (
-                    <NewFileInput
-                      key={explorer.newFile}
-                      initial={explorer.newFile!}
-                      depth={depth}
-                      onDone={explorer.created}
-                      onCancel={explorer.cancelNewFile}
-                    />
-                  ),
-                }
-              : null
-          }
-        />
+        <>
+          <FileTreeView
+            files={shown}
+            folders={explorer.folders}
+            // Matches show wherever they are, inside collapsed folders too.
+            allOpen={explorer.filtering}
+            reveal={explorer.reveal}
+            onRevealed={explorer.revealed}
+            onRenamed={explorer.renamed}
+            isMuted={(path) => explorer.hideTechnical && isTechnicalFile(path)}
+            onNewFileIn={canEdit ? (folder) => explorer.startNewFile(`${folder}/`) : undefined}
+            onImportFolder={canImport ? (folder) => setImporting({ node, folder }) : undefined}
+            newFile={
+              explorer.newFile !== null && canEdit
+                ? {
+                    folder: folderOf(explorer.newFile).replace(/\/$/, ""),
+                    input: (depth) => (
+                      <NewFileInput
+                        key={explorer.newFile}
+                        initial={explorer.newFile!}
+                        depth={depth}
+                        onDone={explorer.created}
+                        onCancel={explorer.cancelNewFile}
+                      />
+                    ),
+                  }
+                : null
+            }
+          />
+          {explorer.filtering && hiddenMatchesNotice}
+        </>
       )}
       {importing && (
         <ImportFolderDialog node={importing.node} folder={importing.folder} onClose={() => setImporting(null)} />
@@ -885,6 +1173,8 @@ function FileTreeView({
   allOpen = false,
   reveal = null,
   onRevealed,
+  onRenamed,
+  isMuted,
   onNewFileIn,
   onImportFolder,
   newFile = null,
@@ -894,9 +1184,11 @@ function FileTreeView({
   folders: CollapsedFolders;
   /** Shows every folder open without changing what's remembered. */
   allOpen?: boolean;
-  /** Scrolls to and focuses this file once its row is shown. */
-  reveal?: { path: string; at: number } | null;
+  /** Scrolls to (and optionally focuses) this file once its row is shown. */
+  reveal?: { path: string; at: number; focus?: boolean } | null;
   onRevealed?: () => void;
+  onRenamed?: (from: string, to: string) => void;
+  isMuted?: (path: string) => boolean;
   /** Adds a "new file here" button to each folder. */
   onNewFileIn?: (folder: string) => void;
   /** Adds an "Import as Experiment" button to each folder. */
@@ -922,7 +1214,7 @@ function FileTreeView({
     if (!row) return;
     onRevealed?.();
     row.scrollIntoView({ block: "nearest" });
-    row.focus({ preventScroll: true });
+    if (reveal.focus !== false) row.focus({ preventScroll: true });
   }, [reveal, collapsed, tree, onRevealed]);
 
   const render = (folder: Folder, depth: number): ReactNode => (
@@ -972,7 +1264,7 @@ function FileTreeView({
         );
       })}
       {folder.files.map((f) => (
-        <FileRow key={f.path} file={f} depth={depth} />
+        <FileRow key={f.path} file={f} depth={depth} muted={isMuted?.(f.path)} onRenamed={onRenamed} />
       ))}
     </>
   );

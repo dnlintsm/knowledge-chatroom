@@ -1,4 +1,4 @@
-import { normalizePath } from "@knowledge-chatroom/contracts/files";
+import { extension, normalizePath } from "@knowledge-chatroom/contracts/files";
 import type { WorkspaceFile } from "./types";
 
 /** Pure helpers behind the Files view's tree and its toolbar. */
@@ -8,6 +8,42 @@ export interface Folder {
   path: string;
   folders: Folder[];
   files: WorkspaceFile[];
+}
+
+const TECHNICAL_EXTENSIONS = new Set(["jsonl", "log"]);
+
+/**
+ * Technical files hidden when the sidebar toggle is on: `.jsonl`, `.log`,
+ * dotfiles, and dotfolders, while keeping user-edited `.mcp.json` and
+ * `.claude-plugin/...` plugin manifests visible.
+ */
+export function isTechnicalFile(path: string): boolean {
+  if (TECHNICAL_EXTENSIONS.has(extension(path))) return true;
+  const segments = path.split("/");
+  return segments.some((segment, index) => {
+    if (!segment.startsWith(".")) return false;
+    if (segment === ".claude-plugin" && index < segments.length - 1) return false;
+    if (segment === ".mcp.json" && index === segments.length - 1) return false;
+    return true;
+  });
+}
+
+/**
+ * Splits `files` into visible entries and a hidden count when `hide` is on,
+ * keeping the active file and any explicitly revealed paths in the tree.
+ */
+export function partitionTechnicalFiles<T extends Pick<WorkspaceFile, "path">>(
+  files: T[],
+  options?: { hide?: boolean; revealed?: ReadonlySet<string>; active?: string | null },
+): { visible: T[]; hiddenCount: number } {
+  if (!options?.hide) return { visible: files, hiddenCount: 0 };
+  const visible = files.filter(
+    (file) =>
+      !isTechnicalFile(file.path) ||
+      file.path === options.active ||
+      Boolean(options.revealed?.has(file.path)),
+  );
+  return { visible, hiddenCount: files.length - visible.length };
 }
 
 /** Folders come from the files' paths; there are no empty folders. */
@@ -65,6 +101,26 @@ export function filterFiles<T extends Pick<WorkspaceFile, "path">>(files: T[], q
     const path = f.path.toLowerCase();
     return words.every((w) => path.includes(w));
   });
+}
+
+/**
+ * Runs the name filter against both all files and visible files so the UI can
+ * distinguish zero matches from matches that are currently hidden.
+ */
+export function filterWithHidden<T extends Pick<WorkspaceFile, "path">>(
+  allFiles: T[],
+  visibleFiles: T[],
+  query: string,
+  showHiddenMatches = false,
+): { shown: T[]; totalMatches: number; hiddenMatches: number } {
+  const allMatches = filterFiles(allFiles, query);
+  const visibleMatches = filterFiles(visibleFiles, query);
+  const hiddenMatches = allMatches.length - visibleMatches.length;
+  return {
+    shown: showHiddenMatches ? allMatches : visibleMatches,
+    totalMatches: allMatches.length,
+    hiddenMatches: showHiddenMatches ? 0 : hiddenMatches,
+  };
 }
 
 /**

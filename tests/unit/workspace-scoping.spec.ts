@@ -3,10 +3,13 @@ import { firstValueFrom, toArray, type Observable } from "rxjs";
 import type { AbstractAgent, BaseEvent, Message, RunAgentInput } from "@ag-ui/client";
 
 import {
+  HIDE_TECHNICAL_FILES_KEY,
   NODE_KEY,
   PLACE_UI_KEY,
   SERVER_SEEDED_KEY,
   moveLegacyState,
+  persistHideTechnicalFiles,
+  readHideTechnicalFiles,
   scopedKey,
   scopedStorage,
   type SavedStateScope,
@@ -55,6 +58,7 @@ test.describe("saved browser state", () => {
     const storage = new FakeStorage();
     storage.setItem(NODE_KEY, "legacy-node");
     storage.setItem(PLACE_UI_KEY, "{}");
+    storage.setItem(HIDE_TECHNICAL_FILES_KEY, "1");
     storage.setItem("knowledge-chatroom.layout.v1", "wide");
 
     moveLegacyState(storage, anaElsewhere); // not the default: nothing moves
@@ -63,16 +67,36 @@ test.describe("saved browser state", () => {
     scopedStorage(storage, ana).setItem(PLACE_UI_KEY, '{"saved":"here"}');
     moveLegacyState(storage, ana);
     expect(scopedStorage(storage, ana).getItem(NODE_KEY)).toBe("legacy-node");
+    expect(readHideTechnicalFiles(scopedStorage(storage, ana))).toBe(true);
     // State already saved there wins.
     expect(scopedStorage(storage, ana).getItem(PLACE_UI_KEY)).toBe('{"saved":"here"}');
     expect(storage.getItem(NODE_KEY)).toBeNull();
     expect(storage.getItem(PLACE_UI_KEY)).toBeNull();
+    expect(storage.getItem(HIDE_TECHNICAL_FILES_KEY)).toBeNull();
     expect(storage.getItem("knowledge-chatroom.layout.v1")).toBe("wide");
 
     // Once: the next user finds nothing to take over.
     moveLegacyState(storage, ben);
     expect(scopedStorage(storage, ben).getItem(NODE_KEY)).toBeNull();
     expect(scopedStorage(storage, ben).getItem(SERVER_SEEDED_KEY)).toBeNull();
+    expect(readHideTechnicalFiles(scopedStorage(storage, ben))).toBe(false);
+  });
+
+  test("hide-technical-files setting is opt-in and scoped per user and workspace", () => {
+    const storage = new FakeStorage();
+    const anaWs1 = scopedStorage(storage, ana);
+    const anaWs2 = scopedStorage(storage, anaElsewhere);
+    const benWs1 = scopedStorage(storage, ben);
+
+    expect(readHideTechnicalFiles(anaWs1)).toBe(false);
+    persistHideTechnicalFiles(anaWs1, true);
+    expect(readHideTechnicalFiles(anaWs1)).toBe(true);
+    expect(readHideTechnicalFiles(anaWs2)).toBe(false);
+    expect(readHideTechnicalFiles(benWs1)).toBe(false);
+
+    persistHideTechnicalFiles(anaWs1, false);
+    expect(readHideTechnicalFiles(anaWs1)).toBe(false);
+    expect(storage.getItem(scopedKey(HIDE_TECHNICAL_FILES_KEY, ana))).toBeNull();
   });
 });
 

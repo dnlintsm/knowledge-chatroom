@@ -10,6 +10,8 @@ export const NODE_KEY = "knowledge-chatroom.workspace.node.v1";
 export const SERVER_SEEDED_KEY = "knowledge-chatroom.workspace.server-seeded.v1";
 /** Folders collapsed in the file tree, per place: { [place]: paths }. */
 export const COLLAPSED_FOLDERS_KEY = "knowledge-chatroom.workspace.collapsed-folders.v1";
+/** Whether technical files are hidden in the file tree, per user and workspace. */
+export const HIDE_TECHNICAL_FILES_KEY = "knowledge-chatroom.workspace.hide-technical-files.v1";
 
 type BrowserStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -26,6 +28,7 @@ const WORKSPACE_KEYS: ReadonlySet<string> = new Set([
   NODE_KEY,
   SERVER_SEEDED_KEY,
   COLLAPSED_FOLDERS_KEY,
+  HIDE_TECHNICAL_FILES_KEY,
 ]);
 
 /** Whose state in which workspace the page keeps; null without workspaces (the keys as before). */
@@ -175,6 +178,25 @@ export function persistCollapsedFolders(storage: BrowserStorage, place: PlaceId,
     if (paths.length) all[place ?? ""] = [...paths].sort();
     else delete all[place ?? ""];
     storage.setItem(COLLAPSED_FOLDERS_KEY, JSON.stringify(all));
+  } catch {
+    // Keep the in-memory state.
+  }
+}
+
+/** Whether technical files are hidden in the Files sidebar (opt-in; false by default). */
+export function readHideTechnicalFiles(storage: BrowserStorage): boolean {
+  try {
+    return storage.getItem(HIDE_TECHNICAL_FILES_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Remember the hide-technical-files setting per user and workspace. */
+export function persistHideTechnicalFiles(storage: BrowserStorage, hide: boolean) {
+  try {
+    if (hide) storage.setItem(HIDE_TECHNICAL_FILES_KEY, "1");
+    else storage.removeItem(HIDE_TECHNICAL_FILES_KEY);
   } catch {
     // Keep the in-memory state.
   }
