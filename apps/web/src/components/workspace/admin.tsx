@@ -65,7 +65,7 @@ export function AdminButton() {
   );
 }
 
-function AdminDialog({ onClose }: { onClose: () => void }) {
+export function AdminDialog({ onClose }: { onClose: () => void }) {
   const workspace = useCurrentWorkspace();
   const { rootRole: currentRootRole, refresh: refreshContent } = useWorkspace();
   const [tab, setTab] = useState<Tab>("people");

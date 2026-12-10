@@ -1,0 +1,39 @@
+knowledge-chatroom {{ .Chart.AppVersion }} is installed as {{ .Release.Name }} in {{ .Release.Namespace }}.
+{{- $api := include "kc.componentName" (list . "api") }}
+{{- if .Values.migrations.enabled }}
+
+The migration Job applies the database migrations; api answers 503 on storage until it
+is done. Follow it with:
+
+  kubectl -n {{ .Release.Namespace }} logs -f -l app.kubernetes.io/instance={{ .Release.Name }},app.kubernetes.io/component=migrate
+{{- end }}
+{{- if include "kc.appUrl" . }}
+
+Open {{ include "kc.appUrl" . }}
+{{- else }}
+
+No ingress: reach the UI with
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "kc.componentName" (list . "web") }} 3000:{{ .Values.web.service.port }}
+{{- end }}
+{{- if eq .Values.auth.mode "oidc" }}
+{{- if .Values.auth.publicKey }}
+
+Login is on. The first person to sign in owns the default workspace.
+{{- else }}
+
+ACTION NEEDED: the chat agent has no auth.publicKey, so it refuses every chat run.
+Once api is ready, read its public key and upgrade with it:
+
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ $api }} -- python -c "import json, urllib.request; print(json.load(urllib.request.urlopen('http://127.0.0.1:8000/identity/public-key'))['key'])"
+
+  helm upgrade {{ .Release.Name }} <chart> --reuse-values --set auth.publicKey=<key>
+
+The key changes whenever AUTH_SECRET does.
+{{- end }}
+{{- else }}
+
+WARNING: auth.mode=local. Nobody signs in: anyone who reaches the app is its one user.
+Keep it on a private network.
+{{- end }}
+
+After deploying, run the checks in docs/kubernetes.md ("After installing").

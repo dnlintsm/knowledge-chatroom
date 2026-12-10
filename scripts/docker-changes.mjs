@@ -51,6 +51,8 @@ export const RULES = [
   [".dockerignore", TARGETS],
   ["Dockerfile", NODE],
   ["docker-compose.yml", ["compose"]],
+  // The Helm chart reads no image build and is not part of compose.
+  ["infra/helm/**", []],
   ["infra/**", ["compose"]],
   ["apps/web/**", ["app"]],
   ["packages/contracts/**", NODE],

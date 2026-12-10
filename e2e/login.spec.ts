@@ -192,9 +192,27 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   // Admin panel: only workspace owners get it. Alice puts Bob in a
   // group, sees the change logged, and makes him a workspace editor.
   await expect(bob.getByRole("button", { name: "Admin", exact: true })).toHaveCount(0);
+  // Settings shows who you are; only workspace owners get its way into the Admin panel.
+  await bob.getByRole("button", { name: "Settings" }).click();
+  const bobSettings = bob.getByRole("dialog", { name: "Settings" });
+  await expect(bobSettings.getByTestId("settings-account-name")).toHaveText("Bob Builder");
+  await expect(bobSettings.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(
+    bobSettings.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Workspace" }),
+  ).toHaveCount(0);
+  await bob.keyboard.press("Escape");
+  await expect(bobSettings).toHaveCount(0);
   await alice.goto("/");
-  await alice.getByRole("button", { name: "Admin", exact: true }).click();
+  await alice.getByRole("button", { name: "Settings" }).click();
+  const aliceSettings = alice.getByRole("dialog", { name: "Settings" });
+  await aliceSettings.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Workspace" }).click();
+  await aliceSettings.getByTestId("settings-workspace").getByRole("button", { name: "Open" }).click();
+  await expect(aliceSettings).toHaveCount(0);
   const admin = alice.getByRole("dialog", { name: "Admin" });
+  await expect(admin.getByRole("tab", { name: "People (2)" })).toBeVisible();
+  await admin.getByRole("button", { name: "Close" }).first().click();
+  await expect(admin).toHaveCount(0);
+  await alice.getByRole("button", { name: "Admin", exact: true }).click();
   await expect(admin.getByRole("tab", { name: "People (2)" })).toBeVisible();
   const peopleTable = admin.getByRole("table", { name: "People" });
   await expect(peopleTable).toContainText("Alice Admin");

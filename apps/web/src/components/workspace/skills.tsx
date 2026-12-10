@@ -296,14 +296,14 @@ function skillModeTitle(mode: SkillMode, assistantName: string): string {
   return `Not available to ${assistantName}`;
 }
 
-const MODE_LABEL: Record<SkillMode, string> = { auto: "Auto", manual: "Manual", off: "Off" };
+export const MODE_LABEL: Record<SkillMode, string> = { auto: "Auto", manual: "Manual", off: "Off" };
 
 /** Whether a skill's SKILL.md allows this mode. */
 const allows = (skill: SkillInfo, mode: SkillMode) =>
   !(mode === "auto" && !skill.modelInvocable) && !(mode === "manual" && !skill.userInvocable);
 
 /** A select for one level's choice; "" means no choice there (the level above applies). */
-function ModeSelect({
+export function ModeSelect({
   skill,
   value,
   inherit,
@@ -448,7 +448,7 @@ const SOURCE_LABEL: Record<PluginInfo["source"], string> = {
 };
 
 /** A plugin's MCP server: whether this deployment has it, and how it shows in the chat's "+" menu, as you have it. */
-function PluginServerLine({ server, plugin }: { server: PluginInfo["servers"][number]; plugin: PluginModes }) {
+export function PluginServerLine({ server, plugin }: { server: PluginInfo["servers"][number]; plugin: PluginModes }) {
   const assistantName = useAssistantName();
   const mode = serverMode(server, plugin, ["user", "workspace"]);
   const chip = server.chip ?? server.label;

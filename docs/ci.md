@@ -50,11 +50,18 @@ they can affect ([issue #192](https://github.com/dnlintsm/knowledge-chatroom/iss
 | Changed paths | Node checks | Python | Browser E2E + preview images | Storage + login E2E | Python agent E2E |
 | --- | :-: | :-: | :-: | :-: | :-: |
 | `docs/**`, root `README.md`, `CHANGELOG.md`, `LICENSE` | | | | | |
+| `infra/helm/**`, `.github/workflows/helm.yml` | | | | | |
 | `services/lab-tools/**`, `services/papers-mcp/**`, `examples/python-agent/**`, `pyrefly-baseline.json` | | ✓ | | | |
 | `services/api/**` | | ✓ | | ✓ | |
 | `services/agent/**` | | ✓ | | ✓ | ✓ |
 | `packages/knowledge/**`, `pyproject.toml`, `uv.lock`, `.python-version` | | ✓ | | ✓ | ✓ |
 | Anything else | ✓ | ✓ | ✓ | ✓ | ✓ |
+
+The Helm chart has its own workflow, `helm.yml` (not a required check): it runs
+`helm lint --strict` and `helm template` with each value set in the chart's `ci/`
+folder, checks the output with kubeconform, makes sure settings that could not work
+are refused, and that the schema owner's login and `AUTH_SECRET` stay out of the pods
+that must not hold them. See [Kubernetes](kubernetes.md).
 
 Pushes to `main`, manual runs and a diff that can't be computed run everything. A
 new directory runs everything until it gets a narrower rule; add one in

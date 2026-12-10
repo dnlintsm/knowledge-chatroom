@@ -1,0 +1,129 @@
+{{- $v := .Values.api -}}
+{{- $oidc := eq .Values.auth.mode "oidc" -}}
+{{- $s3endpoint := .Values.s3.endpoint -}}
+{{- if and .Values.seaweedfs.enabled (not $s3endpoint) }}
+{{- $s3endpoint = printf "http://%s:8333" (include "kc.componentName" (list . "seaweedfs")) -}}
+{{- end }}
+{{- $env := dict
+  "AUTH_MODE" .Values.auth.mode
+  "S3_ENDPOINT" $s3endpoint
+  "S3_REGION" .Values.s3.region
+  "S3_BUCKET" .Values.s3.bucket
+  "S3_FORCE_PATH_STYLE" (ternary "true" "false" (ne (toString .Values.s3.forcePathStyle) "false"))
+  "S3_PUBLIC_URL" .Values.s3.publicUrl
+  "ROW_SECURITY" .Values.database.rowSecurity
+  "ANTHROPIC_BASE_URL" .Values.shared.anthropicBaseUrl
+  "CLAUDE_MODEL" .Values.shared.claudeModel
+  "SKILL_SCRIPTS" .Values.shared.skillScripts
+  "STORAGE_TOKEN_SECONDS" .Values.shared.storageTokenSeconds
+-}}
+{{- $env = merge $env (fromYaml (include "kc.schemaEnv" .)) -}}
+{{- if .Values.mcpServers }}
+{{- $_ := set $env "MCP_SERVERS" (toJson .Values.mcpServers) -}}
+{{- end }}
+{{- if .Values.migrations.enabled }}
+{{- /* The Job applies them; every replica waits for it. */ -}}
+{{- $_ := set $env "MIGRATIONS" "off" -}}
+{{- end }}
+{{- $env = mergeOverwrite $env $v.env -}}
+{{- $secretKeys := list "S3_ACCESS_KEY_ID" "S3_SECRET_ACCESS_KEY" "ANTHROPIC_API_KEY" "ANTHROPIC_AUTH_TOKEN" "EMBEDDING_API_KEY" -}}
+{{- $required := list "DATABASE_URL" -}}
+{{- if $oidc }}{{ $required = append $required "AUTH_SECRET" }}{{ end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "kc.componentName" (list . "api") }}
+  labels:
+    {{- include "kc.labels" (list . "api") | nindent 4 }}
+spec:
+  replicas: {{ $v.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "kc.selectorLabels" (list . "api") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kc.labels" (list . "api") | nindent 8 }}
+        {{- with $v.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/secret: {{ include "kc.secretChecksum" . }}
+        {{- with $v.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- include "kc.podCommon" (dict "root" . "values" $v "serviceAccount" (include "kc.apiServiceAccountName" .)) | nindent 6 }}
+      containers:
+        - name: api
+          image: {{ include "kc.image" (list . $v.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            {{- include "kc.envMap" $env | trim | nindent 12 }}
+            {{- include "kc.secretEnv" (dict "root" . "required" $required "optional" $secretKeys) | trim | nindent 12 }}
+            {{- with $v.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with $v.envFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          # /health answers 503 until the migrations are applied and storage is open,
+          # so a new pod takes traffic only once the migration Job is done.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          {{- with $v.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $v.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: models
+              mountPath: /var/lib/knowledge/models
+            {{- with $v.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: models
+          {{- if $v.modelCache.existingClaim }}
+          persistentVolumeClaim:
+            claimName: {{ $v.modelCache.existingClaim }}
+          {{- else }}
+          emptyDir:
+            {{- with $v.modelCache.sizeLimit }}
+            sizeLimit: {{ . }}
+            {{- end }}
+          {{- end }}
+        {{- with $v.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kc.componentName" (list . "api") }}
+  labels:
+    {{- include "kc.labels" (list . "api") | nindent 4 }}
+spec:
+  type: {{ $v.service.type }}
+  selector:
+    {{- include "kc.selectorLabels" (list . "api") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $v.service.port }}
+      targetPort: http
