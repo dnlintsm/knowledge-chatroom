@@ -448,7 +448,7 @@ const SOURCE_LABEL: Record<PluginInfo["source"], string> = {
 };
 
 /** A plugin's MCP server: whether this deployment has it, and how it shows in the chat's "+" menu, as you have it. */
-function PluginServerLine({ server, plugin }: { server: PluginInfo["servers"][number]; plugin: PluginModes }) {
+export function PluginServerLine({ server, plugin }: { server: PluginInfo["servers"][number]; plugin: PluginModes }) {
   const assistantName = useAssistantName();
   const mode = serverMode(server, plugin, ["user", "workspace"]);
   const chip = server.chip ?? server.label;

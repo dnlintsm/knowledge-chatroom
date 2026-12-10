@@ -30,7 +30,7 @@ import { useAssistantName } from "./assistant-name";
 import { useCurrentWorkspace } from "./current-workspace";
 import { useMemory, type MemoryMode } from "./memory";
 import { pluginGroups, resolveMode } from "./plugin-groups";
-import { MODE_LABEL, ModeSelect, useSkills } from "./skills";
+import { MODE_LABEL, ModeSelect, PluginServerLine, useSkills } from "./skills";
 import { useWorkspace } from "./store";
 import { useWorkbench } from "./workbench";
 import type { SidebarView } from "./layout";
@@ -57,9 +57,17 @@ const SECTIONS: { id: SectionId; label: string; icon: LucideIcon }[] = [
 export function SettingsButton() {
   const [open, setOpen] = useState(false);
   const [admin, setAdmin] = useState(false);
+  const gear = useRef<HTMLButtonElement>(null);
+  // Closing Settings puts focus back on the gear (not when it hands over to the Admin panel).
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !open && !admin) gear.current?.focus();
+    wasOpen.current = open;
+  }, [open, admin]);
   return (
     <>
       <button
+        ref={gear}
         type="button"
         title="Settings"
         aria-label="Settings"
@@ -90,7 +98,7 @@ function SettingsDialog({ onClose, onOpenAdmin }: { onClose: () => void; onOpenA
   const workspace = useCurrentWorkspace();
   const memory = useMemory();
   const { sidebar } = useWorkbench();
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDialogElement>(null);
   const showsAdmin = account.login && storageMode === "server" && managesWorkspace(workspace, rootRole);
   const sections = SECTIONS.filter(
     ({ id }) => (id !== "memory" || memory.status !== "unavailable") && (id !== "workspace" || showsAdmin),
@@ -98,10 +106,11 @@ function SettingsDialog({ onClose, onOpenAdmin }: { onClose: () => void; onOpenA
   const [section, setSection] = useState<SectionId>("account");
   const shown = sections.find((s) => s.id === section) ?? sections[0];
 
+  // A native modal: the browser makes the rest of the page inert while it is open.
   useEffect(() => {
-    const focused = document.activeElement as HTMLElement | null;
-    box.current?.focus();
-    return () => focused?.focus?.();
+    const dialog = box.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => dialog?.close();
   }, []);
 
   /** Closes Settings and shows a side panel view, where the rest of that setting lives. */
@@ -111,20 +120,21 @@ function SettingsDialog({ onClose, onOpenAdmin }: { onClose: () => void; onOpenA
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 p-4 pt-[10vh]"
+    <dialog
+      ref={box}
+      aria-label="Settings"
+      data-testid="settings-dialog"
+      // Escape: the browser's cancel, which would close it behind React's back.
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onKeyDown={keepFocusInside}
+      // A click on the backdrop lands on the dialog itself; its content fills the box.
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      className="mx-auto mt-[10vh] h-[min(560px,80vh)] w-[calc(100%-2rem)] max-w-2xl overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--background)] p-0 text-[var(--foreground)] shadow-xl outline-none backdrop:bg-black/30"
     >
-      <div
-        ref={box}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Settings"
-        tabIndex={-1}
-        data-testid="settings-dialog"
-        onKeyDown={(e) => e.key === "Escape" && onClose()}
-        className="flex h-[min(560px,80vh)] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] shadow-xl outline-none"
-      >
+      <div className="flex h-full flex-col">
         <header className="flex shrink-0 items-center justify-between border-b border-[var(--border)] px-4 py-2.5">
           <h2 className="text-sm font-semibold">Settings</h2>
           <button
@@ -173,8 +183,28 @@ function SettingsDialog({ onClose, onOpenAdmin }: { onClose: () => void; onOpenA
           </section>
         </div>
       </div>
-    </div>
+    </dialog>
   );
+}
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** Tab and Shift+Tab go round the dialog's own controls rather than out to the browser. */
+function keepFocusInside(e: React.KeyboardEvent<HTMLElement>) {
+  if (e.key !== "Tab") return;
+  const items = [...e.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  if (e.shiftKey && (active === first || active === e.currentTarget)) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && active === last) {
+    e.preventDefault();
+    first.focus();
+  }
 }
 
 /** A labelled setting: its name and a line about it on the left, its control on the right. */
@@ -296,6 +326,8 @@ function AppearanceSection() {
 
 function SkillsSection({ onOpenPlugins }: { onOpenPlugins: () => void }) {
   const { skills, plugins, status, setMode, setPluginMode } = useSkills();
+  // As in the Plugins panel: plugin modes are kept with server storage only.
+  const pluginModes = useWorkspace().storageMode === "server";
   const assistantName = useAssistantName();
   const footer = (
     <button type="button" onClick={onOpenPlugins} className={cn(linkButton, "mt-3")}>
@@ -313,7 +345,7 @@ function SkillsSection({ onOpenPlugins }: { onOpenPlugins: () => void }) {
       </>
     );
   }
-  const groups = pluginGroups(skills, plugins).filter((g) => g.skills.length > 0);
+  const groups = pluginGroups(skills, plugins);
   return (
     <>
       <p className="mb-3 text-xs text-[var(--muted-foreground)]">
@@ -321,24 +353,34 @@ function SkillsSection({ onOpenPlugins }: { onOpenPlugins: () => void }) {
         Default follows the workspace&apos;s setting. The Plugins panel also has the hub, Skill Studio and, for editors,
         the defaults for everyone.
       </p>
-      {groups.length === 0 && <p className="text-[var(--muted-foreground)]">No skills yet.</p>}
+      {groups.length === 0 && <p className="text-[var(--muted-foreground)]">No skills or plugins yet.</p>}
       {groups.map(({ plugin, skills: own }) => {
         const single = own.length === 1 && own[0].name === plugin.name && plugin.servers.length === 0;
         return (
-          <div key={plugin.id} data-testid="settings-plugin" className="mb-3 rounded border border-[var(--border)]">
+          <div
+            key={plugin.id}
+            data-testid="settings-plugin"
+            data-plugin={plugin.id}
+            className="mb-3 rounded border border-[var(--border)]"
+          >
             {!single && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--secondary)]/50 px-2.5 py-1.5">
-                <span className="flex min-w-0 items-center gap-1.5 font-medium">
-                  <Puzzle aria-hidden="true" className="size-3.5 shrink-0 text-[var(--muted-foreground)]" />
-                  <span className="truncate">{plugin.title}</span>
-                </span>
-                <ModeSelect
-                  value={plugin.userMode}
-                  inherit={plugin.workspaceMode ? `Default (${MODE_LABEL[plugin.workspaceMode]})` : "Each skill's own"}
-                  onChange={(mode) => void setPluginMode(plugin.id, mode, "user")}
-                  label={`${plugin.title} mode for you`}
-                  testId="settings-plugin-mode"
-                />
+              <div className="border-b border-[var(--border)] bg-[var(--secondary)]/50 px-2.5 py-1.5 last:border-b-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex min-w-0 items-center gap-1.5 font-medium">
+                    <Puzzle aria-hidden="true" className="size-3.5 shrink-0 text-[var(--muted-foreground)]" />
+                    <span className="truncate">{plugin.title}</span>
+                  </span>
+                  {pluginModes && <ModeSelect
+                    value={plugin.userMode}
+                    inherit={plugin.workspaceMode ? `Default (${MODE_LABEL[plugin.workspaceMode]})` : "Each item's own"}
+                    onChange={(mode) => void setPluginMode(plugin.id, mode, "user")}
+                    label={`${plugin.title} mode for you`}
+                    testId="settings-plugin-mode"
+                  />}
+                </div>
+                {plugin.servers.map((server) => (
+                  <PluginServerLine key={server.name} server={server} plugin={plugin} />
+                ))}
               </div>
             )}
             {own.map((skill) => (
@@ -383,8 +425,10 @@ const MEMORY_MODES: { value: MemoryMode; label: string }[] = [
 ];
 
 function MemorySection({ onOpenMemory }: { onOpenMemory: () => void }) {
-  const { status, mode, setMode, notes, inbox } = useMemory();
+  const { status, mode, setMode, notes, inbox, reload } = useMemory();
   const assistantName = useAssistantName();
+  // Learning from past chats adds notes in the background: count them afresh, as the Memory panel does.
+  useEffect(() => void reload(), [reload]);
   if (status === "loading") return <p className="text-[var(--muted-foreground)]">Loading memory…</p>;
   const kept = notes.filter((n) => !n.archived).length;
   const hint =

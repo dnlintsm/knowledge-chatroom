@@ -701,8 +701,16 @@ test("settings: the gear at the bottom left gathers your own choices", async ({ 
   await sections.getByRole("button", { name: "Memory" }).click();
   await expect(dialog.getByTestId("settings-memory-mode")).toHaveValue("on");
   await shot(page, "36c-settings-memory");
+
+  // The keyboard stays in Settings: Tab and Shift+Tab go round it, and Escape returns to the gear.
+  const inside = () => page.evaluate(() => !!document.activeElement?.closest('[data-testid="settings-dialog"]'));
+  for (const key of [...Array(12).fill("Tab"), ...Array(12).fill("Shift+Tab")]) {
+    await page.keyboard.press(key);
+    expect(await inside(), `focus after ${key}`).toBe(true);
+  }
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Settings" })).toBeFocused();
 
   // The theme and steps choices outlast a reload.
   await page.reload();
