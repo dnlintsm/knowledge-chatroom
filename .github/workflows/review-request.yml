@@ -7,14 +7,16 @@ name: Review request
 # to read. docs/ci.md ("Review requests") lists the settings.
 #
 # pull_request_target, so the workflow that runs is main's and a fork's pull request can
-# reach the token. Nothing from the pull request is checked out or run, and the only
-# values passed on are the repository, the number, the event and the head commit.
+# reach the token. Nothing from the pull request is checked out or run: the one file
+# checked out is main's scripts/review-due.mjs. The only values passed on are the
+# repository, the number, the event and the head commit.
 
 on:
   pull_request_target:
     types: [review_requested, ready_for_review, synchronize]
 
 permissions:
+  contents: read
   pull-requests: read
 
 # A newer event for the same pull request replaces a run still in its quiet minute, so a
@@ -38,10 +40,14 @@ jobs:
       - name: Wait for a quiet minute
         run: sleep 60
 
-      # A review is due when the pull request is open, not a draft and not the
-      # reviewer's own, and either their review is requested now, or they reviewed an
-      # earlier commit. A reply in a thread is a review with no body: it does not count
-      # as having reviewed the commit it was written on.
+      # main's copy of the script that decides: on pull_request_target the default
+      # checkout is the base branch, never the pull request.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/review-due.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: Decide whether a review is due
         id: decide
         env:
@@ -49,31 +55,11 @@ jobs:
           REVIEWER: ${{ vars.REVIEW_TASK_REVIEWER }}
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP"
-          gh api "repos/$REPO/pulls/$PR" > pr.json
-          gh api --paginate "repos/$REPO/pulls/$PR/reviews?per_page=100" | jq -s 'add // []' > reviews.json
-          jq -n --arg reviewer "$REVIEWER" --slurpfile pr pr.json --slurpfile reviews reviews.json '
-            ($reviewer | ascii_downcase) as $me
-            | $pr[0] as $pr
-            | [ $reviews[0][]
-                | select((.user.login // "" | ascii_downcase) == $me)
-                | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED"
-                         or (.state == "COMMENTED" and (.body // "") != "")) ] as $mine
-            | {
-                head: $pr.head.sha,
-                open: ($pr.state == "open" and ($pr.draft | not)),
-                own: (($pr.user.login // "" | ascii_downcase) == $me),
-                asked: ([$pr.requested_reviewers[].login | ascii_downcase] | index($me) != null),
-                reviewed: ($mine | length > 0),
-                current: (($mine | last | .commit_id) == $pr.head.sha)
-              }
-            | .due = (.open and (.own | not) and (.asked or (.reviewed and (.current | not))))
-          ' > decision.json
-          jq -c . decision.json
-          {
-            echo "due=$(jq -r .due decision.json)"
-            echo "head=$(jq -r .head decision.json)"
-          } >> "$GITHUB_OUTPUT"
+          gh api "repos/$REPO/pulls/$PR" > "$RUNNER_TEMP/pr.json"
+          for list in reviews comments; do
+            gh api --paginate "repos/$REPO/pulls/$PR/$list?per_page=100" | jq -s 'add // []' > "$RUNNER_TEMP/$list.json"
+          done
+          node scripts/review-due.mjs "$RUNNER_TEMP/pr.json" "$RUNNER_TEMP/reviews.json" "$RUNNER_TEMP/comments.json"
 
       - name: Start the review task
         if: steps.decide.outputs.due == 'true'

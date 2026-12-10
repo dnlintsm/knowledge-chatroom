@@ -118,12 +118,16 @@ in the task's prompt, not in this repository.
 
 The workflow runs on `pull_request_target` with a read-only token, so the version that
 runs is `main`'s and a change to it takes effect after it merges. It checks out and runs
-nothing from the pull request. It waits a minute, reads the pull request's current state,
-and starts the task only when the pull request is open, not a draft, not the reviewer's
-own, and either the reviewer is requested now or their last review was of an earlier
-commit. It sends the task four values: the repository, the number, the event and the
-head commit. A newer event for the same pull request cancels a run still waiting, so
-that run shows as cancelled on the older commit.
+nothing from the pull request: the one file it checks out is `main`'s
+[`scripts/review-due.mjs`](../scripts/review-due.mjs), which decides whether a review is
+due (cases in `tests/unit/review-due.spec.ts`). It waits a minute, reads the pull
+request's current state, and starts the task only when the pull request is open, not a
+draft, not the reviewer's own, and either the reviewer is requested now or their last
+review was of an earlier commit. A review dismissed since still counts as that reviewer's
+review of its commit, and so does a comment review with a summary or a new thread on the
+diff. Replies in existing threads do not. It sends the task four values: the repository,
+the number, the event and the head commit. A newer event for the same pull request
+cancels a run still waiting, so that run shows as cancelled on the older commit.
 
 | Setting | Kind | Value |
 | --- | --- | --- |
