@@ -56,6 +56,15 @@ app.kubernetes.io/part-of: {{ include "kc.name" $root }}
 {{- end -}}
 {{- end -}}
 
+{{/* api's ServiceAccount, apart from the others so that only api gets its cloud role. */}}
+{{- define "kc.apiServiceAccountName" -}}
+{{- if .Values.api.serviceAccount.create -}}
+{{- default (include "kc.componentName" (list . "api")) .Values.api.serviceAccount.name -}}
+{{- else -}}
+{{- default "default" .Values.api.serviceAccount.name -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "kc.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create -}}
 {{- default (include "kc.fullname" .) .Values.serviceAccount.name -}}
@@ -79,6 +88,14 @@ app.kubernetes.io/part-of: {{ include "kc.name" $root }}
 {{- else if and .Values.ingress.enabled .Values.ingress.host -}}
 {{- printf "https://%s" .Values.ingress.host -}}
 {{- end -}}
+{{- end -}}
+
+{{/*
+What the pods' checksum/secret annotation hashes: the Secrets the chart writes, and
+secrets.revision, which is all the chart can see of a Secret managed elsewhere.
+*/}}
+{{- define "kc.secretChecksum" -}}
+{{- printf "%s\n%s" (include (print .Template.BasePath "/secret.yaml") .) (toString .Values.secrets.revision) | sha256sum -}}
 {{- end -}}
 
 {{- define "kc.secretName" -}}
@@ -145,11 +162,11 @@ A required key must be in the Secret or the pod won't start; an optional one may
 {{- toYaml $env -}}
 {{- end -}}
 
-{{/* Pod settings every workload takes: (dict "root" $ "values" .Values.api). */}}
+{{/* Pod settings every workload takes: (dict "root" $ "values" .Values.web), and "serviceAccount" for api's own. */}}
 {{- define "kc.podCommon" -}}
 {{- $root := .root -}}
 {{- $v := .values -}}
-serviceAccountName: {{ include "kc.serviceAccountName" $root }}
+serviceAccountName: {{ default (include "kc.serviceAccountName" $root) .serviceAccount }}
 automountServiceAccountToken: {{ $root.Values.serviceAccount.automountToken }}
 {{- with $root.Values.imagePullSecrets }}
 imagePullSecrets:
@@ -205,6 +222,22 @@ affinity:
 {{- end -}}
 {{- if and .Values.seaweedfs.enabled (or (not .Values.seaweedfs.accessKey) (not .Values.seaweedfs.secretKey)) -}}
 {{- fail "seaweedfs.accessKey and seaweedfs.secretKey are required with seaweedfs.enabled" -}}
+{{- end -}}
+{{- if and .Values.api.serviceAccount.create .Values.serviceAccount.create (eq (include "kc.apiServiceAccountName" .) (include "kc.serviceAccountName" .)) -}}
+{{- fail "api.serviceAccount.name must differ from serviceAccount.name: only api should hold the object store's role" -}}
+{{- end -}}
+{{- /*
+MIGRATION_DATABASE_URL and ROW_SECURITY_ROLE came after 0.4.0, the chart's appVersion:
+api.migrate there reads only DATABASE_URL and exits before connecting, so api never gets ready.
+*/ -}}
+{{- if or (include "kc.hasMigrationSecret" .) .Values.database.rowSecurityRole -}}
+{{- $tag := default .Values.image.tag .Values.api.image.tag | toString -}}
+{{- if not $tag -}}
+{{- fail (printf "separate schema and data accounts (migrationSecret, database.rowSecurityRole) need an api image newer than %s: set image.tag (or api.image.tag) to one built from a release or commit that has them" .Chart.AppVersion) -}}
+{{- end -}}
+{{- if and (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $tag) (semverCompare "<0.5.0-0" $tag) -}}
+{{- fail (printf "separate schema and data accounts (migrationSecret, database.rowSecurityRole) need api 0.5.0 or later, not %s" $tag) -}}
+{{- end -}}
 {{- end -}}
 {{- if and (include "kc.hasMigrationSecret" .) (not .Values.migrations.enabled) -}}
 {{- fail "migrationSecret is only used by the migration Job: enable migrations, or leave migrationSecret empty" -}}

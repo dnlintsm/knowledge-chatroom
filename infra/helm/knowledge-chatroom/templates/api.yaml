@@ -48,12 +48,12 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
       annotations:
-        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        checksum/secret: {{ include "kc.secretChecksum" . }}
         {{- with $v.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
-      {{- include "kc.podCommon" (dict "root" . "values" $v) | nindent 6 }}
+      {{- include "kc.podCommon" (dict "root" . "values" $v "serviceAccount" (include "kc.apiServiceAccountName" .)) | nindent 6 }}
       containers:
         - name: api
           image: {{ include "kc.image" (list . $v.image) }}

@@ -45,6 +45,10 @@ secrets:
   # A Secret you manage (External Secrets, Sealed Secrets, ...) with the keys below.
   # When set, the chart creates no Secret of its own and `values` is ignored.
   existingSecret: ""
+  # The chart can't see inside a Secret it doesn't write: after changing one, change
+  # this too, and web, api and agent restart with the new values. Rotating AUTH_SECRET
+  # also takes a new auth.publicKey in the same upgrade (docs/kubernetes.md).
+  revision: ""
   # Otherwise the chart creates a Secret from these. Leave a key empty to leave it out.
   values:
     # web and api. At least 32 characters; required with auth.mode=oidc, refused with local.
@@ -172,6 +176,12 @@ api:
   env: {}
   extraEnv: []
   envFrom: []
+  # api's own ServiceAccount: the only one that should carry the object store's cloud
+  # role, e.g. eks.amazonaws.com/role-arn for IRSA, so no other pod gets it.
+  serviceAccount:
+    create: true
+    name: ""
+    annotations: {}
   # The local embedding model is downloaded here on first use (EMBEDDING_CACHE_DIR).
   # An emptyDir downloads it again in each new pod; a claim keeps it.
   modelCache:
@@ -269,6 +279,8 @@ migrations:
   tolerations: []
   affinity: {}
 
+# The ServiceAccount web, agent and the migration Job run as. Give it no cloud role:
+# api has its own (api.serviceAccount), for the object store.
 serviceAccount:
   create: true
   name: ""

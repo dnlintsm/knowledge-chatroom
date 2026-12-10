@@ -72,6 +72,16 @@ jobs:
             --set auth.oidc.issuer=https://login.example.com --set auth.oidc.clientId=x --set secrets.values.AUTH_SECRET=short
           refuses "api needs a database" --set auth.mode=local
           refuses "postgresql.auth.password is required" --set auth.mode=local --set postgresql.enabled=true
+          split=(--set auth.mode=local --set secrets.values.DATABASE_URL=postgres://x
+            --set migrationSecret.MIGRATION_DATABASE_URL=postgres://y)
+          refuses "need an api image newer than" "${split[@]}"
+          refuses "need api 0.5.0 or later, not 0.4.0" "${split[@]}" --set image.tag=0.4.0
+          refuses "need api 0.5.0 or later, not v0.4.1" --set auth.mode=local \
+            --set secrets.values.DATABASE_URL=postgres://x --set database.rowSecurityRole=app_rw --set api.image.tag=v0.4.1
+          helm template ci "$CHART" "${split[@]}" --set image.tag=0.5.0 > /dev/null
+          helm template ci "$CHART" "${split[@]}" --set image.tag=main-674089d > /dev/null
+          refuses "api.serviceAccount.name must differ" --set auth.mode=local \
+            --set secrets.values.DATABASE_URL=postgres://x --set serviceAccount.name=kc --set api.serviceAccount.name=kc
           refuses "migrationSecret is only used by the migration Job" --set auth.mode=local \
             --set secrets.values.DATABASE_URL=postgres://x --set migrations.enabled=false \
             --set migrationSecret.MIGRATION_DATABASE_URL=postgres://y
@@ -81,6 +91,21 @@ jobs:
           url=$(yq 'select(.kind == "Secret" and .metadata.name == "ci-knowledge-chatroom") | .stringData.DATABASE_URL' < "$RUNNER_TEMP/local-bundled-values.out.yaml")
           [ "$url" = "postgres://knowledge:test%20password%2B1@ci-knowledge-chatroom-postgresql:5432/knowledge" ] \
             || { echo "::error::DATABASE_URL does not carry the password percent-encoded"; exit 1; }
+      - name: Give only api the object store's ServiceAccount
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/oidc-split-accounts-values.out.yaml"
+          api=$(yq 'select(.kind == "Deployment" and .metadata.name == "ci-knowledge-chatroom-api") | .spec.template.spec.serviceAccountName' < "$out")
+          role=$(yq "select(.kind == \"ServiceAccount\" and .metadata.name == \"$api\") | .metadata.annotations[\"eks.amazonaws.com/role-arn\"]" < "$out")
+          [ -n "$role" ] && [ "$role" != null ] || { echo "::error::api's ServiceAccount $api has no role"; exit 1; }
+          # Every other pod runs as another account, which has no role.
+          others=$(yq 'select((.kind == "Deployment" and .metadata.name != "ci-knowledge-chatroom-api") or .kind == "Job") | .spec.template.spec.serviceAccountName' < "$out" | grep -v '^---$' | sort -u)
+          [ -n "$others" ] || { echo "::error::no other workloads found"; exit 1; }
+          for sa in $others; do
+            [ "$sa" != "$api" ] || { echo "::error::another workload runs as api's ServiceAccount $sa"; exit 1; }
+            [ "$(yq "select(.kind == \"ServiceAccount\" and .metadata.name == \"$sa\") | .metadata.annotations" < "$out")" = null ] \
+              || { echo "::error::ServiceAccount $sa has annotations"; exit 1; }
+          done
       - name: Keep the schema owner's login out of the api pods
         run: |
           set -euo pipefail

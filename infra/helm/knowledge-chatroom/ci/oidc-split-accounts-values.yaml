@@ -1,6 +1,8 @@
 # Login, external Postgres with separate schema and data accounts, external S3.
 image:
   registry: registry.example.com/knowledge
+  # Split accounts need api 0.5.0 or later.
+  tag: 0.5.0
 auth:
   mode: oidc
   oidc:
@@ -28,6 +30,9 @@ shared:
   storageTokenSeconds: 3600
 api:
   replicaCount: 2
+  serviceAccount:
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/knowledge-s3
   env:
     MEMORY: "on"
     MAX_UPLOAD_BYTES: 52428800

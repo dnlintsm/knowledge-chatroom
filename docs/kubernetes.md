@@ -27,7 +27,14 @@ docker build -f services/agent/Dockerfile -t $REGISTRY/knowledge-chatroom-agent:
 docker push --all-tags $REGISTRY/knowledge-chatroom-app   # and the other two
 ```
 
-Then set `image.registry` (and `image.tag`, which defaults to the chart's `appVersion`).
+Then set `image.registry`, and `image.tag` too. The tag defaults to the chart's `appVersion`,
+the last release (0.4.0). A release bumps `appVersion` along with its other version files.
+
+[Separate schema and data accounts](#separate-schema-and-data-accounts) need an `api` image
+newer than 0.4.0, because `MIGRATION_DATABASE_URL` and `ROW_SECURITY_ROLE` came after it.
+Until 0.5.0 is released, build from `main` and set its tag. With `migrationSecret` or
+`database.rowSecurityRole` set, the chart refuses to render without an explicit tag, and
+refuses any tag below 0.5.0.
 Each service's `image.repository` can be changed, and so can its `image.registry` and `image.tag`.
 `imagePullSecrets` applies to every pod. `NEXT_PUBLIC_*` values are fixed when the UI
 image is built, as in Docker.
@@ -37,7 +44,10 @@ image is built, as in Docker.
 - **PostgreSQL 15 or later**, with the `vector`, `ltree` and `pg_trgm` extensions. If the
   database account can't create them, an admin must install them first.
 - **An S3-compatible bucket**. `api` creates the bucket if its keys allow that. On EKS you
-  can leave the keys out and give `api` an IAM role through `serviceAccount.annotations`.
+  can leave the keys out and give `api` an IAM role through `api.serviceAccount.annotations`
+  (`eks.amazonaws.com/role-arn`). `api` runs as its own ServiceAccount for this reason:
+  `web`, `agent` and the migration Job share another one (`serviceAccount`), which must carry
+  no cloud role. EKS's webhook gives a pod its account's role even without a mounted token.
 - **An OpenID Connect client** whose redirect URI is `https://<host>/api/auth/callback`.
 - **A TLS certificate** for the host, or cert-manager to issue one.
 
@@ -109,6 +119,28 @@ yourself (with External Secrets, Sealed Secrets, or `kubectl create secret gener
 knowledge-chatroom --from-literal=AUTH_SECRET=...`) and name it in `secrets.existingSecret`.
 Leave out keys you don't use. Only `DATABASE_URL`, plus `AUTH_SECRET` with login, must be
 present.
+
+### Rotating a Secret you manage
+
+The chart can't see inside a Secret it doesn't write, so a changed value reaches no running
+pod by itself. After you change `secrets.existingSecret`'s contents, change
+`secrets.revision` (any new value) in the same `helm upgrade`. `web`, `api` and `agent`
+then restart with the new values. With a chart-made Secret, this happens on its own.
+
+`AUTH_SECRET` takes one more value, because the agent checks runs against the public key
+derived from it. Work out the new key before the upgrade, with the running `api` and the
+new secret on standard input, so it never appears on a command line:
+
+```bash
+kubectl -n knowledge exec -i deploy/knowledge-knowledge-chatroom-api -- python -c \
+  "import sys; from api.tokens import public_key; print(public_key(sys.stdin.read().strip()))" < new-auth-secret.txt
+helm upgrade knowledge infra/helm/knowledge-chatroom -n knowledge -f my-values.yaml \
+  --set secrets.revision=2 --set auth.publicKey=<new key>
+```
+
+All three restart in that one upgrade. Everyone has to sign in again, because the old secret
+signed their session cookies. Storage tokens already handed to outside tools stop working
+too.
 
 ## Settings
 
