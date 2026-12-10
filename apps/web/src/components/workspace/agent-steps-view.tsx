@@ -26,6 +26,7 @@ import {
 } from "@copilotkit/react-core/v2";
 import { IconButton } from "@/components/ui/icon-button";
 import { Spinner } from "@/components/ui/spinner";
+import { browserStorage } from "@/lib/browser-storage";
 import { cn } from "@/lib/utils";
 import { ChatAnswer } from "./chat-answer";
 import { ChatMemoryActivity, useMemory } from "./memory";
@@ -88,8 +89,6 @@ const ChatStepsContext = createContext<ChatSteps>({ mode: "compact", setMode: ()
 
 /** The deployment's default mode, CHAT_STEPS on the server (src/app/page.tsx). */
 export const StepsDefaultContext = createContext<StepsMode>("compact");
-
-const browserStorage = () => (typeof window === "undefined" ? null : window.localStorage);
 
 const StepsModeContext = createContext<{ mode: StepsMode; setMode: (mode: StepsMode) => void } | null>(null);
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { browserStorage } from "@/lib/browser-storage";
 import { readTheme, writeTheme, type Theme } from "@/lib/theme";
 
 const ThemeContext = createContext<{
@@ -10,8 +11,6 @@ const ThemeContext = createContext<{
   theme: "system",
   setTheme: () => {},
 });
-
-const browserStorage = () => (typeof window === "undefined" ? null : window.localStorage);
 
 /**
  * The theme, remembered in this browser. Until the saved choice is read (after
