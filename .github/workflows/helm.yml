@@ -84,7 +84,7 @@ jobs:
             --set secrets.values.DATABASE_URL=postgres://x --set serviceAccount.name=kc --set api.serviceAccount.name=kc
           refuses "migrationSecret is only used by the migration Job" --set auth.mode=local \
             --set secrets.values.DATABASE_URL=postgres://x --set migrations.enabled=false \
-            --set migrationSecret.MIGRATION_DATABASE_URL=postgres://y
+            --set migrationSecret.MIGRATION_DATABASE_URL=postgres://y --set image.tag=0.5.0
       - name: Encode the bundled database's password in DATABASE_URL
         run: |
           set -euo pipefail
