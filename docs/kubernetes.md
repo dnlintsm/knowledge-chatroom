@@ -170,7 +170,9 @@ web:
 ```
 
 `extraEnv` takes full entries (for `valueFrom`), and `envFrom` takes whole ConfigMaps or Secrets.
-`mcpServers` sets `MCP_SERVERS` on `api` from a YAML object. A `${VAR}` named in a server's
+`mcpServers` sets `MCP_SERVERS` from a YAML object, on `api` and on `agent`: the 0.4.0 agent
+reads its chat runs' servers from its own `MCP_SERVERS`, and later ones get them from `api`
+and ignore the copy. A `${VAR}` named in a server's
 headers must be set on both `api` and `agent`, for example through `extraEnv` from a Secret.
 
 ## Migrations

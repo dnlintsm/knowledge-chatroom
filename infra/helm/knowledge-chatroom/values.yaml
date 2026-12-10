@@ -119,9 +119,10 @@ embedding:
   model: ""
   dimensions: ""
 
-# Outside MCP servers for the chat (MCP_SERVERS), as an object; given to api, which
-# hands each chat run its servers. A ${VAR} in a server's headers must be set on the
-# agent too (agent.extraEnv).
+# Outside MCP servers for the chat (MCP_SERVERS), as an object. api serves the "+" menu
+# from it and, after 0.4.0, hands each chat run its servers; the agent gets a copy too,
+# because agents up to 0.4.0 read it themselves. A ${VAR} in a server's headers must be
+# set on the agent too (agent.extraEnv).
 mcpServers: {}
 # mcpServers:
 #   mcpServers:

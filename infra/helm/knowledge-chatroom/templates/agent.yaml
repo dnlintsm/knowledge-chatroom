@@ -9,6 +9,10 @@
   "SKILL_SCRIPTS" .Values.shared.skillScripts
   "AGENT_PY_WORKDIR" "/var/lib/agent-py"
 -}}
+{{- if .Values.mcpServers }}
+{{- /* Agents up to 0.4.0 read their run's MCP servers from here; later ones get them from api. */ -}}
+{{- $_ := set $env "MCP_SERVERS" (toJson .Values.mcpServers) -}}
+{{- end }}
 {{- if eq .Values.auth.mode "oidc" }}
 {{- /* Only api's public key: the agent never holds AUTH_SECRET. */ -}}
 {{- $_ := set $env "KNOWLEDGE_PUBLIC_KEY" .Values.auth.publicKey -}}

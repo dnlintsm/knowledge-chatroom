@@ -106,6 +106,16 @@ jobs:
             [ "$(yq "select(.kind == \"ServiceAccount\" and .metadata.name == \"$sa\") | .metadata.annotations" < "$out")" = null ] \
               || { echo "::error::ServiceAccount $sa has annotations"; exit 1; }
           done
+      - name: Give the agent the same MCP servers as api
+        run: |
+          set -euo pipefail
+          # The 0.4.0 agent reads MCP_SERVERS itself; later ones get it from api.
+          out="$RUNNER_TEMP/existing-secrets-values.out.yaml"
+          mcp() { yq "select(.kind == \"Deployment\" and .metadata.name == \"ci-knowledge-chatroom-$1\") | .spec.template.spec.containers[0].env[] | select(.name == \"MCP_SERVERS\") | .value" < "$out"; }
+          api=$(mcp api); agent=$(mcp agent)
+          [ -n "$api" ] && [ "$api" = "$agent" ] || { echo "::error::MCP_SERVERS differs: api=$api agent=$agent"; exit 1; }
+          [ "$(jq -r '.mcpServers.papers.url' <<<"$agent")" = "http://papers:9200/mcp" ] \
+            || { echo "::error::the agent's MCP_SERVERS lacks the papers server"; exit 1; }
       - name: Keep the schema owner's login out of the api pods
         run: |
           set -euo pipefail
