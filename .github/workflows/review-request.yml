@@ -25,16 +25,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  decide:
-    name: review due
-    # Skipped where the task is not set up, such as in a fork of this repository. This
-    # job names no environment, so the reviewer's login is a repository variable.
-    if: vars.REVIEW_TASK_REVIEWER != ''
+  start:
+    name: start review
+    # Skipped where the task is not set up, such as in a fork of this repository.
+    if: vars.REVIEW_TASK_REVIEWER != '' && vars.REVIEW_TASK_FIRE_URL != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    outputs:
-      due: ${{ steps.decide.outputs.due }}
-      head: ${{ steps.decide.outputs.head }}
     env:
       REPO: ${{ github.repository }}
       PR: ${{ github.event.pull_request.number }}
@@ -79,29 +75,17 @@ jobs:
             echo "head=$(jq -r .head decision.json)"
           } >> "$GITHUB_OUTPUT"
 
-  # The token is the `review` environment's secret, so only this job can read it, and the
-  # environment's branch rule can keep it from a workflow on any branch but main. The job
-  # runs only when a review is due: each run is recorded as a deployment to `review`.
-  start:
-    name: start review
-    needs: decide
-    if: needs.decide.outputs.due == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    environment: review
-    steps:
       - name: Start the review task
+        if: steps.decide.outputs.due == 'true'
         env:
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
           FIRE_URL: ${{ vars.REVIEW_TASK_FIRE_URL }}
           FIRE_TOKEN: ${{ secrets.REVIEW_TASK_TOKEN }}
           ACTION: ${{ github.event.action }}
-          HEAD_SHA: ${{ needs.decide.outputs.head }}
+          HEAD_SHA: ${{ steps.decide.outputs.head }}
         run: |
           set -euo pipefail
-          if [ -z "$FIRE_URL" ] || [ -z "$FIRE_TOKEN" ]; then
-            echo "::error::REVIEW_TASK_FIRE_URL or REVIEW_TASK_TOKEN is not set for the review environment, so the review task cannot be started."
+          if [ -z "$FIRE_TOKEN" ]; then
+            echo "::error::REVIEW_TASK_TOKEN is not set, so the review task cannot be started."
             exit 1
           fi
           text=$(printf 'repository: %s\npull_request: %s\nevent: %s\nhead_sha: %s\n' \
