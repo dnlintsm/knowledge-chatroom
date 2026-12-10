@@ -106,3 +106,35 @@ A newer push cancels the older run. `publish` does not start in a cancelled run,
 and it pushes images and writes the comment only while its commit is still the
 PR's head (checked before the push and again just before the comment), so an
 older run cannot replace a newer run's preview.
+
+## Review requests
+
+`review-request.yml` starts a maintainer's Claude review task when their review is
+requested on a pull request, and again when a pull request they already reviewed gets
+new commits. It is not a required check. The task is a cloud scheduled task with an API
+trigger, owned by that maintainer: it reads `REVIEW.md` from `main`, and submits one
+review under the maintainer's own GitHub account. What it may approve on its own is set
+in the task's prompt, not in this repository.
+
+The workflow runs on `pull_request_target` with a read-only token, so the version that
+runs is `main`'s and a change to it takes effect after it merges. It checks out and runs
+nothing from the pull request: the one file it checks out is `main`'s
+[`scripts/review-due.mjs`](../scripts/review-due.mjs), which decides whether a review is
+due (cases in `tests/unit/review-due.spec.ts`). It waits a minute, reads the pull
+request's current state, and starts the task only when the pull request is open, not a
+draft, not the reviewer's own, and either the reviewer is requested now or their last
+review was of an earlier commit. A review dismissed since still counts as that reviewer's
+review of its commit, and so does a comment review with a summary or a new thread on the
+diff. Replies in existing threads do not. It sends the task four values: the repository,
+the number, the event and the head commit. A newer event for the same pull request
+cancels a run still waiting, so that run shows as cancelled on the older commit.
+
+| Setting | Kind | Value |
+| --- | --- | --- |
+| `REVIEW_TASK_REVIEWER` | Actions variable | GitHub login the task reviews as |
+| `REVIEW_TASK_FIRE_URL` | Actions variable | The task's fire URL |
+| `REVIEW_TASK_TOKEN` | Actions secret | The task's token. Anyone holding it can start a review, and nothing else |
+
+Without the two variables the job is skipped, as it is in a fork of this repository.
+With them and no secret it fails and says so. To stop the reviews, delete the token in
+the task's settings or remove a variable.
