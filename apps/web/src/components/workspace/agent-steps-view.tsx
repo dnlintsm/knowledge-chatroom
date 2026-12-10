@@ -36,7 +36,9 @@ import {
   currentActivity,
   formatDuration,
   groupSteps,
+  isLatestTurnBlock,
   readStepsMode,
+  resolveStepsOpen,
   stepIds,
   stepsSummary,
   writeStepsMode,
@@ -196,14 +198,12 @@ function StepsBlock({ messages, children, state, setState }: MessageGroupWrapper
   useSyncExternalStore(times.subscribe, times.snapshot, times.snapshot);
   const { agent } = useAgent({ updates: [] });
   // The live block is the latest turn's, while the run lasts.
-  const lastId = messages[messages.length - 1]?.id;
-  const at = agent.messages.findIndex((m) => m.id === lastId);
-  const latest = at >= 0 && !agent.messages.slice(at + 1).some((m) => m.role === "user");
+  const latest = isLatestTurnBlock(agent.messages, messages);
   const live = running && latest;
   useTicker(live);
 
   const detailed = mode === "detailed";
-  const open = state?.open ?? detailed;
+  const open = resolveStepsOpen({ mode, latest, open: state?.open });
   const ids = stepIds(messages);
   const id = useId();
   const liveStart = live ? times.liveStart(ids) : null;
