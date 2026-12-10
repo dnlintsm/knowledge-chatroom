@@ -18,7 +18,7 @@ spec:
       imagePullPolicy: {{ .Values.image.pullPolicy }}
       command: ["python", "-m", "api.migrate"]
       env:
-        {{- include "kc.envMap" $env | nindent 8 }}
+        {{- include "kc.envMap" $env | trim | nindent 8 }}
         {{- if include "kc.hasMigrationSecret" . }}
         # The schema owner's login: only this Job has it.
         - name: MIGRATION_DATABASE_URL
@@ -33,7 +33,7 @@ spec:
               name: {{ include "kc.secretName" . }}
               key: DATABASE_URL
         {{- end }}
-        {{- include "kc.secretEnv" (dict "root" . "required" (list) "optional" (list "EMBEDDING_API_KEY")) | nindent 8 }}
+        {{- include "kc.secretEnv" (dict "root" . "required" (list) "optional" (list "EMBEDDING_API_KEY")) | trim | nindent 8 }}
         {{- with $m.extraEnv }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

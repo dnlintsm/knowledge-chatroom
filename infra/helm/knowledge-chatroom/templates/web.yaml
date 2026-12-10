@@ -49,9 +49,9 @@ spec:
             - name: http
               containerPort: 3000
           env:
-            {{- include "kc.envMap" $env | nindent 12 }}
+            {{- include "kc.envMap" $env | trim | nindent 12 }}
             {{- if $oidc }}
-            {{- include "kc.secretEnv" (dict "root" . "required" (list "AUTH_SECRET") "optional" (list "OIDC_CLIENT_SECRET")) | nindent 12 }}
+            {{- include "kc.secretEnv" (dict "root" . "required" (list "AUTH_SECRET") "optional" (list "OIDC_CLIENT_SECRET")) | trim | nindent 12 }}
             {{- end }}
             {{- with $v.extraEnv }}
             {{- toYaml . | nindent 12 }}

@@ -62,8 +62,8 @@ spec:
             - name: http
               containerPort: 8000
           env:
-            {{- include "kc.envMap" $env | nindent 12 }}
-            {{- include "kc.secretEnv" (dict "root" . "required" $required "optional" $secretKeys) | nindent 12 }}
+            {{- include "kc.envMap" $env | trim | nindent 12 }}
+            {{- include "kc.secretEnv" (dict "root" . "required" $required "optional" $secretKeys) | trim | nindent 12 }}
             {{- with $v.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

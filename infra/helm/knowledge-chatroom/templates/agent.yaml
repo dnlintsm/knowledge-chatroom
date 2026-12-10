@@ -51,8 +51,8 @@ spec:
             - name: http
               containerPort: 9300
           env:
-            {{- include "kc.envMap" $env | nindent 12 }}
-            {{- include "kc.secretEnv" (dict "root" . "required" (list) "optional" (list "ANTHROPIC_API_KEY" "ANTHROPIC_AUTH_TOKEN")) | nindent 12 }}
+            {{- include "kc.envMap" $env | trim | nindent 12 }}
+            {{- include "kc.secretEnv" (dict "root" . "required" (list) "optional" (list "ANTHROPIC_API_KEY" "ANTHROPIC_AUTH_TOKEN")) | trim | nindent 12 }}
             {{- with $v.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
