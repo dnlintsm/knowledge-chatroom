@@ -663,6 +663,53 @@ test("dark mode", async ({ page }) => {
   await expect(page.locator("html")).toHaveClass(/\bdark\b/);
 });
 
+test("settings: the gear at the bottom left gathers your own choices", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await openHome(page);
+  await page.getByRole("button", { name: "Settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const sections = dialog.getByRole("navigation", { name: "Settings sections" });
+  // Without login there is no account, and the Admin panel is for workspace owners.
+  await expect(dialog.getByTestId("settings-account")).toContainText("Login is off");
+  await expect(sections.getByRole("button", { name: "Workspace" })).toHaveCount(0);
+
+  // Appearance: the theme is remembered across a reload, and Steps is the chat header's switch.
+  await sections.getByRole("button", { name: "Appearance" }).click();
+  const theme = dialog.getByRole("radiogroup", { name: "Theme" });
+  await expect(theme.getByRole("radio", { name: "System" })).toHaveAttribute("aria-checked", "true");
+  await dialog.getByRole("radiogroup", { name: "Agent steps" }).getByRole("radio", { name: "Detailed" }).click();
+  await expect(page.getByTestId("steps-mode")).toHaveAttribute("aria-pressed", "true");
+  await shot(page, "36-settings-appearance");
+  await theme.getByRole("radio", { name: "Dark" }).click();
+  await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+
+  // Skills: your mode for each one, the same as in the Plugins panel.
+  await sections.getByRole("button", { name: "Skills and plugins" }).click();
+  const tldr = dialog.locator('[data-testid="settings-skill"][data-skill="tldr"]');
+  await tldr.getByRole("combobox", { name: "tldr mode for you" }).selectOption("off");
+  await shot(page, "36b-settings-skills");
+  await dialog.getByRole("button", { name: "Open the Plugins panel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("skills-panel").locator('[data-skill="tldr"]').getByRole("radio", { name: "Off" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await page.getByTestId("skills-panel").locator('[data-skill="tldr"]').getByTestId("skill-use-default").click();
+
+  // Memory: the same mode as the Memory panel's.
+  await page.getByRole("button", { name: "Settings" }).click();
+  await sections.getByRole("button", { name: "Memory" }).click();
+  await expect(dialog.getByTestId("settings-memory-mode")).toHaveValue("on");
+  await shot(page, "36c-settings-memory");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  // The theme and steps choices outlast a reload.
+  await page.reload();
+  await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+  await expect(page.getByTestId("steps-mode")).toHaveAttribute("aria-pressed", "true");
+});
+
 test("mobile layout", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");

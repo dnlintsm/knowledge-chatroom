@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { ActionsProvider } from "./actions";
 import { AdminButton } from "./admin";
 import { useWorkspaceAgent } from "./agent-bridge";
+import { StepsModeProvider } from "./agent-steps-view";
 import { useChatSuggestions } from "./use-chat-suggestions";
 import { ChatPane } from "./chat-pane";
 import { ChatModelProvider } from "./chat-model";
@@ -59,7 +60,9 @@ export function Workspace() {
           <SkillStudioProvider>
             <MemoryProvider>
               <ToolMenuProvider>
-                <ChatModelProvider><WorkspaceLayout /></ChatModelProvider>
+                <StepsModeProvider>
+                  <ChatModelProvider><WorkspaceLayout /></ChatModelProvider>
+                </StepsModeProvider>
               </ToolMenuProvider>
             </MemoryProvider>
           </SkillStudioProvider>

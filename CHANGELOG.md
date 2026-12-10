@@ -71,6 +71,11 @@ default workspace.
 
 ### Added
 
+- **Settings** (#372): a gear at the bottom of the icon rail opens Settings, one place for
+  your own choices: your account and Sign out, the theme (Light, Dark or System, now
+  remembered in this browser) and Compact or Detailed agent steps, each skill's and
+  plugin's mode for you, and your memory mode with Export. Workspace Owners and Admins open
+  the Admin panel from it too. It uses the same API calls as the Plugins and Memory views.
 - **Separate schema and data accounts** (#362): the API server runs on a Postgres account for
   data only (DML). It leaves the migrations to `python -m api.migrate`, which reads
   `MIGRATION_DATABASE_URL`, the schema's account, and also sets up search by meaning there.

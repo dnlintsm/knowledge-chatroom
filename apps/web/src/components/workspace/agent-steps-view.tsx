@@ -7,6 +7,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -90,11 +91,13 @@ export const StepsDefaultContext = createContext<StepsMode>("compact");
 
 const browserStorage = () => (typeof window === "undefined" ? null : window.localStorage);
 
+const StepsModeContext = createContext<{ mode: StepsMode; setMode: (mode: StepsMode) => void } | null>(null);
+
 /**
- * Provides the chat's steps mode (this user's choice in localStorage, else
- * CHAT_STEPS) and records when each step happened from the agent's events.
+ * This user's steps mode (saved in localStorage, else CHAT_STEPS), shared by
+ * the chat header's switch and Settings so either one changes both.
  */
-export function ChatStepsProvider({ children }: { children: ReactNode }) {
+export function StepsModeProvider({ children }: { children: ReactNode }) {
   const fallback = useContext(StepsDefaultContext);
   const [mode, setModeState] = useState<StepsMode>(fallback);
   useEffect(() => setModeState(readStepsMode(browserStorage(), fallback)), [fallback]);
@@ -102,6 +105,22 @@ export function ChatStepsProvider({ children }: { children: ReactNode }) {
     setModeState(next);
     writeStepsMode(browserStorage(), next);
   }, []);
+  const value = useMemo(() => ({ mode, setMode }), [mode, setMode]);
+  return <StepsModeContext.Provider value={value}>{children}</StepsModeContext.Provider>;
+}
+
+/** The steps mode and its setter; outside StepsModeProvider, the deployment's default, unchangeable. */
+export function useStepsMode() {
+  const fallback = useContext(StepsDefaultContext);
+  return useContext(StepsModeContext) ?? { mode: fallback, setMode: () => {} };
+}
+
+/**
+ * Provides the chat's steps mode (from StepsModeProvider) and records when
+ * each step happened from the agent's events.
+ */
+export function ChatStepsProvider({ children }: { children: ReactNode }) {
+  const { mode, setMode } = useStepsMode();
 
   const { agent } = useAgent({ updates: [] });
   const [times] = useState(() => new StepTimes());

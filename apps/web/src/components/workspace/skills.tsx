@@ -296,14 +296,14 @@ function skillModeTitle(mode: SkillMode, assistantName: string): string {
   return `Not available to ${assistantName}`;
 }
 
-const MODE_LABEL: Record<SkillMode, string> = { auto: "Auto", manual: "Manual", off: "Off" };
+export const MODE_LABEL: Record<SkillMode, string> = { auto: "Auto", manual: "Manual", off: "Off" };
 
 /** Whether a skill's SKILL.md allows this mode. */
 const allows = (skill: SkillInfo, mode: SkillMode) =>
   !(mode === "auto" && !skill.modelInvocable) && !(mode === "manual" && !skill.userInvocable);
 
 /** A select for one level's choice; "" means no choice there (the level above applies). */
-function ModeSelect({
+export function ModeSelect({
   skill,
   value,
   inherit,
