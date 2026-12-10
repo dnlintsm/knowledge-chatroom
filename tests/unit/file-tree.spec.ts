@@ -3,9 +3,12 @@ import {
   ancestorFolders,
   buildTree,
   filterFiles,
+  filterWithHidden,
   folderOf,
   folderPaths,
+  isTechnicalFile,
   newFilePath,
+  partitionTechnicalFiles,
 } from "../../apps/web/src/components/workspace/file-tree";
 import type { WorkspaceFile } from "../../apps/web/src/components/workspace/types";
 
@@ -51,4 +54,96 @@ test("new file paths are cleaned up, get .md without an extension, and refuse cl
   expect(newFilePath("", taken)).toEqual({ error: "Type a file name" });
   expect(newFilePath("notes/", taken)).toEqual({ error: "Add a file name after the folder" });
   expect(newFilePath("../x.md", taken)).toEqual({ error: "That isn't a valid file name" });
+});
+
+test("technical file detection hides logs, jsonl, and internal dotfiles while keeping params, plugin manifests, and mcp configs visible", () => {
+  for (const hidden of [
+    "events.jsonl",
+    "runs/etch/trace.log",
+    "runs/etch/TRACE.LOG",
+    ".workspace-manifest.json",
+    ".places.json",
+    ".DS_Store",
+    ".claude/settings.json",
+    "runs/.cache/x.txt",
+    ".mcp.json/x",
+    ".claude-plugin",
+  ]) {
+    expect(isTechnicalFile(hidden), hidden).toBe(true);
+  }
+  for (const visible of [
+    "params.json",
+    "runs/etch/params.json",
+    "plugins/tidy/.claude-plugin/plugin.json",
+    "tools/.mcp.json",
+    "plugins/tidy/.mcp.json",
+    ".mcp.json",
+    "notes/a.md",
+  ]) {
+    expect(isTechnicalFile(visible), visible).toBe(false);
+  }
+});
+
+test("partitionTechnicalFiles hides technical files when enabled, prunes empty folders, and keeps active/revealed paths", () => {
+  const mixed = [
+    ...FILES,
+    file("runs/etch/trace.log"),
+    file(".places.json"),
+    file(".internal/events.jsonl"),
+    file("runs/etch/params.json"),
+  ];
+  expect(partitionTechnicalFiles(mixed)).toEqual({ visible: mixed, hiddenCount: 0 });
+  expect(partitionTechnicalFiles(mixed, { hide: false })).toEqual({ visible: mixed, hiddenCount: 0 });
+
+  const hidden = partitionTechnicalFiles(mixed, { hide: true });
+  expect(hidden.hiddenCount).toBe(3);
+  expect(hidden.visible.map((f) => f.path)).toEqual([...FILES.map((f) => f.path), "runs/etch/params.json"]);
+  expect(folderPaths(buildTree(hidden.visible))).not.toContain(".internal");
+
+  const kept = partitionTechnicalFiles(mixed, {
+    hide: true,
+    active: "runs/etch/trace.log",
+    revealed: new Set([".internal/events.jsonl"]),
+  });
+  expect(kept.hiddenCount).toBe(1);
+  expect(kept.visible.map((f) => f.path)).toContain("runs/etch/trace.log");
+  expect(kept.visible.map((f) => f.path)).toContain(".internal/events.jsonl");
+  expect(folderPaths(buildTree(kept.visible))).toContain(".internal");
+});
+
+test("filterWithHidden separates zero matches from hidden-only and mixed matches", () => {
+  const all = [
+    file("notes/guide.md"),
+    file("runs/etch/params.json"),
+    file("runs/etch/trace.log"),
+    file(".places.json"),
+    file("uploads/trace.jsonl"),
+  ];
+  const { visible } = partitionTechnicalFiles(all, { hide: true });
+
+  expect(filterWithHidden(all, visible, "missing")).toEqual({
+    shown: [],
+    totalMatches: 0,
+    hiddenMatches: 0,
+  });
+
+  expect(filterWithHidden(all, visible, "trace")).toEqual({
+    shown: [],
+    totalMatches: 2,
+    hiddenMatches: 2,
+  });
+
+  const revealed = filterWithHidden(all, visible, "trace", true);
+  expect(revealed.shown.map((f) => f.path)).toEqual(["runs/etch/trace.log", "uploads/trace.jsonl"]);
+  expect(revealed.totalMatches).toBe(2);
+  expect(revealed.hiddenMatches).toBe(0);
+
+  const mixed = filterWithHidden(all, visible, "json");
+  expect(mixed.shown.map((f) => f.path)).toEqual(["runs/etch/params.json"]);
+  expect(mixed.totalMatches).toBe(3);
+  expect(mixed.hiddenMatches).toBe(2);
+
+  const mixedAll = filterWithHidden(all, visible, "json", true);
+  expect(mixedAll.shown.map((f) => f.path)).toEqual(["runs/etch/params.json", ".places.json", "uploads/trace.jsonl"]);
+  expect(mixedAll.hiddenMatches).toBe(0);
 });
