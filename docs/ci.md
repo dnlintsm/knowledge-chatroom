@@ -125,12 +125,20 @@ commit. It sends the task four values: the repository, the number, the event and
 head commit. A newer event for the same pull request cancels a run still waiting, so
 that run shows as cancelled on the older commit.
 
-| Setting | Kind | Value |
+| Setting | Where | Value |
 | --- | --- | --- |
-| `REVIEW_TASK_REVIEWER` | Actions variable | GitHub login the task reviews as |
-| `REVIEW_TASK_FIRE_URL` | Actions variable | The task's fire URL |
-| `REVIEW_TASK_TOKEN` | Actions secret | The task's token. Anyone holding it can start a review, and nothing else |
+| `REVIEW_TASK_REVIEWER` | Repository variable | GitHub login the task reviews as |
+| `REVIEW_TASK_FIRE_URL` | Variable of the `review` environment, or of the repository | The task's fire URL |
+| `REVIEW_TASK_TOKEN` | Secret of the `review` environment | The task's token. Anyone holding it can start a review, and nothing else |
 
-Without the two variables the job is skipped, as it is in a fork of this repository.
-With them and no secret it fails and says so. To stop the reviews, delete the token in
-the task's settings or remove a variable.
+The workflow has two jobs. `review due` decides, and names no environment, so the
+login it reads has to be a repository variable. `start review` runs only when a review is
+due and is the only job in the `review` environment, so it is the only one that can read
+the token; each time it runs, GitHub records a deployment to `review` on the pull
+request. Limit the environment's deployment branches to `main` so that a workflow pushed
+to another branch cannot read the token, and give it no required reviewers or wait
+timer: either would hold every review until someone approves the job.
+
+Without `REVIEW_TASK_REVIEWER` both jobs are skipped, as they are in a fork of this
+repository. With it and no fire URL or token, `start review` fails and says so. To stop
+the reviews, delete the token in the task's settings or remove the variable.
