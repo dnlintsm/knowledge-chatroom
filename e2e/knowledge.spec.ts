@@ -530,6 +530,44 @@ function storedZip(files: Record<string, string>): Buffer {
   return Buffer.concat([...local, ...central, end]);
 }
 
+test("settings: a plugin with only an MCP server has your mode too", async ({ page }) => {
+  // A deployment's MCP server with no skills (MCP_SERVERS), and your choice for it as the API keeps it.
+  let labMode: string | null = null;
+  const lab = () => ({
+    id: "deployment:lab", name: "lab", title: "lab", description: "The lab's instruments.", version: null,
+    source: "deployment", skills: [],
+    servers: [{ name: "lab", configured: true, label: "Lab tools", chip: null, mode: labMode ?? "auto", defaultMode: "auto" }],
+    workspaceMode: null, userMode: labMode, chatMode: null,
+  });
+  await page.route("**/api/plugins**", async (route) => {
+    const request = route.request();
+    if (request.method() === "PUT" && request.url().includes(encodeURIComponent("deployment:lab"))) {
+      labMode = (request.postDataJSON() as { mode: string | null }).mode;
+      return route.fulfill({ json: lab() });
+    }
+    if (request.method() !== "GET") return route.continue();
+    const listed = (await (await route.fetch()).json()) as { plugins: unknown[] };
+    return route.fulfill({ json: { plugins: [...listed.plugins, lab()] } });
+  });
+  await page.goto("/");
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  await page.getByRole("button", { name: "Settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Skills and plugins" }).click();
+  const inSettings = dialog.locator('[data-plugin="deployment:lab"]');
+  await expect(inSettings.getByTestId("plugin-server")).toContainText("lab tools");
+  await inSettings.getByTestId("settings-plugin-mode").selectOption("off");
+  await expect(inSettings.getByTestId("plugin-server")).toHaveAttribute("data-mode", "off");
+  await expect.poll(() => labMode).toBe("off");
+  await page.keyboard.press("Escape");
+
+  // The Plugins panel shows the same choice.
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  const inPanel = page.getByTestId("skills-panel").locator('[data-plugin="deployment:lab"]');
+  await expect(inPanel.getByTestId("plugin-user-mode")).toHaveValue("off");
+  await expect(inPanel.getByTestId("plugin-server")).toHaveAttribute("data-mode", "off");
+});
+
 test("plugins: a Claude Code plugin imports, exports, and goes on the hub", async ({ page, request }) => {
   const NAME = `tidy-${Date.now().toString(36)}`;
   const SCALE_URL = "https://scale.example.com/mcp";
