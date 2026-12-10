@@ -75,6 +75,12 @@ jobs:
           refuses "migrationSecret is only used by the migration Job" --set auth.mode=local \
             --set secrets.values.DATABASE_URL=postgres://x --set migrations.enabled=false \
             --set migrationSecret.MIGRATION_DATABASE_URL=postgres://y
+      - name: Encode the bundled database's password in DATABASE_URL
+        run: |
+          set -euo pipefail
+          url=$(yq 'select(.kind == "Secret" and .metadata.name == "ci-knowledge-chatroom") | .stringData.DATABASE_URL' < "$RUNNER_TEMP/local-bundled-values.out.yaml")
+          [ "$url" = "postgres://knowledge:test%20password%2B1@ci-knowledge-chatroom-postgresql:5432/knowledge" ] \
+            || { echo "::error::DATABASE_URL does not carry the password percent-encoded"; exit 1; }
       - name: Keep the schema owner's login out of the api pods
         run: |
           set -euo pipefail

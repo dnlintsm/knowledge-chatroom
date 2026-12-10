@@ -4,7 +4,8 @@ auth:
 postgresql:
   enabled: true
   auth:
-    password: test-password
+    # A space and a plus: the URL must carry them as %20 and %2B.
+    password: test password+1
 seaweedfs:
   enabled: true
   accessKey: test-access
