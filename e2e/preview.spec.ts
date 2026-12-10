@@ -667,9 +667,13 @@ test("hide technical files in the Files sidebar", async ({ page }) => {
   if (!panelBox) throw new Error("Side panel has no bounding box.");
   expect(Math.round(panelBox.width)).toBe(180);
   const labelBox = await page.getByText("Hide technical files").boundingBox();
+  const customizeBox = await page.getByRole("button", { name: "Customize hidden files" }).boundingBox();
   const showAllBox = await hiddenNotice.getByRole("button", { name: "Show all" }).boundingBox();
-  if (!labelBox || !showAllBox) throw new Error("Hide toggle or Show all button has no bounding box.");
+  if (!labelBox || !customizeBox || !showAllBox) {
+    throw new Error("Hide toggle, Customize button, or Show all button has no bounding box.");
+  }
   expect(labelBox.x + labelBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width + 1);
+  expect(customizeBox.x + customizeBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width + 1);
   expect(showAllBox.x + showAllBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width + 1);
   await shot(page, "35d-hide-technical-files");
   await splitter.dblclick();
@@ -745,6 +749,127 @@ test("hide technical files in the Files sidebar", async ({ page }) => {
   await page.getByRole("button", { name: "Show all" }).click();
   await expect(hideBox).not.toBeChecked();
   await expect(page.locator('[role="treeitem"][title=".places.json"]')).toBeVisible();
+});
+
+test("customize hidden files and folders", async ({ page }) => {
+  await openHome(page);
+
+  const createFile = async (path: string) => {
+    await page.getByRole("button", { name: "New file", exact: true }).click();
+    const box = page.getByRole("textbox", { name: "New file path" });
+    await box.fill(path);
+    await box.press("Enter");
+    await expect(page.locator(`[role="treeitem"][title="${path}"]`)).toBeVisible();
+  };
+
+  await createFile("raw/metrics.csv");
+  await createFile("notes/scratch.tmp");
+  await createFile("tools/.mcp.json");
+  await createFile("plugins/tidy/.claude-plugin/plugin.json");
+  await page.locator(`[role="treeitem"][title="${REPORT}"]`).click();
+
+  const hideBox = page.getByRole("checkbox", { name: "Hide technical files" });
+  await hideBox.check();
+
+  // Resize sidebar to 180 px minimum width and open the customization popover.
+  const splitter = page.getByRole("separator", { name: "Resize sidebar" });
+  const splitterBox = await splitter.boundingBox();
+  if (!splitterBox) throw new Error("Sidebar splitter has no bounding box.");
+  await page.mouse.move(splitterBox.x + splitterBox.width / 2, splitterBox.y + splitterBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(splitterBox.x - 120, splitterBox.y + splitterBox.height / 2);
+  await page.mouse.up();
+
+  const trigger = page.getByRole("button", { name: "Customize hidden files" });
+  await trigger.click();
+  const popover = page.getByTestId("hide-rules-popover");
+  await expect(popover).toBeVisible();
+
+  const popBox = await popover.boundingBox();
+  if (!popBox) throw new Error("Hide rules popover has no bounding box.");
+  expect(popBox.x).toBeGreaterThanOrEqual(0);
+  expect(popBox.x + popBox.width).toBeLessThanOrEqual(1440);
+  expect(popBox.y).toBeGreaterThanOrEqual(0);
+  expect(popBox.y + popBox.height).toBeLessThanOrEqual(900);
+
+  await popover.getByLabel("Add file extension").fill(" .TMP ");
+  await popover.getByLabel("Add file extension").press("Enter");
+  await expect(popover.getByRole("button", { name: "Remove .tmp" })).toBeVisible();
+
+  await popover.getByLabel("Add folder to hide").fill("/raw/");
+  await popover.getByLabel("Add folder to hide").press("Enter");
+  await expect(popover.getByRole("button", { name: "Remove raw" })).toBeVisible();
+  await expect(popover.getByTestId("hide-rules-preview")).toContainText("Hides 2 files here");
+  await shot(page, "35e-customize-hidden-files");
+
+  await page.keyboard.press("Escape");
+  await expect(popover).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await splitter.dblclick();
+
+  // Custom rules hide matching files and prune empty folders while keeping exceptions visible.
+  await expect(page.locator('[role="treeitem"][title="raw/metrics.csv"]')).toHaveCount(0);
+  await expect(page.locator('[role="treeitem"][title="notes/scratch.tmp"]')).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "raw", exact: true })).toHaveCount(0);
+  await expect(page.locator('[role="treeitem"][title="tools/.mcp.json"]')).toBeVisible();
+  await expect(page.locator('[role="treeitem"][title="plugins/tidy/.claude-plugin/plugin.json"]')).toBeVisible();
+  await expect(page.getByTestId("hidden-files-notice")).toContainText("2 files hidden");
+
+  // Reload and toggle off/on preserve custom rules independently from the toggle.
+  await page.reload();
+  await expect(hideBox).toBeChecked();
+  await expect(page.locator('[role="treeitem"][title="raw/metrics.csv"]')).toHaveCount(0);
+  await expect(page.locator('[role="treeitem"][title="notes/scratch.tmp"]')).toHaveCount(0);
+  await hideBox.uncheck();
+  await expect(page.locator('[role="treeitem"][title="raw/metrics.csv"]')).toBeVisible();
+  await hideBox.check();
+  await expect(page.locator('[role="treeitem"][title="raw/metrics.csv"]')).toHaveCount(0);
+
+  // Name filter reports hidden matches under custom folder rules.
+  await page.getByRole("button", { name: "Filter files" }).click();
+  const searchbox = page.getByRole("searchbox", { name: "Filter files by name" });
+  await searchbox.fill("metrics");
+  await expect(page.getByTestId("hidden-matches-notice")).toContainText("1 matching file is hidden");
+  await page.getByRole("button", { name: "Show matches" }).click();
+  await expect(page.locator('[role="treeitem"][title="raw/metrics.csv"]')).toBeVisible();
+  await searchbox.press("Escape");
+  await expect(page.locator('[role="treeitem"][title="raw/metrics.csv"]')).toHaveCount(0);
+
+  if (process.env.E2E_MODE !== "live") {
+    // Opening a cited file in a custom hidden folder reveals the file and its folder.
+    await send(page, "Please cite raw/metrics.csv");
+    const cited = fileRef(page, "metrics.csv:1");
+    await expect(cited).toBeVisible(reply);
+    await cited.click();
+    await expect(page.getByRole("tab", { name: /metrics\.csv/ })).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator('[role="treeitem"][title="raw/metrics.csv"]')).toHaveAttribute("aria-selected", "true");
+  }
+
+  // Single-file upload of a hidden file remains visible even after switching tabs.
+  await page.getByTestId("upload-input").setInputFiles([
+    { name: "single-hidden.tmp", mimeType: "text/plain", buffer: Buffer.from("temp\n") },
+  ]);
+  await expect(page.locator('[role="treeitem"][title="uploads/single-hidden.tmp"]')).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(page.getByTestId("hidden-uploads-notice")).toHaveCount(0);
+  await page.locator(`[role="treeitem"][title="${REPORT}"]`).click();
+  await expect(page.locator('[role="treeitem"][title="uploads/single-hidden.tmp"]')).toBeVisible();
+
+  // Resetting custom entries asks for inline confirmation and restores defaults.
+  await trigger.click();
+  await expect(popover).toBeVisible();
+  await popover.getByRole("button", { name: "Reset to defaults" }).click();
+  await expect(popover.getByText("Reset custom rules?")).toBeVisible();
+  await popover.getByRole("button", { name: "Confirm reset" }).click();
+  await expect(popover.getByRole("button", { name: "Remove .tmp" })).toHaveCount(0);
+  await expect(popover.getByRole("button", { name: "Remove raw" })).toHaveCount(0);
+  await expect(popover.getByTestId("hide-rules-preview")).toContainText("Hides 0 files here");
+  await page.keyboard.press("Escape");
+
+  await expect(page.locator('[role="treeitem"][title="raw/metrics.csv"]')).toBeVisible();
+  await expect(page.locator('[role="treeitem"][title="notes/scratch.tmp"]')).toBeVisible();
 });
 
 test("rename a file", async ({ page }) => {

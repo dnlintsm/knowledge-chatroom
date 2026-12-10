@@ -2,13 +2,17 @@ import { test, expect } from "@playwright/test";
 import { firstValueFrom, toArray, type Observable } from "rxjs";
 import type { AbstractAgent, BaseEvent, Message, RunAgentInput } from "@ag-ui/client";
 
+import { DEFAULT_HIDE_RULES } from "../../apps/web/src/components/workspace/file-tree";
 import {
+  HIDE_RULES_KEY,
   HIDE_TECHNICAL_FILES_KEY,
   NODE_KEY,
   PLACE_UI_KEY,
   SERVER_SEEDED_KEY,
   moveLegacyState,
+  persistHideRules,
   persistHideTechnicalFiles,
+  readHideRules,
   readHideTechnicalFiles,
   scopedKey,
   scopedStorage,
@@ -59,6 +63,7 @@ test.describe("saved browser state", () => {
     storage.setItem(NODE_KEY, "legacy-node");
     storage.setItem(PLACE_UI_KEY, "{}");
     storage.setItem(HIDE_TECHNICAL_FILES_KEY, "1");
+    storage.setItem(HIDE_RULES_KEY, JSON.stringify({ hideDotfiles: false, extensions: ["tmp"], folders: ["raw"] }));
     storage.setItem("knowledge-chatroom.layout.v1", "wide");
 
     moveLegacyState(storage, anaElsewhere); // not the default: nothing moves
@@ -68,11 +73,17 @@ test.describe("saved browser state", () => {
     moveLegacyState(storage, ana);
     expect(scopedStorage(storage, ana).getItem(NODE_KEY)).toBe("legacy-node");
     expect(readHideTechnicalFiles(scopedStorage(storage, ana))).toBe(true);
+    expect(readHideRules(scopedStorage(storage, ana))).toEqual({
+      hideDotfiles: false,
+      extensions: ["tmp"],
+      folders: ["raw"],
+    });
     // State already saved there wins.
     expect(scopedStorage(storage, ana).getItem(PLACE_UI_KEY)).toBe('{"saved":"here"}');
     expect(storage.getItem(NODE_KEY)).toBeNull();
     expect(storage.getItem(PLACE_UI_KEY)).toBeNull();
     expect(storage.getItem(HIDE_TECHNICAL_FILES_KEY)).toBeNull();
+    expect(storage.getItem(HIDE_RULES_KEY)).toBeNull();
     expect(storage.getItem("knowledge-chatroom.layout.v1")).toBe("wide");
 
     // Once: the next user finds nothing to take over.
@@ -80,6 +91,7 @@ test.describe("saved browser state", () => {
     expect(scopedStorage(storage, ben).getItem(NODE_KEY)).toBeNull();
     expect(scopedStorage(storage, ben).getItem(SERVER_SEEDED_KEY)).toBeNull();
     expect(readHideTechnicalFiles(scopedStorage(storage, ben))).toBe(false);
+    expect(readHideRules(scopedStorage(storage, ben))).toEqual(DEFAULT_HIDE_RULES);
   });
 
   test("hide-technical-files setting is opt-in and scoped per user and workspace", () => {
@@ -97,6 +109,37 @@ test.describe("saved browser state", () => {
     persistHideTechnicalFiles(anaWs1, false);
     expect(readHideTechnicalFiles(anaWs1)).toBe(false);
     expect(storage.getItem(scopedKey(HIDE_TECHNICAL_FILES_KEY, ana))).toBeNull();
+  });
+
+  test("custom hide rules persist per user and workspace and fall back per field on malformed JSON", () => {
+    const storage = new FakeStorage();
+    const anaWs1 = scopedStorage(storage, ana);
+    const anaWs2 = scopedStorage(storage, anaElsewhere);
+    const benWs1 = scopedStorage(storage, ben);
+
+    expect(readHideRules(anaWs1)).toEqual(DEFAULT_HIDE_RULES);
+
+    const custom = { hideDotfiles: false, extensions: ["jsonl", "log", "tmp"], folders: ["raw", "runs/cache"] };
+    persistHideRules(anaWs1, custom);
+    expect(readHideRules(anaWs1)).toEqual(custom);
+    expect(readHideRules(anaWs2)).toEqual(DEFAULT_HIDE_RULES);
+    expect(readHideRules(benWs1)).toEqual(DEFAULT_HIDE_RULES);
+
+    persistHideRules(anaWs1, DEFAULT_HIDE_RULES);
+    expect(storage.getItem(scopedKey(HIDE_RULES_KEY, ana))).toBeNull();
+
+    anaWs1.setItem(HIDE_RULES_KEY, "{");
+    expect(readHideRules(anaWs1)).toEqual(DEFAULT_HIDE_RULES);
+
+    anaWs1.setItem(
+      HIDE_RULES_KEY,
+      JSON.stringify({ hideDotfiles: "yes", extensions: [" .TMP ", "tar.gz"], folders: 42 }),
+    );
+    expect(readHideRules(anaWs1)).toEqual({
+      hideDotfiles: true,
+      extensions: ["tmp"],
+      folders: [],
+    });
   });
 });
 

@@ -10,22 +10,159 @@ export interface Folder {
   files: WorkspaceFile[];
 }
 
-const TECHNICAL_EXTENSIONS = new Set(["jsonl", "log"]);
+export interface HideRules {
+  /** Hide dotfiles/dotfolders, keeping `.mcp.json` and `.claude-plugin/...` visible. */
+  hideDotfiles: boolean;
+  /** Lowercase single-part extensions without leading dot (e.g. "jsonl", "log", "tmp"). */
+  extensions: string[];
+  /**
+   * Case-sensitive folder rules without leading/trailing slashes:
+   * - Plain name without `/` matches a folder segment at any depth (e.g. "raw").
+   * - Path with `/` matches as a prefix from the place root (e.g. "runs/cache").
+   */
+  folders: string[];
+}
+
+export const DEFAULT_HIDE_RULES: HideRules = {
+  hideDotfiles: true,
+  extensions: ["jsonl", "log"],
+  folders: [],
+};
+
+export const MAX_HIDE_RULE_ENTRIES = 50;
+export const MAX_HIDE_EXTENSION_LENGTH = 32;
+export const MAX_HIDE_FOLDER_LENGTH = 128;
+
+export function cloneDefaultHideRules(): HideRules {
+  return {
+    hideDotfiles: DEFAULT_HIDE_RULES.hideDotfiles,
+    extensions: [...DEFAULT_HIDE_RULES.extensions],
+    folders: [...DEFAULT_HIDE_RULES.folders],
+  };
+}
+
+function hasControlChar(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+/** Normalizes a single-part extension rule, stripping leading dots and lowercasing. */
+export function normalizeHideExtension(raw: string): { value: string } | { error: string } {
+  const stripped = raw.trim().replace(/^\.+/, "");
+  if (!stripped) return { error: "Enter a file extension (e.g. tmp)" };
+  if (stripped.includes(".")) return { error: "Use a single extension without dots (e.g. gz, not tar.gz)" };
+  if (/\s|[\\/]/.test(stripped) || hasControlChar(stripped)) {
+    return { error: "Extensions can't contain spaces or slashes" };
+  }
+  if (stripped.length > MAX_HIDE_EXTENSION_LENGTH) {
+    return { error: `Extensions can be at most ${MAX_HIDE_EXTENSION_LENGTH} characters` };
+  }
+  return { value: stripped.toLowerCase() };
+}
 
 /**
- * Technical files hidden when the sidebar toggle is on: `.jsonl`, `.log`,
- * dotfiles, and dotfolders, while keeping user-edited `.mcp.json` and
- * `.claude-plugin/...` plugin manifests visible.
+ * Normalizes a folder rule (name or root-relative prefix), preserving case and
+ * rejecting empty strings, `.` / `..` segments, and control characters.
  */
-export function isTechnicalFile(path: string): boolean {
-  if (TECHNICAL_EXTENSIONS.has(extension(path))) return true;
+export function normalizeHideFolder(raw: string): { value: string } | { error: string } {
+  const cleaned = raw.trim().replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/+|\/+$/g, "");
+  if (!cleaned) return { error: "Enter a folder name or path (e.g. raw or runs/cache)" };
+  if (cleaned.length > MAX_HIDE_FOLDER_LENGTH) {
+    return { error: `Folder rules can be at most ${MAX_HIDE_FOLDER_LENGTH} characters` };
+  }
+  const segments = cleaned.split("/");
+  if (segments.some((s) => !s || s === "." || s === ".." || hasControlChar(s))) {
+    return { error: "Folder rules can't contain '.' or '..' segments" };
+  }
+  return { value: cleaned };
+}
+
+function normalizeRuleList(
+  raw: unknown,
+  normalize: (entry: string) => { value: string } | { error: string },
+  fallback: string[],
+): string[] {
+  if (!Array.isArray(raw)) return [...fallback];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const normalized = normalize(item);
+    if ("error" in normalized || seen.has(normalized.value)) continue;
+    seen.add(normalized.value);
+    out.push(normalized.value);
+    if (out.length >= MAX_HIDE_RULE_ENTRIES) break;
+  }
+  return out;
+}
+
+/** Validates parsed JSON field by field, falling back per invalid field. */
+export function sanitizeHideRules(raw: unknown): HideRules {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return cloneDefaultHideRules();
+  const obj = raw as Record<string, unknown>;
+  return {
+    hideDotfiles: typeof obj.hideDotfiles === "boolean" ? obj.hideDotfiles : DEFAULT_HIDE_RULES.hideDotfiles,
+    extensions: normalizeRuleList(obj.extensions, normalizeHideExtension, DEFAULT_HIDE_RULES.extensions),
+    folders: normalizeRuleList(obj.folders, normalizeHideFolder, DEFAULT_HIDE_RULES.folders),
+  };
+}
+
+export function isDefaultHideRules(rules: HideRules): boolean {
+  return (
+    rules.hideDotfiles === DEFAULT_HIDE_RULES.hideDotfiles &&
+    rules.folders.length === 0 &&
+    rules.extensions.length === DEFAULT_HIDE_RULES.extensions.length &&
+    DEFAULT_HIDE_RULES.extensions.every((ext) => rules.extensions.includes(ext)) &&
+    rules.extensions.every((ext) => DEFAULT_HIDE_RULES.extensions.includes(ext))
+  );
+}
+
+/** True when the user added custom folders or non-default extensions. */
+export function hasCustomHideEntries(rules: HideRules): boolean {
+  return (
+    rules.folders.length > 0 ||
+    rules.extensions.some((ext) => !DEFAULT_HIDE_RULES.extensions.includes(ext))
+  );
+}
+
+/**
+ * Checks whether `path` matches the active hide rules. Keeps `.mcp.json` and
+ * `.claude-plugin/...` visible when `hideDotfiles` is on.
+ */
+export function isHiddenByRules(path: string, rules: HideRules): boolean {
+  const ext = extension(path);
+  if (ext && rules.extensions.includes(ext)) return true;
   const segments = path.split("/");
-  return segments.some((segment, index) => {
-    if (!segment.startsWith(".")) return false;
-    if (segment === ".claude-plugin" && index < segments.length - 1) return false;
-    if (segment === ".mcp.json" && index === segments.length - 1) return false;
+  if (
+    rules.hideDotfiles &&
+    segments.some(
+      (segment, index) =>
+        segment.startsWith(".") &&
+        !(segment === ".claude-plugin" && index < segments.length - 1) &&
+        !(segment === ".mcp.json" && index === segments.length - 1),
+    )
+  ) {
     return true;
-  });
+  }
+  const folderSegments = segments.slice(0, -1);
+  if (rules.folders.length > 0 && folderSegments.length > 0) {
+    for (const rule of rules.folders) {
+      if (rule.includes("/")) {
+        if (path.startsWith(`${rule}/`)) return true;
+      } else if (folderSegments.includes(rule)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Default technical-file rule check (`.jsonl`, `.log`, internal dotfiles). */
+export function isTechnicalFile(path: string): boolean {
+  return isHiddenByRules(path, DEFAULT_HIDE_RULES);
 }
 
 /**
@@ -34,12 +171,13 @@ export function isTechnicalFile(path: string): boolean {
  */
 export function partitionTechnicalFiles<T extends Pick<WorkspaceFile, "path">>(
   files: T[],
-  options?: { hide?: boolean; revealed?: ReadonlySet<string>; active?: string | null },
+  options?: { hide?: boolean; rules?: HideRules; revealed?: ReadonlySet<string>; active?: string | null },
 ): { visible: T[]; hiddenCount: number } {
   if (!options?.hide) return { visible: files, hiddenCount: 0 };
+  const rules = options.rules ?? DEFAULT_HIDE_RULES;
   const visible = files.filter(
     (file) =>
-      !isTechnicalFile(file.path) ||
+      !isHiddenByRules(file.path, rules) ||
       file.path === options.active ||
       Boolean(options.revealed?.has(file.path)),
   );
