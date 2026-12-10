@@ -1,0 +1,110 @@
+name: Review request
+
+# Starts a maintainer's Claude review task (a cloud scheduled task with an API trigger)
+# when their review is asked for, and again when a pull request they have already
+# reviewed gets new commits. The task reads REVIEW.md from main and submits the review
+# under that maintainer's GitHub account; this workflow only tells it which pull request
+# to read. docs/ci.md ("Review requests") lists the settings.
+#
+# pull_request_target, so the workflow that runs is main's and a fork's pull request can
+# reach the token. Nothing from the pull request is checked out or run, and the only
+# values passed on are the repository, the number, the event and the head commit.
+
+on:
+  pull_request_target:
+    types: [review_requested, ready_for_review, synchronize]
+
+permissions:
+  pull-requests: read
+
+# A newer event for the same pull request replaces a run still in its quiet minute, so a
+# burst of pushes starts one review. Every run decides from the pull request's current
+# state, not from its own event, so the run that survives covers the ones it replaced.
+concurrency:
+  group: review-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  start:
+    name: start review
+    # Skipped where the task is not set up, such as in a fork of this repository.
+    if: vars.REVIEW_TASK_REVIEWER != '' && vars.REVIEW_TASK_FIRE_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Wait for a quiet minute
+        run: sleep 60
+
+      # A review is due when the pull request is open, not a draft and not the
+      # reviewer's own, and either their review is requested now, or they reviewed an
+      # earlier commit. A reply in a thread is a review with no body: it does not count
+      # as having reviewed the commit it was written on.
+      - name: Decide whether a review is due
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEWER: ${{ vars.REVIEW_TASK_REVIEWER }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh api "repos/$REPO/pulls/$PR" > pr.json
+          gh api --paginate "repos/$REPO/pulls/$PR/reviews?per_page=100" | jq -s 'add // []' > reviews.json
+          jq -n --arg reviewer "$REVIEWER" --slurpfile pr pr.json --slurpfile reviews reviews.json '
+            ($reviewer | ascii_downcase) as $me
+            | $pr[0] as $pr
+            | [ $reviews[0][]
+                | select((.user.login // "" | ascii_downcase) == $me)
+                | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED"
+                         or (.state == "COMMENTED" and (.body // "") != "")) ] as $mine
+            | {
+                head: $pr.head.sha,
+                open: ($pr.state == "open" and ($pr.draft | not)),
+                own: (($pr.user.login // "" | ascii_downcase) == $me),
+                asked: ([$pr.requested_reviewers[].login | ascii_downcase] | index($me) != null),
+                reviewed: ($mine | length > 0),
+                current: (($mine | last | .commit_id) == $pr.head.sha)
+              }
+            | .due = (.open and (.own | not) and (.asked or (.reviewed and (.current | not))))
+          ' > decision.json
+          jq -c . decision.json
+          {
+            echo "due=$(jq -r .due decision.json)"
+            echo "head=$(jq -r .head decision.json)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Start the review task
+        if: steps.decide.outputs.due == 'true'
+        env:
+          FIRE_URL: ${{ vars.REVIEW_TASK_FIRE_URL }}
+          FIRE_TOKEN: ${{ secrets.REVIEW_TASK_TOKEN }}
+          ACTION: ${{ github.event.action }}
+          HEAD_SHA: ${{ steps.decide.outputs.head }}
+        run: |
+          set -euo pipefail
+          if [ -z "$FIRE_TOKEN" ]; then
+            echo "::error::REVIEW_TASK_TOKEN is not set, so the review task cannot be started."
+            exit 1
+          fi
+          text=$(printf 'repository: %s\npull_request: %s\nevent: %s\nhead_sha: %s\n' \
+            "$REPO" "$PR" "$ACTION" "$HEAD_SHA")
+          # The answer holds a link to the reviewer's private session. It stays out of the
+          # log unless the call fails, when it is the error message.
+          status=$(jq -n --arg text "$text" '{text: $text}' | curl -sS -o "$RUNNER_TEMP/answer.json" -w '%{http_code}' \
+            -X POST "$FIRE_URL" \
+            -H "Authorization: Bearer $FIRE_TOKEN" \
+            -H "anthropic-beta: experimental-cc-routine-2026-04-01" \
+            -H "anthropic-version: 2023-06-01" \
+            -H "Content-Type: application/json" \
+            --data-binary @-)
+          case "$status" in
+            2??) ;;
+            *)
+              echo "::error::The review task answered $status."
+              cat "$RUNNER_TEMP/answer.json"
+              exit 1
+              ;;
+          esac
+          echo "Review task started for $REPO#$PR at $HEAD_SHA."
