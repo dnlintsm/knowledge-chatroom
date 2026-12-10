@@ -42,7 +42,7 @@ jobs:
           for values in "$CHART"/ci/*-values.yaml; do
             echo "::group::$values"
             helm lint --strict "$CHART" -f "$values"
-            helm template ci "$CHART" -f "$values" > "$RUNNER_TEMP/$(basename "$values" .yaml).out.yaml"
+            helm template ci "$CHART" -f "$values" | tee "$RUNNER_TEMP/$(basename "$values" .yaml).out.yaml"
             echo "::endgroup::"
           done
       - name: Check the manifests against the Kubernetes schemas
@@ -79,6 +79,11 @@ jobs:
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/oidc-split-accounts-values.out.yaml"
+          # The queries find what is there: the Job has the login, api has AUTH_SECRET.
+          [ -n "$(yq 'select(.kind == "Job") | .. | select(. == "MIGRATION_DATABASE_URL")' < "$out")" ] \
+            || { echo "::error::the migration Job has no MIGRATION_DATABASE_URL"; exit 1; }
+          [ -n "$(yq 'select(.kind == "Deployment" and .metadata.name == "ci-knowledge-chatroom-api") | .. | select(. == "AUTH_SECRET")' < "$out")" ] \
+            || { echo "::error::api has no AUTH_SECRET"; exit 1; }
           # MIGRATION_DATABASE_URL may appear only in its Secret and the migration Job.
           yq 'select(.kind != "Secret" and .kind != "Job") | .. | select(. == "MIGRATION_DATABASE_URL")' < "$out" > "$RUNNER_TEMP/leak"
           if [ -s "$RUNNER_TEMP/leak" ]; then echo "::error::MIGRATION_DATABASE_URL reaches a workload other than the Job"; exit 1; fi
