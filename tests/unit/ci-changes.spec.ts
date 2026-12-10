@@ -12,6 +12,8 @@ test("documentation-only changes skip every suite", () => {
   ])).toEqual(none);
   // The settings reference is compared with the code by a unit test.
   expect(affectedSuites(["docs/settings.md"])).toEqual({ ...none, node: true });
+  // The Helm chart and its workflow: helm.yml checks them, no app suite does.
+  expect(affectedSuites(["infra/helm/knowledge-chatroom/values.yaml", ".github/workflows/helm.yml"])).toEqual(none);
   // A workflow is not documentation: it still runs everything.
   expect(affectedSuites([".github/workflows/quality.yml"])).toEqual(allSuites());
 });

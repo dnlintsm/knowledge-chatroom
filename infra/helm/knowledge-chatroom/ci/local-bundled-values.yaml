@@ -1,0 +1,20 @@
+# No login, with the bundled Postgres and SeaweedFS: trying the chart out.
+auth:
+  mode: local
+postgresql:
+  enabled: true
+  auth:
+    # A space and a plus: the URL must carry them as %20 and %2B.
+    password: test password+1
+seaweedfs:
+  enabled: true
+  accessKey: test-access
+  secretKey: test-secret-key
+ingress:
+  enabled: false
+networkPolicy:
+  enabled: true
+agent:
+  persistence:
+    claudeHome:
+      enabled: false

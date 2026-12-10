@@ -23,6 +23,9 @@ The `python-agent` profile remains an alias for selecting the Python chat servic
 
 ## Production
 
+On Kubernetes, the Helm chart in `infra/helm/knowledge-chatroom` sets up what this section
+describes: see [Kubernetes](kubernetes.md).
+
 Use Node 26 LTS for frontend build and runtime. Install pnpm 12.18.0 explicitly
 (`npm install --global pnpm@12.18.0`), then run:
 

@@ -1,0 +1,37 @@
+{{- if .Values.ingress.enabled }}
+{{- $i := .Values.ingress -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "kc.componentName" (list . "web") }}
+  labels:
+    {{- include "kc.labels" (list . "web") | nindent 4 }}
+  {{- with $i.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $i.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- if $i.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ $i.host | quote }}
+      secretName: {{ $i.tls.secretName }}
+  {{- end }}
+  rules:
+    - http:
+        paths:
+          # Everything goes to the UI; api and agent stay private behind it.
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "kc.componentName" (list . "web") }}
+                port:
+                  name: http
+      {{- with $i.host }}
+      host: {{ . | quote }}
+      {{- end }}
+{{- end }}

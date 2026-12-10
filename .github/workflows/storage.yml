@@ -16,7 +16,7 @@ on:
       - "scripts/ci-*.mjs"
       - "scripts/test-conformance.mjs"
       - "docker-compose.yml"
-      - "infra/**"
+      - "infra/seaweedfs/**"
       - ".github/workflows/storage.yml"
   workflow_dispatch:
 

@@ -1,0 +1,72 @@
+{{- if .Values.networkPolicy.enabled }}
+# api: from the UI, the agent and the listed clients (MCP servers that use the storage API).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "kc.componentName" (list . "api") }}
+  labels:
+    {{- include "kc.labels" (list . "api") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "kc.selectorLabels" (list . "api") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "kc.selectorLabels" (list . "web") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "kc.selectorLabels" (list . "agent") | nindent 14 }}
+        {{- with .Values.networkPolicy.apiClients }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      ports:
+        - port: http
+---
+# agent: from the UI only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "kc.componentName" (list . "agent") }}
+  labels:
+    {{- include "kc.labels" (list . "agent") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "kc.selectorLabels" (list . "agent") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "kc.selectorLabels" (list . "web") | nindent 14 }}
+      ports:
+        - port: http
+{{- range $component := list "postgresql" "seaweedfs" }}
+{{- if (index $.Values $component).enabled }}
+---
+# Bundled {{ $component }}: from api and the migration Job.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "kc.componentName" (list $ $component) }}
+  labels:
+    {{- include "kc.labels" (list $ $component) | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "kc.selectorLabels" (list $ $component) | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "kc.selectorLabels" (list $ "api") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "kc.selectorLabels" (list $ "migrate") | nindent 14 }}
+{{- end }}
+{{- end }}
+{{- end }}

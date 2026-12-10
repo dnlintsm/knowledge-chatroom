@@ -71,6 +71,10 @@ default workspace.
 
 ### Added
 
+- **Helm chart** (#374): `infra/helm/knowledge-chatroom` deploys the UI, `api` and `agent`
+  to Kubernetes, with a Job for the migrations (the schema owner's login reaches only the
+  Job), an Ingress for the UI only, volumes for the agent's sessions, and an optional
+  bundled Postgres and SeaweedFS for trials. See [Kubernetes](docs/kubernetes.md).
 - **Settings** (#372): a gear at the bottom of the icon rail opens Settings, one place for
   your own choices: your account and Sign out, the theme (Light, Dark or System, now
   remembered in this browser) and Compact or Detailed agent steps, each skill's and

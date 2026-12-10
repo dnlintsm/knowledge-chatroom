@@ -1,0 +1,101 @@
+{{- if .Values.seaweedfs.enabled }}
+{{- $sw := .Values.seaweedfs -}}
+{{- $name := include "kc.componentName" (list . "seaweedfs") -}}
+# For trying the chart out: one SeaweedFS server with its S3 gateway, no replication.
+# api creates the bucket. It stays private: binary files stream through the app.
+{{- $identity := dict "name" "knowledge" "credentials" (list (dict "accessKey" $sw.accessKey "secretKey" $sw.secretKey)) "actions" (list "Admin" "Read" "List" "Tagging" "Write") }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "kc.labels" (list . "seaweedfs") | nindent 4 }}
+type: Opaque
+stringData:
+  s3.json: {{ dict "identities" (list $identity) | toJson | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "kc.labels" (list . "seaweedfs") | nindent 4 }}
+spec:
+  selector:
+    {{- include "kc.selectorLabels" (list . "seaweedfs") | nindent 4 }}
+  ports:
+    - name: s3
+      port: 8333
+      targetPort: s3
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "kc.labels" (list . "seaweedfs") | nindent 4 }}
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "kc.selectorLabels" (list . "seaweedfs") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kc.labels" (list . "seaweedfs") | nindent 8 }}
+      annotations:
+        checksum/config: {{ $identity | toJson | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: seaweedfs
+          image: {{ printf "%s:%s" $sw.image.repository $sw.image.tag }}
+          imagePullPolicy: IfNotPresent
+          args:
+            - server
+            - -dir=/data
+            - -s3
+            - -s3.port=8333
+            - -s3.config=/etc/seaweedfs/s3.json
+            - -ip.bind=0.0.0.0
+          ports:
+            - name: s3
+              containerPort: 8333
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: s3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: s3
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          {{- with $sw.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: config
+              mountPath: /etc/seaweedfs
+              readOnly: true
+      volumes:
+        - name: config
+          secret:
+            secretName: {{ $name }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with $sw.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $sw.persistence.size }}
+{{- end }}
