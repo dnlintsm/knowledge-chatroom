@@ -29,6 +29,9 @@ export const RULES = [
   ["REVIEW.md", []],
   [".github/ISSUE_TEMPLATE/**", []],
   [".github/pull_request_template.md", []],
+  // The Helm chart: its own workflow (helm.yml) lints and renders it.
+  ["infra/helm/**", []],
+  [".github/workflows/helm.yml", []],
   // Python services the E2E suites never start (the mock agent stands in for them).
   ["services/lab-tools/**", ["python"]],
   ["services/papers-mcp/**", ["python"]],

@@ -1,0 +1,45 @@
+# Login, external Postgres with separate schema and data accounts, external S3.
+image:
+  registry: registry.example.com/knowledge
+auth:
+  mode: oidc
+  oidc:
+    issuer: https://login.example.com
+    clientId: knowledge-chatroom
+  publicKey: dGVzdC1wdWJsaWMta2V5LW5vdC1hLXJlYWwtb25lLTMyYg
+secrets:
+  values:
+    AUTH_SECRET: test-secret-at-least-thirty-two-characters
+    OIDC_CLIENT_SECRET: test-client-secret
+    DATABASE_URL: postgres://app_login:test@db.example.com:5432/knowledge
+    ANTHROPIC_API_KEY: test-key
+    S3_ACCESS_KEY_ID: test-access
+    S3_SECRET_ACCESS_KEY: test-secret
+migrationSecret:
+  MIGRATION_DATABASE_URL: postgres://app_migrator:test@db.example.com:5432/knowledge?options=-c%20role%3Dapp_owner
+database:
+  rowSecurityRole: app_rw
+  rowSecurity: required
+s3:
+  endpoint: https://s3.example.com
+shared:
+  assistantName: Lab assistant
+  claudeModel: claude-sonnet-5
+  storageTokenSeconds: 3600
+api:
+  replicaCount: 2
+  env:
+    MEMORY: "on"
+    MAX_UPLOAD_BYTES: 52428800
+    HUB_ADMINS: alice@example.com
+ingress:
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-body-size: 64m
+networkPolicy:
+  enabled: true
+  apiClients:
+    - podSelector:
+        matchLabels:
+          app: papers-mcp

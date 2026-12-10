@@ -1,0 +1,77 @@
+{{/* The Job's pod; its hash names the Job. */}}
+{{- define "kc.migratePod" -}}
+{{- $m := .Values.migrations -}}
+{{- $env := mergeOverwrite (fromYaml (include "kc.schemaEnv" .)) $m.env -}}
+metadata:
+  labels:
+    {{- include "kc.labels" (list . "migrate") | nindent 4 }}
+  {{- with $m.podAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  restartPolicy: Never
+  {{- include "kc.podCommon" (dict "root" . "values" (merge (dict "podSecurityContext" .Values.api.podSecurityContext) $m)) | nindent 2 }}
+  containers:
+    - name: migrate
+      image: {{ include "kc.image" (list . .Values.api.image) }}
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      command: ["python", "-m", "api.migrate"]
+      env:
+        {{- include "kc.envMap" $env | nindent 8 }}
+        {{- if include "kc.hasMigrationSecret" . }}
+        # The schema owner's login: only this Job has it.
+        - name: MIGRATION_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "kc.migrationSecretName" . }}
+              key: MIGRATION_DATABASE_URL
+        {{- else }}
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "kc.secretName" . }}
+              key: DATABASE_URL
+        {{- end }}
+        {{- include "kc.secretEnv" (dict "root" . "required" (list) "optional" (list "EMBEDDING_API_KEY")) | nindent 8 }}
+        {{- with $m.extraEnv }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with $m.resources }}
+      resources:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.api.securityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      volumeMounts:
+        # With MIGRATION_DATABASE_URL and the local model, the Job loads the model once
+        # to size the vector column.
+        - name: models
+          mountPath: /var/lib/knowledge/models
+  volumes:
+    - name: models
+      emptyDir: {}
+{{- end }}
+{{- if .Values.migrations.enabled }}
+{{- $m := .Values.migrations -}}
+{{- $pod := include "kc.migratePod" . -}}
+{{- $secret := include (print $.Template.BasePath "/secret.yaml") . -}}
+{{- $hash := printf "%s\n%s\n%s" $pod $secret (toString $m.runId) | sha256sum | trunc 10 }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  # Named by its spec (and the Secrets it reads): an upgrade that changes either runs a
+  # new Job, and one that changes neither keeps the finished one. Helm removes the old.
+  name: {{ printf "%s-%s" (include "kc.componentName" (list . "migrate")) $hash }}
+  labels:
+    {{- include "kc.labels" (list . "migrate") | nindent 4 }}
+spec:
+  backoffLimit: {{ $m.backoffLimit }}
+  {{- if ne (toString $m.ttlSecondsAfterFinished) "" }}
+  ttlSecondsAfterFinished: {{ $m.ttlSecondsAfterFinished }}
+  {{- end }}
+  template:
+    {{- $pod | nindent 4 }}
+{{- end }}

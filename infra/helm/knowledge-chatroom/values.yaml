@@ -1,0 +1,332 @@
+# Values for the knowledge-chatroom chart. docs/kubernetes.md walks through them;
+# docs/settings.md lists every setting each process reads.
+#
+# Three workloads: `web` (the Next.js UI, the only public one), `api` (storage, access,
+# skills, memory, search) and `agent` (the chat agent). A Job applies the database
+# migrations. Postgres and an S3-compatible store are expected to exist already; the
+# bundled ones at the end are for trying the chart out.
+
+nameOverride: ""
+fullnameOverride: ""
+
+# --- Images --------------------------------------------------------------------
+# Built from this repository's Dockerfiles and pushed to your registry
+# (docs/kubernetes.md#images). Each service's image is <registry>/<repository>:<tag>.
+image:
+  registry: ""
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+# - name: my-registry
+
+# --- Login ---------------------------------------------------------------------
+auth:
+  # `oidc` (people sign in) or `local` (no login: one built-in user; for a private demo
+  # only). Given to web, api and agent, which must agree.
+  mode: oidc
+  # Public address of the app: the sign-in redirect is <appUrl>/api/auth/callback.
+  # Defaults to https://<ingress.host>. Must be https with login.
+  appUrl: ""
+  oidc:
+    issuer: ""
+    clientId: ""
+    # Only `true` trusts a sign-in email when the provider sends no email_verified claim.
+    assumeEmailVerified: false
+  # api's public key, as GET /identity/public-key on api answers it (the "key" field).
+  # The agent checks with it who each chat run is for. With login and no key the agent
+  # starts but refuses every run; NOTES.txt shows how to read it after installing. It
+  # changes whenever AUTH_SECRET does. Never give the agent AUTH_SECRET itself.
+  publicKey: ""
+
+# --- Secrets -------------------------------------------------------------------
+# Each pod is given only the keys it needs, as environment variables of the same name.
+secrets:
+  # A Secret you manage (External Secrets, Sealed Secrets, ...) with the keys below.
+  # When set, the chart creates no Secret of its own and `values` is ignored.
+  existingSecret: ""
+  # Otherwise the chart creates a Secret from these. Leave a key empty to leave it out.
+  values:
+    # web and api. At least 32 characters; required with auth.mode=oidc, refused with local.
+    AUTH_SECRET: ""
+    # web. Unset signs in as a public client protected by PKCE only.
+    OIDC_CLIENT_SECRET: ""
+    # api. Required unless postgresql.enabled. The account for data (DML) is enough
+    # when `migrationSecret` below has the schema owner's.
+    DATABASE_URL: ""
+    # api and agent: the model's key (or bearer token).
+    ANTHROPIC_API_KEY: ""
+    ANTHROPIC_AUTH_TOKEN: ""
+    # api: the S3 keys. Unset lets boto3 find credentials itself (e.g. IRSA on EKS).
+    S3_ACCESS_KEY_ID: ""
+    S3_SECRET_ACCESS_KEY: ""
+    # api and the migration Job: key for a remote embedding endpoint.
+    EMBEDDING_API_KEY: ""
+
+# The schema owner's (DDL) connection string, for a database whose admins keep schema
+# and data accounts apart (docs/deployment.md#separate-schema-and-data-accounts).
+# Only the migration Job is given it, never the api pods. Leave both empty to migrate
+# with DATABASE_URL.
+migrationSecret:
+  # A Secret you manage with the key MIGRATION_DATABASE_URL.
+  existingSecret: ""
+  # Or the connection string itself, e.g.
+  # postgres://app_migrator:...@db:5432/app?options=-c%20role%3Dapp_owner
+  MIGRATION_DATABASE_URL: ""
+
+# --- Settings several processes share ------------------------------------------
+# Each is given to every process that reads it (docs/deployment.md, "settings that must agree").
+shared:
+  # web and agent.
+  assistantName: ""
+  # api and agent: where the model is (ANTHROPIC_BASE_URL) and which (CLAUDE_MODEL).
+  anthropicBaseUrl: ""
+  claudeModel: ""
+  # api and agent: `on` lets skills' scripts run. The agent image has no bubblewrap,
+  # so runs with scripts fail there (docs/deployment.md).
+  skillScripts: ""
+  # web and api: lifetime of storage tokens for outside tools, in seconds.
+  storageTokenSeconds: ""
+
+# --- Storage -------------------------------------------------------------------
+database:
+  # The role each signed-in user's queries switch to (ROW_SECURITY_ROLE), for api and
+  # the migration Job. Empty keeps knowledge_user.
+  rowSecurityRole: ""
+  # `required` refuses to serve storage unless Postgres enforces row-level security.
+  rowSecurity: ""
+
+s3:
+  # Empty uses AWS S3.
+  endpoint: ""
+  region: us-east-1
+  bucket: knowledge
+  forcePathStyle: true
+  # The store's address as browsers reach it, for signed download links. Leave it empty
+  # to keep the store private: files then stream through the app (docs/deployment.md#https).
+  publicUrl: ""
+
+# Search by meaning, for api and the migration Job (they must agree: the Job sets up the
+# vector column for this model when it migrates with MIGRATION_DATABASE_URL).
+embedding:
+  # An OpenAI-style endpoint instead of the local model; then `model` is required.
+  baseUrl: ""
+  # Empty uses the local Xenova/multilingual-e5-small; `off` keeps search to words.
+  model: ""
+  dimensions: ""
+
+# Outside MCP servers for the chat (MCP_SERVERS), as an object; given to api, which
+# hands each chat run its servers. A ${VAR} in a server's headers must be set on the
+# agent too (agent.extraEnv).
+mcpServers: {}
+# mcpServers:
+#   mcpServers:
+#     papers:
+#       url: http://papers:9200/mcp
+#       forwardIdentity: true
+#       storageAccess: true
+
+# --- Workloads -----------------------------------------------------------------
+# Each takes `env` (plain settings by name, merged over the chart's own: see
+# docs/settings.md), `extraEnv` (full EnvVar entries, e.g. valueFrom), `envFrom`, and
+# the usual pod settings.
+
+web:
+  image:
+    repository: knowledge-chatroom-app
+  replicaCount: 1
+  # e.g. CHAT_SUGGESTIONS: static, CHAT_STEPS: detailed, RULES_API_URL: ...
+  env: {}
+  extraEnv: []
+  envFrom: []
+  resources: {}
+  # requests: {cpu: 100m, memory: 256Mi}
+  # limits: {memory: 1Gi}
+  service:
+    type: ClusterIP
+    port: 3000
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  extraVolumes: []
+  extraVolumeMounts: []
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: [ALL]
+
+api:
+  image:
+    repository: knowledge-chatroom-api
+  # More than one is fine with migrations.enabled (they then wait for the Job).
+  replicaCount: 1
+  # e.g. MEMORY: "on", HUB_ADMINS: alice@example.com, PLATFORM_ADMINS: ...,
+  # WORKSPACE_CREATORS: ..., MAX_UPLOAD_BYTES: "52428800", SUGGESTIONS_MODEL: ...
+  env: {}
+  extraEnv: []
+  envFrom: []
+  # The local embedding model is downloaded here on first use (EMBEDDING_CACHE_DIR).
+  # An emptyDir downloads it again in each new pod; a claim keeps it.
+  modelCache:
+    existingClaim: ""
+    sizeLimit: 2Gi
+  resources: {}
+  # requests: {cpu: 250m, memory: 1Gi}
+  # limits: {memory: 2Gi}
+  service:
+    type: ClusterIP
+    port: 8000
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  extraVolumes: []
+  extraVolumeMounts: []
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: [ALL]
+
+agent:
+  image:
+    repository: knowledge-chatroom-agent
+  # One replica, replaced (not rolled) on upgrade: chats resume their Claude Code
+  # sessions from the two volumes below, which a second pod would not share.
+  # e.g. CHAT_MODELS: ..., AGENT_RUN_TIMEOUT_SECONDS: "1800", AGENT_WORKDIR_MAX_MB: "500"
+  env: {}
+  extraEnv: []
+  envFrom: []
+  persistence:
+    # AGENT_PY_WORKDIR: each user's working folder and each chat's link to its session.
+    workdir:
+      enabled: true
+      existingClaim: ""
+      storageClass: ""
+      accessMode: ReadWriteOnce
+      size: 10Gi
+    # Claude Code's home (/home/agent/.claude): the chats' session transcripts.
+    # They hold what users and Claude said: protect this volume like the database.
+    claudeHome:
+      enabled: true
+      existingClaim: ""
+      storageClass: ""
+      accessMode: ReadWriteOnce
+      size: 5Gi
+  resources: {}
+  # requests: {cpu: 250m, memory: 512Mi}
+  # limits: {memory: 2Gi}
+  service:
+    type: ClusterIP
+    port: 9300
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  extraVolumes: []
+  extraVolumeMounts: []
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: [ALL]
+
+# The Job that applies the SQL migrations (python -m api.migrate, from the api image).
+# With it, api runs with MIGRATIONS=off and serves storage once the Job is done. Its name
+# carries a hash of its spec, so an upgrade that changes the image or these settings
+# runs it again. Disabled, api applies the migrations itself as it starts, which needs a
+# DATABASE_URL that may change the schema.
+migrations:
+  enabled: true
+  # Change it to run the Job again with nothing else changed (e.g. after fixing grants).
+  runId: ""
+  backoffLimit: 6
+  # Seconds to keep a finished Job; empty keeps it (Argo CD would otherwise re-create it).
+  ttlSecondsAfterFinished: ""
+  # More settings for the Job only.
+  env: {}
+  extraEnv: []
+  resources: {}
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  # No pod here talks to the Kubernetes API.
+  automountToken: false
+
+# --- Ingress -------------------------------------------------------------------
+# Only web is exposed. The app has no TLS of its own: terminate it here.
+ingress:
+  enabled: true
+  className: ""
+  host: knowledge.example.com
+  # With ingress-nginx, add (see docs/kubernetes.md#ingress):
+  #   nginx.ingress.kubernetes.io/proxy-buffering: "off"      # the /api/files?watch stream
+  #   nginx.ingress.kubernetes.io/proxy-body-size: "64m"      # above MAX_UPLOAD_BYTES
+  #   nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"  # long chat runs
+  annotations: {}
+  tls:
+    enabled: true
+    # A Secret with the certificate, yours or one cert-manager fills in.
+    secretName: knowledge-chatroom-tls
+
+# Limits who may reach api and agent: api from web, agent and the pods in
+# `apiClients`; agent from web only. Needs a CNI that enforces NetworkPolicy.
+networkPolicy:
+  enabled: false
+  # More peers allowed to reach api, e.g. MCP servers that read workspace files:
+  # - podSelector: {matchLabels: {app: papers-mcp}}
+  apiClients: []
+
+# --- Bundled storage, for trying the chart out ---------------------------------
+# Single-pod Postgres and SeaweedFS without backups or upgrades. Use managed or
+# separately run services for anything that matters.
+postgresql:
+  enabled: false
+  image:
+    repository: pgvector/pgvector
+    tag: pg16@sha256:7b822b0aac60967beb1ea5e576b8602c94c300a157d187f385ae3e0da199b90a
+  auth:
+    username: knowledge
+    database: knowledge
+    # Required when enabled.
+    password: ""
+  persistence:
+    storageClass: ""
+    size: 10Gi
+  resources: {}
+
+seaweedfs:
+  enabled: false
+  image:
+    repository: chrislusf/seaweedfs
+    tag: 4.48@sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d
+  # The S3 identity api uses. Required when enabled.
+  accessKey: ""
+  secretKey: ""
+  persistence:
+    storageClass: ""
+    size: 20Gi
+  resources: {}

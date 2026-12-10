@@ -1,0 +1,87 @@
+# Lints and renders the Helm chart (infra/helm/knowledge-chatroom) with each value set
+# in its ci/ folder, and checks the rendered manifests against the Kubernetes API
+# schemas. Not a required check: it runs only when the chart or this file changes.
+name: Helm chart
+
+on:
+  pull_request:
+    paths:
+      - "infra/helm/**"
+      - ".github/workflows/helm.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infra/helm/**"
+      - ".github/workflows/helm.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: helm-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  chart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CHART: infra/helm/knowledge-chatroom
+      # The oldest Kubernetes the chart is checked against.
+      KUBERNETES_VERSION: "1.31.0"
+      KUBECONFORM_IMAGE: ghcr.io/yannh/kubeconform:v0.7.0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v5
+        with:
+          version: v4.3.1
+      - name: Lint and render each value set
+        run: |
+          set -euo pipefail
+          for values in "$CHART"/ci/*-values.yaml; do
+            echo "::group::$values"
+            helm lint --strict "$CHART" -f "$values"
+            helm template ci "$CHART" -f "$values" > "$RUNNER_TEMP/$(basename "$values" .yaml).out.yaml"
+            echo "::endgroup::"
+          done
+      - name: Check the manifests against the Kubernetes schemas
+        run: |
+          set -euo pipefail
+          for out in "$RUNNER_TEMP"/*.out.yaml; do
+            echo "$out"
+            docker run --rm -i "$KUBECONFORM_IMAGE" -strict -summary \
+              -kubernetes-version "$KUBERNETES_VERSION" - < "$out"
+          done
+      - name: Refuse settings that could not work
+        run: |
+          set -euo pipefail
+          # Each case: the values, then the start of the error helm must print.
+          refuses() {
+            local expected="$1"; shift
+            if out=$(helm template ci "$CHART" "$@" 2>&1); then
+              echo "::error::rendered, expected a refusal: $expected"; exit 1
+            fi
+            grep -qF "$expected" <<<"$out" || { echo "$out"; echo "::error::wrong refusal, expected: $expected"; exit 1; }
+          }
+          refuses "auth.oidc.issuer is required"
+          refuses "auth.mode must be oidc or local" --set auth.mode=none
+          refuses "auth.mode=local refuses AUTH_SECRET" --set auth.mode=local \
+            --set secrets.values.DATABASE_URL=postgres://x --set secrets.values.AUTH_SECRET=0123456789abcdef0123456789abcdef
+          refuses "secrets.values.AUTH_SECRET (at least 32 characters)" \
+            --set auth.oidc.issuer=https://login.example.com --set auth.oidc.clientId=x --set secrets.values.AUTH_SECRET=short
+          refuses "api needs a database" --set auth.mode=local
+          refuses "postgresql.auth.password is required" --set auth.mode=local --set postgresql.enabled=true
+          refuses "migrationSecret is only used by the migration Job" --set auth.mode=local \
+            --set secrets.values.DATABASE_URL=postgres://x --set migrations.enabled=false \
+            --set migrationSecret.MIGRATION_DATABASE_URL=postgres://y
+      - name: Keep the schema owner's login out of the api pods
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/oidc-split-accounts-values.out.yaml"
+          # MIGRATION_DATABASE_URL may appear only in its Secret and the migration Job.
+          yq 'select(.kind != "Secret" and .kind != "Job") | .. | select(. == "MIGRATION_DATABASE_URL")' < "$out" > "$RUNNER_TEMP/leak"
+          if [ -s "$RUNNER_TEMP/leak" ]; then echo "::error::MIGRATION_DATABASE_URL reaches a workload other than the Job"; exit 1; fi
+          # And AUTH_SECRET never reaches the agent.
+          yq 'select(.kind == "Deployment" and .metadata.name == "ci-knowledge-chatroom-agent") | .. | select(. == "AUTH_SECRET")' < "$out" > "$RUNNER_TEMP/leak"
+          if [ -s "$RUNNER_TEMP/leak" ]; then echo "::error::the agent is given AUTH_SECRET"; exit 1; fi

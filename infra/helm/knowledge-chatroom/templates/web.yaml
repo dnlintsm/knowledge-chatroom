@@ -1,0 +1,103 @@
+{{- $v := .Values.web -}}
+{{- $oidc := eq .Values.auth.mode "oidc" -}}
+{{- $env := dict
+  "AUTH_MODE" .Values.auth.mode
+  "APP_URL" (include "kc.appUrl" .)
+  "LOCAL_AGENT_URL" (include "kc.apiUrl" .)
+  "AGENT_URL" (include "kc.agentUrl" .)
+  "ASSISTANT_NAME" .Values.shared.assistantName
+  "STORAGE_TOKEN_SECONDS" .Values.shared.storageTokenSeconds
+-}}
+{{- if $oidc }}
+{{- $_ := set $env "OIDC_ISSUER" .Values.auth.oidc.issuer -}}
+{{- $_ := set $env "OIDC_CLIENT_ID" .Values.auth.oidc.clientId -}}
+{{- if .Values.auth.oidc.assumeEmailVerified }}
+{{- $_ := set $env "OIDC_ASSUME_EMAIL_VERIFIED" "true" -}}
+{{- end }}
+{{- end }}
+{{- $env = mergeOverwrite $env $v.env -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "kc.componentName" (list . "web") }}
+  labels:
+    {{- include "kc.labels" (list . "web") | nindent 4 }}
+spec:
+  replicas: {{ $v.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "kc.selectorLabels" (list . "web") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kc.labels" (list . "web") | nindent 8 }}
+        {{- with $v.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- with $v.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- include "kc.podCommon" (dict "root" . "values" $v) | nindent 6 }}
+      containers:
+        - name: web
+          image: {{ include "kc.image" (list . $v.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            {{- include "kc.envMap" $env | nindent 12 }}
+            {{- if $oidc }}
+            {{- include "kc.secretEnv" (dict "root" . "required" (list "AUTH_SECRET") "optional" (list "OIDC_CLIENT_SECRET")) | nindent 12 }}
+            {{- end }}
+            {{- with $v.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with $v.envFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          # The UI has no health route; sign-in redirects make an HTTP check misleading.
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          {{- with $v.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $v.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $v.extraVolumeMounts }}
+          volumeMounts:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with $v.extraVolumes }}
+      volumes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kc.componentName" (list . "web") }}
+  labels:
+    {{- include "kc.labels" (list . "web") | nindent 4 }}
+spec:
+  type: {{ $v.service.type }}
+  selector:
+    {{- include "kc.selectorLabels" (list . "web") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $v.service.port }}
+      targetPort: http

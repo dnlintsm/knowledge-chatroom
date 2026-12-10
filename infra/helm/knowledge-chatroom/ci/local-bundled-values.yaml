@@ -1,0 +1,19 @@
+# No login, with the bundled Postgres and SeaweedFS: trying the chart out.
+auth:
+  mode: local
+postgresql:
+  enabled: true
+  auth:
+    password: test-password
+seaweedfs:
+  enabled: true
+  accessKey: test-access
+  secretKey: test-secret-key
+ingress:
+  enabled: false
+networkPolicy:
+  enabled: true
+agent:
+  persistence:
+    claudeHome:
+      enabled: false

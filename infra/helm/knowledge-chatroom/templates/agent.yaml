@@ -1,0 +1,145 @@
+{{- $v := .Values.agent -}}
+{{- $p := $v.persistence -}}
+{{- $env := dict
+  "AUTH_MODE" .Values.auth.mode
+  "LOCAL_AGENT_URL" (include "kc.apiUrl" .)
+  "ASSISTANT_NAME" .Values.shared.assistantName
+  "ANTHROPIC_BASE_URL" .Values.shared.anthropicBaseUrl
+  "CLAUDE_MODEL" .Values.shared.claudeModel
+  "SKILL_SCRIPTS" .Values.shared.skillScripts
+  "AGENT_PY_WORKDIR" "/var/lib/agent-py"
+-}}
+{{- if eq .Values.auth.mode "oidc" }}
+{{- /* Only api's public key: the agent never holds AUTH_SECRET. */ -}}
+{{- $_ := set $env "KNOWLEDGE_PUBLIC_KEY" .Values.auth.publicKey -}}
+{{- end }}
+{{- $env = mergeOverwrite $env $v.env -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "kc.componentName" (list . "agent") }}
+  labels:
+    {{- include "kc.labels" (list . "agent") | nindent 4 }}
+spec:
+  # One pod: a chat resumes its Claude Code session from this pod's volumes, and a run
+  # waits for the same user's other runs only within one process.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "kc.selectorLabels" (list . "agent") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kc.labels" (list . "agent") | nindent 8 }}
+        {{- with $v.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- with $v.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- include "kc.podCommon" (dict "root" . "values" $v) | nindent 6 }}
+      containers:
+        - name: agent
+          image: {{ include "kc.image" (list . $v.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 9300
+          env:
+            {{- include "kc.envMap" $env | nindent 12 }}
+            {{- include "kc.secretEnv" (dict "root" . "required" (list) "optional" (list "ANTHROPIC_API_KEY" "ANTHROPIC_AUTH_TOKEN")) | nindent 12 }}
+            {{- with $v.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with $v.envFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          {{- with $v.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $v.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: workdir
+              mountPath: /var/lib/agent-py
+            - name: claude-home
+              mountPath: /home/agent/.claude
+            {{- with $v.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: workdir
+          {{- if not $p.workdir.enabled }}
+          emptyDir: {}
+          {{- else }}
+          persistentVolumeClaim:
+            claimName: {{ default (include "kc.componentName" (list . "agent-workdir")) $p.workdir.existingClaim }}
+          {{- end }}
+        - name: claude-home
+          {{- if not $p.claudeHome.enabled }}
+          emptyDir: {}
+          {{- else }}
+          persistentVolumeClaim:
+            claimName: {{ default (include "kc.componentName" (list . "agent-claude-home")) $p.claudeHome.existingClaim }}
+          {{- end }}
+        {{- with $v.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kc.componentName" (list . "agent") }}
+  labels:
+    {{- include "kc.labels" (list . "agent") | nindent 4 }}
+spec:
+  type: {{ $v.service.type }}
+  selector:
+    {{- include "kc.selectorLabels" (list . "agent") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $v.service.port }}
+      targetPort: http
+{{- range $key, $claim := dict "agent-workdir" $p.workdir "agent-claude-home" $p.claudeHome }}
+{{- if and $claim.enabled (not $claim.existingClaim) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "kc.componentName" (list $ $key) }}
+  labels:
+    {{- include "kc.labels" (list $ "agent") | nindent 4 }}
+  annotations:
+    # Chats' sessions live here: keep the claim when the release is uninstalled.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - {{ $claim.accessMode }}
+  {{- with $claim.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $claim.size }}
+{{- end }}
+{{- end }}
