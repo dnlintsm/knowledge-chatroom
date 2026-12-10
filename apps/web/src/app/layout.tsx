@@ -4,6 +4,7 @@ import "./globals.css";
 import "@copilotkit/react-core/v2/styles.css";
 
 import { ThemeProvider } from "@/hooks/use-theme";
+import { THEME_KEY } from "@/lib/theme";
 
 export default function RootLayout({
   children,
@@ -21,13 +22,12 @@ export default function RootLayout({
           Set the theme class BEFORE first paint to avoid a white→dark flash.
           ThemeProvider applies the theme in a useEffect (post-hydration), so
           without this the page paints unthemed (light) first, then flips. This
-          blocking inline script matches ThemeProvider's "system" default so
-          there's no flash and no class mismatch when the provider re-applies.
+          blocking inline script reads the same saved choice as ThemeProvider
+          (src/lib/theme.ts), else follows the system, so there's no flash and no
+          class mismatch when the provider re-applies.
         */}
         <script>
-          {
-            "(function(){try{var d=window.matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.classList.add(d?'dark':'light');}catch(e){}})();"
-          }
+          {`(function(){var t=null;try{t=localStorage.getItem('${THEME_KEY}');}catch(e){}try{var d=t==='dark'||(t!=='light'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.add(d?'dark':'light');}catch(e){}})();`}
         </script>
       </head>
       {/*
