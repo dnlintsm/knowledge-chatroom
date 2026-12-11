@@ -1143,6 +1143,56 @@ test("thinking and tool steps fold into one block per turn", async ({ page }) =>
   await expect(page.getByTestId("agent-step")).toHaveCount(0);
 });
 
+test("detailed mode only expands the latest turn's steps block", async ({ page }) => {
+  await openHome(page);
+  await page.getByTestId("steps-mode").click();
+  await expect(page.getByTestId("steps-mode")).toHaveAttribute("aria-pressed", "true");
+
+  const firstQuestion = `Think it through: turn one ${Date.now()}`;
+  await send(page, firstQuestion);
+  const steps = page.getByTestId("agent-steps");
+  await expect(steps).toHaveCount(1, reply);
+  await expect(steps.nth(0).getByTestId("agent-steps-summary")).toHaveText(/^Worked for \d+s · 4 steps$/, reply);
+  await expect(steps.nth(0)).toHaveAttribute("data-open", "true");
+
+  // Second turn with steps: turn 1 collapses, turn 2 opens.
+  await send(page, `Think it through: turn two ${Date.now()}`);
+  await expect(steps).toHaveCount(2, reply);
+  await expect(steps.nth(1).getByTestId("agent-steps-summary")).toHaveText(/^Worked for \d+s · 4 steps$/, reply);
+  await expect(steps.nth(0)).toHaveAttribute("data-open", "false");
+  await expect(steps.nth(1)).toHaveAttribute("data-open", "true");
+
+  // Manually opening turn 1 keeps it open across a third turn, while turn 2 collapses.
+  await steps.nth(0).getByTestId("agent-steps-summary").click();
+  await expect(steps.nth(0)).toHaveAttribute("data-open", "true");
+  await send(page, `Think it through: turn three ${Date.now()}`);
+  await expect(steps).toHaveCount(3, reply);
+  await expect(steps.nth(2).getByTestId("agent-steps-summary")).toHaveText(/^Worked for \d+s · 4 steps$/, reply);
+  await expect(steps.nth(0)).toHaveAttribute("data-open", "true");
+  await expect(steps.nth(1)).toHaveAttribute("data-open", "false");
+  await expect(steps.nth(2)).toHaveAttribute("data-open", "true");
+
+  // Reopened from history: only the latest turn starts open.
+  await page.reload();
+  await expect(page.getByTestId("copilot-chat-textarea")).toBeVisible();
+  await page.getByRole("button", { name: "Chat history" }).click();
+  await page.getByTestId("chat-history").getByRole("option", { name: firstQuestion }).click();
+  await expect(steps).toHaveCount(3, reply);
+  await expect(steps.nth(0)).toHaveAttribute("data-open", "false");
+  await expect(steps.nth(1)).toHaveAttribute("data-open", "false");
+  await expect(steps.nth(2)).toHaveAttribute("data-open", "true");
+
+  // A follow-up turn without steps collapses the previous turn's block too.
+  await send(page, "Thanks for checking!");
+  await expect(page.getByTestId("copilot-assistant-message").last()).toContainText("I'm a mock agent", reply);
+  await expect(steps).toHaveCount(3);
+  await expect(steps.nth(2)).toHaveAttribute("data-open", "false");
+
+  // Back to compact for the other screens.
+  await page.getByTestId("steps-mode").click();
+  await expect(page.getByTestId("steps-mode")).toHaveAttribute("aria-pressed", "false");
+});
+
 test("preview images, code, HTML, tables, audio and other files", async ({ page }) => {
   await gotoReport(page);
   // A real PNG: a capture of the report that is open.

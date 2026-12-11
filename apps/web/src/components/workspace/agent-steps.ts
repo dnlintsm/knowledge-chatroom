@@ -301,6 +301,22 @@ export class StepTimes {
 export type StepsMode = "compact" | "detailed";
 export const STEPS_MODE_KEY = "knowledge-chatroom.chat.steps-mode.v1";
 
+/** Whether a steps block belongs to the latest turn (no user message follows it). */
+export function isLatestTurnBlock(allMessages: Message[], blockMessages: Message[]): boolean {
+  const lastId = blockMessages[blockMessages.length - 1]?.id;
+  if (!lastId) return false;
+  const at = allMessages.findIndex((m) => m.id === lastId);
+  return at >= 0 && !allMessages.slice(at + 1).some((m) => m.role === "user");
+}
+
+/**
+ * Whether a steps block is open: an explicit user click wins; otherwise only
+ * the latest turn's block starts open in Detailed mode.
+ */
+export function resolveStepsOpen(options: { mode: StepsMode; latest: boolean; open?: boolean }): boolean {
+  return options.open ?? (options.mode === "detailed" && options.latest);
+}
+
 /** CHAT_STEPS as the server read it; anything but "detailed" is compact. */
 export function stepsModeFrom(value: string | undefined | null): StepsMode {
   return value?.trim().toLowerCase() === "detailed" ? "detailed" : "compact";

@@ -484,8 +484,8 @@ while the block is closed, so paper cards, charts and a tool waiting for the use
 show. Follow-up chips sit under the message list and are not affected.
 
 The chat header's steps button, and the same choice in Settings (`StepsModeProvider`), switch
-between Compact (closed blocks) and Detailed (open blocks with every tool's arguments and
-result), per user in `localStorage`; `CHAT_STEPS=detailed`
+between Compact (closed blocks) and Detailed (the latest turn's block open with every tool's
+arguments and result, earlier turns collapsed), per user in `localStorage`; `CHAT_STEPS=detailed`
 on the UI makes Detailed the default. Durations come from the events' `timestamp`, which the chat
 runner (`apps/web/src/lib/chat-runner.ts`) sets on every event it streams and saves, so a chat reopened
 from the history still says how long its steps took.
