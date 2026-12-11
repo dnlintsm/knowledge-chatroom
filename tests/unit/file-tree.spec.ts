@@ -178,6 +178,8 @@ test("extension and folder hide rule normalization trims, cleans, and rejects un
   expect("error" in normalizeHideFolder(".")).toBe(true);
   expect("error" in normalizeHideFolder("..")).toBe(true);
   expect("error" in normalizeHideFolder("runs/../cache")).toBe(true);
+  const ctrlErr = normalizeHideFolder("runs/\u0000cache");
+  expect(ctrlErr).toEqual({ error: "Folder rules can't contain control characters" });
   expect("error" in normalizeHideFolder("runs\x00cache")).toBe(true);
   expect("error" in normalizeHideFolder("a".repeat(MAX_HIDE_FOLDER_LENGTH + 1))).toBe(true);
 });

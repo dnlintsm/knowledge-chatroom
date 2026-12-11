@@ -796,7 +796,7 @@ test("customize hidden files and folders", async ({ page }) => {
   await popover.getByLabel("Add file extension").press("Enter");
   await expect(popover.getByRole("button", { name: "Remove .tmp" })).toBeVisible();
 
-  await popover.getByLabel("Add folder to hide").fill("/raw/");
+  await popover.getByLabel("Add folder to hide").fill("raw");
   await popover.getByLabel("Add folder to hide").press("Enter");
   await expect(popover.getByRole("button", { name: "Remove raw" })).toBeVisible();
   await expect(popover.getByTestId("hide-rules-preview")).toContainText("Hides 2 files here");
@@ -857,16 +857,28 @@ test("customize hidden files and folders", async ({ page }) => {
   await page.locator(`[role="treeitem"][title="${REPORT}"]`).click();
   await expect(page.locator('[role="treeitem"][title="uploads/single-hidden.tmp"]')).toBeVisible();
 
-  // Resetting custom entries asks for inline confirmation and restores defaults.
+  // Removing a chip keeps keyboard focus inside the popover so Escape still closes it.
+  await trigger.click();
+  await expect(popover).toBeVisible();
+  await popover.getByRole("button", { name: "Remove .tmp" }).click();
+  await expect(popover.getByLabel("Add file extension")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(popover).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  // Resetting custom entries asks for inline confirmation and restores defaults, keeping Escape working.
   await trigger.click();
   await expect(popover).toBeVisible();
   await popover.getByRole("button", { name: "Reset to defaults" }).click();
   await expect(popover.getByText("Reset custom rules?")).toBeVisible();
+  await expect(popover.getByRole("button", { name: "Confirm reset" })).toBeFocused();
   await popover.getByRole("button", { name: "Confirm reset" }).click();
   await expect(popover.getByRole("button", { name: "Remove .tmp" })).toHaveCount(0);
   await expect(popover.getByRole("button", { name: "Remove raw" })).toHaveCount(0);
   await expect(popover.getByTestId("hide-rules-preview")).toContainText("Hides 0 files here");
   await page.keyboard.press("Escape");
+  await expect(popover).toHaveCount(0);
+  await expect(trigger).toBeFocused();
 
   await expect(page.locator('[role="treeitem"][title="raw/metrics.csv"]')).toBeVisible();
   await expect(page.locator('[role="treeitem"][title="notes/scratch.tmp"]')).toBeVisible();

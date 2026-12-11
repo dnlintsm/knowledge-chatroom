@@ -73,8 +73,11 @@ export function normalizeHideFolder(raw: string): { value: string } | { error: s
   if (cleaned.length > MAX_HIDE_FOLDER_LENGTH) {
     return { error: `Folder rules can be at most ${MAX_HIDE_FOLDER_LENGTH} characters` };
   }
+  if (hasControlChar(cleaned)) {
+    return { error: "Folder rules can't contain control characters" };
+  }
   const segments = cleaned.split("/");
-  if (segments.some((s) => !s || s === "." || s === ".." || hasControlChar(s))) {
+  if (segments.some((s) => !s || s === "." || s === "..")) {
     return { error: "Folder rules can't contain '.' or '..' segments" };
   }
   return { value: cleaned };

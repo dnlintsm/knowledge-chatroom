@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SlidersHorizontal, X } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
@@ -8,10 +8,10 @@ import {
   cloneDefaultHideRules,
   hasCustomHideEntries,
   isDefaultHideRules,
-  isHiddenByRules,
   MAX_HIDE_RULE_ENTRIES,
   normalizeHideExtension,
   normalizeHideFolder,
+  partitionTechnicalFiles,
   type HideRules,
 } from "./file-tree";
 import type { WorkspaceFile } from "./types";
@@ -31,11 +31,15 @@ interface PopoverCoords {
 export function HideRulesPopover({
   files,
   hideEnabled,
+  activePath,
+  revealedPaths,
   rules,
   onChange,
 }: {
   files: Pick<WorkspaceFile, "path">[];
   hideEnabled: boolean;
+  activePath?: string | null;
+  revealedPaths?: ReadonlySet<string>;
   rules: HideRules;
   onChange: (next: HideRules) => void;
 }) {
@@ -49,12 +53,22 @@ export function HideRulesPopover({
 
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const extInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
+  const confirmResetRef = useRef<HTMLButtonElement>(null);
+  const resetButtonRef = useRef<HTMLButtonElement>(null);
 
   const isDefault = useMemo(() => isDefaultHideRules(rules), [rules]);
   const hasCustom = useMemo(() => hasCustomHideEntries(rules), [rules]);
   const matchCount = useMemo(
-    () => files.filter((file) => isHiddenByRules(file.path, rules)).length,
-    [files, rules],
+    () =>
+      partitionTechnicalFiles(files, {
+        hide: true,
+        rules,
+        active: activePath,
+        revealed: hideEnabled ? revealedPaths : undefined,
+      }).hiddenCount,
+    [files, rules, activePath, hideEnabled, revealedPaths],
   );
 
   const updatePosition = useCallback(() => {
@@ -78,24 +92,41 @@ export function HideRulesPopover({
     if (returnFocus) triggerRef.current?.focus();
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     updatePosition();
     if (!popoverRef.current?.contains(document.activeElement)) {
       popoverRef.current?.focus();
     }
+  }, [open, updatePosition]);
+
+  useEffect(() => {
+    if (!open) return;
     const onDown = (event: MouseEvent) => {
       const target = event.target as Node;
       if (popoverRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
       close(false);
     };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      close(true);
+    };
     window.addEventListener("resize", updatePosition);
     document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("resize", updatePosition);
       document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKeyDown);
     };
   }, [open, close, updatePosition]);
+
+  useEffect(() => {
+    if (!open || !confirmReset) return;
+    confirmResetRef.current?.focus();
+  }, [open, confirmReset]);
 
   const addExtension = () => {
     const normalized = normalizeHideExtension(extInput);
@@ -121,6 +152,7 @@ export function HideRulesPopover({
     setConfirmReset(false);
     setExtError(null);
     onChange({ ...rules, extensions: rules.extensions.filter((item) => item !== ext) });
+    extInputRef.current?.focus();
   };
 
   const addFolder = () => {
@@ -147,6 +179,7 @@ export function HideRulesPopover({
     setConfirmReset(false);
     setFolderError(null);
     onChange({ ...rules, folders: rules.folders.filter((item) => item !== folder) });
+    folderInputRef.current?.focus();
   };
 
   const applyReset = () => {
@@ -156,6 +189,7 @@ export function HideRulesPopover({
     setExtInput("");
     setFolderInput("");
     onChange(cloneDefaultHideRules());
+    popoverRef.current?.focus();
   };
 
   return (
@@ -195,14 +229,8 @@ export function HideRulesPopover({
           style={
             coords
               ? { top: coords.top, left: coords.left, width: coords.width, maxHeight: coords.maxHeight }
-              : { top: 8, left: 8, width: 280 }
+              : { top: 8, left: 8, width: 280, visibility: "hidden" }
           }
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            event.stopPropagation();
-            close(true);
-          }}
           className="fixed z-50 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 text-[12px] text-[var(--foreground)] shadow-lg outline-none"
         >
           <div className="mb-2 flex items-center justify-between gap-2">
@@ -263,6 +291,7 @@ export function HideRulesPopover({
               className="mt-1.5 flex items-center gap-1.5"
             >
               <input
+                ref={extInputRef}
                 id="hide-extension-input"
                 type="text"
                 aria-label="Add file extension"
@@ -324,6 +353,7 @@ export function HideRulesPopover({
               className="mt-1.5 flex items-center gap-1.5"
             >
               <input
+                ref={folderInputRef}
                 id="hide-folder-input"
                 type="text"
                 aria-label="Add folder to hide"
@@ -376,6 +406,7 @@ export function HideRulesPopover({
                 <span className="text-[11px] text-[var(--muted-foreground)]">Reset custom rules?</span>
                 <div className="flex items-center gap-1.5">
                   <button
+                    ref={confirmResetRef}
                     type="button"
                     onClick={applyReset}
                     className="min-h-8 cursor-pointer rounded bg-[var(--destructive)] px-2.5 text-[11px] font-medium text-[var(--destructive-foreground)] hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
@@ -384,7 +415,10 @@ export function HideRulesPopover({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setConfirmReset(false)}
+                    onClick={() => {
+                      setConfirmReset(false);
+                      queueMicrotask(() => resetButtonRef.current?.focus());
+                    }}
                     className="min-h-8 cursor-pointer rounded border border-[var(--border)] px-2.5 text-[11px] hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                   >
                     Cancel
@@ -393,6 +427,7 @@ export function HideRulesPopover({
               </div>
             ) : (
               <button
+                ref={resetButtonRef}
                 type="button"
                 disabled={isDefault}
                 onClick={() => {

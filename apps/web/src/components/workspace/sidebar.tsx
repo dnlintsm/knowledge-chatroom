@@ -788,9 +788,13 @@ function useExplorer() {
   const resetSessionReveals = useCallback(() => {
     setRevealedState({ place, paths: NO_FOLDERS });
     setUploadedBatch(null);
-    setTempOpenState({ place, forPath: null, paths: NO_FOLDERS });
+    setTempOpenState((prev) =>
+      prev.place === place && activePath && prev.forPath === activePath
+        ? prev
+        : { place, forPath: null, paths: NO_FOLDERS },
+    );
     setHiddenMatchesState({ place, show: false });
-  }, [place]);
+  }, [place, activePath]);
 
   const setHideTechnical = useCallback(
     (next: boolean) => {
@@ -821,6 +825,8 @@ function useExplorer() {
     files,
     visibleFiles,
     hiddenCount,
+    activePath,
+    revealedPaths,
     hideTechnical,
     setHideTechnical,
     hideRules,
@@ -1016,6 +1022,8 @@ function FilesView({ explorer, canEdit }: { explorer: Explorer; canEdit: boolean
           <HideRulesPopover
             files={explorer.files}
             hideEnabled={explorer.hideTechnical}
+            activePath={explorer.activePath}
+            revealedPaths={explorer.revealedPaths}
             rules={explorer.hideRules}
             onChange={explorer.setHideRules}
           />
