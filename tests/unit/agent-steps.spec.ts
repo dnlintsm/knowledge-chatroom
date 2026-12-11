@@ -7,7 +7,9 @@ import {
   formatDuration,
   groupSteps,
   humanize,
+  isLatestTurnBlock,
   readStepsMode,
+  resolveStepsOpen,
   stepIds,
   stepLabel,
   stepsModeFrom,
@@ -187,4 +189,31 @@ test("the steps mode: the user's choice, else CHAT_STEPS", () => {
   const broken = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
   expect(readStepsMode(broken, "compact")).toBe("compact");
   expect(() => writeStepsMode(broken, "detailed")).not.toThrow();
+});
+
+test("only the latest turn's steps block opens by default in detailed mode, and explicit state wins", () => {
+  const firstBlock = [thought("r1"), calls("a1", [["c1", "read_file"]]), result("t1", "c1")];
+  const secondBlock = [thought("r2")];
+  const chat = [user("u1"), ...firstBlock, text("a2", "One"), user("u2"), ...secondBlock, text("a3", "Two")];
+
+  expect(isLatestTurnBlock(chat, firstBlock)).toBe(false);
+  expect(isLatestTurnBlock(chat, secondBlock)).toBe(true);
+  expect(isLatestTurnBlock(chat, [])).toBe(false);
+
+  // Default state by mode and turn position.
+  expect(resolveStepsOpen({ mode: "detailed", latest: true })).toBe(true);
+  expect(resolveStepsOpen({ mode: "detailed", latest: false })).toBe(false);
+  expect(resolveStepsOpen({ mode: "compact", latest: true })).toBe(false);
+  expect(resolveStepsOpen({ mode: "compact", latest: false })).toBe(false);
+
+  // Explicit user toggle wins in both directions.
+  expect(resolveStepsOpen({ mode: "detailed", latest: false, open: true })).toBe(true);
+  expect(resolveStepsOpen({ mode: "detailed", latest: true, open: false })).toBe(false);
+  expect(resolveStepsOpen({ mode: "compact", latest: false, open: true })).toBe(true);
+  expect(resolveStepsOpen({ mode: "compact", latest: true, open: false })).toBe(false);
+
+  // A follow-up turn without steps makes the previous turn's block no longer latest.
+  const withPlainFollowUp = [...chat, user("u3"), text("a4", "Thanks")];
+  expect(isLatestTurnBlock(withPlainFollowUp, secondBlock)).toBe(false);
+  expect(resolveStepsOpen({ mode: "detailed", latest: isLatestTurnBlock(withPlainFollowUp, secondBlock) })).toBe(false);
 });
