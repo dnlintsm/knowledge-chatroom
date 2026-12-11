@@ -667,13 +667,11 @@ test("hide technical files in the Files sidebar", async ({ page }) => {
   if (!panelBox) throw new Error("Side panel has no bounding box.");
   expect(Math.round(panelBox.width)).toBe(180);
   const labelBox = await page.getByText("Hide technical files").boundingBox();
-  const customizeBox = await page.getByRole("button", { name: "Customize hidden files" }).boundingBox();
   const showAllBox = await hiddenNotice.getByRole("button", { name: "Show all" }).boundingBox();
-  if (!labelBox || !customizeBox || !showAllBox) {
-    throw new Error("Hide toggle, Customize button, or Show all button has no bounding box.");
+  if (!labelBox || !showAllBox) {
+    throw new Error("Hide toggle or Show all button has no bounding box.");
   }
   expect(labelBox.x + labelBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width + 1);
-  expect(customizeBox.x + customizeBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width + 1);
   expect(showAllBox.x + showAllBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width + 1);
   await shot(page, "35d-hide-technical-files");
   await splitter.dblclick();
@@ -771,41 +769,34 @@ test("customize hidden files and folders", async ({ page }) => {
   const hideBox = page.getByRole("checkbox", { name: "Hide technical files" });
   await hideBox.check();
 
-  // Resize sidebar to 180 px minimum width and open the customization popover.
-  const splitter = page.getByRole("separator", { name: "Resize sidebar" });
-  const splitterBox = await splitter.boundingBox();
-  if (!splitterBox) throw new Error("Sidebar splitter has no bounding box.");
-  await page.mouse.move(splitterBox.x + splitterBox.width / 2, splitterBox.y + splitterBox.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(splitterBox.x - 120, splitterBox.y + splitterBox.height / 2);
-  await page.mouse.up();
+  const openAppearance = async () => {
+    const gear = page.getByTestId("settings-button");
+    await gear.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByTestId("settings-dialog");
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Appearance" }).click();
+    const appearance = page.getByTestId("settings-appearance");
+    await expect(appearance).toBeVisible();
+    return { dialog, settings: appearance.getByTestId("hide-rules-settings") };
+  };
 
-  const trigger = page.getByRole("button", { name: "Customize hidden files" });
-  await trigger.click();
-  const popover = page.getByTestId("hide-rules-popover");
-  await expect(popover).toBeVisible();
+  const { dialog, settings } = await openAppearance();
+  await expect(settings.getByRole("checkbox", { name: "Hide technical files in the Files sidebar" })).toBeChecked();
 
-  const popBox = await popover.boundingBox();
-  if (!popBox) throw new Error("Hide rules popover has no bounding box.");
-  expect(popBox.x).toBeGreaterThanOrEqual(0);
-  expect(popBox.x + popBox.width).toBeLessThanOrEqual(1440);
-  expect(popBox.y).toBeGreaterThanOrEqual(0);
-  expect(popBox.y + popBox.height).toBeLessThanOrEqual(900);
+  await settings.getByLabel("Add file extension").fill(" .TMP ");
+  await settings.getByLabel("Add file extension").press("Enter");
+  await expect(settings.getByRole("button", { name: "Remove .tmp" })).toBeVisible();
 
-  await popover.getByLabel("Add file extension").fill(" .TMP ");
-  await popover.getByLabel("Add file extension").press("Enter");
-  await expect(popover.getByRole("button", { name: "Remove .tmp" })).toBeVisible();
-
-  await popover.getByLabel("Add folder to hide").fill("raw");
-  await popover.getByLabel("Add folder to hide").press("Enter");
-  await expect(popover.getByRole("button", { name: "Remove raw" })).toBeVisible();
-  await expect(popover.getByTestId("hide-rules-preview")).toContainText("Hides 2 files here");
+  await settings.getByLabel("Add folder to hide").fill("raw");
+  await settings.getByLabel("Add folder to hide").press("Enter");
+  await expect(settings.getByRole("button", { name: "Remove raw" })).toBeVisible();
+  await expect(settings.getByTestId("hide-rules-preview")).toContainText("Hides 2 files here");
   await shot(page, "35e-customize-hidden-files");
 
   await page.keyboard.press("Escape");
-  await expect(popover).toHaveCount(0);
-  await expect(trigger).toBeFocused();
-  await splitter.dblclick();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("settings-button")).toBeFocused();
 
   // Custom rules hide matching files and prune empty folders while keeping exceptions visible.
   await expect(page.locator('[role="treeitem"][title="raw/metrics.csv"]')).toHaveCount(0);
@@ -857,28 +848,26 @@ test("customize hidden files and folders", async ({ page }) => {
   await page.locator(`[role="treeitem"][title="${REPORT}"]`).click();
   await expect(page.locator('[role="treeitem"][title="uploads/single-hidden.tmp"]')).toBeVisible();
 
-  // Removing a chip keeps keyboard focus inside the popover so Escape still closes it.
-  await trigger.click();
-  await expect(popover).toBeVisible();
-  await popover.getByRole("button", { name: "Remove .tmp" }).click();
-  await expect(popover.getByLabel("Add file extension")).toBeFocused();
+  // Removing a chip keeps keyboard focus inside Settings so Escape still closes it.
+  const second = await openAppearance();
+  await second.settings.getByRole("button", { name: "Remove .tmp" }).click();
+  await expect(second.settings.getByLabel("Add file extension")).toBeFocused();
   await page.keyboard.press("Escape");
-  await expect(popover).toHaveCount(0);
-  await expect(trigger).toBeFocused();
+  await expect(second.dialog).toHaveCount(0);
+  await expect(page.getByTestId("settings-button")).toBeFocused();
 
   // Resetting custom entries asks for inline confirmation and restores defaults, keeping Escape working.
-  await trigger.click();
-  await expect(popover).toBeVisible();
-  await popover.getByRole("button", { name: "Reset to defaults" }).click();
-  await expect(popover.getByText("Reset custom rules?")).toBeVisible();
-  await expect(popover.getByRole("button", { name: "Confirm reset" })).toBeFocused();
-  await popover.getByRole("button", { name: "Confirm reset" }).click();
-  await expect(popover.getByRole("button", { name: "Remove .tmp" })).toHaveCount(0);
-  await expect(popover.getByRole("button", { name: "Remove raw" })).toHaveCount(0);
-  await expect(popover.getByTestId("hide-rules-preview")).toContainText("Hides 0 files here");
+  const third = await openAppearance();
+  await third.settings.getByRole("button", { name: "Reset to defaults" }).click();
+  await expect(third.settings.getByText("Reset custom rules?")).toBeVisible();
+  await expect(third.settings.getByRole("button", { name: "Confirm reset" })).toBeFocused();
+  await third.settings.getByRole("button", { name: "Confirm reset" }).click();
+  await expect(third.settings.getByRole("button", { name: "Remove .tmp" })).toHaveCount(0);
+  await expect(third.settings.getByRole("button", { name: "Remove raw" })).toHaveCount(0);
+  await expect(third.settings.getByTestId("hide-rules-preview")).toContainText("Hides 0 files here");
   await page.keyboard.press("Escape");
-  await expect(popover).toHaveCount(0);
-  await expect(trigger).toBeFocused();
+  await expect(third.dialog).toHaveCount(0);
+  await expect(page.getByTestId("settings-button")).toBeFocused();
 
   await expect(page.locator('[role="treeitem"][title="raw/metrics.csv"]')).toBeVisible();
   await expect(page.locator('[role="treeitem"][title="notes/scratch.tmp"]')).toBeVisible();

@@ -21,6 +21,7 @@ import { ActionsProvider } from "./actions";
 import { AdminButton } from "./admin";
 import { useWorkspaceAgent } from "./agent-bridge";
 import { StepsModeProvider } from "./agent-steps-view";
+import { HideFilesProvider } from "./hide-rules-settings";
 import { useChatSuggestions } from "./use-chat-suggestions";
 import { ChatPane } from "./chat-pane";
 import { ChatModelProvider } from "./chat-model";
@@ -61,7 +62,9 @@ export function Workspace() {
             <MemoryProvider>
               <ToolMenuProvider>
                 <StepsModeProvider>
-                  <ChatModelProvider><WorkspaceLayout /></ChatModelProvider>
+                  <HideFilesProvider>
+                    <ChatModelProvider><WorkspaceLayout /></ChatModelProvider>
+                  </HideFilesProvider>
                 </StepsModeProvider>
               </ToolMenuProvider>
             </MemoryProvider>

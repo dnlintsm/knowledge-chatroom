@@ -28,6 +28,7 @@ import { AdminDialog, managesWorkspace } from "./admin";
 import { useStepsMode } from "./agent-steps-view";
 import { useAssistantName } from "./assistant-name";
 import { useCurrentWorkspace } from "./current-workspace";
+import { HideFilesSettings } from "./hide-rules-settings";
 import { useMemory, type MemoryMode } from "./memory";
 import { pluginGroups, resolveMode } from "./plugin-groups";
 import { MODE_LABEL, ModeSelect, PluginServerLine, useSkills } from "./skills";
@@ -320,6 +321,7 @@ function AppearanceSection() {
           onChange={steps.setMode}
         />
       </Row>
+      <HideFilesSettings />
     </>
   );
 }

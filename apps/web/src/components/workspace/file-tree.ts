@@ -13,6 +13,10 @@ export interface Folder {
 export interface HideRules {
   /** Hide dotfiles/dotfolders, keeping `.mcp.json` and `.claude-plugin/...` visible. */
   hideDotfiles: boolean;
+  /** Whether the `extensions` list is applied. */
+  hideExtensions: boolean;
+  /** Whether the `folders` list is applied. */
+  hideFolders: boolean;
   /** Lowercase single-part extensions without leading dot (e.g. "jsonl", "log", "tmp"). */
   extensions: string[];
   /**
@@ -25,6 +29,8 @@ export interface HideRules {
 
 export const DEFAULT_HIDE_RULES: HideRules = {
   hideDotfiles: true,
+  hideExtensions: true,
+  hideFolders: true,
   extensions: ["jsonl", "log"],
   folders: [],
 };
@@ -36,6 +42,8 @@ export const MAX_HIDE_FOLDER_LENGTH = 128;
 export function cloneDefaultHideRules(): HideRules {
   return {
     hideDotfiles: DEFAULT_HIDE_RULES.hideDotfiles,
+    hideExtensions: DEFAULT_HIDE_RULES.hideExtensions,
+    hideFolders: DEFAULT_HIDE_RULES.hideFolders,
     extensions: [...DEFAULT_HIDE_RULES.extensions],
     folders: [...DEFAULT_HIDE_RULES.folders],
   };
@@ -108,6 +116,8 @@ export function sanitizeHideRules(raw: unknown): HideRules {
   const obj = raw as Record<string, unknown>;
   return {
     hideDotfiles: typeof obj.hideDotfiles === "boolean" ? obj.hideDotfiles : DEFAULT_HIDE_RULES.hideDotfiles,
+    hideExtensions: typeof obj.hideExtensions === "boolean" ? obj.hideExtensions : DEFAULT_HIDE_RULES.hideExtensions,
+    hideFolders: typeof obj.hideFolders === "boolean" ? obj.hideFolders : DEFAULT_HIDE_RULES.hideFolders,
     extensions: normalizeRuleList(obj.extensions, normalizeHideExtension, DEFAULT_HIDE_RULES.extensions),
     folders: normalizeRuleList(obj.folders, normalizeHideFolder, DEFAULT_HIDE_RULES.folders),
   };
@@ -116,6 +126,8 @@ export function sanitizeHideRules(raw: unknown): HideRules {
 export function isDefaultHideRules(rules: HideRules): boolean {
   return (
     rules.hideDotfiles === DEFAULT_HIDE_RULES.hideDotfiles &&
+    rules.hideExtensions === DEFAULT_HIDE_RULES.hideExtensions &&
+    rules.hideFolders === DEFAULT_HIDE_RULES.hideFolders &&
     rules.folders.length === 0 &&
     rules.extensions.length === DEFAULT_HIDE_RULES.extensions.length &&
     DEFAULT_HIDE_RULES.extensions.every((ext) => rules.extensions.includes(ext)) &&
@@ -136,8 +148,10 @@ export function hasCustomHideEntries(rules: HideRules): boolean {
  * `.claude-plugin/...` visible when `hideDotfiles` is on.
  */
 export function isHiddenByRules(path: string, rules: HideRules): boolean {
-  const ext = extension(path);
-  if (ext && rules.extensions.includes(ext)) return true;
+  if (rules.hideExtensions) {
+    const ext = extension(path);
+    if (ext && rules.extensions.includes(ext)) return true;
+  }
   const segments = path.split("/");
   if (
     rules.hideDotfiles &&
@@ -151,7 +165,7 @@ export function isHiddenByRules(path: string, rules: HideRules): boolean {
     return true;
   }
   const folderSegments = segments.slice(0, -1);
-  if (rules.folders.length > 0 && folderSegments.length > 0) {
+  if (rules.hideFolders && rules.folders.length > 0 && folderSegments.length > 0) {
     for (const rule of rules.folders) {
       if (rule.includes("/")) {
         if (path.startsWith(`${rule}/`)) return true;

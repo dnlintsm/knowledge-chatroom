@@ -75,6 +75,8 @@ test.describe("saved browser state", () => {
     expect(readHideTechnicalFiles(scopedStorage(storage, ana))).toBe(true);
     expect(readHideRules(scopedStorage(storage, ana))).toEqual({
       hideDotfiles: false,
+      hideExtensions: true,
+      hideFolders: true,
       extensions: ["tmp"],
       folders: ["raw"],
     });
@@ -119,7 +121,13 @@ test.describe("saved browser state", () => {
 
     expect(readHideRules(anaWs1)).toEqual(DEFAULT_HIDE_RULES);
 
-    const custom = { hideDotfiles: false, extensions: ["jsonl", "log", "tmp"], folders: ["raw", "runs/cache"] };
+    const custom = {
+      hideDotfiles: false,
+      hideExtensions: true,
+      hideFolders: false,
+      extensions: ["jsonl", "log", "tmp"],
+      folders: ["raw", "runs/cache"],
+    };
     persistHideRules(anaWs1, custom);
     expect(readHideRules(anaWs1)).toEqual(custom);
     expect(readHideRules(anaWs2)).toEqual(DEFAULT_HIDE_RULES);
@@ -137,6 +145,8 @@ test.describe("saved browser state", () => {
     );
     expect(readHideRules(anaWs1)).toEqual({
       hideDotfiles: true,
+      hideExtensions: true,
+      hideFolders: true,
       extensions: ["tmp"],
       folders: [],
     });

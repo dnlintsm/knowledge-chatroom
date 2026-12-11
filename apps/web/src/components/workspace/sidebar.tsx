@@ -36,7 +36,6 @@ import { ImportFolderDialog } from "./import-folder-dialog";
 import {
   ancestorFolders,
   buildTree,
-  cloneDefaultHideRules,
   filterFiles,
   filterWithHidden,
   folderOf,
@@ -45,18 +44,13 @@ import {
   newFilePath,
   partitionTechnicalFiles,
   type Folder,
-  type HideRules,
 } from "./file-tree";
 import { useCurrentWorkspace } from "./current-workspace";
-import { HideRulesPopover } from "./hide-rules-popover";
+import { useHideFiles } from "./hide-rules-settings";
 import { KnowledgeTree } from "./knowledge-tree";
 import {
   persistCollapsedFolders,
-  persistHideRules,
-  persistHideTechnicalFiles,
   readCollapsedFolders,
-  readHideRules,
-  readHideTechnicalFiles,
   savedState,
 } from "./local-persistence";
 import { experimentPlace, type PlaceId } from "./server-files";
@@ -625,41 +619,6 @@ function useCollapsedFolders() {
 type CollapsedFolders = ReturnType<typeof useCollapsedFolders>;
 
 /**
- * Whether technical files (`.jsonl`, `.log`, dotfiles/dotfolders except
- * `.mcp.json` and `.claude-plugin/...`) are hidden in the Files view.
- * Opt-in on first use, persisted per user and workspace.
- */
-function useHideTechnicalFiles(): [boolean, (next: boolean) => void] {
-  const workspaceId = useCurrentWorkspace()?.id ?? null;
-  const [hide, setHideState] = useState(false);
-  useEffect(() => {
-    const storage = localStorageOrNull();
-    setHideState(storage ? readHideTechnicalFiles(storage) : false);
-  }, [workspaceId]);
-  const setHide = useCallback((next: boolean) => {
-    setHideState(next);
-    const storage = localStorageOrNull();
-    if (storage) persistHideTechnicalFiles(storage, next);
-  }, []);
-  return [hide, setHide];
-}
-
-function useHideRules(): [HideRules, (next: HideRules) => void] {
-  const workspaceId = useCurrentWorkspace()?.id ?? null;
-  const [rules, setRulesState] = useState<HideRules>(cloneDefaultHideRules);
-  useEffect(() => {
-    const storage = localStorageOrNull();
-    setRulesState(storage ? readHideRules(storage) : cloneDefaultHideRules());
-  }, [workspaceId]);
-  const setRules = useCallback((next: HideRules) => {
-    setRulesState(next);
-    const storage = localStorageOrNull();
-    if (storage) persistHideRules(storage, next);
-  }, []);
-  return [rules, setRules];
-}
-
-/**
  * State behind the Files view's toolbar: folders, technical-file hiding,
  * the name filter, the new-file box, and requests to reveal a file.
  */
@@ -667,8 +626,12 @@ function useExplorer() {
   const { files, active, openCount, reveal: focusReveal, node, experiment, refresh, storageMode } = useWorkspace();
   const { notify } = useWorkbench();
   const folders = useCollapsedFolders();
-  const [hideTechnical, setHideTechnicalPref] = useHideTechnicalFiles();
-  const [hideRules, setHideRulesPref] = useHideRules();
+  const {
+    hideTechnical,
+    setHideTechnical,
+    rules: hideRules,
+    revision: hideRevision,
+  } = useHideFiles();
   const place: PlaceId = experiment ? experimentPlace(experiment.id) : node;
   const activePath = active && !isBuiltInTab(active) ? active : null;
 
@@ -796,21 +759,12 @@ function useExplorer() {
     setHiddenMatchesState({ place, show: false });
   }, [place, activePath]);
 
-  const setHideTechnical = useCallback(
-    (next: boolean) => {
-      setHideTechnicalPref(next);
-      resetSessionReveals();
-    },
-    [setHideTechnicalPref, resetSessionReveals],
-  );
-
-  const setHideRules = useCallback(
-    (next: HideRules) => {
-      setHideRulesPref(next);
-      resetSessionReveals();
-    },
-    [setHideRulesPref, resetSessionReveals],
-  );
+  const prevHideRevisionRef = useRef(hideRevision);
+  useEffect(() => {
+    if (prevHideRevisionRef.current === hideRevision) return;
+    prevHideRevisionRef.current = hideRevision;
+    resetSessionReveals();
+  }, [hideRevision, resetSessionReveals]);
 
   const setQuery = useCallback(
     (next: string) => {
@@ -825,12 +779,9 @@ function useExplorer() {
     files,
     visibleFiles,
     hiddenCount,
-    activePath,
-    revealedPaths,
     hideTechnical,
     setHideTechnical,
     hideRules,
-    setHideRules,
     showHiddenMatches,
     revealFilterMatches() {
       setHiddenMatchesState({ place, show: true });
@@ -1019,14 +970,6 @@ function FilesView({ explorer, canEdit }: { explorer: Explorer; canEdit: boolean
           >
             Hide technical files
           </label>
-          <HideRulesPopover
-            files={explorer.files}
-            hideEnabled={explorer.hideTechnical}
-            activePath={explorer.activePath}
-            revealedPaths={explorer.revealedPaths}
-            rules={explorer.hideRules}
-            onChange={explorer.setHideRules}
-          />
         </div>
         <div aria-live="polite" className="text-[12px] text-[var(--muted-foreground)]">
           {explorer.hideTechnical && explorer.hiddenCount > 0 && (
