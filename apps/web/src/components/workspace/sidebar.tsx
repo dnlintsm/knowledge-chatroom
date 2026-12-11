@@ -40,18 +40,17 @@ import {
   filterWithHidden,
   folderOf,
   folderPaths,
-  isTechnicalFile,
+  isHiddenByRules,
   newFilePath,
   partitionTechnicalFiles,
   type Folder,
 } from "./file-tree";
 import { useCurrentWorkspace } from "./current-workspace";
+import { useHideFiles } from "./hide-rules-settings";
 import { KnowledgeTree } from "./knowledge-tree";
 import {
   persistCollapsedFolders,
-  persistHideTechnicalFiles,
   readCollapsedFolders,
-  readHideTechnicalFiles,
   savedState,
 } from "./local-persistence";
 import { experimentPlace, type PlaceId } from "./server-files";
@@ -620,26 +619,6 @@ function useCollapsedFolders() {
 type CollapsedFolders = ReturnType<typeof useCollapsedFolders>;
 
 /**
- * Whether technical files (`.jsonl`, `.log`, dotfiles/dotfolders except
- * `.mcp.json` and `.claude-plugin/...`) are hidden in the Files view.
- * Opt-in on first use, persisted per user and workspace.
- */
-function useHideTechnicalFiles(): [boolean, (next: boolean) => void] {
-  const workspaceId = useCurrentWorkspace()?.id ?? null;
-  const [hide, setHideState] = useState(false);
-  useEffect(() => {
-    const storage = localStorageOrNull();
-    setHideState(storage ? readHideTechnicalFiles(storage) : false);
-  }, [workspaceId]);
-  const setHide = useCallback((next: boolean) => {
-    setHideState(next);
-    const storage = localStorageOrNull();
-    if (storage) persistHideTechnicalFiles(storage, next);
-  }, []);
-  return [hide, setHide];
-}
-
-/**
  * State behind the Files view's toolbar: folders, technical-file hiding,
  * the name filter, the new-file box, and requests to reveal a file.
  */
@@ -647,7 +626,12 @@ function useExplorer() {
   const { files, active, openCount, reveal: focusReveal, node, experiment, refresh, storageMode } = useWorkspace();
   const { notify } = useWorkbench();
   const folders = useCollapsedFolders();
-  const [hideTechnical, setHideTechnicalPref] = useHideTechnicalFiles();
+  const {
+    hideTechnical,
+    setHideTechnical,
+    rules: hideRules,
+    revision: hideRevision,
+  } = useHideFiles();
   const place: PlaceId = experiment ? experimentPlace(experiment.id) : node;
   const activePath = active && !isBuiltInTab(active) ? active : null;
 
@@ -702,14 +686,14 @@ function useExplorer() {
       return;
     }
     justActedPathRef.current = null;
-    if (!isCitation && !(hideTechnical && isTechnicalFile(activePath))) return;
+    if (!isCitation && !(hideTechnical && isHiddenByRules(activePath, hideRules))) return;
     const ancestors = ancestorFolders(activePath);
     if (ancestors.length) {
       setTempOpenState({ place, forPath: activePath, paths: new Set(ancestors) });
     }
     // Never steal focus from the editor when opening from a chat citation or search hit.
     setReveal({ path: activePath, at: Date.now(), focus: false });
-  }, [place, openCount, activePath, focusReveal, hideTechnical]);
+  }, [place, openCount, activePath, focusReveal, hideTechnical, hideRules]);
 
   const effectiveCollapsed = useMemo(
     () =>
@@ -741,8 +725,14 @@ function useExplorer() {
   };
 
   const { visible: visibleFiles, hiddenCount } = useMemo(
-    () => partitionTechnicalFiles(files, { hide: hideTechnical, revealed: revealedPaths, active: activePath }),
-    [files, hideTechnical, revealedPaths, activePath],
+    () =>
+      partitionTechnicalFiles(files, {
+        hide: hideTechnical,
+        rules: hideRules,
+        revealed: revealedPaths,
+        active: activePath,
+      }),
+    [files, hideTechnical, hideRules, revealedPaths, activePath],
   );
   const tree = useMemo(() => buildTree(visibleFiles), [visibleFiles]);
   const allFolders = useMemo(() => folderPaths(tree), [tree]);
@@ -751,23 +741,30 @@ function useExplorer() {
     if (!hideTechnical || !uploadedBatch || uploadedBatch.place !== place) return [];
     const present = new Set(files.map((f) => f.path));
     return uploadedBatch.paths.filter(
-      (p) => present.has(p) && isTechnicalFile(p) && p !== activePath && !revealedPaths.has(p),
+      (p) => present.has(p) && isHiddenByRules(p, hideRules) && p !== activePath && !revealedPaths.has(p),
     );
-  }, [hideTechnical, uploadedBatch, place, files, activePath, revealedPaths]);
+  }, [hideTechnical, hideRules, uploadedBatch, place, files, activePath, revealedPaths]);
 
   const allCollapsed = allFolders.length > 0 && allFolders.every((p) => effectiveCollapsed.has(p));
   const filtering = filterOpen && query.trim() !== "";
 
-  const setHideTechnical = useCallback(
-    (next: boolean) => {
-      setHideTechnicalPref(next);
-      setRevealedState({ place, paths: NO_FOLDERS });
-      setUploadedBatch(null);
-      setTempOpenState({ place, forPath: null, paths: NO_FOLDERS });
-      setHiddenMatchesState({ place, show: false });
-    },
-    [setHideTechnicalPref, place],
-  );
+  const resetSessionReveals = useCallback(() => {
+    setRevealedState({ place, paths: NO_FOLDERS });
+    setUploadedBatch(null);
+    setTempOpenState((prev) =>
+      prev.place === place && activePath && prev.forPath === activePath
+        ? prev
+        : { place, forPath: null, paths: NO_FOLDERS },
+    );
+    setHiddenMatchesState({ place, show: false });
+  }, [place, activePath]);
+
+  const prevHideRevisionRef = useRef(hideRevision);
+  useEffect(() => {
+    if (prevHideRevisionRef.current === hideRevision) return;
+    prevHideRevisionRef.current = hideRevision;
+    resetSessionReveals();
+  }, [hideRevision, resetSessionReveals]);
 
   const setQuery = useCallback(
     (next: string) => {
@@ -784,6 +781,7 @@ function useExplorer() {
     hiddenCount,
     hideTechnical,
     setHideTechnical,
+    hideRules,
     showHiddenMatches,
     revealFilterMatches() {
       setHiddenMatchesState({ place, show: true });
@@ -791,13 +789,13 @@ function useExplorer() {
     hiddenUploaded,
     showUploadedFiles() {
       if (!hiddenUploaded.length || !uploadedBatch || uploadedBatch.place !== place) return;
-      const technicalInBatch = uploadedBatch.paths.filter(isTechnicalFile);
+      const hiddenInBatch = uploadedBatch.paths.filter((p) => isHiddenByRules(p, hideRules));
       setRevealedState((prev) => {
         const next = new Set(prev.place === place ? prev.paths : []);
-        for (const p of technicalInBatch) next.add(p);
+        for (const p of hiddenInBatch) next.add(p);
         return { place, paths: next };
       });
-      folders.expand(technicalInBatch.flatMap(ancestorFolders));
+      folders.expand(hiddenInBatch.flatMap(ancestorFolders));
       setUploadedBatch(null);
     },
     filterOpen,
@@ -850,7 +848,7 @@ function useExplorer() {
       justActedPathRef.current = path;
       setReveal({ path, at: Date.now() });
     },
-    /** Keeps a file visible and focused if renamed to a technical path. */
+    /** Keeps a file visible and focused if renamed to a hidden path. */
     renamed(from: string, to: string) {
       setRevealedState((prev) => {
         const next = new Set(prev.place === place ? prev.paths : []);
@@ -861,13 +859,22 @@ function useExplorer() {
       folders.expand(ancestorFolders(to));
       setReveal({ path: to, at: Date.now() });
     },
-    /** Tracks uploaded files so hidden ones from a multi-file upload can be surfaced. */
+    /** Keeps single-file uploads visible like created files; prompts for batches. */
     uploaded(written: string[]) {
       if (!written.length) return;
       const last = written[written.length - 1];
       folders.expand(ancestorFolders(last));
       justActedPathRef.current = last;
-      setUploadedBatch(written.length > 1 ? { place, paths: written } : null);
+      if (written.length === 1) {
+        setRevealedState((prev) => {
+          const next = new Set(prev.place === place ? prev.paths : []);
+          next.add(last);
+          return { place, paths: next };
+        });
+        setUploadedBatch(null);
+      } else {
+        setUploadedBatch({ place, paths: written });
+      }
       setReveal({ path: last, at: Date.now(), focus: false });
     },
     async refresh() {
@@ -950,7 +957,7 @@ function FilesView({ explorer, canEdit }: { explorer: Explorer; canEdit: boolean
   return (
     <>
       <div className="px-3 pb-1.5">
-        <div className="flex min-h-6 items-center gap-2 pointer-coarse:min-h-10">
+        <div className="flex min-h-8 items-center gap-1.5 pointer-coarse:min-h-10">
           <Checkbox
             id="hide-technical-files"
             checked={explorer.hideTechnical}
@@ -1032,7 +1039,7 @@ function FilesView({ explorer, canEdit }: { explorer: Explorer; canEdit: boolean
       ) : explorer.filtering && !shown.length ? (
         hiddenMatchesNotice
       ) : !explorer.filtering && !shown.length && explorer.hiddenCount > 0 && explorer.newFile === null ? (
-        <p className="px-3 py-2 text-[var(--muted-foreground)]">Only technical files are here.</p>
+        <p className="px-3 py-2 text-[var(--muted-foreground)]">Only hidden files are here.</p>
       ) : (
         <>
           <FileTreeView
@@ -1043,7 +1050,7 @@ function FilesView({ explorer, canEdit }: { explorer: Explorer; canEdit: boolean
             reveal={explorer.reveal}
             onRevealed={explorer.revealed}
             onRenamed={explorer.renamed}
-            isMuted={(path) => explorer.hideTechnical && isTechnicalFile(path)}
+            isMuted={(path) => explorer.hideTechnical && isHiddenByRules(path, explorer.hideRules)}
             onNewFileIn={canEdit ? (folder) => explorer.startNewFile(`${folder}/`) : undefined}
             onImportFolder={canImport ? (folder) => setImporting({ node, folder }) : undefined}
             newFile={

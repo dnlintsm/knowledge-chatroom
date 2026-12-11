@@ -1,3 +1,4 @@
+import { cloneDefaultHideRules, isDefaultHideRules, sanitizeHideRules, type HideRules } from "./file-tree";
 import type { PlaceId } from "./server-files";
 import { parsePersistedWorkspace, parseTabState, type PersistedWorkspace } from "./workspace-state";
 
@@ -12,6 +13,8 @@ export const SERVER_SEEDED_KEY = "knowledge-chatroom.workspace.server-seeded.v1"
 export const COLLAPSED_FOLDERS_KEY = "knowledge-chatroom.workspace.collapsed-folders.v1";
 /** Whether technical files are hidden in the file tree, per user and workspace. */
 export const HIDE_TECHNICAL_FILES_KEY = "knowledge-chatroom.workspace.hide-technical-files.v1";
+/** Custom file/folder hide rules, kept separate from the on/off toggle per user and workspace. */
+export const HIDE_RULES_KEY = "knowledge-chatroom.workspace.hide-rules.v1";
 
 type BrowserStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -29,6 +32,7 @@ const WORKSPACE_KEYS: ReadonlySet<string> = new Set([
   SERVER_SEEDED_KEY,
   COLLAPSED_FOLDERS_KEY,
   HIDE_TECHNICAL_FILES_KEY,
+  HIDE_RULES_KEY,
 ]);
 
 /** Whose state in which workspace the page keeps; null without workspaces (the keys as before). */
@@ -197,6 +201,31 @@ export function persistHideTechnicalFiles(storage: BrowserStorage, hide: boolean
   try {
     if (hide) storage.setItem(HIDE_TECHNICAL_FILES_KEY, "1");
     else storage.removeItem(HIDE_TECHNICAL_FILES_KEY);
+  } catch {
+    // Keep the in-memory state.
+  }
+}
+
+/**
+ * Custom file/folder hide rules per user and workspace, falling back field by
+ * field to defaults on malformed data. Workspace-level defaults can layer
+ * underneath this key later without changing its format.
+ */
+export function readHideRules(storage: BrowserStorage): HideRules {
+  try {
+    const raw = storage.getItem(HIDE_RULES_KEY);
+    if (!raw) return cloneDefaultHideRules();
+    return sanitizeHideRules(JSON.parse(raw));
+  } catch {
+    return cloneDefaultHideRules();
+  }
+}
+
+/** Persist custom hide rules per user and workspace; removes the key when back at defaults. */
+export function persistHideRules(storage: BrowserStorage, rules: HideRules) {
+  try {
+    if (isDefaultHideRules(rules)) storage.removeItem(HIDE_RULES_KEY);
+    else storage.setItem(HIDE_RULES_KEY, JSON.stringify(rules));
   } catch {
     // Keep the in-memory state.
   }

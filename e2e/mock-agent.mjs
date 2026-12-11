@@ -660,11 +660,13 @@ const server = http.createServer(async (req, res) => {
           ? CITING_REPLY
           : asked.includes("cite trace.log")
             ? "See [trace.log:1](runs/etch-2026-10-01/trace.log#L1)."
-            : remember
-              ? REMEMBER_REPLY
-              : asked === "Preview a streamed response"
-                ? `See [welcome.md](/notes/welcome.md#L1). ${`${REPLY} `.repeat(6).trim()}`
-                : REPLY;
+            : asked.includes("cite raw/metrics.csv")
+              ? "See [metrics.csv:1](raw/metrics.csv#L1)."
+              : remember
+                ? REMEMBER_REPLY
+                : asked === "Preview a streamed response"
+                  ? `See [welcome.md](/notes/welcome.md#L1). ${`${REPLY} `.repeat(6).trim()}`
+                  : REPLY;
 
   send({ type: "RUN_STARTED", threadId, runId });
   if (slashSkill) {

@@ -2,13 +2,24 @@ import { test, expect } from "@playwright/test";
 import {
   ancestorFolders,
   buildTree,
+  cloneDefaultHideRules,
+  DEFAULT_HIDE_RULES,
   filterFiles,
   filterWithHidden,
   folderOf,
   folderPaths,
+  hasCustomHideEntries,
+  isDefaultHideRules,
+  isHiddenByRules,
   isTechnicalFile,
+  MAX_HIDE_EXTENSION_LENGTH,
+  MAX_HIDE_FOLDER_LENGTH,
+  MAX_HIDE_RULE_ENTRIES,
   newFilePath,
+  normalizeHideExtension,
+  normalizeHideFolder,
   partitionTechnicalFiles,
+  sanitizeHideRules,
 } from "../../apps/web/src/components/workspace/file-tree";
 import type { WorkspaceFile } from "../../apps/web/src/components/workspace/types";
 
@@ -146,4 +157,121 @@ test("filterWithHidden separates zero matches from hidden-only and mixed matches
   const mixedAll = filterWithHidden(all, visible, "json", true);
   expect(mixedAll.shown.map((f) => f.path)).toEqual(["runs/etch/params.json", ".places.json", "uploads/trace.jsonl"]);
   expect(mixedAll.hiddenMatches).toBe(0);
+});
+
+test("extension and folder hide rule normalization trims, cleans, and rejects unsafe inputs", () => {
+  expect(normalizeHideExtension(" .TMP ")).toEqual({ value: "tmp" });
+  expect(normalizeHideExtension("..JSON")).toEqual({ value: "json" });
+  expect("error" in normalizeHideExtension("")).toBe(true);
+  expect("error" in normalizeHideExtension("...")).toBe(true);
+  expect("error" in normalizeHideExtension("tar.gz")).toBe(true);
+  expect("error" in normalizeHideExtension("a b")).toBe(true);
+  expect("error" in normalizeHideExtension("a/b")).toBe(true);
+  expect("error" in normalizeHideExtension("a\nb")).toBe(true);
+  expect("error" in normalizeHideExtension("a".repeat(MAX_HIDE_EXTENSION_LENGTH + 1))).toBe(true);
+
+  expect(normalizeHideFolder(" /raw/ ")).toEqual({ value: "raw" });
+  expect(normalizeHideFolder("runs\\cache//")).toEqual({ value: "runs/cache" });
+  expect(normalizeHideFolder("Raw")).toEqual({ value: "Raw" });
+  expect("error" in normalizeHideFolder("")).toBe(true);
+  expect("error" in normalizeHideFolder("/")).toBe(true);
+  expect("error" in normalizeHideFolder(".")).toBe(true);
+  expect("error" in normalizeHideFolder("..")).toBe(true);
+  expect("error" in normalizeHideFolder("runs/../cache")).toBe(true);
+  const ctrlErr = normalizeHideFolder("runs/\u0000cache");
+  expect(ctrlErr).toEqual({ error: "Folder rules can't contain control characters" });
+  expect("error" in normalizeHideFolder("runs\x00cache")).toBe(true);
+  expect("error" in normalizeHideFolder("a".repeat(MAX_HIDE_FOLDER_LENGTH + 1))).toBe(true);
+});
+
+test("isHiddenByRules matches folder names at any depth, prefixes from root, and keeps dotfile exceptions", () => {
+  const rules = {
+    hideDotfiles: true,
+    hideExtensions: true,
+    hideFolders: true,
+    extensions: ["jsonl", "log", "tmp"],
+    folders: ["raw", "runs/cache"],
+  };
+
+  // Extension rules
+  expect(isHiddenByRules("notes/scratch.TMP", rules)).toBe(true);
+  expect(isHiddenByRules("notes/keep.md", rules)).toBe(false);
+
+  // Plain folder name matches at any depth, case-sensitively, never a file of the same name
+  expect(isHiddenByRules("raw/metrics.csv", rules)).toBe(true);
+  expect(isHiddenByRules("runs/etch/raw/data.csv", rules)).toBe(true);
+  expect(isHiddenByRules("Raw/metrics.csv", rules)).toBe(false);
+  expect(isHiddenByRules("raw", rules)).toBe(false);
+
+  // Prefix rule with / matches only from place root, never nested or sibling prefixes
+  expect(isHiddenByRules("runs/cache/index.bin", rules)).toBe(true);
+  expect(isHiddenByRules("other/runs/cache/index.bin", rules)).toBe(false);
+  expect(isHiddenByRules("runs/cache-2/index.bin", rules)).toBe(false);
+  expect(isHiddenByRules("runs/cache", rules)).toBe(false);
+
+  // Exceptions survive custom extensions/folders
+  expect(isHiddenByRules("tools/.mcp.json", rules)).toBe(false);
+  expect(isHiddenByRules("plugins/tidy/.claude-plugin/plugin.json", rules)).toBe(false);
+  expect(isHiddenByRules(".places.json", rules)).toBe(true);
+
+  // Turning off each category toggle pauses only that category
+  const noDotfiles = { ...rules, hideDotfiles: false };
+  expect(isHiddenByRules(".places.json", noDotfiles)).toBe(false);
+  expect(isHiddenByRules("raw/metrics.csv", noDotfiles)).toBe(true);
+  expect(isHiddenByRules("notes/scratch.tmp", noDotfiles)).toBe(true);
+
+  const noExtensions = { ...rules, hideExtensions: false };
+  expect(isHiddenByRules("notes/scratch.tmp", noExtensions)).toBe(false);
+  expect(isHiddenByRules("raw/metrics.csv", noExtensions)).toBe(true);
+  expect(isHiddenByRules(".places.json", noExtensions)).toBe(true);
+
+  const noFolders = { ...rules, hideFolders: false };
+  expect(isHiddenByRules("raw/metrics.csv", noFolders)).toBe(false);
+  expect(isHiddenByRules("runs/cache/index.bin", noFolders)).toBe(false);
+  expect(isHiddenByRules("notes/scratch.tmp", noFolders)).toBe(true);
+
+  const files = [
+    file("notes/keep.md"),
+    file("notes/scratch.tmp"),
+    file("raw/metrics.csv"),
+    file("tools/.mcp.json"),
+  ];
+  const partitioned = partitionTechnicalFiles(files, { hide: true, rules });
+  expect(partitioned.hiddenCount).toBe(2);
+  expect(partitioned.visible.map((f) => f.path)).toEqual(["notes/keep.md", "tools/.mcp.json"]);
+});
+
+test("sanitizeHideRules falls back per field, deduplicates, caps lengths, and detects defaults", () => {
+  expect(sanitizeHideRules(null)).toEqual(DEFAULT_HIDE_RULES);
+  expect(sanitizeHideRules([])).toEqual(DEFAULT_HIDE_RULES);
+
+  // Invalid booleans and folders fall back independently while valid extensions survive
+  expect(sanitizeHideRules({ hideDotfiles: "yes", hideExtensions: "no", extensions: [" .TMP ", "tmp", "tar.gz"], folders: 42 })).toEqual({
+    hideDotfiles: true,
+    hideExtensions: true,
+    hideFolders: true,
+    extensions: ["tmp"],
+    folders: [],
+  });
+
+  // Explicit empty extensions array and false category flags are preserved
+  expect(sanitizeHideRules({ hideDotfiles: false, hideExtensions: false, hideFolders: false, extensions: [], folders: ["/raw/", "raw", "../bad"] })).toEqual({
+    hideDotfiles: false,
+    hideExtensions: false,
+    hideFolders: false,
+    extensions: [],
+    folders: ["raw"],
+  });
+
+  const many = Array.from({ length: MAX_HIDE_RULE_ENTRIES + 10 }, (_, i) => `ext${i}`);
+  expect(sanitizeHideRules({ extensions: many }).extensions).toHaveLength(MAX_HIDE_RULE_ENTRIES);
+
+  expect(isDefaultHideRules(cloneDefaultHideRules())).toBe(true);
+  expect(isDefaultHideRules({ hideDotfiles: true, hideExtensions: true, hideFolders: true, extensions: ["log", "jsonl"], folders: [] })).toBe(true);
+  expect(isDefaultHideRules({ hideDotfiles: false, hideExtensions: true, hideFolders: true, extensions: ["jsonl", "log"], folders: [] })).toBe(false);
+  expect(isDefaultHideRules({ hideDotfiles: true, hideExtensions: false, hideFolders: true, extensions: ["jsonl", "log"], folders: [] })).toBe(false);
+  expect(hasCustomHideEntries(cloneDefaultHideRules())).toBe(false);
+  expect(hasCustomHideEntries({ hideDotfiles: false, hideExtensions: false, hideFolders: false, extensions: ["log"], folders: [] })).toBe(false);
+  expect(hasCustomHideEntries({ hideDotfiles: true, hideExtensions: true, hideFolders: true, extensions: ["jsonl", "log", "tmp"], folders: [] })).toBe(true);
+  expect(hasCustomHideEntries({ hideDotfiles: true, hideExtensions: true, hideFolders: true, extensions: ["jsonl", "log"], folders: ["raw"] })).toBe(true);
 });
