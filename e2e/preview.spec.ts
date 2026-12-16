@@ -1356,6 +1356,23 @@ test("wide previews size to the editor and scroll tables locally", async ({ page
   await shot(page, "30f-wide-table");
 });
 
+test("narrow preview is remembered in this browser", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await gotoReport(page);
+  const preview = page.getByTestId("file-preview");
+  await page.getByRole("button", { name: "Use narrow preview" }).click();
+  await expect(preview).toHaveCSS("max-width", "768px");
+  await page.reload();
+  const widen = page.getByRole("button", { name: "Use wide preview" });
+  await expect(widen).toHaveAttribute("aria-pressed", "false");
+  await expect(preview).toHaveCSS("max-width", "768px");
+  await shot(page, "30g-narrow-preview");
+  await widen.click();
+  await expect(preview).toHaveCSS("max-width", "1440px");
+  await page.getByRole("button", { name: "edit", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Use narrow preview" })).toHaveCount(0);
+});
+
 test("preview images, code, HTML, tables, audio and other files", async ({ page }) => {
   await gotoReport(page);
   // A real PNG: a capture of the report that is open.

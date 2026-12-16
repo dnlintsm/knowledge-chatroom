@@ -13,7 +13,7 @@ import { ExperimentPanel, placeName, RunsPanel } from "./experiment-panel";
 import { FileIcon } from "./file-icon";
 import { leaveUnopenedLink, noAccessText, useUnopenedLink, type UnopenedLink } from "./link-access";
 import { useListScope } from "./list-scope";
-import { Centered, CodePreview, HtmlPreview, MediaPreview, NoPreview } from "./file-previews";
+import { Centered, CodePreview, HtmlPreview, MediaPreview, NoPreview, PreviewWidthButton } from "./file-previews";
 import { MemoryEditor } from "./memory";
 import { readOnlyReason } from "./read-only";
 import { Diff, ReviewPanel } from "./review-panel";
@@ -181,6 +181,9 @@ export function EditorPane() {
           <span className="ml-auto shrink-0 max-sm:hidden">
             {new Date(activeFile.updatedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
           </span>
+          {mode === "preview" && previewKind(activeFile) !== "html" && (
+            <PreviewWidthButton />
+          )}
           {mode && (
             <div role="group" aria-label="View mode" className="flex shrink-0 rounded-md border border-[var(--border)] p-0.5">
               {(["preview", "edit"] as const).map((m) => (
@@ -339,6 +342,7 @@ function SaveConflict({ file }: { file: WorkspaceFile }) {
 
 function FileView({ file, mode }: { file: WorkspaceFile; mode: Mode | null }) {
   const { write, setSelection, reveal, canEdit } = useWorkspace();
+  const { layout } = useWorkbench();
   const previewRef = useRef<HTMLElement>(null);
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const lines = reveal?.path === file.path ? reveal.lines : null;
@@ -369,7 +373,7 @@ function FileView({ file, mode }: { file: WorkspaceFile; mode: Mode | null }) {
         onKeyUp={captureSelection}
         className={cn(
           "mx-auto w-full px-4 py-8 text-[15px] leading-relaxed @min-[640px]:px-6 @min-[1400px]:px-10",
-          kind === "markdown" && "max-w-[1440px]",
+          layout.previewWidth === "narrow" ? "max-w-3xl" : kind === "markdown" && "max-w-[1440px]",
         )}
       >
         {kind === "markdown" ? (

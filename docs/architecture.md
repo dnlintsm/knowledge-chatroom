@@ -654,6 +654,8 @@ Code's memory files and `SKILL.md`.
 
 Markdown, code and CSV/TSV previews use the editor pane's width. Markdown stops at 1440 px
 to keep long lines readable. Wide tables scroll horizontally inside the preview.
+The button beside Preview / Edit switches to a narrow reading column (768 px). The browser
+remembers the choice across files and workspaces.
 
 ### File references in answers
 
