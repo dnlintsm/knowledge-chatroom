@@ -110,6 +110,30 @@ export function blocksForLines(blocks: LineRange[], lines: LineRange): number[] 
   return next === -1 ? [] : [next];
 }
 
+interface MarkdownNode {
+  type: string;
+  value?: string;
+  children?: MarkdownNode[];
+}
+
+/** SOP fields are typed one line at a time. Leave code and block positions alone. */
+export function remarkSoftBreaks() {
+  function visit(node: MarkdownNode) {
+    if (!node.children) return;
+    node.children = node.children.flatMap((child) => {
+      if (child.type !== "text" || !child.value?.includes("\n")) {
+        visit(child);
+        return [child];
+      }
+      return child.value.split(/\r?\n/).flatMap((value, index) => [
+        ...(index ? [{ type: "break" }] : []),
+        ...(value ? [{ type: "text", value }] : []),
+      ]);
+    });
+  }
+  return visit;
+}
+
 /** The parts of a hast (HTML syntax tree) node the rehype plugins below use. */
 interface HastNode {
   type: string;

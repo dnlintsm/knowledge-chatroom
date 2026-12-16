@@ -62,7 +62,9 @@ Claude never turns skills on or off.
 Clicking any skill (or **New skill**) opens the **Skill Studio** tab in the middle pane
 (`GET /api/skills/<name>/detail`), showing its SOP sections, supporting files, safety scan
 flags, diffs and raw `SKILL.md` beside the chat, and syncing unsaved edits to Claude as
-`openSkill`. Before an editor approves a proposed skill, its author can pin their own draft
+`openSkill`. SOP fields keep spaces and line breaks while you type. The read-only SOP view
+and `SKILL.md` previews show single line breaks. Other Markdown files keep normal paragraph
+wrapping. Before an editor approves a proposed skill, its author can pin their own draft
 snapshot for one chat (`PUT|DELETE /api/skills/<name>/try`, `034_skill_draft_trials.sql`) to
 test `/name` in that chat only; non-editor drafts never run scripts.
 
