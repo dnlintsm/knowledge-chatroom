@@ -60,6 +60,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from .access import LEGACY_TOKEN, Principal, is_uuid, iso
 from .identity import identify
+from .request_body import read_json
 from .storage import EVENTS_CHANNEL
 from .unserved import ALL_METHODS as _ALL_METHODS
 from .unserved import not_served
@@ -675,13 +676,6 @@ def _send(status: int, body: Any) -> JSONResponse:
     return JSONResponse(body, status_code=status, headers={"Cache-Control": "no-store"})
 
 
-async def _read_json(request: Request) -> dict[str, Any] | None:
-    """The JSON object in the body, at most 64 KiB (storage_routes.read_json), or None."""
-    from .storage_routes import read_json
-
-    return await read_json(request)
-
-
 @router.api_route("/workspaces", methods=_ALL_METHODS, include_in_schema=False)
 @router.api_route("/workspaces/{rest:path}", methods=_ALL_METHODS, include_in_schema=False)
 async def workspaces_route(request: Request) -> Response:
@@ -725,7 +719,7 @@ async def _route(request: Request, workspaces: Workspaces, principal: Principal)
         if method == "POST":
             if not await workspaces.may_create(user, creators):
                 return _send(403, {"error": CANNOT_CREATE})
-            body = await _read_json(request)
+            body = await read_json(request)
             name = _name(body.get("name")) if body else ""
             levels = body.get("levels", list(DEFAULT_LEVELS)) if body else None
             slug = body.get("slug") if body else None
@@ -783,7 +777,7 @@ async def _route(request: Request, workspaces: Workspaces, principal: Principal)
             return _send(404, {"error": str(err)})
         return _send(200, {"user": person}) if person else _send(404, {"error": NO_SUCH_EMAIL})
     if section == "members" and method == "POST":
-        body = await _read_json(request)
+        body = await read_json(request)
         access = body.get("access", "viewer") if body else None
         if (
             not body
@@ -819,7 +813,7 @@ async def _update(
     request: Request, workspaces: Workspaces, found: dict[str, Any], user: str
 ) -> Response:
     """PATCH /workspaces/<id>: rename (Owners and Admins), archive or restore (Owners)."""
-    body = await _read_json(request)
+    body = await read_json(request)
     name = _name(body.get("name")) if body and "name" in body else None
     status = body.get("status") if body else None
     if (
@@ -872,7 +866,7 @@ async def _member(
     if method == "PATCH":
         if not manages:
             return _send(403, {"error": "Only the workspace's Owners and Admins can change roles"})
-        body = await _read_json(request)
+        body = await read_json(request)
         new_role = body.get("role") if body else None
         if new_role not in MEMBER_ROLES:
             return _send(400, {"error": 'Expected {role: "owner" | "admin" | "member"}'})

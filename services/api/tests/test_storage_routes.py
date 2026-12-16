@@ -297,7 +297,7 @@ async def test_json_bodies_are_bounded_and_big_ones_parsed_off_the_loop(api, mon
     """No route reads a body without a limit, and megabytes of JSON don't stall the server."""
     import threading
 
-    from api import storage_routes
+    from api import request_body
 
     # /workspaces and /platform read their bodies with the 64 KiB reader the other routers use.
     big = json.dumps({"name": "Lab", "pad": "x" * 70_000})
@@ -311,17 +311,17 @@ async def test_json_bodies_are_bounded_and_big_ones_parsed_off_the_loop(api, mon
 
     # A small body is parsed where it is read; a large one in a worker thread.
     seen: list[str] = []
-    parse = storage_routes.parse_json
+    parse = request_body.parse_json
 
     def spy(text: str):
         seen.append(threading.current_thread().name)
         return parse(text)
 
-    monkeypatch.setattr(storage_routes, "parse_json", spy)
-    assert await storage_routes.parse_body(b'{"a": 1}') == {"a": 1}
+    monkeypatch.setattr(request_body, "parse_json", spy)
+    assert await request_body.parse_body(b'{"a": 1}') == {"a": 1}
     large = json.dumps({"events": ["x" * 1000] * 400}).encode()
-    assert len(large) > storage_routes.PARSE_INLINE_BYTES
-    assert (await storage_routes.parse_body(large))["events"][0] == "x" * 1000
+    assert len(large) > request_body.PARSE_INLINE_BYTES
+    assert (await request_body.parse_body(large))["events"][0] == "x" * 1000
     assert seen[0] == threading.current_thread().name and seen[1] != seen[0]
 
 
