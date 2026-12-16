@@ -45,9 +45,10 @@ from .skill_catalog import SkillFile, scan_skill
 from .text_index import from_units, to_units
 
 MAX_PACK_NOTES = 100
-_VERSION_COLUMNS = (
-    "v.id::text AS id, v.pack_id::text AS pack_id, v.version, v.description, v.notes, v.flags, v.published_at, "
-    "v.verified_at, v.yanked_at, v.yank_reason"
+_VERSION_SUMMARY = (
+    "v.version, v.description, jsonb_array_length(v.notes) AS note_count, v.flags, "
+    "v.published_at, v.verified_at, v.yanked_at, v.yank_reason, "
+    "(SELECT coalesce(u.name, u.email) FROM users u WHERE u.id = v.published_by) AS published_by"
 )
 
 # A method named list shadows the builtin in the class body's annotations.
@@ -60,7 +61,7 @@ def _version(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "version": row["version"],
         "description": row["description"],
-        "notes": len(row["notes"]),
+        "notes": row["note_count"],
         "flags": row["flags"],
         "publishedBy": row["published_by"],
         "publishedAt": iso(row["published_at"]),
@@ -118,8 +119,7 @@ class MemoryPackHub:
         return await _rows(
             conn,
             f"""
-            SELECT {_VERSION_COLUMNS},
-              (SELECT coalesce(u.name, u.email) FROM users u WHERE u.id = v.published_by) AS published_by
+            SELECT {_VERSION_SUMMARY}, v.notes
             FROM hub_memory_pack_versions v WHERE v.pack_id = %s ORDER BY v.version DESC""",
             (pack_id,),
         )
@@ -131,15 +131,21 @@ class MemoryPackHub:
         async with self.pool.connection() as conn:
             rows = await _rows(
                 conn,
-                """
-                SELECT p.id::text AS id, p.name, p.owner_id::text AS owner_id, p.updated_at,
-                  (SELECT coalesce(u.name, u.email) FROM users u WHERE u.id = p.owner_id) AS owner
-                FROM hub_memory_packs p ORDER BY p.updated_at DESC, p.name LIMIT 200""",
+                f"""
+                SELECT p.name, p.owner_id::text AS owner_id, p.updated_at,
+                  (SELECT coalesce(u.name, u.email) FROM users u WHERE u.id = p.owner_id) AS owner,
+                  latest.*
+                FROM hub_memory_packs p
+                LEFT JOIN LATERAL (
+                  SELECT {_VERSION_SUMMARY}
+                  FROM hub_memory_pack_versions v
+                  WHERE v.pack_id = p.id AND v.yanked_at IS NULL
+                  ORDER BY v.version DESC LIMIT 1
+                ) latest ON true
+                ORDER BY p.updated_at DESC, p.name LIMIT 200""",
             )
             for row in rows:
-                latest = next(
-                    (v for v in await self._versions(conn, row["id"]) if not v["yanked_at"]), None
-                )
+                latest = row if row["version"] is not None else None
                 text = f"{row['name']} {latest['description'] if latest else ''}".lower()
                 if any(w not in text for w in words):
                     continue
