@@ -5,6 +5,7 @@ import {
   PROCESS_SKILL_TEMPLATES,
   serializeSkillSop,
   slugifySkillName,
+  sopDraft,
 } from "../../apps/web/src/components/workspace/skill-sop";
 
 test("parses and serializes SKILL.md while preserving frontmatter and SOP sections", () => {
@@ -96,4 +97,17 @@ test("starter process templates produce valid SKILL.md documents", () => {
     expect(parsed.description.length).toBeGreaterThan(10);
     expect(parsed.sections.length).toBeGreaterThanOrEqual(2);
   }
+});
+
+test("live SOP fields keep whitespace and empty headings while the draft file stays normalized", () => {
+  const doc = {
+    ...parseSkillSop("# Demo"),
+    title: "Wafer ",
+    intro: "first\nsecond\n",
+    sections: [{ id: "step", heading: "", body: "1. " }],
+  };
+  const { editedSop, drafts } = sopDraft(doc, { "notes.md": "keep" });
+  expect(editedSop).toEqual(doc);
+  expect(drafts["SKILL.md"]).toContain("# Wafer\n\nfirst\nsecond\n\n1.\n");
+  expect(drafts["notes.md"]).toBe("keep");
 });

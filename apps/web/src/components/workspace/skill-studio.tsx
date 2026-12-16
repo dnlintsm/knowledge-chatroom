@@ -33,11 +33,11 @@ import {
   X,
 } from "lucide-react";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
-import { defaultRehypePlugins, Streamdown } from "streamdown";
+import { defaultRehypePlugins, defaultRemarkPlugins, Streamdown } from "streamdown";
 import { cn } from "@/lib/utils";
 import { workspaceUrl } from "@/lib/workspace-request";
 import { useAssistantName } from "./assistant-name";
-import { localImagesOnly } from "./file-refs";
+import { localImagesOnly, remarkSoftBreaks } from "./file-refs";
 import { Diff } from "./review-panel";
 import { apiFetch, fileUrl, proposalText, type Proposal } from "./server-files";
 import {
@@ -46,6 +46,7 @@ import {
   PROCESS_SKILL_TEMPLATES,
   serializeSkillSop,
   slugifySkillName,
+  sopDraft,
   type ProcessSkillTemplate,
   type SkillSopDocument,
   type SkillSopSection,
@@ -65,6 +66,7 @@ type SkillContentFile = Schema["SkillContentFile"];
 type ScanFlag = Schema["ScanFlag"];
 
 const { harden, ...beforeHarden } = defaultRehypePlugins;
+const skillRemarkPlugins = [...Object.values(defaultRemarkPlugins), remarkSoftBreaks];
 const MARKDOWN_REHYPE = [...Object.values(beforeHarden), localImagesOnly, harden];
 
 export interface OpenSkillContext {
@@ -79,6 +81,7 @@ export interface OpenSkillContext {
 }
 
 export interface SkillDraftRecord {
+  editedSop?: SkillSopDocument;
   drafts: Record<string, string>;
   newName: string;
   onboardingDismissed: boolean;
@@ -219,15 +222,10 @@ export function SkillStudio({ skillName }: { skillName: string }) {
   const [showTemplates, setShowTemplates] = useState(false);
 
   const { drafts, newName, onboardingDismissed, incomingUpdate } = draftRecord;
-  const setDrafts = useCallback(
-    (next: Record<string, string> | ((prev: Record<string, string>) => Record<string, string>)) => {
-      updateDraftRecord(currentDraftKey, (prev) => ({
-        ...prev,
-        drafts: typeof next === "function" ? next(prev.drafts) : next,
-      }));
-    },
-    [currentDraftKey, updateDraftRecord],
-  );
+  const replaceDrafts = (editedSop?: SkillSopDocument) => {
+    const replacement = editedSop ? sopDraft(editedSop) : { drafts: {}, editedSop: undefined };
+    updateDraftRecord(currentDraftKey, (prev) => ({ ...prev, ...replacement }));
+  };
   const setNewName = useCallback(
     (next: string | ((prev: string) => string)) => {
       updateDraftRecord(currentDraftKey, (prev) => ({
@@ -441,8 +439,8 @@ export function SkillStudio({ skillName }: { skillName: string }) {
 
   const effectiveName = isNew ? newName : skillName;
   const sopDoc = useMemo(
-    () => parseSkillSop(currentContentFor("SKILL.md"), effectiveName),
-    [currentContentFor, effectiveName],
+    () => draftRecord.editedSop ?? parseSkillSop(currentContentFor("SKILL.md"), effectiveName),
+    [currentContentFor, effectiveName, draftRecord.editedSop],
   );
 
   // Publish live context to agent-bridge so Claude sees unsaved edits and selections
@@ -472,13 +470,19 @@ export function SkillStudio({ skillName }: { skillName: string }) {
   ]);
 
   const updateFileDraft = (relPath: string, nextContent: string) => {
-    setDrafts((prev) => ({ ...prev, [relPath]: nextContent }));
+    updateDraftRecord(currentDraftKey, (prev) => ({
+      ...prev,
+      drafts: { ...prev.drafts, [relPath]: nextContent },
+      editedSop: relPath === "SKILL.md" ? undefined : prev.editedSop,
+    }));
     setNotice(null);
   };
 
   const updateSop = (updater: (doc: SkillSopDocument) => SkillSopDocument) => {
     const nextDoc = updater(sopDoc);
-    updateFileDraft("SKILL.md", serializeSkillSop(nextDoc));
+    const edit = sopDraft(nextDoc, drafts);
+    updateDraftRecord(currentDraftKey, (prev) => ({ ...prev, ...edit }));
+    setNotice(null);
   };
 
   const askAi = (prompt: string) => {
@@ -502,29 +506,27 @@ export function SkillStudio({ skillName }: { skillName: string }) {
     setNewName(candidate);
     setOnboardingDismissed(true);
     setShowTemplates(false);
-    setDrafts({ "SKILL.md": serializeSkillSop({ ...tpl.doc, name: candidate }) });
+    replaceDrafts({ ...tpl.doc, name: candidate });
   };
 
   const startBlank = () => {
     const candidate = "new-process-sop";
     setNewName(candidate);
     setOnboardingDismissed(true);
-    setDrafts({
-      "SKILL.md": serializeSkillSop({
-        name: candidate,
-        description: "",
-        argumentHint: "",
-        modelInvocable: true,
-        userInvocable: true,
-        extraFrontmatterLines: [],
-        title: "新製程 SOP",
-        intro: "",
-        sections: [
-          { id: "sec-0", heading: "執行步驟", body: "1. " },
-          { id: "sec-1", heading: "判斷標準與規格", body: "- " },
-          { id: "sec-2", heading: "產出報告格式", body: "- " },
-        ],
-      }),
+    replaceDrafts({
+      name: candidate,
+      description: "",
+      argumentHint: "",
+      modelInvocable: true,
+      userInvocable: true,
+      extraFrontmatterLines: [],
+      title: "新製程 SOP",
+      intro: "",
+      sections: [
+        { id: "sec-0", heading: "執行步驟", body: "1. " },
+        { id: "sec-1", heading: "判斷標準與規格", body: "- " },
+        { id: "sec-2", heading: "產出報告格式", body: "- " },
+      ],
     });
   };
 
@@ -544,7 +546,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
         for (const [rel, content] of entries) {
           ws.write(`skills/${targetName}/${rel}`, content);
         }
-        setDrafts({});
+        replaceDrafts();
         setIncomingUpdate(false);
         if (isNew) {
           ws.close(NEW_SKILL_TAB);
@@ -588,7 +590,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
         }
       }
 
-      setDrafts({});
+      replaceDrafts();
       setIncomingUpdate(false);
       await Promise.all([ws.refresh(), skillsCtx.reload()]);
       if (isNew) {
@@ -678,7 +680,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
             : undefined;
         await ws.decideProposal(p.id, decision, reviewed);
       }
-      setDrafts({});
+      replaceDrafts();
       setIncomingUpdate(false);
       await Promise.all([skillsCtx.reload(), loadDetail()]);
       setNotice({
@@ -1147,7 +1149,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
           <button
             type="button"
             onClick={() => {
-              setDrafts({});
+              replaceDrafts();
               setIncomingUpdate(false);
             }}
             className="rounded border border-[var(--border)] bg-[var(--background)] px-2 py-0.5 font-medium hover:bg-[var(--secondary)] cursor-pointer"
@@ -1516,7 +1518,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                       value={sopDoc.intro}
                       onChange={(e) => updateSop((d) => ({ ...d, intro: e.target.value }))}
                       onSelect={(e) => captureSelection(e.currentTarget)}
-                      rows={2}
+                      rows={Math.max(2, Math.min(14, sopDoc.intro.split("\n").length + 1))}
                       placeholder="簡要說明這份 SOP 的目的與背景（可留空）"
                       className="rounded border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-xs leading-relaxed focus:border-[var(--ring)] focus:outline-none"
                     />
@@ -1526,7 +1528,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                     <h3 className="text-base font-semibold">{sopDoc.title || skillName}</h3>
                     {sopDoc.intro && (
                       <div className="prose prose-sm max-w-none text-xs dark:prose-invert">
-                        <Streamdown rehypePlugins={MARKDOWN_REHYPE}>{sopDoc.intro}</Streamdown>
+                        <Streamdown mode="static" remarkPlugins={skillRemarkPlugins} rehypePlugins={MARKDOWN_REHYPE}>{sopDoc.intro}</Streamdown>
                       </div>
                     )}
                   </>
@@ -1606,7 +1608,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                     />
                   ) : (
                     <div className="prose prose-sm max-w-none text-xs dark:prose-invert">
-                      <Streamdown rehypePlugins={MARKDOWN_REHYPE}>{section.body}</Streamdown>
+                      <Streamdown mode="static" remarkPlugins={skillRemarkPlugins} rehypePlugins={MARKDOWN_REHYPE}>{section.body}</Streamdown>
                     </div>
                   )}
                 </section>

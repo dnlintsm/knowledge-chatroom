@@ -67,7 +67,9 @@ Claude never turns skills on or off.
 Clicking any skill (or **New skill**) opens the **Skill Studio** tab in the middle pane
 (`GET /api/skills/<name>/detail`), showing its SOP sections, supporting files, safety scan
 flags, diffs and raw `SKILL.md` beside the chat, and syncing unsaved edits to Claude as
-`openSkill`. Before an editor approves a proposed skill, its author can pin their own draft
+`openSkill`. SOP fields keep spaces and line breaks while you type. The read-only SOP view
+and `SKILL.md` previews show single line breaks. Other Markdown files keep normal paragraph
+wrapping. Before an editor approves a proposed skill, its author can pin their own draft
 snapshot for one chat (`PUT|DELETE /api/skills/<name>/try`, `034_skill_draft_trials.sql`) to
 test `/name` in that chat only; non-editor drafts never run scripts.
 
@@ -654,6 +656,13 @@ Code's memory files and `SKILL.md`.
   since earlier chats may hold text from files or web pages. Outside MCP servers don't
   get these tools.
 - Not yet: suggesting notes become skills or knowledge nodes.
+
+### File previews
+
+Markdown, code and CSV/TSV previews use the editor pane's width. Markdown stops at 1440 px
+to keep long lines readable. Wide tables scroll horizontally inside the preview.
+The button beside Preview / Edit switches to a narrow reading column (768 px). The browser
+remembers the choice across files and workspaces.
 
 ### File references in answers
 

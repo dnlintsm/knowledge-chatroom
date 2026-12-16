@@ -24,6 +24,12 @@ export interface SkillSopDocument {
   sections: SkillSopSection[];
 }
 
+/** Keep the exact form fields alongside the normalized Markdown until the draft is replaced. */
+export function sopDraft(doc: SkillSopDocument, files: Record<string, string> = {}) {
+  const drafts: Record<string, string> = { ...files, "SKILL.md": serializeSkillSop(doc) };
+  return { editedSop: doc, drafts };
+}
+
 export interface ProcessSkillTemplate {
   id: string;
   label: string;
