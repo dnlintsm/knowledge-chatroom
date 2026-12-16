@@ -235,6 +235,22 @@ test("skills: defaults for everyone, your choice, and one chat's own", async ({ 
   await expect(tldr).toContainText("Default");
 });
 
+test("SKILL.md preview keeps SOP lines, source positions and Markdown formatting", async ({ page }) => {
+  await gotoReport(page);
+  const content = "---\nname: demo\n---\nfirst\nsecond\n\n~~~\na\nb\n~~~\n\n| A | B |\n|---|---|\n| 1 | 2 |";
+  const preview = page.getByTestId("file-preview");
+  for (const name of ["SKILL.md", "guide.md"]) {
+    await page.getByTestId("upload-input").setInputFiles({
+      name, mimeType: "text/markdown", buffer: Buffer.from(content),
+    });
+    await expect(preview.getByRole("table")).toBeVisible();
+    const paragraph = preview.locator('p[data-line="4"][data-line-end="5"]');
+    await expect(paragraph).toContainText("second");
+    expect(await paragraph.locator("br").count()).toBe(name === "SKILL.md" ? 1 : 0);
+    await expect(preview.locator("pre br")).toHaveCount(0);
+  }
+});
+
 test("skills: Skill Studio SOP viewer and process template onboarding", async ({ page }) => {
   await openHome(page);
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
@@ -261,6 +277,31 @@ test("skills: Skill Studio SOP viewer and process template onboarding", async ({
   await studio.getByTestId("skill-template-metrology-analysis").click();
   await expect(studio.getByTestId("skill-name-input")).toHaveValue("metrology-check");
   await expect(studio.getByTestId("skill-sop-title")).toHaveValue("量測數據分析 SOP");
+  const intro = studio.getByLabel("SOP intro");
+  const body = studio.getByLabel("執行步驟 body");
+  for (const field of [intro, body]) {
+    await field.fill("step 1");
+    await field.press("End");
+    await field.press("Enter");
+    expect(await field.inputValue()).toBe("step 1\n");
+    await field.pressSequentially("step 2");
+    await expect(field).toHaveValue("step 1\nstep 2");
+  }
+  const heading = studio.getByLabel("Section 1 heading");
+  await heading.fill("");
+  await expect(heading).toHaveValue("");
+  await heading.pressSequentially("First step");
+  await expect(heading).toHaveValue("First step");
+  await studio.getByTestId("skill-sop-title").fill("Wafer ");
+  await expect(studio.getByTestId("skill-sop-title")).toHaveValue("Wafer ");
+  await shot(page, "05f-sop-lines");
+
+  await studio.getByTestId("skill-view-raw").click();
+  const raw = studio.getByTestId("skill-raw-editor");
+  expect(await raw.inputValue()).toContain("# Wafer\n\nstep 1\nstep 2");
+  await raw.fill((await raw.inputValue()).replace("# Wafer", "# Edited"));
+  await studio.getByTestId("skill-view-sop").click();
+  await expect(studio.getByTestId("skill-sop-title")).toHaveValue("Edited");
   await studio.getByTestId("skill-sop-title").fill("蝕刻均勻度 SOP");
   await page.getByRole("tab", { name: "welcome.md" }).click();
   await page.getByRole("tab", { name: "New skill" }).click();
