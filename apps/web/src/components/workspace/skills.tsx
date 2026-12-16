@@ -430,7 +430,7 @@ function SkillRow({
           type="button"
           data-testid="skill-more"
           aria-expanded={moreOpen}
-          aria-label={`More options for ${skill.name}`}
+          aria-label="More options"
           title="Workspace default, export, and more"
           onClick={() => setMoreOpen((open) => !open)}
           className={cn(

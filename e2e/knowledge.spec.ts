@@ -374,6 +374,7 @@ test("skill hub", async ({ page, request }) => {
   await row.getByTestId("skill-fork").click();
   await expect(panel.getByTestId("skill-notice")).toContainText(`Forked ${NAME} into skills/${NAME}/`);
   await expect(row).toContainText("Workspace");
+  await row.getByTestId("skill-more").click();
   await expect(row.getByTestId("skill-publish")).toBeVisible();
 
   // Export and import again: the existing folder is replaced after asking.
