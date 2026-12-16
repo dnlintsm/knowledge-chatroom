@@ -93,9 +93,17 @@ test("setView switches the view without opening anything", () => {
   expect(reduceLayout(open, { type: "setView", view: "skills" })).toEqual({ ...open, view: "skills" });
 });
 
+test("preview width survives reload and ignores missing or invalid saved values", () => {
+  const narrow = run({ type: "setPreviewWidth", width: "narrow" });
+  expect(narrow.previewWidth).toBe("narrow");
+  expect(run({ type: "restore", saved: persistedLayout(narrow) })).toEqual(narrow);
+  expect(run({ type: "restore", saved: { previewWidth: "full" } })).toEqual(DEFAULT_LAYOUT);
+  expect(run({ type: "restore", saved: { sideOpen: false } }).previewWidth).toBe("wide");
+});
+
 test("restores only well-formed saved values", () => {
   const saved = persistedLayout({ ...DEFAULT_LAYOUT, sideOpen: false, sideWidth: 300 });
-  expect(saved).toEqual({ sideOpen: false, sideWidth: 300, chatWidth: 420 });
+  expect(saved).toEqual({ sideOpen: false, sideWidth: 300, chatWidth: 420, previewWidth: "wide" });
   expect(run({ type: "restore", saved })).toMatchObject({ sideOpen: false, sideWidth: 300 });
   // A chat hidden before the chat toggle was removed comes back open.
   expect(isPaneOpen(run({ type: "restore", saved: { chatOpen: false } }), "chat")).toBe(true);
@@ -155,6 +163,7 @@ test("reduces complex sequences of layout commands deterministically", () => {
     sideOpen: true,
     sideWidth: DEFAULT_LAYOUT.sideWidth,
     chatWidth: 600,
+    previewWidth: "wide",
     view: "knowledge",
     mobilePane: "explorer",
   });
@@ -165,6 +174,7 @@ test("persistedLayout extracts only the persisted keys", () => {
     sideOpen: false,
     sideWidth: 220,
     chatWidth: 500,
+    previewWidth: "narrow",
     view: "memory",
     mobilePane: "chat",
   };
@@ -173,6 +183,7 @@ test("persistedLayout extracts only the persisted keys", () => {
     sideOpen: false,
     sideWidth: 220,
     chatWidth: 500,
+    previewWidth: "narrow",
   });
   expect(persisted).not.toHaveProperty("view");
   expect(persisted).not.toHaveProperty("mobilePane");
