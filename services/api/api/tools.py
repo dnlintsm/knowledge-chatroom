@@ -33,15 +33,14 @@ from fastapi.responses import Response
 from . import tokens
 from .access import is_uuid
 from .paths import JS_SPACE, js_trim, utf16_len
+from .request_body import parse_json, read_body
 from .run_report import js_json
 from .skills_routes import js_to_number
 from .storage_routes import (
     ALL_METHODS,
     _MalformedPath,
     decode_component,
-    parse_json,
     raw_path,
-    read_body,
 )
 from .unserved import not_served
 
