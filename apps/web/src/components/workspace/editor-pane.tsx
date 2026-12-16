@@ -213,7 +213,7 @@ export function EditorPane() {
         <SaveConflict key={activeFile.path} file={activeFile} />
       )}
 
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div className="@container min-h-0 flex-1 overflow-auto">
         {unopened ? (
           <LinkNoAccess link={unopened} />
         ) : active === TASKS_TAB ? (
@@ -367,14 +367,19 @@ function FileView({ file, mode }: { file: WorkspaceFile; mode: Mode | null }) {
         data-testid="file-preview"
         onMouseUp={captureSelection}
         onKeyUp={captureSelection}
-        className="mx-auto max-w-3xl px-8 py-8 text-[15px] leading-relaxed"
+        className={cn(
+          "mx-auto w-full px-4 py-8 text-[15px] leading-relaxed @min-[640px]:px-6 @min-[1400px]:px-10",
+          kind === "markdown" && "max-w-[1440px]",
+        )}
       >
         {kind === "markdown" ? (
           <Markdown text={file.content} />
         ) : kind === "code" ? (
           <CodePreview file={file} />
         ) : (
-          <CsvTable text={file.content} separator={extension(file.path) === "tsv" ? "\t" : ","} />
+          <div className="overflow-x-auto">
+            <CsvTable text={file.content} separator={extension(file.path) === "tsv" ? "\t" : ","} />
+          </div>
         )}
       </article>
     );
