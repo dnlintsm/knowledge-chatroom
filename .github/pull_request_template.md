@@ -8,7 +8,11 @@
 ## Tests
 
 <!-- What you ran (pnpm check:web, pytest, conformance, which E2E modes) and what you did
-     not test. A UI change adds a shot() step so the preview comment shows it. -->
+     not test. For user-visible UI changes (see docs/design/SYSTEM.md):
+     - Confirm tokens and `components/ui/` primitives were reused (no hardcoded colors).
+     - Confirm empty/loading/error, light & dark themes, narrow/mobile width, and
+       keyboard focus / IME behavior where relevant.
+     - Add or update a `shot()` step so the preview comment shows the changed state. -->
 
 ## Docs
 

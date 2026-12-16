@@ -50,6 +50,9 @@ A multi-tenant workspace where people and Claude work on files together.
   overwrite another place's files.
 - Unsaved edits and saves in flight win over incoming change events.
 - Use `apiFetch` for API calls from the workspace, so an expired session goes to sign in.
+- Follow [docs/design/SYSTEM.md](docs/design/SYSTEM.md) for theme tokens, `components/ui/`
+  primitives, dialog/keyboard conventions, and required UI states. Treat external
+  prototypes as specifications, not copy-paste code.
 
 **Contract**
 
