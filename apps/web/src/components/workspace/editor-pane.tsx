@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Bot, Brain, Code, Eye, FileDiff, FlaskConical, ListTodo, Lock, Pencil, Sparkles, Table2, TriangleAlert, X } from "lucide-react";
-import { defaultRehypePlugins, Streamdown } from "streamdown";
+import { defaultRehypePlugins, defaultRemarkPlugins, Streamdown } from "streamdown";
 import { ExampleCanvas } from "@/components/example-canvas";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -13,13 +13,13 @@ import { ExperimentPanel, placeName, RunsPanel } from "./experiment-panel";
 import { FileIcon } from "./file-icon";
 import { leaveUnopenedLink, noAccessText, useUnopenedLink, type UnopenedLink } from "./link-access";
 import { useListScope } from "./list-scope";
-import { Centered, CodePreview, HtmlPreview, MediaPreview, NoPreview } from "./file-previews";
+import { Centered, CodePreview, HtmlPreview, MediaPreview, NoPreview, PreviewWidthButton } from "./file-previews";
 import { MemoryEditor } from "./memory";
 import { readOnlyReason } from "./read-only";
 import { Diff, ReviewPanel } from "./review-panel";
 import { hasRole } from "./roles";
 import { ALL_EXPERIMENTS } from "./runs";
-import { blocksForLines, lineOffsets, localImagesOnly, sourceLines, type LineRange } from "./file-refs";
+import { blocksForLines, lineOffsets, localImagesOnly, remarkSoftBreaks, sourceLines, type LineRange } from "./file-refs";
 import { SkillStudio } from "./skill-studio";
 import { useWorkspace } from "./store";
 import { useWorkbench } from "./workbench";
@@ -52,6 +52,7 @@ type Mode = "preview" | "edit";
 // Streamdown's defaults, with images from other servers turned into links before its
 // harden step, the last of them.
 const { harden, ...beforeHarden } = defaultRehypePlugins;
+const SKILL_REMARK_PLUGINS = [...Object.values(defaultRemarkPlugins), remarkSoftBreaks];
 const PREVIEW_REHYPE_PLUGINS = [...Object.values(beforeHarden), localImagesOnly, harden, sourceLines];
 
 // Text files with a rendered view besides the editor.
@@ -181,6 +182,9 @@ export function EditorPane() {
           <span className="ml-auto shrink-0 max-sm:hidden">
             {new Date(activeFile.updatedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
           </span>
+          {mode === "preview" && previewKind(activeFile) !== "html" && (
+            <PreviewWidthButton />
+          )}
           {mode && (
             <div role="group" aria-label="View mode" className="flex shrink-0 rounded-md border border-[var(--border)] p-0.5">
               {(["preview", "edit"] as const).map((m) => (
@@ -213,7 +217,7 @@ export function EditorPane() {
         <SaveConflict key={activeFile.path} file={activeFile} />
       )}
 
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div className="@container min-h-0 flex-1 overflow-auto">
         {unopened ? (
           <LinkNoAccess link={unopened} />
         ) : active === TASKS_TAB ? (
@@ -339,6 +343,7 @@ function SaveConflict({ file }: { file: WorkspaceFile }) {
 
 function FileView({ file, mode }: { file: WorkspaceFile; mode: Mode | null }) {
   const { write, setSelection, reveal, canEdit } = useWorkspace();
+  const { layout } = useWorkbench();
   const previewRef = useRef<HTMLElement>(null);
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const lines = reveal?.path === file.path ? reveal.lines : null;
@@ -367,14 +372,19 @@ function FileView({ file, mode }: { file: WorkspaceFile; mode: Mode | null }) {
         data-testid="file-preview"
         onMouseUp={captureSelection}
         onKeyUp={captureSelection}
-        className="mx-auto max-w-3xl px-8 py-8 text-[15px] leading-relaxed"
+        className={cn(
+          "mx-auto w-full px-4 py-8 text-[15px] leading-relaxed @min-[640px]:px-6 @min-[1400px]:px-10",
+          layout.previewWidth === "narrow" ? "max-w-3xl" : kind === "markdown" && "max-w-[1440px]",
+        )}
       >
         {kind === "markdown" ? (
-          <Markdown text={file.content} />
+          <Markdown text={file.content} skill={fileName(file.path) === "SKILL.md"} />
         ) : kind === "code" ? (
           <CodePreview file={file} />
         ) : (
-          <CsvTable text={file.content} separator={extension(file.path) === "tsv" ? "\t" : ","} />
+          <div className="overflow-x-auto">
+            <CsvTable text={file.content} separator={extension(file.path) === "tsv" ? "\t" : ","} />
+          </div>
         )}
       </article>
     );
@@ -403,7 +413,7 @@ function FileView({ file, mode }: { file: WorkspaceFile; mode: Mode | null }) {
 }
 
 /** Markdown with YAML front matter (as in SKILL.md) shown as a metadata card. */
-function Markdown({ text }: { text: string }) {
+function Markdown({ text, skill }: { text: string; skill: boolean }) {
   const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
   const frontMatter = match?.[0] ?? "";
   const meta = match?.[1]
@@ -428,7 +438,11 @@ function Markdown({ text }: { text: string }) {
       )}
       {/* Static mode parses the whole text at once, so source positions are file
           lines; blanking the front matter (not cutting it) keeps them that way. */}
-      <Streamdown mode="static" rehypePlugins={PREVIEW_REHYPE_PLUGINS}>
+      <Streamdown
+        mode="static"
+        remarkPlugins={skill ? SKILL_REMARK_PLUGINS : undefined}
+        rehypePlugins={PREVIEW_REHYPE_PLUGINS}
+      >
         {frontMatter.replace(/[^\r\n]/g, "") + text.slice(frontMatter.length)}
       </Streamdown>
     </>

@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { Download, ExternalLink, Maximize2, Minimize2, TriangleAlert } from "lucide-react";
+import { Download, ExternalLink, FoldHorizontal, Maximize2, Minimize2, TriangleAlert, UnfoldHorizontal } from "lucide-react";
 import { Streamdown } from "streamdown";
 import { cn } from "@/lib/utils";
+import { useWorkbench } from "./workbench";
 import { useAssistantName } from "./assistant-name";
 import { codeLanguage, fileName, type PreviewKind, type WorkspaceFile } from "./types";
 
@@ -191,6 +192,24 @@ export function CodePreview({ file }: { file: WorkspaceFile }) {
     <div data-testid="code-preview" className="[&_pre]:text-[13px]">
       <Streamdown mode="static">{`${fence}${codeLanguage(file.path) ?? ""}\n${text}\n${fence}`}</Streamdown>
     </div>
+  );
+}
+
+export function PreviewWidthButton() {
+  const { layout, editor } = useWorkbench();
+  const wide = layout.previewWidth === "wide";
+  const widthAction = wide ? "Use narrow preview" : "Use wide preview";
+  return (
+    <button
+      type="button"
+      title={widthAction}
+      aria-label={widthAction}
+      aria-pressed={wide}
+      onClick={() => editor.setPreviewWidth(wide ? "narrow" : "wide")}
+      className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-[var(--secondary)]"
+    >
+      {wide ? <FoldHorizontal className="size-4" /> : <UnfoldHorizontal className="size-4" />}
+    </button>
   );
 }
 
