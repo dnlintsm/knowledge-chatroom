@@ -1360,6 +1360,60 @@ test("detailed mode only expands the latest turn's steps block", async ({ page }
   await expect(page.getByTestId("steps-mode")).toHaveAttribute("aria-pressed", "false");
 });
 
+test("wide previews size to the editor and scroll tables locally", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await gotoReport(page);
+  const preview = page.getByTestId("file-preview");
+  expect(await preview.evaluate((el) => el.clientWidth)).toBeGreaterThan(1000);
+  await expect(preview).toHaveCSS("padding-left", "24px");
+  await page.setViewportSize({ width: 2560, height: 1080 });
+  await expect(preview).toHaveCSS("padding-left", "40px");
+  await expect(preview).toHaveCSS("max-width", "1440px");
+
+  const fields = Array.from({ length: 30 }, (_, i) => "measurement_" + i);
+  for (const name of ["wide.csv", "wide.tsv", "wide.md"]) {
+    const sep = name.endsWith(".csv") ? "," : name.endsWith(".tsv") ? "\t" : "|";
+    const header = fields.join(sep);
+    const divider = sep === "|" ? fields.map(() => "---").join(sep) + "\n" : "";
+    await page.getByTestId("upload-input").setInputFiles({
+      name, mimeType: "text/plain", buffer: Buffer.from(header + "\n" + divider + header),
+    });
+    await expect(page.getByRole("tab", { name: new RegExp(name) })).toHaveAttribute("aria-selected", "true");
+    const table = preview.getByRole("table");
+    await expect(table).toBeVisible();
+    if (sep !== "|") {
+      expect(await preview.evaluate((el) => el.clientWidth === el.parentElement!.clientWidth)).toBe(true);
+      await expect(table.locator('tr[data-line="2"]')).toBeVisible();
+    }
+    for (const width of [1920, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(preview).toHaveCSS("padding-left", width === 390 ? "16px" : "24px");
+      expect(await preview.evaluate((el) => el.parentElement!.scrollWidth === el.parentElement!.clientWidth)).toBe(true);
+      await table.getByRole("cell").last().scrollIntoViewIfNeeded();
+      await expect(table.getByRole("cell").last()).toBeInViewport();
+    }
+    await page.setViewportSize({ width: 2560, height: 1080 });
+  }
+  await shot(page, "30f-wide-table");
+});
+
+test("narrow preview is remembered in this browser", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await gotoReport(page);
+  const preview = page.getByTestId("file-preview");
+  await page.getByRole("button", { name: "Use narrow preview" }).click();
+  await expect(preview).toHaveCSS("max-width", "768px");
+  await page.reload();
+  const widen = page.getByRole("button", { name: "Use wide preview" });
+  await expect(widen).toHaveAttribute("aria-pressed", "false");
+  await expect(preview).toHaveCSS("max-width", "768px");
+  await shot(page, "30g-narrow-preview");
+  await widen.click();
+  await expect(preview).toHaveCSS("max-width", "1440px");
+  await page.getByRole("button", { name: "edit", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Use narrow preview" })).toHaveCount(0);
+});
+
 test("preview images, code, HTML, tables, audio and other files", async ({ page }) => {
   await gotoReport(page);
   // A real PNG: a capture of the report that is open.
