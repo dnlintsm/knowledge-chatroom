@@ -6,13 +6,15 @@ name: Review request
 # under that maintainer's GitHub account; this workflow only tells it which pull request
 # to read. docs/ci.md ("Review requests") lists the settings.
 #
-# pull_request_target, so the workflow that runs is main's and a fork's pull request can
-# reach the token. Nothing from the pull request is checked out or run: the one file
-# checked out is main's scripts/review-due.mjs. The only values passed on are the
-# repository, the number, the event and the head commit.
+# pull_request, not pull_request_target: GitHub blocks that trigger in public repositories
+# unless an Actions policy allows it. So the workflow that runs is the pull request's
+# merge with its base, and a change to this file takes effect in the pull request that
+# makes it. A pull request from a fork gets no secrets and is skipped. One that conflicts
+# with its base has no merge commit and starts no run. The script that decides is still
+# checked out from the base branch, not from the pull request.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [review_requested, ready_for_review, synchronize]
 
 permissions:
@@ -29,8 +31,11 @@ concurrency:
 jobs:
   start:
     name: start review
-    # Skipped where the task is not set up, such as in a fork of this repository.
-    if: vars.REVIEW_TASK_REVIEWER != '' && vars.REVIEW_TASK_FIRE_URL != ''
+    # Skipped where the task is not set up, such as in a fork of this repository, and for
+    # a pull request from a fork, which cannot read the token.
+    if: >-
+      vars.REVIEW_TASK_REVIEWER != '' && vars.REVIEW_TASK_FIRE_URL != ''
+      && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -40,10 +45,11 @@ jobs:
       - name: Wait for a quiet minute
         run: sleep 60
 
-      # main's copy of the script that decides: on pull_request_target the default
-      # checkout is the base branch, never the pull request.
+      # The base branch's copy of the script that decides. The default checkout would be
+      # the pull request's merge commit, and its copy could be the pull request's own.
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.base.ref }}
           sparse-checkout: scripts/review-due.mjs
           sparse-checkout-cone-mode: false
           persist-credentials: false
