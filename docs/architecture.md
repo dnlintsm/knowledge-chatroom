@@ -52,6 +52,11 @@ In the **Plugins** view (the rail's puzzle icon) each one is set to:
 - **Manual:** only when you type `/name` in the chat.
 - **Off:** not available.
 
+The Plugins view filters by MCP (whole plugins with servers), Skills (including those
+in MCP plugins), or Auto (your effective settings before chat overrides). With six or more
+skills and servers in total, search by name, slash command, description, argument hint or
+server label. Filters leave drafts and pending reviews visible.
+
 A mode can be chosen at three levels, and the most specific one applies: **for everyone**
 (set in the Plugins view by editors and owners of the workspace root), **yours** (the Plugins
 view's Auto / Manual / Off, with "Use default" to go back), and **this chat** (the "This chat"

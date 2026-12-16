@@ -1,7 +1,9 @@
 import { test, expect } from "@playwright/test";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
 import {
+  filterPlugins,
   pluginGroups,
+  showPluginSearch,
   resolveMode,
   serverMode,
   type PluginInfo,
@@ -126,4 +128,40 @@ test("a server's mode is its plugin's most specific choice, else its own default
   expect(serverMode(lab, modes, ["user", "workspace"])).toBe("off");
   expect(serverMode(lab, { workspaceMode: null, userMode: null, chatMode: null })).toBe("manual");
   expect(serverMode({ ...lab, configured: false, defaultMode: null }, modes)).toBeNull();
+});
+
+test("plugin filters count unfiltered rows and preserve mixed packages and server-only results", () => {
+  const lab = plugin("deployment:lab", [], [{ ...papersServer, name: "lab", label: "Run batch" }]);
+  const papers = plugin("builtin:papers", ["paper-search"], [papersServer]);
+  const groups = pluginGroups(SKILLS, [lab, papers]);
+  expect(showPluginSearch(pluginGroups(SKILLS, [papers]))).toBe(false);
+  expect(showPluginSearch(groups)).toBe(true);
+  const mcp = filterPlugins(groups, "MCP", "");
+  expect(mcp.map((g) => g.plugin.id)).toEqual(["deployment:lab", "builtin:papers"]);
+  expect(mcp[1].visibleSkills.map((s) => s.name)).toEqual(["paper-search"]);
+  expect(filterPlugins(groups, "MCP", " run BATCH ")[0].plugin.id).toBe(lab.id);
+  const skills = filterPlugins(groups, "Skills", "/paper");
+  expect(skills).toHaveLength(1);
+  expect(skills[0].plugin).toBe(papers);
+  expect(skills[0].visibleServers).toEqual([]);
+  expect(filterPlugins(groups, "All", "absent")).toEqual([]);
+});
+
+test("Auto uses personal modes before chat overrides, respecting skill and server restrictions", () => {
+  const id = "workspace:checks";
+  const checks = { ...plugin(id, [], [
+    { ...papersServer, configured: false },
+    { ...papersServer, approval: "awaiting" },
+    papersServer,
+  ]), userMode: "auto" as const, chatMode: "off" as const };
+  const groups = pluginGroups([
+    { ...skill("inspect", id), argumentHint: "lot id" },
+    { ...skill("manual", id), modelInvocable: false },
+    { ...skill("paused", id), userMode: "off" },
+  ], [checks]);
+  const [result] = filterPlugins(groups, "Auto", "");
+  expect(result.visibleSkills.map((s) => s.name)).toEqual(["inspect"]);
+  expect(result.visibleServers).toEqual([papersServer]);
+  expect(filterPlugins(groups, "All", "LOT ID")[0].visibleSkills).toEqual(result.visibleSkills);
+  expect(groups[0].skills).toHaveLength(3);
 });

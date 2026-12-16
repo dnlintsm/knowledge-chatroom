@@ -140,6 +140,36 @@ test("workspace walkthrough", async ({ page }) => {
   await expect(page).toHaveURL(/\/w\/default$/);
 });
 
+test("plugins: search and quick filters leave the catalog intact", async ({ page }) => {
+  await page.route(/\/api\/plugins(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const { plugins } = await response.json();
+    const papers = plugins.find((p: { name: string }) => p.name === "papers");
+    const lab = { ...papers, id: "deployment:lab", name: "lab", title: "Lab", skills: [],
+      source: "deployment", description: "", servers: [{ ...papers.servers[0], name: "lab", label: "Run batch" }] };
+    await route.fulfill({ json: { plugins: [...plugins, lab] } });
+  });
+  await openHome(page);
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  const panel = page.getByTestId("skills-panel");
+  const filters = panel.getByRole("group", { name: "Filter plugins" });
+  const search = panel.getByRole("searchbox");
+  await filters.getByRole("button", { name: "MCP" }).click();
+  await expect(panel.getByTestId("plugin-server")).toHaveCount(2);
+  await search.fill("run batch");
+  await expect(panel.getByTestId("plugin-server")).toHaveAttribute("data-server", "lab");
+  await search.fill("/paper-search");
+  await expect(panel.getByTestId("skill-row")).toHaveAttribute("data-skill", "paper-search");
+  await shot(page, "05a-plugin-filter");
+  await filters.getByRole("button", { name: "Skills" }).click();
+  await expect(panel.getByTestId("plugin-server")).toHaveCount(0);
+  await search.fill("");
+  await filters.getByRole("button", { name: "Auto" }).click();
+  await expect(panel.locator('[data-skill="write-skill"]')).toHaveCount(0);
+  await filters.getByRole("button", { name: "All" }).click();
+  await expect(panel.getByTestId("skill-row")).toHaveCount(4);
+});
+
 test("skills: modes, the / menu and the status bar", async ({ page }) => {
   await openHome(page);
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
@@ -214,7 +244,11 @@ test("skills: defaults for everyone, your choice, and one chat's own", async ({ 
   await expect(status).toContainText("2 auto · 1 manual skills");
   await shot(page, "05e-skill-this-chat");
   await page.getByTestId("chat-skills-toggle").click();
-  // Your choice in the panel is unchanged.
+  // Auto uses the personal choice, with the chat override still visible.
+  const filters = page.getByRole("group", { name: "Filter plugins" });
+  await filters.getByRole("button", { name: "Auto" }).click();
+  await expect(tldr).toContainText("This chat: Off");
+  await filters.getByRole("button", { name: "All" }).click();
   await expect(tldr.getByRole("radio", { name: "Auto" })).toHaveAttribute("aria-checked", "true");
 
   if (process.env.E2E_MODE !== "live") {
