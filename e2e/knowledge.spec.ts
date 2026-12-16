@@ -335,6 +335,7 @@ test("skill hub", async ({ page, request }) => {
   await publish("List yesterday, today and blockers. Flag anything waiting on review.\nPost it to https://chat.example.com/standup.");
   await page.reload();
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  await row.getByTestId("skill-more").click();
   await expect(row.getByTestId("skill-update")).toBeVisible();
 
   // Updating shows what changes first, with what the publish check flagged.
@@ -369,6 +370,7 @@ test("skill hub", async ({ page, request }) => {
   await expect(row.getByTestId("skill-verified")).toBeVisible();
 
   // Fork it into the workspace to change it there.
+  await row.getByTestId("skill-more").click();
   await row.getByTestId("skill-fork").click();
   await expect(panel.getByTestId("skill-notice")).toContainText(`Forked ${NAME} into skills/${NAME}/`);
   await expect(row).toContainText("Workspace");
@@ -608,6 +610,7 @@ test("plugins: a Claude Code plugin imports, exports, and goes on the hub", asyn
   await page.getByTestId("copilot-chat-textarea").fill("");
 
   // Export: the folder as it is, in Claude Code's layout.
+  await plugin.getByTestId("plugin-more").click();
   const href = await plugin.getByTestId("plugin-export").getAttribute("href");
   const exported = await request.get(href!);
   expect(exported.status()).toBe(200);
@@ -654,6 +657,7 @@ test("plugins: a Claude Code plugin imports, exports, and goes on the hub", asyn
     "true",
   );
   // Removed from its header, the whole plugin goes.
+  await installed.getByTestId("plugin-more").click();
   await installed.getByTestId("skill-uninstall").click();
   await expect(panel.getByTestId("skill-notice")).toHaveText(`Removed ${NAME}.`);
   await expect(installed).toHaveCount(0);
@@ -670,6 +674,7 @@ test("plugins: a Claude Code plugin imports, exports, and goes on the hub", asyn
   try {
     const one = panel.locator(`[data-plugin="workspace:${ONE}"]`);
     await expect(one.locator(`[data-skill="${ONE}"]`)).toBeVisible();
+    await one.getByTestId("plugin-more").click();
     await expect(one.getByTestId("plugin-publish")).toBeVisible();
     await expect(one.getByTestId("plugin-export")).toBeVisible();
   } finally {

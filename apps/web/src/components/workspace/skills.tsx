@@ -12,12 +12,40 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { AlertTriangle, Download, Puzzle, Server, Sparkles, SquareTerminal } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  MoreHorizontal,
+  Puzzle,
+  Search,
+  Server,
+  Sparkles,
+  SquareTerminal,
+  X,
+} from "lucide-react";
 import { CopilotChatInput, useAgent, useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { cn } from "@/lib/utils";
 import { useAssistantName } from "./assistant-name";
 import { ChatDraftContext, ChatSendButton, ChatSuggestions } from "./chat-composer";
-import { pluginGroups, resolveMode, serverMode, SCOPE_FIELD, type ModeScope, type PluginModes } from "./plugin-groups";
+import {
+  persistCollapsedPluginGroups,
+  readCollapsedPluginGroups,
+  savedState,
+} from "./local-persistence";
+import {
+  chatModeOverride,
+  organizePluginPanel,
+  pendingSkillName,
+  pluginGroups,
+  resolveMode,
+  serverMode,
+  SCOPE_FIELD,
+  type ModeScope,
+  type PluginFilter,
+  type PluginModes,
+} from "./plugin-groups";
 import { HubBrowser, HubEntryActions, PluginPublish, SkillActions, SkillsToolbar, TrustBadges, type Notice } from "./skill-hub";
 import { useWorkspace } from "./store";
 import { ToolChipRow, toolsMenuItems, useToolMenu } from "./tool-menu";
@@ -338,20 +366,41 @@ export function ModeSelect({
   );
 }
 
-/** One skill: its mode for you, the default for everyone (editors), and its hub actions. */
-function SkillRow({ skill, notify }: { skill: SkillInfo; notify: (notice: Notice) => void }) {
+/** One skill: compact row with personal mode, chat-override indicator, and an overflow drawer for defaults and actions. */
+function SkillRow({
+  skill,
+  notify,
+  showPluginBadge = false,
+}: {
+  skill: SkillInfo;
+  notify: (notice: Notice) => void;
+  /** Show the parent plugin name when rendered outside its plugin section (e.g. Skills filter). */
+  showPluginBadge?: boolean;
+}) {
   const { canSetDefaults, setMode, plugins } = useSkills();
   const ws = useWorkspace();
   const assistantName = useAssistantName();
+  const [moreOpen, setMoreOpen] = useState(false);
   const plugin = plugins.find((p) => p.id === skill.plugin);
-  // Yours (or what you get without a choice); a chat's own choice shows in the status bar.
+  // Yours (or what you get without a choice); a chat's own choice shows in the status bar and as a badge here.
   const yours = resolveMode(skill, ["user", "workspace"], plugin);
   const everyone = resolveMode(skill, ["workspace"], plugin);
+  const chatOverride = chatModeOverride(skill, plugin);
+  const showParent = showPluginBadge && plugin && plugin.id !== "workspace:skills" && plugin.name !== skill.name;
+  const sourceLabel =
+    skill.userMode !== null
+      ? "Custom"
+      : plugin?.userMode
+        ? "Plugin's choice"
+        : skill.workspaceMode !== null || plugin?.workspaceMode
+          ? "Workspace default"
+          : "Default";
+
   return (
     <div
       data-testid="skill-row"
       data-skill={skill.name}
-      className="border-b border-[var(--border)] px-3 py-2 last:border-b-0"
+      className="border-b border-[var(--border)] px-3 py-1.5 last:border-b-0"
     >
       <div className="flex items-center gap-1.5">
         <Sparkles className="size-3.5 shrink-0 text-amber-500" />
@@ -366,13 +415,38 @@ function SkillRow({ skill, notify }: { skill: SkillInfo; notify: (notice: Notice
         <span className="shrink-0 rounded bg-[var(--secondary)] px-1.5 text-[10px] uppercase tracking-wide text-[var(--muted-foreground)]">
           {skill.source === "builtin" ? "Built-in" : skill.hub ? `Hub v${skill.hub.version}` : "Workspace"}
         </span>
+        {showParent && (
+          <span
+            data-testid="skill-plugin-badge"
+            className="inline-flex shrink-0 items-center gap-0.5 rounded bg-[var(--secondary)] px-1.5 text-[10px] text-[var(--muted-foreground)]"
+          >
+            <Puzzle className="size-2.5" />
+            {plugin.title}
+          </span>
+        )}
         {skill.hub && <TrustBadges {...skill.hub} />}
         {skill.needsExecution && <ScriptsBadge />}
+        <button
+          type="button"
+          data-testid="skill-more"
+          aria-expanded={moreOpen}
+          aria-label={`More options for ${skill.name}`}
+          title="Workspace default, export, and more"
+          onClick={() => setMoreOpen((open) => !open)}
+          className={cn(
+            "ml-auto shrink-0 rounded p-0.5 text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer",
+            moreOpen && "bg-[var(--secondary)] text-[var(--foreground)]",
+          )}
+        >
+          <MoreHorizontal className="size-3.5" />
+        </button>
       </div>
       {skill.description && (
-        <p className="mt-0.5 line-clamp-2 text-xs text-[var(--muted-foreground)]">{skill.description}</p>
+        <p className="mt-0.5 line-clamp-1 text-xs text-[var(--muted-foreground)]" title={skill.description}>
+          {skill.description}
+        </p>
       )}
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
         <div
           role="radiogroup"
           aria-label={`${skill.name} mode`}
@@ -391,7 +465,7 @@ function SkillRow({ skill, notify }: { skill: SkillInfo; notify: (notice: Notice
                 title={disabled ? "This skill's SKILL.md doesn't allow this" : skillModeTitle(mode, assistantName)}
                 onClick={() => void setMode(skill.name, mode, "user")}
                 className={cn(
-                  "px-2 py-0.5 border-r border-[var(--border)] last:border-r-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40",
+                  "px-1.5 py-0.5 border-r border-[var(--border)] last:border-r-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40",
                   active
                     ? "bg-[var(--accent)] text-[var(--accent-foreground)] font-medium"
                     : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
@@ -402,40 +476,67 @@ function SkillRow({ skill, notify }: { skill: SkillInfo; notify: (notice: Notice
             );
           })}
         </div>
-        {skill.userMode !== null ? (
-          <button
-            type="button"
-            data-testid="skill-use-default"
-            title={`Go back to what everyone gets (${MODE_LABEL[everyone]})`}
-            onClick={() => void setMode(skill.name, null, "user")}
-            className="text-[var(--muted-foreground)] underline-offset-2 hover:underline cursor-pointer"
+        <span className="text-[11px] text-[var(--muted-foreground)]">{sourceLabel}</span>
+        {chatOverride !== null && (
+          <span
+            data-testid="skill-chat-override"
+            className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300"
           >
-            Use default
-          </button>
-        ) : (
-          <span className="text-[var(--muted-foreground)]">
-            {plugin?.userMode ? "Plugin's choice" : skill.workspaceMode !== null || plugin?.workspaceMode ? "Workspace default" : "Default"}
+            {MODE_LABEL[chatOverride]} in this chat
           </span>
         )}
       </div>
-      {canSetDefaults && (
-        <label className="mt-1 flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
-          For everyone:
-          <ModeSelect
-            skill={skill}
-            value={skill.workspaceMode}
-            inherit={
-              plugin?.workspaceMode
-                ? `Plugin's (${MODE_LABEL[resolveMode(skill, ["workspace"], plugin)]})`
-                : `Skill default (${MODE_LABEL[resolveMode(skill, [])]})`
-            }
-            onChange={(mode) => void setMode(skill.name, mode, "workspace")}
-            label={`${skill.name} mode for everyone`}
-            testId="skill-workspace-mode"
-          />
-        </label>
+      {skill.hub?.yanked && !moreOpen && (
+        <p className="mt-1 text-xs text-red-600">
+          This version was yanked{skill.hub.yankReason ? `: ${skill.hub.yankReason}` : ""}. Open ⋯ to update or remove.
+        </p>
       )}
-      <SkillActions skill={skill} notify={notify} />
+      {moreOpen && (
+        <div
+          data-testid="skill-more-panel"
+          className="mt-1.5 rounded border border-[var(--border)] bg-[var(--secondary)]/40 p-2 text-xs"
+        >
+          {skill.userMode !== null && (
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="text-[var(--muted-foreground)]">Your setting overrides the default.</span>
+              <button
+                type="button"
+                data-testid="skill-use-default"
+                title={`Go back to what everyone gets (${MODE_LABEL[everyone]})`}
+                onClick={() => void setMode(skill.name, null, "user")}
+                className="shrink-0 text-[var(--foreground)] underline underline-offset-2 cursor-pointer"
+              >
+                Use default
+              </button>
+            </div>
+          )}
+          {canSetDefaults && (
+            <div className="mb-1.5">
+              <label className="flex items-center gap-1.5 text-[var(--muted-foreground)]">
+                For everyone:
+                <ModeSelect
+                  skill={skill}
+                  value={skill.workspaceMode}
+                  inherit={
+                    plugin?.workspaceMode
+                      ? `Plugin's (${MODE_LABEL[resolveMode(skill, ["workspace"], plugin)]})`
+                      : `Skill default (${MODE_LABEL[resolveMode(skill, [])]})`
+                  }
+                  onChange={(mode) => void setMode(skill.name, mode, "workspace")}
+                  label={`${skill.name} mode for everyone`}
+                  testId="skill-workspace-mode"
+                />
+              </label>
+              <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
+                Applies to members without their own setting.
+                {(skill.userMode !== null || chatOverride !== null) &&
+                  " Your personal or chat choice still takes precedence here."}
+              </p>
+            </div>
+          )}
+          <SkillActions skill={skill} notify={notify} />
+        </div>
+      )}
     </div>
   );
 }
@@ -481,42 +582,12 @@ export function PluginServerLine({ server, plugin }: { server: PluginInfo["serve
   );
 }
 
-/** A plugin's mode for you and, for editors, for everyone: it applies to its skills and servers that have no choice of their own. */
-function PluginModes({ plugin }: { plugin: PluginInfo }) {
-  const { canSetDefaults, setPluginMode } = useSkills();
-  return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted-foreground)]">
-      <label className="flex items-center gap-1.5">
-        Plugin for you:
-        <ModeSelect
-          value={plugin.userMode}
-          inherit={plugin.workspaceMode ? `Everyone's (${MODE_LABEL[plugin.workspaceMode]})` : "Each item's own"}
-          onChange={(mode) => void setPluginMode(plugin.id, mode, "user")}
-          label={`${plugin.title} mode for you`}
-          testId="plugin-user-mode"
-        />
-      </label>
-      {canSetDefaults && (
-        <label className="flex items-center gap-1.5">
-          For everyone:
-          <ModeSelect
-            value={plugin.workspaceMode}
-            inherit="Each item's own"
-            onChange={(mode) => void setPluginMode(plugin.id, mode, "workspace")}
-            label={`${plugin.title} mode for everyone`}
-            testId="plugin-workspace-mode"
-          />
-        </label>
-      )}
-    </div>
-  );
-}
-
 /**
  * A plugin and its skills. A plugin that is one skill of the same name, with no
  * servers (each built-in skill, each hub skill) is just that skill's row. A
- * workspace plugin folder always has its header, which holds its Export and
- * Publish.
+ * workspace plugin folder always has its header, with Export, Publish and defaults
+ * tucked into its ⋯ drawer. `workspace:skills` omits the whole-plugin mode switch,
+ * while surfacing a reset path if legacy overrides exist.
  */
 function PluginSection({
   plugin,
@@ -530,6 +601,9 @@ function PluginSection({
   /** Its modes can be set (the workspace is stored on the server). */
   editable?: boolean;
 }) {
+  const { canSetDefaults, setPluginMode } = useSkills();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const isWorkspaceSkills = plugin.id === "workspace:skills";
   const single =
     plugin.source !== "workspace" &&
     skills.length === 1 &&
@@ -537,43 +611,156 @@ function PluginSection({
     plugin.servers.length === 0;
   // A hub plugin's install: its skills all carry the same pin.
   const hubPin = plugin.source === "hub" ? (skills.find((s) => s.hub)?.hub ?? null) : null;
+  const hasLegacyWorkspaceSkillsMode =
+    isWorkspaceSkills && (plugin.userMode !== null || plugin.workspaceMode !== null);
+
   return (
     <section data-testid="plugin" data-plugin={plugin.id} aria-label={plugin.title} className="border-b border-[var(--border)] last:border-b-0">
       {!single && (
-        <div className="px-3 pt-2 pb-1">
+        <div className="px-3 pt-2 pb-1.5">
           <div className="flex items-center gap-1.5">
             <Puzzle className="size-3.5 shrink-0 text-[var(--muted-foreground)]" />
             <span className="min-w-0 truncate font-medium">{plugin.title}</span>
             <span className="shrink-0 rounded bg-[var(--secondary)] px-1.5 text-[10px] uppercase tracking-wide text-[var(--muted-foreground)]">
               {SOURCE_LABEL[plugin.source]}
             </span>
+            {editable && (
+              <button
+                type="button"
+                data-testid="plugin-more"
+                aria-expanded={moreOpen}
+                aria-label={`More options for ${plugin.title}`}
+                title="Workspace default, export, and more"
+                onClick={() => setMoreOpen((open) => !open)}
+                className={cn(
+                  "ml-auto shrink-0 rounded p-0.5 text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer",
+                  moreOpen && "bg-[var(--secondary)] text-[var(--foreground)]",
+                )}
+              >
+                <MoreHorizontal className="size-3.5" />
+              </button>
+            )}
           </div>
           {plugin.description && (
-            <p className="mt-0.5 line-clamp-2 text-xs text-[var(--muted-foreground)]">{plugin.description}</p>
-          )}
-          {editable && (
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 text-xs">
-              {(skills.length > 0 || plugin.source === "workspace") && (
-                <a
-                  data-testid="plugin-export"
-                  href={workspaceUrl(`/api/plugins/${encodeURIComponent(plugin.id)}/export`)}
-                  download={`${plugin.id === "workspace:skills" ? "workspace-skills" : plugin.name}.zip`}
-                  title="Download as a .zip in Claude Code's plugin layout"
-                  className="inline-flex cursor-pointer items-center gap-0.5 text-[var(--muted-foreground)] underline-offset-2 hover:text-[var(--foreground)] hover:underline"
-                >
-                  <Download className="size-3" /> Export
-                </a>
-              )}
-              {plugin.source === "workspace" && plugin.id !== "workspace:skills" && (
-                <PluginPublish name={plugin.name} notify={notify} />
-              )}
-              {hubPin && <HubEntryActions name={plugin.name} pin={hubPin} notify={notify} />}
-            </div>
+            <p className="mt-0.5 line-clamp-1 text-xs text-[var(--muted-foreground)]" title={plugin.description}>
+              {plugin.description}
+            </p>
           )}
           {plugin.servers.map((server) => (
             <PluginServerLine key={server.name} server={server} plugin={plugin} />
           ))}
-          {editable && <PluginModes plugin={plugin} />}
+          {editable && !isWorkspaceSkills && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--muted-foreground)]">
+              <label className="flex items-center gap-1.5">
+                Plugin for you:
+                <ModeSelect
+                  value={plugin.userMode}
+                  inherit={plugin.workspaceMode ? `Everyone's (${MODE_LABEL[plugin.workspaceMode]})` : "Each item's own"}
+                  onChange={(mode) => void setPluginMode(plugin.id, mode, "user")}
+                  label={`${plugin.title} mode for you`}
+                  testId="plugin-user-mode"
+                />
+              </label>
+              {plugin.workspaceMode && plugin.userMode === null && (
+                <span className="text-[11px]">Workspace default</span>
+              )}
+            </div>
+          )}
+          {hasLegacyWorkspaceSkillsMode && (
+            <p
+              data-testid="workspace-skills-legacy"
+              className="mt-1 rounded bg-amber-500/10 px-2 py-1 text-[11px] text-amber-800 dark:text-amber-300"
+            >
+              Inherited group setting:{" "}
+              {[
+                plugin.userMode ? `your choice is ${MODE_LABEL[plugin.userMode]}` : null,
+                plugin.workspaceMode ? `workspace default is ${MODE_LABEL[plugin.workspaceMode]}` : null,
+              ]
+                .filter(Boolean)
+                .join(", ")}
+              . Open ⋯ to clear.
+            </p>
+          )}
+          {editable && moreOpen && (
+            <div
+              data-testid="plugin-more-panel"
+              className="mt-1.5 rounded border border-[var(--border)] bg-[var(--secondary)]/40 p-2 text-xs"
+            >
+              {isWorkspaceSkills ? (
+                <>
+                  {plugin.userMode !== null && (
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <span className="text-[var(--muted-foreground)]">
+                        Legacy personal setting ({MODE_LABEL[plugin.userMode]})
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="workspace-skills-clear-user"
+                        onClick={() => void setPluginMode(plugin.id, null, "user")}
+                        className="shrink-0 text-[var(--foreground)] underline underline-offset-2 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  )}
+                  {plugin.workspaceMode !== null && (
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <span className="text-[var(--muted-foreground)]">
+                        Legacy workspace default ({MODE_LABEL[plugin.workspaceMode]})
+                      </span>
+                      {canSetDefaults && (
+                        <button
+                          type="button"
+                          data-testid="workspace-skills-clear-workspace"
+                          onClick={() => void setPluginMode(plugin.id, null, "workspace")}
+                          className="shrink-0 text-[var(--foreground)] underline underline-offset-2 cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : (
+                canSetDefaults && (
+                  <div className="mb-1.5">
+                    <label className="flex items-center gap-1.5 text-[var(--muted-foreground)]">
+                      For everyone:
+                      <ModeSelect
+                        value={plugin.workspaceMode}
+                        inherit="Each item's own"
+                        onChange={(mode) => void setPluginMode(plugin.id, mode, "workspace")}
+                        label={`${plugin.title} mode for everyone`}
+                        testId="plugin-workspace-mode"
+                      />
+                    </label>
+                    <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
+                      Applies to members without their own setting.
+                      {(plugin.userMode !== null || plugin.chatMode !== null) &&
+                        " Your personal or chat choice still takes precedence here."}
+                    </p>
+                  </div>
+                )
+              )}
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
+                {(skills.length > 0 || plugin.source === "workspace") && (
+                  <a
+                    data-testid="plugin-export"
+                    href={workspaceUrl(`/api/plugins/${encodeURIComponent(plugin.id)}/export`)}
+                    download={`${isWorkspaceSkills ? "workspace-skills" : plugin.name}.zip`}
+                    title="Download as a .zip in Claude Code's plugin layout"
+                    className="inline-flex cursor-pointer items-center gap-0.5 text-[var(--muted-foreground)] underline-offset-2 hover:text-[var(--foreground)] hover:underline"
+                  >
+                    <Download className="size-3" /> Export
+                  </a>
+                )}
+                {plugin.source === "workspace" && !isWorkspaceSkills && (
+                  <PluginPublish name={plugin.name} notify={notify} />
+                )}
+                {hubPin && <HubEntryActions name={plugin.name} pin={hubPin} notify={notify} />}
+              </div>
+            </div>
+          )}
         </div>
       )}
       <div className={cn(!single && "ml-3 border-l border-[var(--border)]")}>
@@ -585,6 +772,43 @@ function PluginSection({
   );
 }
 
+const NO_GROUPS = new Set<string>();
+
+function localStorageOrNull() {
+  try {
+    return savedState();
+  } catch {
+    return null;
+  }
+}
+
+/** Which category groups are collapsed in the Plugins panel, remembered per user and workspace. */
+function useCollapsedPluginGroups() {
+  const [collapsed, setCollapsed] = useState<Set<string>>(NO_GROUPS);
+  useEffect(() => {
+    const storage = localStorageOrNull();
+    setCollapsed(new Set(storage ? readCollapsedPluginGroups(storage) : []));
+  }, []);
+  const toggle = useCallback((id: string) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      const storage = localStorageOrNull();
+      if (storage) persistCollapsedPluginGroups(storage, [...next]);
+      return next;
+    });
+  }, []);
+  return { collapsed, toggle };
+}
+
+const FILTER_PILLS: { id: PluginFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "mcp", label: "MCP" },
+  { id: "skills", label: "Skills" },
+  { id: "auto", label: "Auto" },
+];
+
 /** The Plugins view of the side panel. `fallback` (the skill files here) shows when skills can't be loaded, and below them with browser-only files. */
 export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
   const { skills, plugins, status } = useSkills();
@@ -593,14 +817,19 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
   const atRoot = ws.node === null && !ws.experiment;
   const [browsing, setBrowsing] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [filter, setFilter] = useState<PluginFilter>("all");
+  const [query, setQuery] = useState("");
+  const { collapsed, toggle: toggleCategory } = useCollapsedPluginGroups();
+
+  const allGroups = useMemo(() => pluginGroups(skills, plugins), [skills, plugins]);
+  const view = useMemo(() => organizePluginPanel(allGroups, filter, query), [allGroups, filter, query]);
 
   const pendingBySkill = useMemo(() => {
     const map = new Map<string, { name: string; count: number; mine: boolean; canDecide: boolean; authorName: string | null }>();
     for (const p of ws.proposals) {
       if (p.node !== null) continue;
-      const m = /^skills\/([^/]+)\//.exec(p.path);
-      if (!m) continue;
-      const name = m[1];
+      const name = pendingSkillName(p.path);
+      if (!name) continue;
       const existing = map.get(name);
       if (existing) {
         existing.count += 1;
@@ -661,14 +890,68 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
     );
   }
 
+  const hasResults = view.flatSkills !== null ? view.flatSkills.length > 0 : view.sections.length > 0;
+  const editable = ws.storageMode === "server";
+
   return (
     <div data-testid="skills-panel" className="flex flex-col">
       <SkillsToolbar onBrowse={() => { setNotice(null); setBrowsing(true); }} notify={setNotice} />
       {noticeLine}
-      <p className="px-3 pb-2 text-xs text-[var(--muted-foreground)]">
-        Auto: {assistantName} uses it when it fits. Manual: only when you type /name in the chat. Your choice
-        applies to all your chats; the bar under the chat sets one chat&apos;s own.
-      </p>
+      {view.showSearch && (
+        <div className="px-3 pb-2">
+          <label className="flex items-center gap-1.5 rounded border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-xs">
+            <Search className="size-3.5 shrink-0 text-[var(--muted-foreground)]" />
+            <input
+              type="text"
+              data-testid="plugins-search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search plugins, skills, or MCP…"
+              aria-label="Search plugins, skills, or MCP"
+              className="min-w-0 flex-1 bg-transparent outline-none"
+            />
+            {query && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setQuery("")}
+                className="text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
+              >
+                <X className="size-3" />
+              </button>
+            )}
+          </label>
+        </div>
+      )}
+      {allGroups.length > 0 && (
+        <div
+          role="group"
+          aria-label="Filter plugins and skills"
+          className="flex flex-wrap items-center gap-1 px-3 pb-2 text-xs"
+        >
+          {FILTER_PILLS.map(({ id, label }) => {
+            const active = filter === id;
+            const count = view.counts[id];
+            return (
+              <button
+                key={id}
+                type="button"
+                data-testid={`plugins-filter-${id}`}
+                aria-pressed={active}
+                onClick={() => setFilter(id)}
+                className={cn(
+                  "rounded-full border px-2 py-0.5 text-[11px] transition-colors cursor-pointer",
+                  active
+                    ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] font-medium"
+                    : "border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
+                )}
+              >
+                {label} <span className="opacity-75">({count})</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
       {ws.storageMode === "server" && !atRoot && (
         <p className="mx-3 mb-2 rounded bg-[var(--secondary)] px-2 py-1.5 text-xs text-[var(--muted-foreground)]">
           {assistantName} uses the skills at the workspace root, listed here.
@@ -680,7 +963,7 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
           className="mx-3 mb-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-2 text-xs"
         >
           <p className="mb-1.5 font-medium text-amber-800 dark:text-amber-300">
-            草稿與待簽核 ({pendingBySkill.length})
+            Drafts &amp; pending review ({pendingBySkill.length})
           </p>
           <div className="flex flex-col gap-1">
             {pendingBySkill.map((item) => (
@@ -694,27 +977,73 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
               >
                 <span className="min-w-0 truncate font-medium">/{item.name}</span>
                 <span className="shrink-0 text-[10px] text-[var(--muted-foreground)]">
-                  {item.mine ? "你的草稿" : item.authorName ?? "提案"} · {item.count} 檔
+                  {item.mine ? "Your draft" : item.authorName ?? "Proposal"} · {item.count}{" "}
+                  {item.count === 1 ? "file" : "files"}
                 </span>
               </button>
             ))}
           </div>
         </div>
       )}
-      {skills.length === 0 && (
+      {allGroups.length === 0 ? (
         <p className="px-3 py-2 text-[var(--muted-foreground)]">
           No skills yet. Skills are SKILL.md files that teach {assistantName} a workflow.
         </p>
+      ) : !hasResults ? (
+        <p data-testid="plugins-empty-filter" className="px-3 py-4 text-center text-xs text-[var(--muted-foreground)]">
+          No matching plugins or skills.
+        </p>
+      ) : view.flatSkills !== null ? (
+        <div>
+          {view.flatSkills.map(({ skill }) => (
+            <SkillRow key={skill.name} skill={skill} notify={setNotice} showPluginBadge />
+          ))}
+        </div>
+      ) : (
+        view.sections.map((section) => {
+          const isCollapsed = view.collapsible && collapsed.has(section.id);
+          const showHeader = view.collapsible || view.sections.length > 1;
+          return (
+            <div key={section.id} data-testid="plugin-category" data-category={section.id}>
+              {showHeader &&
+                (view.collapsible ? (
+                  <button
+                    type="button"
+                    data-testid="plugin-category-toggle"
+                    aria-expanded={!isCollapsed}
+                    onClick={() => toggleCategory(section.id)}
+                    className="flex w-full items-center justify-between gap-2 border-y border-[var(--border)] bg-[var(--secondary)]/60 px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)] hover:bg-[var(--secondary)] cursor-pointer"
+                  >
+                    <span className="flex min-w-0 items-center gap-1">
+                      {isCollapsed ? (
+                        <ChevronRight className="size-3.5 shrink-0" />
+                      ) : (
+                        <ChevronDown className="size-3.5 shrink-0" />
+                      )}
+                      <span className="truncate">{section.label}</span>
+                    </span>
+                    <span className="shrink-0 font-normal">{section.itemCount}</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center justify-between border-y border-[var(--border)] bg-[var(--secondary)]/40 px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+                    <span>{section.label}</span>
+                    <span className="font-normal">{section.itemCount}</span>
+                  </div>
+                ))}
+              {!isCollapsed &&
+                section.groups.map(({ plugin, skills: own }) => (
+                  <PluginSection
+                    key={plugin.id}
+                    plugin={plugin}
+                    skills={own}
+                    notify={setNotice}
+                    editable={editable}
+                  />
+                ))}
+            </div>
+          );
+        })
       )}
-      {pluginGroups(skills, plugins).map(({ plugin, skills: own }) => (
-        <PluginSection
-          key={plugin.id}
-          plugin={plugin}
-          skills={own}
-          notify={setNotice}
-          editable={ws.storageMode === "server"}
-        />
-      ))}
       {ws.storageMode === "local" && (
         <>
           <p className="mx-3 mt-3 mb-1 rounded bg-[var(--secondary)] px-2 py-1.5 text-xs text-[var(--muted-foreground)]">

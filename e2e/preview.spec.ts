@@ -168,6 +168,7 @@ test("skills: modes, the / menu and the status bar", async ({ page }) => {
   await expect(page.getByTestId("skill-menu")).not.toContainText("/tldr");
   // A skill whose plugin has another name says which plugin it comes in.
   await expect(page.getByTestId("skill-menu").getByRole("option", { name: /paper-search/ }).getByTestId("skill-menu-plugin")).toHaveText("papers");
+  await tldr.getByTestId("skill-more").click();
   await tldr.getByTestId("skill-use-default").click();
   await expect(tldr.getByRole("radio", { name: "Auto" })).toHaveAttribute("aria-checked", "true");
   await page.getByTestId("copilot-chat-textarea").fill("");
@@ -196,6 +197,7 @@ test("skills: defaults for everyone, your choice, and one chat's own", async ({ 
   const status = page.getByTestId("skill-status");
 
   // An editor sets Manual for everyone; with no choice of your own, you get it too.
+  await tldr.getByTestId("skill-more").click();
   await tldr.getByTestId("skill-workspace-mode").selectOption("manual");
   await expect(tldr.getByRole("radio", { name: "Manual" })).toHaveAttribute("aria-checked", "true");
   await expect(tldr).toContainText("Workspace default");
@@ -214,8 +216,9 @@ test("skills: defaults for everyone, your choice, and one chat's own", async ({ 
   await expect(status).toContainText("2 auto · 1 manual skills");
   await shot(page, "05e-skill-this-chat");
   await page.getByTestId("chat-skills-toggle").click();
-  // Your choice in the panel is unchanged.
+  // Your choice in the panel is unchanged, and the row notes the chat override.
   await expect(tldr.getByRole("radio", { name: "Auto" })).toHaveAttribute("aria-checked", "true");
+  await expect(tldr.getByTestId("skill-chat-override")).toHaveText("Off in this chat");
 
   if (process.env.E2E_MODE !== "live") {
     // The mock agent runs /tldr only where it is on for the run's chat, so
@@ -947,11 +950,13 @@ test("settings: the gear at the bottom left gathers your own choices", async ({ 
   await shot(page, "36b-settings-skills");
   await dialog.getByRole("button", { name: "Open the Plugins panel" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByTestId("skills-panel").locator('[data-skill="tldr"]').getByRole("radio", { name: "Off" })).toHaveAttribute(
+  const panelTldr = page.getByTestId("skills-panel").locator('[data-skill="tldr"]');
+  await expect(panelTldr.getByRole("radio", { name: "Off" })).toHaveAttribute(
     "aria-checked",
     "true",
   );
-  await page.getByTestId("skills-panel").locator('[data-skill="tldr"]').getByTestId("skill-use-default").click();
+  await panelTldr.getByTestId("skill-more").click();
+  await panelTldr.getByTestId("skill-use-default").click();
 
   // Memory: the same mode as the Memory panel's.
   await page.getByRole("button", { name: "Settings" }).click();

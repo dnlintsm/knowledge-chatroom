@@ -15,6 +15,8 @@ export const COLLAPSED_FOLDERS_KEY = "knowledge-chatroom.workspace.collapsed-fol
 export const HIDE_TECHNICAL_FILES_KEY = "knowledge-chatroom.workspace.hide-technical-files.v1";
 /** Custom file/folder hide rules, kept separate from the on/off toggle per user and workspace. */
 export const HIDE_RULES_KEY = "knowledge-chatroom.workspace.hide-rules.v1";
+/** Groups collapsed in the Plugins panel, per user and workspace. */
+export const COLLAPSED_PLUGIN_GROUPS_KEY = "knowledge-chatroom.workspace.collapsed-plugin-groups.v1";
 
 type BrowserStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -33,6 +35,7 @@ const WORKSPACE_KEYS: ReadonlySet<string> = new Set([
   COLLAPSED_FOLDERS_KEY,
   HIDE_TECHNICAL_FILES_KEY,
   HIDE_RULES_KEY,
+  COLLAPSED_PLUGIN_GROUPS_KEY,
 ]);
 
 /** Whose state in which workspace the page keeps; null without workspaces (the keys as before). */
@@ -226,6 +229,27 @@ export function persistHideRules(storage: BrowserStorage, rules: HideRules) {
   try {
     if (isDefaultHideRules(rules)) storage.removeItem(HIDE_RULES_KEY);
     else storage.setItem(HIDE_RULES_KEY, JSON.stringify(rules));
+  } catch {
+    // Keep the in-memory state.
+  }
+}
+
+/** Group IDs collapsed in the Plugins panel for this user and workspace. */
+export function readCollapsedPluginGroups(storage: BrowserStorage): string[] {
+  try {
+    const parsed = JSON.parse(storage.getItem(COLLAPSED_PLUGIN_GROUPS_KEY) ?? "null");
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((id): id is string => typeof id === "string");
+  } catch {
+    return [];
+  }
+}
+
+/** Remember collapsed group IDs in the Plugins panel per user and workspace. */
+export function persistCollapsedPluginGroups(storage: BrowserStorage, ids: string[]) {
+  try {
+    if (ids.length) storage.setItem(COLLAPSED_PLUGIN_GROUPS_KEY, JSON.stringify([...ids].sort()));
+    else storage.removeItem(COLLAPSED_PLUGIN_GROUPS_KEY);
   } catch {
     // Keep the in-memory state.
   }
