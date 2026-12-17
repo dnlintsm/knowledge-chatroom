@@ -1,14 +1,15 @@
 # UI design system and conventions
 
-This document is the repository-owned reference for frontend work in `apps/web`.
-Human contributors, coding agents, and external prototyping tools (such as Claude
-Design or Figma) should treat this file—together with
-[`apps/web/src/app/globals.css`](../../apps/web/src/app/globals.css) and
-[`apps/web/src/components/ui/`](../../apps/web/src/components/ui)—as the single
-source of truth.
+This guide covers UI conventions for `apps/web`. The code itself is the source
+of truth for concrete values and implementations:
 
-> **Status: Draft for team discussion.** Rules and candidate shared patterns below
-> are intended to be refined through review before being treated as hard gates.
+- Theme tokens and type scale: [`apps/web/src/app/globals.css`](../../apps/web/src/app/globals.css)
+- Shared UI primitives: [`apps/web/src/components/ui/`](../../apps/web/src/components/ui)
+- Workbench pane bounds and layout state: [`apps/web/src/components/workspace/layout.ts`](../../apps/web/src/components/workspace/layout.ts)
+
+Human contributors, coding agents, and external prototyping tools (such as
+Claude Design or Figma) should read this guide alongside those files rather than
+relying on copied specs.
 
 ## 1. Tokens and typography
 
@@ -25,11 +26,15 @@ semantic token for both light and dark themes.
 - **Semantic CSS variables**: use `bg-[var(--background)]`,
   `text-[var(--foreground)]`, `bg-[var(--card)]`, `bg-[var(--secondary)]`,
   `text-[var(--muted-foreground)]`, `border-[var(--border)]`,
-  `border-[var(--input)]`, `ring-[var(--ring)]`, and
-  `text-[var(--destructive)]`.
+  `border-[var(--input)]`, and `ring-[var(--ring)]`.
   - Keep older tokens (`--border`, `--muted`, `--card`, etc.) out of
     `@theme inline` unless intentionally changing Streamdown's Markdown preview
     styles (see the comment in `globals.css`).
+- **Destructive contrast**: avoid using `--destructive` for small error text on
+  light surfaces—its current light value does not meet WCAG AA contrast (4.5:1)
+  against `--background`. Use `--destructive` with `--destructive-foreground` on
+  filled buttons, or show small error text with `--foreground` and a destructive
+  icon until a contrast-checked destructive text token is added.
 - **Dark mode and touch devices**:
   - Every new or changed surface must work under both light (`:root`) and dark
     (`.dark`) themes.
@@ -38,18 +43,19 @@ semantic token for both light and dark themes.
 
 ### Type scale
 
-Use the interface type scale defined in `globals.css` rather than ad-hoc pixel
-sizes:
+Use the interface type scale defined in
+[`apps/web/src/app/globals.css`](../../apps/web/src/app/globals.css) rather
+than ad-hoc pixel sizes:
 
-| Utility | Size | Intended use |
-| --- | --- | --- |
-| `text-caption` | `0.6875rem` (11px) | Context chips, subtle metadata, timestamps |
-| `text-label` | `0.75rem` (12px) | Compact buttons, filter pills, section headers |
-| `text-body` | `0.8125rem` (13px) | Default workspace interface copy, menu items, list rows |
-| `text-title` | `0.9375rem` (15px) | Pane and dialog titles (pair with `font-semibold`) |
+| Utility | Intended use |
+| --- | --- |
+| `text-caption` | Context chips, subtle metadata, timestamps |
+| `text-label` | Compact buttons, filter pills, section headers |
+| `text-body` | Default workspace interface copy, menu items, list rows |
+| `text-title` | Pane and dialog titles (pair with `font-semibold`) |
 
-Inputs keep `text-sm` (14px) and chat answers keep prose sizing. Code, file
-paths, and structured key/value values use `font-[family-name:var(--font-code)]`.
+Inputs keep `text-sm` and chat answers keep prose sizing. Code, file paths, and
+structured key/value values use `font-[family-name:var(--font-code)]`.
 
 ## 2. Shared UI primitives
 
@@ -69,33 +75,37 @@ instead of hand-rolling raw `<button>`, `<input>`, or popover markup:
 | `Card` (`CardHeader`, `CardTitle`, `CardDescription`, `CardContent`, `CardFooter`) | `card.tsx` | Bordered surface grouping. |
 | `Spinner` | `spinner.tsx` | Inline loading indicators (`sm`, `md`, `lg`). |
 
-When a new workspace feature needs a pattern that appears in two or more panels,
-prefer extracting a reusable primitive under `components/ui/` rather than
-duplicating markup across `components/workspace/`.
+When a workspace feature introduces a pattern needed by two or more panels,
+extract a reusable primitive under `components/ui/` rather than duplicating
+markup across `components/workspace/`.
 
-### Candidate shared patterns (planned / open for discussion)
+### Candidate shared patterns
 
-The workspace panels currently repeat a few higher-level structures that are
-candidates for shared primitives in follow-up PRs:
+Higher-level structures to extract incrementally as upcoming work touches them:
 
-- **Modal dialog**: standardizing the native `<dialog>` wrapper (currently
-  implemented in `settings.tsx`).
+- **Empty state** (highest priority): consistent layout for empty lists,
+  filtered-out results, and first-run callouts.
 - **Collapsible sidebar section**: header with count badge, inline actions, and
   bounded scroll height.
 - **Filter bar**: conditional search input + quick filter pills.
 - **Compact list row**: dense 1–2 line row with status badge, primary toggle,
   and overflow `⋯` menu.
-- **Empty state**: consistent layout for empty lists, filtered-out results, and
-  first-run callouts.
+- **Modal dialog**: wait until a second native `<dialog>` is needed
+  (`settings.tsx` is currently the only one).
+
+Preview screenshots in CI already cover visual verification across states, so a
+separate `/dev/ui` showcase route is not required.
 
 ## 3. Workspace layout and interaction conventions
 
-- **Three-pane workbench**: pane visibility and widths live in
-  [`apps/web/src/components/workspace/layout.ts`](../../apps/web/src/components/workspace/layout.ts)
+- **Three-pane workbench**: pane visibility, default widths, and resize bounds
+  live in [`apps/web/src/components/workspace/layout.ts`](../../apps/web/src/components/workspace/layout.ts)
   and are updated through `useWorkbench()`.
-  - Default widths: `explorer` `260px` (resizable `180px–480px`), `editor`
-    flexible center pane, `chat` `420px` (resizable `320px–760px`).
-  - Below `1024px`, one pane renders at a time (`mobilePane`).
+  - Below `lg` (`1024px`), **one pane is visible at a time** via `max-lg:hidden`
+    in [`apps/web/src/components/workspace/index.tsx`](../../apps/web/src/components/workspace/index.tsx).
+    All three panes stay mounted, so switching panes preserves local state and
+    does not run unmount cleanup—keep this in mind when adding `useEffect` hooks
+    or keyboard listeners to a pane.
 - **Modals**: prefer native `<dialog>` opened via `showModal()` (see
   `SettingsDialog` in
   [`apps/web/src/components/workspace/settings.tsx`](../../apps/web/src/components/workspace/settings.tsx)):
@@ -107,8 +117,12 @@ candidates for shared primitives in follow-up PRs:
 - **Keyboard, focus, and IME**:
   - Use `aria-pressed` on toggle buttons and `aria-current` on active navigation
     items.
-  - Guard Enter/shortcut handlers against active IME composition
-    (`event.nativeEvent.isComposing`) in text inputs and editors.
+  - For **new or modified** Enter/shortcut handlers in text inputs and editors,
+    guard against active IME composition
+    (`event.nativeEvent.isComposing || event.keyCode === 229`, matching
+    [`skills.tsx`](../../apps/web/src/components/workspace/skills.tsx)). Some
+    older Enter handlers (such as `knowledge-tree.tsx`, `panel-parts.tsx`, and
+    `experiment-panel.tsx`) do not guard this yet.
   - Keep interactive targets reachable by keyboard without requiring hover.
 - **Workspace safety rules**: keep `useWorkspace()` and `useWorkbench()` stable,
   key pending saves by place (never file path alone), and route workspace API
@@ -116,17 +130,31 @@ candidates for shared primitives in follow-up PRs:
 
 ## 4. Required UI states checklist
 
-Design proposals and UI PRs should explicitly account for each applicable state:
+Design proposals and UI PRs should explicitly account for each applicable state
+and state what each actor can see and do:
 
 - **Empty**: no items yet, and no matches after search/filter.
 - **Loading & delayed data**: initial fetch, refresh, and in-flight mutations.
 - **Error & conflict**: failed request, offline/read-only fallback, or version
   conflict (`If-Match`).
 - **Long content & narrow widths**: long names/descriptions truncating cleanly
-  at `180px–260px` sidebar width, `320px` chat width, and `<1024px` mobile view.
+  at the minimum explorer and chat widths in
+  [`layout.ts`](../../apps/web/src/components/workspace/layout.ts) and in the
+  mobile single-pane view (`<1024px`).
 - **Themes**: both light and dark modes.
-- **Roles & modes**: Viewer vs. Editor vs. Owner/Admin, Restricted nodes (404 /
-  hidden where unauthorized), and server vs. browser-only storage mode.
+- **Roles, access, and visibility** (see [Workspaces](../workspaces.md#terms) and
+  the [restricted-knowledge visibility matrix](../restricted-knowledge.md#who-sees-what)):
+  - **Workspace membership**: `Owner`, `Admin`, `Member`.
+  - **Content access (UI labels)**: `Can view` (`viewer`), `Can edit` (`editor`),
+    `Full access` (`owner`), and `No access`.
+  - **Hidden vs. visible-but-locked nodes**: unauthorized nodes normally return
+    404/stay hidden, **except** two flows where `role === null` nodes must stay
+    visible (see [`knowledge-tree.tsx`](../../apps/web/src/components/workspace/knowledge-tree.tsx)):
+    1. A member with a grant only on a descendant still sees the ancestor path.
+    2. A workspace `Owner` or `Admin` without a content grant still sees a
+       restricted node's name and access roster while its files stay inaccessible.
+    Do not hide every node with `role === null`.
+  - **Storage mode**: server (PostgreSQL + S3) vs. browser-only local mode.
 
 ## 5. Prototypes vs. production implementation
 
@@ -136,11 +164,16 @@ flows.
 
 - Treat prototypes as **disposable specifications**, not drop-in production
   code: do not copy generated HTML/CSS verbatim into `apps/web`.
-- Feed this document, `globals.css`, and `components/ui/` as source material
-  when generating prototypes so visual discussions stay close to the real app.
-- For major UI proposals, file an issue with the **UI proposal** template first
-  so codebase assumptions, permissions, and phased slices are agreed on before
-  implementation.
-- For user-visible UI PRs, add or update a `shot()` step in
-  [`e2e/preview.spec.ts`](../../e2e/preview.spec.ts) (or the relevant E2E spec)
-  so reviewers can inspect the changed states in the automated PR preview.
+- Feed this guide, `globals.css`, and `components/ui/` as source material when
+  generating prototypes so visual discussions stay close to the real app.
+- For multi-panel, new-layout, or major UX proposals, file an issue with the
+  **UI proposal** template first so codebase assumptions, visibility/permissions,
+  and phased slices are agreed on before implementation.
+- For user-visible UI PRs, write preview PNGs to `preview/screenshots/*.png`
+  using the local `shot()` helper in
+  [`e2e/preview.spec.ts`](../../e2e/preview.spec.ts) (browser suite) or
+  [`e2e/runs.spec.ts`](../../e2e/runs.spec.ts) (storage suite). The PR preview
+  publisher (`.github/workflows/ui-preview.yml`) collects only
+  `preview/screenshots/*.png`—regular Playwright attachments do not appear in
+  the PR comment. On fork PRs, `publish` is skipped; review screenshots from the
+  workflow run artifacts instead.

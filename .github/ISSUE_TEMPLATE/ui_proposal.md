@@ -1,11 +1,12 @@
 ---
 name: UI proposal
-about: Propose a significant UI or UX change for review before implementation
+about: Multi-panel, new layout, or major UX change (use Feature request for small tweaks)
 labels: enhancement
 ---
 
 <!-- Use this template for multi-panel, layout, or interaction redesigns.
-     Goal: align on codebase facts, states, and phased slices before writing code. -->
+     Goal: align on codebase facts, visibility/permissions, states, and phased
+     slices before writing code. -->
 
 ## Context and problem
 
@@ -17,7 +18,8 @@ labels: enhancement
 
 - **Affected UI files / providers**:
 - **Affected backend / OpenAPI contracts (or "none — UI only")**:
-- **Existing behavior and invariants verified against code** (e.g., configurable `node_types` depth, permission rules, precedence like `chat > user > workspace`, legacy settings):
+- **Existing behavior and invariants verified against code** (e.g., configurable `node_types` depth, precedence like `chat > user > workspace`, legacy settings, `max-lg:hidden` mounted panes):
+- **Who sees and can do what in each affected state** (check `docs/workspaces.md#terms` and `docs/restricted-knowledge.md#who-sees-what`, including visible-but-locked ancestor paths and Owner/Admin restricted-node rosters):
 
 ## Proposed UX
 
@@ -30,15 +32,16 @@ labels: enhancement
 ## Prototype or visual reference
 
 <!-- Link to a clickable prototype (e.g., Claude Design, HTML mockup, Figma) or attach screenshots.
-     Remember: prototypes are alignment specs; implementation uses `apps/web/src/components/ui/` and `globals.css`. -->
+     Remember: prototypes are disposable alignment specs; implementation uses
+     `apps/web/src/components/ui/` and `globals.css`. -->
 
 ### State coverage
 
 - [ ] Empty state (first-run and zero search/filter results)
 - [ ] Loading and error states
-- [ ] Narrow pane (`180–260px` sidebar / `320px` chat) and mobile (`<1024px`)
+- [ ] Narrow pane (minimum widths in `layout.ts`) and mobile (`<1024px`)
 - [ ] Light and dark themes
-- [ ] Role / permission variants (Viewer, Editor, Owner, Restricted, read-only)
+- [ ] Workspace membership (`Owner`, `Admin`, `Member`) and content access (`Can view`, `Can edit`, `Full access`, `No access`), including visible-but-locked restricted/ancestor nodes
 - [ ] Keyboard navigation, focus management, and IME input
 
 ## UI components and tokens

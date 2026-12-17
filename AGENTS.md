@@ -50,9 +50,6 @@ A multi-tenant workspace where people and Claude work on files together.
   overwrite another place's files.
 - Unsaved edits and saves in flight win over incoming change events.
 - Use `apiFetch` for API calls from the workspace, so an expired session goes to sign in.
-- Follow [docs/design/SYSTEM.md](docs/design/SYSTEM.md) for theme tokens, `components/ui/`
-  primitives, dialog/keyboard conventions, and required UI states. Treat external
-  prototypes as specifications, not copy-paste code.
 
 **Contract**
 
@@ -106,6 +103,9 @@ with `pnpm test:conformance` ([Testing](docs/testing.md)).
   Tests use `alice@example.com` and `bob@example.com`.
 - [SECURITY.md](SECURITY.md) says what each role and process is trusted with. A change
   that moves one of those lines updates that file.
+- Follow [docs/design/SYSTEM.md](docs/design/SYSTEM.md) for UI tokens, `components/ui/`
+  primitives, dialog/keyboard conventions, and required UI states. Treat external
+  prototypes as specifications, not copy-paste code.
 
 ## Review guidelines
 
