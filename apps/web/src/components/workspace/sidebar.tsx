@@ -543,6 +543,7 @@ function RenameInput({
         e.currentTarget.setSelectionRange(0, dot > 0 ? dot : initial.length);
       }}
       onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
         if (e.key === "Enter") onSubmit(value);
         if (e.key === "Escape") onCancel();
       }}
@@ -1153,6 +1154,7 @@ function NewFileInput({
             e.currentTarget.setSelectionRange(start, dot > start ? dot : initial.length);
           }}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "Enter") void submit();
             if (e.key === "Escape") onCancel();
           }}
@@ -1432,6 +1434,7 @@ function RunTitleInput({ onSubmit, onCancel }: { onSubmit: (title: string) => vo
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
           if (e.key === "Enter" && value.trim()) onSubmit(value);
           if (e.key === "Escape") onCancel();
         }}

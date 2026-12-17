@@ -121,7 +121,7 @@ separate `/dev/ui` showcase route is not required.
     guard against active IME composition
     (`event.nativeEvent.isComposing || event.keyCode === 229`, matching
     [`skills.tsx`](../../apps/web/src/components/workspace/skills.tsx)). Some
-    older Enter handlers (such as `knowledge-tree.tsx`, `panel-parts.tsx`, and
+    older Enter handlers (such as `panel-parts.tsx` and
     `experiment-panel.tsx`) do not guard this yet.
   - Keep interactive targets reachable by keyboard without requiring hover.
 - **Workspace safety rules**: keep `useWorkspace()` and `useWorkbench()` stable,
