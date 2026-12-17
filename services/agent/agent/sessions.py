@@ -73,8 +73,8 @@ class SessionStore:
         # until the server restarts. By file, so it is one user's in one
         # workspace, as the file is.
         self._unsaved: OrderedDict[Path, SessionBinding] = OrderedDict()
-        # Questions file -> the clean question cards it names (mark_questions).
-        self._questions: OrderedDict[Path, frozenset[str]] = OrderedDict()
+        # Review file -> the chat's memory review state (mark_review, mark_questions).
+        self._reviews: OrderedDict[Path, dict[str, Any]] = OrderedDict()
 
     def place(self, thread_id: str, folder: str, cwd: Path) -> None:
         """Says where `thread_id`'s runs work, before the adapter loads or saves its link."""
@@ -119,48 +119,99 @@ class SessionStore:
             return None
         return binding
 
-    def mark_questions(self, thread_id: str, call_ids: Iterable[str], clean: bool) -> None:
-        """
-        Notes the question cards (askUser calls) a run ended on, and whether that
-        run had read nothing from outside, for the run that resumes with the
-        user's answers (adapter.py). Only clean questions are kept: one the
-        store doesn't know, after a failed write and a restart say, counts as
-        asked from a run that needs review.
-        """
+    # ---- Memory review, per chat ------------------------------------------
+    #
+    # Once a run of a chat has read outside content (an open file in its
+    # context, a tool's result), that text stays in the conversation, so every
+    # later run of the chat has its memory changes wait for review too
+    # (adapter.py). The API server sees the tools a chat used in its saved
+    # messages, but not what a run's context held, so the agent keeps that
+    # here, beside the chat's link, where it survives restarts.
+    #
+    # It also keeps the question cards (askUser calls) a clean run ended on:
+    # the run with the user's answers continues that one, and answers to a
+    # question not noted as clean start with review, as unknown is not known
+    # to be clean.
+
+    def _review_file(self, thread_id: str) -> Path | None:
         found = self._file(thread_id)
-        if found is None:
-            return
-        file = found[0].with_name(f"{found[0].stem}.questions.json")
-        ids = sorted(call_ids) if clean else []
-        self._questions[file] = frozenset(ids)
-        self._questions.move_to_end(file)
-        while len(self._questions) > MAX_PLACES:
-            self._questions.popitem(last=False)
+        return found[0].with_name(f"{found[0].stem}.memory.json") if found else None
+
+    def _review(self, file: Path) -> dict[str, Any]:
+        state = self._reviews.get(file)
+        if state is None:
+            try:
+                data = json.loads(file.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                data = {}
+            except (OSError, ValueError) as err:
+                logger.warning("[sessions] a chat's memory review state can't be read: %s", err)
+                # Unreadable: treated as needing review rather than as clean.
+                data = {"review": True}
+            if not isinstance(data, dict):
+                data = {"review": True}
+            questions = data.get("cleanQuestions")
+            state = {
+                "review": data.get("review") is True,
+                "cleanQuestions": [q for q in questions if isinstance(q, str)]
+                if isinstance(questions, list)
+                else [],
+            }
+        return state
+
+    def _save_review(self, file: Path, state: dict[str, Any]) -> None:
+        # Kept in memory first: a failed write still holds until a restart.
+        self._reviews[file] = state
+        self._reviews.move_to_end(file)
+        while len(self._reviews) > MAX_PLACES:
+            self._reviews.popitem(last=False)
         part = file.with_name(f"{file.name}.{os.getpid()}.part")
         try:
             file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as out:
-                json.dump({"clean": ids}, out)
+                json.dump(state, out)
             os.replace(part, file)
         except OSError as err:
-            logger.warning("[sessions] couldn't save a chat's open questions: %s", err)
+            logger.warning("[sessions] couldn't save a chat's memory review state: %s", err)
             with contextlib.suppress(OSError):
                 part.unlink()
 
+    def mark_review(self, thread_id: str) -> None:
+        """Notes that the chat has read outside content: its memory changes wait for review from now on."""
+        file = self._review_file(thread_id)
+        if file is None:
+            return
+        state = self._review(file)
+        if not state["review"]:
+            self._save_review(file, {**state, "review": True, "cleanQuestions": []})
+
+    def needs_review(self, thread_id: str) -> bool:
+        """Whether a run of the chat has read outside content."""
+        file = self._review_file(thread_id)
+        return file is not None and self._review(file)["review"]
+
+    def mark_questions(self, thread_id: str, call_ids: Iterable[str], clean: bool) -> None:
+        """Notes the question cards a run ended on, and whether that run had read nothing from outside."""
+        file = self._review_file(thread_id)
+        if file is None:
+            return
+        state = self._review(file)
+        clean = clean and not state["review"]
+        self._save_review(
+            file,
+            {
+                "review": state["review"] or not clean,
+                "cleanQuestions": sorted(call_ids) if clean else [],
+            },
+        )
+
     def asked_clean(self, thread_id: str, call_id: str) -> bool:
         """Whether question card `call_id` was asked from a run that had read nothing from outside."""
-        found = self._file(thread_id)
-        if found is None:
+        file = self._review_file(thread_id)
+        if file is None:
             return False
-        file = found[0].with_name(f"{found[0].stem}.questions.json")
-        ids = self._questions.get(file)
-        if ids is None:
-            try:
-                data = json.loads(file.read_text(encoding="utf-8"))
-                ids = frozenset(i for i in data.get("clean", []) if isinstance(i, str))
-            except OSError, ValueError, TypeError, AttributeError:
-                return False
-        return call_id in ids
+        state = self._review(file)
+        return not state["review"] and call_id in state["cleanQuestions"]
 
     def continues(self, thread_id: str) -> bool:
         """Whether the chat's next run resumes a session, which has its earlier turns."""

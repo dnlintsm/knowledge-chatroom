@@ -186,7 +186,9 @@ claims, accepted only by an API server without login. Pass it on unchanged:
   exception: the question card, `askUser`, whose result is the user's own answers. Don't mark
   the run for it, and start the run that continues with its answers as tainted as the run that
   asked ended. Keep that across the pause (`agent/sessions.py`, `mark_questions`), and when you
-  don't know how the asking run ended, start tainted.
+  don't know how the asking run ended, start tainted. Once a run of a chat was tainted, start
+  the chat's later runs tainted too, across restarts (`mark_review`): the API server sees the
+  tools a chat used in its saved messages, but not what a run's context held.
 - **Events**: send each of `events` to the chat as an AG-UI `CUSTOM` event named `memory`, for
   the "Used / Updated" line under the reply, where the user can undo a change.
 

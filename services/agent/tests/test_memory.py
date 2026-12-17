@@ -275,8 +275,12 @@ def test_a_run_after_a_browser_tool_starts_tainted(client):
     )  # the fake has no saved tool call to resume: only the run's memory matters here
     memory = client.app.state.adapter._memory("t1")
     assert memory is not None and memory.tainted
+    # What the file said stays in the conversation: the chat's later turns wait too.
     events(post(client, run_input("a new message")))
-    assert not client.app.state.adapter._memory("t1").tainted  # a new user turn starts clean
+    assert client.app.state.adapter._memory("t1").tainted
+    # Another chat starts clean.
+    events(post(client, run_input("a new message", thread="t2")))
+    assert not client.app.state.adapter._memory("t2").tainted
 
 
 def browser_tool_turn(text: str, tool: str, result: str, call_id: str = "tc1") -> dict[str, Any]:
@@ -329,17 +333,46 @@ def ask_then_answer(client, monkeypatch, context: list[dict[str, Any]]) -> RunMe
     return client.app.state.adapter._memory("t1")
 
 
+def next_turn(client, monkeypatch) -> RunMemory | None:
+    """The chat's next ordinary turn, with nothing open."""
+    monkeypatch.setattr(claude_agent_sdk, "ClaudeSDKClient", FakeClaude)
+    events(post(client, run_input("thanks")))
+    return client.app.state.adapter._memory("t1")
+
+
 def test_after_answering_a_clean_question_the_run_starts_clean(client, monkeypatch):
     """The user's answers to Claude's questions are their own words, not outside content."""
     memory = ask_then_answer(client, monkeypatch, [])
     assert memory is not None and not memory.tainted
+    memory = next_turn(client, monkeypatch)
+    assert memory is not None and not memory.tainted
 
 
-def test_a_question_asked_after_outside_content_keeps_the_answer_run_waiting(client, monkeypatch):
-    """The asking run needed review (an open file in its context): so does the run with the answers,
-    though the user has closed the file since."""
+def test_a_question_asked_after_outside_content_keeps_the_chat_waiting(client, monkeypatch):
+    """The asking run needed review (an open file in its context): so does the run with the
+    answers, though the user has closed the file since, and so does every later turn."""
     memory = ask_then_answer(client, monkeypatch, [OPEN_FILE])
     assert memory is not None and memory.tainted
+    # Claude's changes in that turn go to the inbox (tainted=1), not straight to memory.
+    memory = next_turn(client, monkeypatch)
+    assert memory is not None and memory.tainted
+
+
+def test_a_chat_stays_waiting_after_the_agent_restarts(
+    claude, memory_server, monkeypatch, tmp_path
+):
+    """The chat's review state is kept beside its session, so a reload on a new server keeps it."""
+    env = {"AUTH_MODE": "local", "AGENT_PY_WORKDIR": str(tmp_path), "AGENT_WORKDIR": "off"}
+
+    def start() -> TestClient:
+        adapter = make_adapter(env, transport=httpx.MockTransport(memory_server.handle))
+        return TestClient(create_app(env=env, adapter=adapter))
+
+    with start() as first:
+        ask_then_answer(first, monkeypatch, [OPEN_FILE])
+    with start() as second:
+        memory = next_turn(second, monkeypatch)
+        assert memory is not None and memory.tainted
 
 
 def test_answers_to_a_question_the_agent_does_not_know_wait_for_review(client):
@@ -350,21 +383,29 @@ def test_answers_to_a_question_the_agent_does_not_know_wait_for_review(client):
     assert memory is not None and memory.tainted
 
 
-def test_the_record_of_clean_questions_survives_a_restart(tmp_path):
-    store = SessionStore(tmp_path)
-    store.place("t1", "folder", tmp_path)
-    store.mark_questions("t1", {"toolu_a"}, clean=True)
-    again = SessionStore(tmp_path)
-    again.place("t1", "folder", tmp_path)
-    assert again.asked_clean("t1", "toolu_a")
-    assert not again.asked_clean("t1", "toolu_b")
-    # A later question asked after outside content replaces it.
-    again.mark_questions("t1", {"toolu_b"}, clean=False)
-    assert not SessionStore(tmp_path).asked_clean("t1", "toolu_a")
-    restarted = SessionStore(tmp_path)
-    restarted.place("t1", "folder", tmp_path)
-    assert not restarted.asked_clean("t1", "toolu_a")
-    assert not restarted.asked_clean("t1", "toolu_b")
+def test_the_review_state_survives_a_restart(tmp_path):
+    def store() -> SessionStore:
+        fresh = SessionStore(tmp_path)
+        fresh.place("t1", "folder", tmp_path)
+        fresh.place("t2", "folder", tmp_path)
+        return fresh
+
+    store().mark_questions("t1", {"toolu_a"}, clean=True)
+    assert store().asked_clean("t1", "toolu_a")
+    assert not store().asked_clean("t1", "toolu_b")
+    assert not store().needs_review("t1")
+    # A later question asked after outside content: the chat needs review from then on.
+    store().mark_questions("t1", {"toolu_b"}, clean=False)
+    again = store()
+    assert again.needs_review("t1")
+    assert not again.asked_clean("t1", "toolu_a") and not again.asked_clean("t1", "toolu_b")
+    # Once it needs review, a clean question doesn't clear it.
+    again.mark_questions("t1", {"toolu_c"}, clean=True)
+    assert store().needs_review("t1") and not store().asked_clean("t1", "toolu_c")
+    # Another chat is its own.
+    assert not store().needs_review("t2")
+    store().mark_review("t2")
+    assert store().needs_review("t2")
 
 
 def test_after_outside_tool_counts_every_browser_tool_but_the_question_card():
@@ -400,7 +441,8 @@ def test_a_run_with_workspace_text_in_its_context_starts_tainted(client):
     events(post(client, body))
     assert client.app.state.adapter._memory("t1").tainted
     # A turn that carries Skill Studio text also starts tainted for memory review.
-    body = run_input("adjust this SOP")
+    # (Each case in a chat of its own: once tainted, a chat stays so.)
+    body = run_input("adjust this SOP", thread="t2")
     open_skill = {
         "name": "etch-check",
         "activeFile": "SKILL.md",
@@ -413,9 +455,9 @@ def test_a_run_with_workspace_text_in_its_context_starts_tainted(client):
         }
     ]
     events(post(client, body))
-    assert client.app.state.adapter._memory("t1").tainted
+    assert client.app.state.adapter._memory("t2").tainted
     # Where the user is, without content, leaves the run clean on this side.
-    body = run_input("hello")
+    body = run_input("hello", thread="t3")
     body["context"] = [
         {
             "description": "The workspace",
@@ -423,4 +465,7 @@ def test_a_run_with_workspace_text_in_its_context_starts_tainted(client):
         }
     ]
     events(post(client, body))
-    assert not client.app.state.adapter._memory("t1").tainted
+    assert not client.app.state.adapter._memory("t3").tainted
+    # The chat that had the open file stays tainted with nothing open now.
+    events(post(client, run_input("hello again")))
+    assert client.app.state.adapter._memory("t1").tainted

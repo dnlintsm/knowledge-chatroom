@@ -78,6 +78,10 @@ default workspace.
   Answered cards show your answers, also in a chat reopened from the history. The starter's
   meeting-scheduling demo card is gone. Your answers don't send Claude's memory changes to
   the inbox, unless the turn that asked had read outside content.
+- **A chat that read outside content keeps memory changes waiting**: once a turn had an open
+  file, a selection or an experiment's report in its context, Claude's memory changes in
+  every later turn of that chat wait in the inbox too, also after a reload or a restart of
+  the agent. Before, only that turn's did.
 - **Memory saves directly again in a clean chat**: CopilotKit's design guidelines for
   generated UI, which every chat run carries, counted as workspace text, so every memory
   change from the browser waited in the inbox. They no longer count.

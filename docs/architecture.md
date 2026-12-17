@@ -518,10 +518,12 @@ plain text, and the answers are the user's own words, so they don't count as out
 memory's inbox guard: the agent's taint hook (`NEUTRAL_TOOLS`), the run that continues after the
 card (`after_outside_tool` in `adapter.py`) and the saved chat's check (`read_outside_content` in
 `services/api/api/chats.py`, by the tool's whole name) all leave it out, while anything else the
-chat read still counts. The run that asked may itself have needed review (an open file in its
-context, say), so the run with the answers starts as that one ended: the agent notes which
-questions were asked from a clean run beside the chat's saved session (`mark_questions` in
-`sessions.py`), and answers to a question it has no such note for start tainted. CopilotKit's own
+chat read still counts. Once a run of a chat has read outside content, from a tool or from its
+context (an open file, say), every later run of the chat starts tainted too, since that text stays
+in the conversation: the agent keeps this beside the chat's saved session, so it holds across
+reloads and restarts (`mark_review` in `sessions.py`). The run with the answers continues the run
+that asked, so it starts as that one ended: the agent notes which questions were asked from a clean
+run (`mark_questions`), and answers to a question it has no such note for start tainted. CopilotKit's own
 design guidelines for generated UI, which `openGenerativeUI` adds to every run's context, are not
 workspace text (`APP_GUIDANCE` in `place.py`).
 

@@ -124,6 +124,8 @@ class Run:
     workdir: Summary | None = None
     # (name, value) of CUSTOM events for the chat: skill_used, memory.
     pending: list[tuple[str, Any]] = field(default_factory=list)
+    # Whether the run had read outside content before it began (_needs_review).
+    review: bool = False
 
 
 # How often, at most, a starting run looks for idle run folders to remove.
@@ -527,21 +529,28 @@ class ChatroomAdapter(ClaudeAgentAdapter):
             self._used(thread_id, slash.name, "slash")
         started = False
         questions: set[str] = set()
-        async with aclosing(cast(AsyncGenerator[BaseEvent], super().run(prepared))) as stream:
-            async for event in stream:
-                yield transcript.project(event)
-                started = started or event.type == EventType.RUN_STARTED
-                if isinstance(event, ToolCallStartEvent) and event.tool_call_name == ASK_USER_TOOL:
-                    questions.add(event.tool_call_id)
-                while started and run.pending:
-                    name, value = run.pending.pop(0)
-                    yield CustomEvent(type=EventType.CUSTOM, name=name, value=value)
-        if questions and self._sessions is not None:
-            # The run that resumes with the answers starts as this one ended: if
-            # its memory changes had to wait for review, so do the next run's.
-            self._sessions.mark_questions(
-                thread_id, questions, clean=run.memory is not None and not run.memory.tainted
-            )
+        try:
+            async with aclosing(cast(AsyncGenerator[BaseEvent], super().run(prepared))) as stream:
+                async for event in stream:
+                    yield transcript.project(event)
+                    started = started or event.type == EventType.RUN_STARTED
+                    if (
+                        isinstance(event, ToolCallStartEvent)
+                        and event.tool_call_name == ASK_USER_TOOL
+                    ):
+                        questions.add(event.tool_call_id)
+                    while started and run.pending:
+                        name, value = run.pending.pop(0)
+                        yield CustomEvent(type=EventType.CUSTOM, name=name, value=value)
+        finally:
+            # Also when the run ends early: what it read stays in the chat.
+            if self._sessions is not None:
+                tainted = run.review or (run.memory is not None and run.memory.tainted)
+                if tainted:
+                    self._sessions.mark_review(thread_id)
+                if questions:
+                    # The run that resumes with the answers starts as this one ended.
+                    self._sessions.mark_questions(thread_id, questions, clean=not tainted)
 
     async def _prepare(
         self,
@@ -579,6 +588,7 @@ class ChatroomAdapter(ClaudeAgentAdapter):
             # Without a fresh copy, no old one either: scripts can read the run folder.
             if not run.workdir:
                 await clear_workdir(run.cwd)
+        run.review = self._needs_review(input_data)
         if memory_token and self._storage_url:
             try:
                 run.memory = await fetch_memory(
@@ -586,26 +596,9 @@ class ChatroomAdapter(ClaudeAgentAdapter):
                 )
             except (WorkspaceError, ValueError) as err:
                 logger.warning("couldn't load memory; running without it: %s", err)
-            # After a browser tool (its result is the last message) the turn has
-            # used another tool already: changes wait in the inbox from the start.
-            # The question card's result is the user's own answers, so after it
-            # the run starts as the run that asked ended (sessions.py,
-            # mark_questions), and one the store doesn't know needs review. The
-            # same when the run's context already holds workspace text (the open
-            # file, a selection, an experiment's report). What earlier runs of
-            # the chat read is the API server's to check too (/memory/agent).
-            question = answered_question(input_data.messages)
-            if run.memory and (
-                after_outside_tool(input_data.messages)
-                or (
-                    question is not None
-                    and not (
-                        self._sessions is not None
-                        and self._sessions.asked_clean(thread_id, question)
-                    )
-                )
-                or carries_content(input_data)
-            ):
+            # What earlier runs of the chat's tools read is also the API
+            # server's to check (/memory/agent).
+            if run.memory and run.review:
                 run.memory.tainted = True
         if servers:
             # Memory tokens only for runs with memory.
@@ -614,6 +607,34 @@ class ChatroomAdapter(ClaudeAgentAdapter):
             )
             run.servers = run_servers(servers, chips_from(input_data, servers), tokens)
         return run
+
+    def _needs_review(self, input_data: RunAgentInput) -> bool:
+        """
+        Whether the run's memory changes wait for review from its start, noted
+        for the chat's later runs (sessions.py) when they do:
+
+        - after a browser tool (its result is the last message) the turn has
+          used another tool already;
+        - the question card's result is the user's own answers, so after it
+          the run starts as the run that asked ended, and answers to a
+          question the store doesn't know as clean need review;
+        - the run's context holds workspace text (the open file, a selection,
+          an experiment's report);
+        - an earlier run of the chat read outside content, which stays in the
+          conversation.
+        """
+        thread_id = input_data.thread_id
+        store = self._sessions
+        question = answered_question(input_data.messages)
+        needs = (
+            after_outside_tool(input_data.messages)
+            or (question is not None and not (store and store.asked_clean(thread_id, question)))
+            or carries_content(input_data)
+            or (store is not None and store.needs_review(thread_id))
+        )
+        if needs and store is not None:
+            store.mark_review(thread_id)
+        return needs
 
     async def _keys(self) -> KeyRoute | None:
         """The key proxy for runs with scripts, started on first use; None if it can't start."""
