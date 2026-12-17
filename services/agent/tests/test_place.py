@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
+
 from ag_ui.core import RunAgentInput, TextInputContent, ToolMessage, UserMessage
 
 from agent.adapter import ChatroomAdapter, with_note
 from agent.model import resolve_model
-from agent.place import carries_content, workspace_note
+from agent.place import APP_GUIDANCE, carries_content, workspace_note
 
 
 def run_input(**fields) -> RunAgentInput:
@@ -63,6 +65,34 @@ def test_which_context_carries_workspace_text():
     # Context it can't read may hold anything.
     assert carries_content(context("free text"))
     assert carries_content(context(["a", "list"]))
+
+
+def test_copilotkits_own_guidance_is_not_workspace_text():
+    """What the browser sends with nothing open: the app's place and CopilotKit's design guidelines."""
+    guidance = {
+        "description": next(iter(APP_GUIDANCE)),
+        "value": "When generating UI with generateSandboxedUi, follow these design principles...",
+    }
+    workspace = {
+        "description": "The user's knowledge workspace (shown beside the chat).",
+        "value": json.dumps(
+            {
+                "currentNode": None,
+                "currentExperiment": None,
+                "openFile": None,
+                "openSkill": None,
+                "selection": None,
+                "files": [{"path": "notes/welcome.md", "kind": "markdown"}],
+            }
+        ),
+    }
+    assert not carries_content(run_input(context=[workspace, guidance]))
+    # Free text under any other description still counts, and so does an open file beside it.
+    assert carries_content(run_input(context=[workspace, {**guidance, "description": "Notes"}]))
+    opened = json.loads(workspace["value"]) | {"openFile": {"path": "a.md", "content": "1\tx"}}
+    assert carries_content(
+        run_input(context=[{**workspace, "value": json.dumps(opened)}, guidance])
+    )
 
 
 def test_the_note_keeps_the_apps_json_compact():

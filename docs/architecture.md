@@ -30,7 +30,7 @@ flowchart LR
 
 The UI (`apps/web`) and `packages/contracts` form one pnpm workspace with one lockfile;
 `pnpm install` at the root installs both. The Python services and `packages/knowledge`
-form one uv workspace (`uv.lock`). The starter's charts and meeting picker remain
+form one uv workspace (`uv.lock`). The starter's charts remain
 under `apps/web/src/hooks`; they are separate from
 the knowledge workspace's persistence responsibilities.
 
@@ -496,6 +496,39 @@ arguments and result, earlier turns collapsed), per user in `localStorage`; `CHA
 on the UI makes Detailed the default. Durations come from the events' `timestamp`, which the chat
 runner (`apps/web/src/lib/chat-runner.ts`) sets on every event it streams and saves, so a chat reopened
 from the history still says how long its steps took.
+
+### Questions in the chat
+
+Claude can ask the user before it goes on (issue #397). `askUser` is a browser tool
+(`apps/web/src/components/workspace/question-card.tsx`, registered with CopilotKit's
+`useHumanInTheLoop`) shaped like Claude Code's AskUserQuestion: 1 to 4 questions, each with a
+short header and 2 to 4 choices, single or multi-select, and an "Other" box on every question.
+The card stays open in the chat until the user sends their answers or skips; the answers go back
+as the tool's result, JSON with each question's chosen labels and the user's own words
+(`questions.ts`). Once answered, the card folds into a summary of the answers, read back from that
+result, so a chat reopened from the history shows them too.
+
+The agent treats it like any browser tool (`ag-ui-claude-sdk`): Claude's call is deferred, the
+run ends, and the next run resumes the same SDK session with the result. The deferral is saved
+with the session, so a card left unanswered can still be answered after a reload (CopilotKit
+restores a human-in-the-loop call that has no result). The SDK resumes one pending browser tool
+at a time, which is why the tool's description and the system prompt ask Claude to put every
+question into one call and make no other tool call in that turn. The card shows Claude's text as
+plain text, and the answers are the user's own words, so they don't count as outside content for
+memory's inbox guard: the agent's taint hook (`NEUTRAL_TOOLS`), the run that continues after the
+card (`after_outside_tool` in `adapter.py`) and the saved chat's check (`read_outside_content` in
+`services/api/api/chats.py`, by the tool's whole name) all leave it out, while anything else the
+chat read still counts. Once a run of a chat has read outside content, from a tool or from its
+context (an open file, say), every later run of the chat starts tainted too, since that text stays
+in the conversation: the agent keeps this beside the chat's saved session, so it holds across
+reloads and restarts (`mark_review` in `sessions.py`). The record is read on every check, so
+replicas that share the folder agree. A new chat is recorded clean on its first run; a chat with
+earlier turns and no record (one from before this was kept) starts tainted, since what it read is
+not known. The run with the answers continues the run
+that asked, so it starts as that one ended: the agent notes which questions were asked from a clean
+run (`mark_questions`), and answers to a question it has no such note for start tainted. CopilotKit's own
+design guidelines for generated UI, which `openGenerativeUI` adds to every run's context, are not
+workspace text (`APP_GUIDANCE` in `place.py`).
 
 ### Tool chips and paper search
 

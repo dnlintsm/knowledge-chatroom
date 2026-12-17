@@ -88,7 +88,7 @@ Security problems are reported privately: see [SECURITY.md](SECURITY.md).
 | `apps/web` | The Next.js UI (`@knowledge-chatroom/web`) |
 | `apps/web/src/app` | Next.js routes, providers, authentication, and storage proxies |
 | `apps/web/src/components/workspace` | File/editor UI, workbench controls, admin panel, and workspace state |
-| `apps/web/src/hooks` | Starter examples (charts, meeting picker) |
+| `apps/web/src/hooks` | Starter examples (charts, theme toggle) |
 | `services/api` | Python storage, access, skills, memory and suggestions API at `LOCAL_AGENT_URL` |
 | `services/api/migrations` | Database schema and access policies |
 | `services/api/plugins` | Built-in plugins and their skills (`analysis`, `papers` with `paper-search`, `tldr`, `write-skill`) |

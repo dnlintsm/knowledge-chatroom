@@ -13,6 +13,7 @@ import { useInputEvidence } from "./use-input-evidence";
 import { isTextFile, NEW_SKILL_TAB, skillTab, TASKS_TAB } from "./types";
 import { useSkillStudio } from "./skill-studio";
 import { useChatroomProps } from "./use-chatroom-props";
+import { useQuestionCards } from "./question-card";
 import { useWorkbench } from "./workbench";
 
 const FILES_LOADING = "The workspace files are still loading; try again in a moment.";
@@ -38,7 +39,9 @@ const MAX_CONTEXT_CHARS = 20_000;
  * - frontend tools: list / read / write / edit / open files, open Skill Studio, open the task board, and
  *   the workbench: show or hide panes, list and open runs, list and run the
  *   current run's actions (only those marked agentInvocable, with the user's
- *   role, through the same runner as the Actions block).
+ *   role, through the same runner as the Actions block);
+ * - questions: `askUser` opens a card in the chat and Claude's turn waits for
+ *   the answers (question-card.tsx).
  *
  * With server storage the agent has its own list / read / write tools (they
  * work without this tab), so the browser's copies are switched off and the
@@ -49,6 +52,7 @@ const MAX_CONTEXT_CHARS = 20_000;
  */
 export function useWorkspaceAgent() {
   useChatroomProps();
+  useQuestionCards();
   const ws = useWorkspace();
   const workbench = useWorkbench();
   const { openSkill } = useSkillStudio();

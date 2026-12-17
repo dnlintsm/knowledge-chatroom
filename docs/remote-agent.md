@@ -182,7 +182,14 @@ claims, accepted only by an API server without login. Pass it on unchanged:
   server), so content from those can't steer later chats. Mark the run yourself before each
   such tool (`agent/memory.py` does it in a `PreToolUse` hook), pass `tainted=1` from then
   on, and keep `tainted` from each answer: reading a shared note or a past chat sets it. A run
-  that continues after a browser tool (its result is the last message) starts tainted.
+  that continues after a browser tool (its result is the last message) starts tainted, with one
+  exception: the question card, `askUser`, whose result is the user's own answers. Don't mark
+  the run for it, and start the run that continues with its answers as tainted as the run that
+  asked ended. Keep that across the pause (`agent/sessions.py`, `mark_questions`), and when you
+  don't know how the asking run ended, start tainted. Once a run of a chat was tainted, start
+  the chat's later runs tainted too, across restarts (`mark_review`): the API server sees the
+  tools a chat used in its saved messages, but not what a run's context held. Record a new
+  chat as clean on its first run, and start a chat with earlier turns but no record tainted.
 - **Events**: send each of `events` to the chat as an AG-UI `CUSTOM` event named `memory`, for
   the "Used / Updated" line under the reply, where the user can undo a change.
 
@@ -204,7 +211,10 @@ An outside MCP server's memory token (`memoryAccess`, `via` `mcp:<name>`) gets o
      `openRun`, `listActions`, `runAction`.
    - **Files**, only while `storage` is `"local"`: `listWorkspaceFiles`, `readWorkspaceFile`,
      `writeWorkspaceFile`, `editWorkspaceFile`.
-   - **Demo UI**: the chart components, the meeting picker and `toggleTheme`.
+   - **Questions**: `askUser`, the question card (1 to 4 questions with choices). Its result
+     is JSON: `answers` with each question's chosen labels and the user's own words, or
+     `skipped`. Call it alone in its turn: the run ends on it and resumes with the answers.
+   - **Demo UI**: the chart components and `toggleTheme`.
 4. **Give the model each run's context.** Its workspace entry has the open file (each line
    starts with its line number and a tab), the selection, the files where the user is, `run`
    with its report, and `currentNode`/`currentExperiment`. It changes between runs of one chat

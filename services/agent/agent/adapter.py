@@ -55,12 +55,14 @@ from weakref import WeakValueDictionary
 
 import httpx
 from ag_ui.core import (
+    AssistantMessage,
     BaseEvent,
     CustomEvent,
     EventType,
     RunAgentInput,
     RunErrorEvent,
     TextInputContent,
+    ToolCallStartEvent,
     ToolMessage,
     UserMessage,
 )
@@ -68,7 +70,7 @@ from ag_ui_claude_sdk import ClaudeAgentAdapter
 
 from .keyproxy import KeyProxy, KeyRoute
 from .mcp import McpServer, RunServers, chips_from, run_servers, servers_from_run, trade_tokens
-from .memory import RunMemory, fetch_memory, memory_tools, taint_hook
+from .memory import ASK_USER_TOOL, RunMemory, fetch_memory, memory_tools, taint_hook
 from .place import carries_content, chatroom_props, workspace_note
 from .prompt import DEFAULT_ASSISTANT_NAME
 from .revocation import membership_hooks
@@ -123,6 +125,8 @@ class Run:
     workdir: Summary | None = None
     # (name, value) of CUSTOM events for the chat: skill_used, memory.
     pending: list[tuple[str, Any]] = field(default_factory=list)
+    # Whether the run had read outside content before it began (_needs_review).
+    review: bool = False
 
 
 # How often, at most, a starting run looks for idle run folders to remove.
@@ -158,6 +162,38 @@ def patience(*tokens: str | None, now: float | None = None) -> float | None:
     if not expiries:
         return None
     return max(0.0, (min(expiries) - (time.time() if now is None else now)) / 2)
+
+
+def _last_result(messages: Sequence[Any]) -> tuple[str, str | None] | None:
+    """The id and tool name of the call the last message answers, when it is a tool's result.
+
+    The name is None when the call isn't among the messages.
+    """
+    if not messages or not isinstance(messages[-1], ToolMessage):
+        return None
+    call_id = messages[-1].tool_call_id
+    for message in reversed(messages):
+        for call in getattr(message, "tool_calls", None) or ():
+            if call.id == call_id:
+                return call_id, call.function.name
+    return call_id, None
+
+
+def after_outside_tool(messages: Sequence[Any]) -> bool:
+    """Whether the run continues after a browser tool that may have brought in outside content.
+
+    The last message is that tool's result. Every browser tool counts except
+    the question card (askUser), whose result is the user's own answers; a
+    result whose call can't be found counts too.
+    """
+    last = _last_result(messages)
+    return last is not None and last[1] != ASK_USER_TOOL
+
+
+def answered_question(messages: Sequence[Any]) -> str | None:
+    """The question card's call id, when the run continues with the user's answers to it."""
+    last = _last_result(messages)
+    return last[0] if last is not None and last[1] == ASK_USER_TOOL else None
 
 
 def _folder_name(user: str, workspace: str | None) -> str:
@@ -493,13 +529,29 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         if slash:
             self._used(thread_id, slash.name, "slash")
         started = False
-        async with aclosing(cast(AsyncGenerator[BaseEvent], super().run(prepared))) as stream:
-            async for event in stream:
-                yield transcript.project(event)
-                started = started or event.type == EventType.RUN_STARTED
-                while started and run.pending:
-                    name, value = run.pending.pop(0)
-                    yield CustomEvent(type=EventType.CUSTOM, name=name, value=value)
+        questions: set[str] = set()
+        try:
+            async with aclosing(cast(AsyncGenerator[BaseEvent], super().run(prepared))) as stream:
+                async for event in stream:
+                    yield transcript.project(event)
+                    started = started or event.type == EventType.RUN_STARTED
+                    if (
+                        isinstance(event, ToolCallStartEvent)
+                        and event.tool_call_name == ASK_USER_TOOL
+                    ):
+                        questions.add(event.tool_call_id)
+                    while started and run.pending:
+                        name, value = run.pending.pop(0)
+                        yield CustomEvent(type=EventType.CUSTOM, name=name, value=value)
+        finally:
+            # Also when the run ends early: what it read stays in the chat.
+            if self._sessions is not None:
+                tainted = run.review or (run.memory is not None and run.memory.tainted)
+                if tainted:
+                    self._sessions.mark_review(thread_id)
+                if questions:
+                    # The run that resumes with the answers starts as this one ended.
+                    self._sessions.mark_questions(thread_id, questions, clean=not tainted)
 
     async def _prepare(
         self,
@@ -537,6 +589,7 @@ class ChatroomAdapter(ClaudeAgentAdapter):
             # Without a fresh copy, no old one either: scripts can read the run folder.
             if not run.workdir:
                 await clear_workdir(run.cwd)
+        run.review = self._needs_review(input_data)
         if memory_token and self._storage_url:
             try:
                 run.memory = await fetch_memory(
@@ -544,15 +597,9 @@ class ChatroomAdapter(ClaudeAgentAdapter):
                 )
             except (WorkspaceError, ValueError) as err:
                 logger.warning("couldn't load memory; running without it: %s", err)
-            # After a browser tool (its result is the last message) the turn has
-            # used another tool already: changes wait in the inbox from the start.
-            # The same when the run's context already holds workspace text (the
-            # open file, a selection, an experiment's report). What earlier runs
-            # of the chat read is the API server's to check (/memory/agent).
-            if run.memory and (
-                (input_data.messages and isinstance(input_data.messages[-1], ToolMessage))
-                or carries_content(input_data)
-            ):
+            # What earlier runs of the chat's tools read is also the API
+            # server's to check (/memory/agent).
+            if run.memory and run.review:
                 run.memory.tainted = True
         if servers:
             # Memory tokens only for runs with memory.
@@ -561,6 +608,45 @@ class ChatroomAdapter(ClaudeAgentAdapter):
             )
             run.servers = run_servers(servers, chips_from(input_data, servers), tokens)
         return run
+
+    def _needs_review(self, input_data: RunAgentInput) -> bool:
+        """
+        Whether the run's memory changes wait for review from its start, noted
+        for the chat's later runs (sessions.py) when they do:
+
+        - after a browser tool (its result is the last message) the turn has
+          used another tool already;
+        - the question card's result is the user's own answers, so after it
+          the run starts as the run that asked ended, and answers to a
+          question the store doesn't know as clean need review;
+        - the run's context holds workspace text (the open file, a selection,
+          an experiment's report);
+        - an earlier run of the chat read outside content, which stays in the
+          conversation;
+        - the chat has earlier turns but no record: it is from before the
+          record was kept, and what it read is not known.
+
+        A new chat (no earlier turns) without any of these is recorded as clean.
+        """
+        thread_id = input_data.thread_id
+        store = self._sessions
+        messages = input_data.messages or []
+        question = answered_question(messages)
+        known = store.review_state(thread_id) if store is not None else False
+        earlier_turns = any(isinstance(m, AssistantMessage) for m in messages)
+        needs = (
+            after_outside_tool(messages)
+            or (question is not None and not (store and store.asked_clean(thread_id, question)))
+            or carries_content(input_data)
+            or known is True
+            or (known is None and earlier_turns)
+        )
+        if store is not None:
+            if needs:
+                store.mark_review(thread_id)
+            elif known is None:
+                store.mark_clean(thread_id)
+        return needs
 
     async def _keys(self) -> KeyRoute | None:
         """The key proxy for runs with scripts, started on first use; None if it can't start."""

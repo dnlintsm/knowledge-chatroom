@@ -17,6 +17,13 @@ from ag_ui.core import RunAgentInput
 
 PROPS = "knowledge_chatroom"
 
+# Context entries CopilotKit adds itself, by their description: fixed guidance
+# for its own tools, no workspace text. `openGenerativeUI` in the app's
+# CopilotKit provider adds the design guidelines to every run.
+APP_GUIDANCE = frozenset(
+    {"Design guidelines for the generateSandboxedUi tool. Follow these when building UI."}
+)
+
 
 def chatroom_props(input_data: RunAgentInput) -> dict[str, Any]:
     """The app's run payload (apps/web/src/lib/chatroom-props.ts); {} when absent."""
@@ -47,11 +54,13 @@ def carries_content(input_data: RunAgentInput) -> bool:
     open Skill Studio draft, the user's selection, or an experiment's details and
     report. That text is in the prompt before any tool runs, and other people may
     have written it, so a run with it is one that has read outside content: its
-    memory changes wait for the user. Where the user is and the list of file
-    names don't count. Context this can't read does: unknown is not known to be
-    safe.
+    memory changes wait for the user. Where the user is, the list of file
+    names and CopilotKit's own guidance (APP_GUIDANCE) don't count. Context
+    this can't read does: unknown is not known to be safe.
     """
     for item in input_data.context or []:
+        if item.description in APP_GUIDANCE:
+            continue
         try:
             value = json.loads(item.value)
         except TypeError, ValueError:

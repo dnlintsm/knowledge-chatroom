@@ -141,6 +141,59 @@ const FOLLOW_UPS = [
   { title: "Compare which assumptions might change the conclusions in this report", message: "Compare which assumptions might change the conclusions in this report and point to the supporting lines." },
 ];
 
+/** The question card's questions (apps/web/src/components/workspace/question-card.tsx), for "ask me …". */
+const QUESTIONS = {
+  questions: [
+    {
+      question: "Which format should the summary use?",
+      header: "Format",
+      options: [
+        { label: "Markdown (Recommended)", description: "Headings and bullet points" },
+        { label: "Plain text", description: "One paragraph, no formatting" },
+      ],
+      multiSelect: false,
+    },
+    {
+      question: "Which sections should it cover?",
+      header: "Sections",
+      options: [
+        { label: "Findings" },
+        { label: "Method" },
+        { label: "Next steps" },
+      ],
+      multiSelect: true,
+    },
+  ],
+};
+
+/** A question whose choices differ only at the end of a long name, for "ask me which file …". */
+const FILE_QUESTION = {
+  questions: [
+    {
+      question: "Which report should I summarize?",
+      header: "File",
+      options: [
+        { label: "Quarterly_Financial_Report_Regional_Distribution_2026_Q1.pdf" },
+        { label: "Quarterly_Financial_Report_Regional_Distribution_2026_Q2.pdf" },
+      ],
+      multiSelect: false,
+    },
+  ],
+};
+
+/** The reply after the question card: what the user chose, or that they skipped. */
+function answeredReply(content) {
+  try {
+    const result = JSON.parse(typeof content === "string" ? content : "");
+    if (result.skipped) return "No problem, I'll use Markdown with every section.";
+    if (result.answers.length === 1) return `Summarizing ${result.answers[0].answer.join(", ")}.`;
+    const [format, sections] = result.answers.map((a) => a.answer.join(", "));
+    return `Going with ${format}, covering ${sections}.`;
+  } catch {
+    return "Done.";
+  }
+}
+
 const TOOL_REPLIES = {
   writeWorkspaceFile: `Saved the summary to ${ARTIFACT_PATH} and opened it.`,
   runAction: "Generated the run's general rules and opened them.",
@@ -625,7 +678,11 @@ const server = http.createServer(async (req, res) => {
   const last = messages[messages.length - 1];
   const asked = last?.role === "user" ? textOf(last) : "";
   // The frontend tool to call for this message, if any.
-  const toolCall = asked.includes("artifacts/")
+  const toolCall = /\bask me which file\b/i.test(asked)
+    ? { name: "askUser", args: FILE_QUESTION }
+    : /\bask me\b/i.test(asked)
+    ? { name: "askUser", args: QUESTIONS }
+    : asked.includes("artifacts/")
     ? { name: "writeWorkspaceFile", args: { path: ARTIFACT_PATH, content: ARTIFACT } }
     : asked.includes("rules")
       ? { name: "runAction", args: { id: "generate-rules" } }
@@ -649,7 +706,9 @@ const server = http.createServer(async (req, res) => {
   const thinkThrough = last?.role === "user" && /think it through/i.test(asked);
   const reply =
     last?.role === "tool"
-      ? (TOOL_REPLIES[calledTool] ?? "Done.")
+      ? calledTool === "askUser"
+        ? answeredReply(last.content)
+        : (TOOL_REPLIES[calledTool] ?? "Done.")
       : thinkThrough
         ? STEPS_REPLY
         : papers

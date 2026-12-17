@@ -24,6 +24,9 @@ default workspace.
   in with), so add people before you share with them. Members who joined by signing in
   before this keep their membership, which gives no content access; remove them in People
   if they shouldn't be there.
+- Chats started before this release have no record of what they read, so Claude's memory
+  changes in them wait in the Memory inbox for review. Chats started after the upgrade save
+  directly until they read outside content (an open file, a tool's result).
 - Saved browser state from before workspaces still moves into the default workspace once;
   that move goes in 0.6.0.
 - The built-in skills moved into built-in plugins (#360): `services/api/skills/<name>/` is
@@ -71,6 +74,20 @@ default workspace.
 
 ### Added
 
+- **Questions in the chat** (#397): Claude can ask you before it goes on. When a choice
+  changes the result and the workspace doesn't settle it, Claude opens a card in the chat
+  with up to four questions, each with a few choices and a box for your own answer. Its turn
+  waits for you, and carries on with your answers once you send them, also after a reload.
+  Answered cards show your answers, also in a chat reopened from the history. The starter's
+  meeting-scheduling demo card is gone. Your answers don't send Claude's memory changes to
+  the inbox, unless the turn that asked had read outside content.
+- **A chat that read outside content keeps memory changes waiting**: once a turn had an open
+  file, a selection or an experiment's report in its context, Claude's memory changes in
+  every later turn of that chat wait in the inbox too, also after a reload or a restart of
+  the agent. Before, only that turn's did.
+- **Memory saves directly again in a clean chat**: CopilotKit's design guidelines for
+  generated UI, which every chat run carries, counted as workspace text, so every memory
+  change from the browser waited in the inbox. They no longer count.
 - **Helm chart** (#374): `infra/helm/knowledge-chatroom` deploys the UI, `api` and `agent`
   to Kubernetes, with a Job for the migrations (the schema owner's login reaches only the
   Job), an Ingress for the UI only, volumes for the agent's sessions, and an optional

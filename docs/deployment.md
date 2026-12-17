@@ -296,7 +296,7 @@ things on `agent`'s disk make that work, and both must outlive the process:
 
 | Path | What it holds |
 | --- | --- |
-| `AGENT_PY_WORKDIR` (`/var/lib/agent-py` in the image) | Each chat's link to its session, under `.sessions/`, beside the run folders |
+| `AGENT_PY_WORKDIR` (`/var/lib/agent-py` in the image) | Each chat's link to its session and its memory review state, under `.sessions/`, beside the run folders |
 | Claude Code's home, `~/.claude` (`/home/agent/.claude` in the image) | The sessions' transcripts: every turn of every chat |
 
 Mount a volume on each (the compose demo does). Set `AGENT_PY_WORKDIR` to a fixed folder:

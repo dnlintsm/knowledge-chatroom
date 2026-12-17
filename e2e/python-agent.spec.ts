@@ -56,6 +56,17 @@ test("the chat runs on the Python agent: replies, browser tools, skills, follow-
   const switched = await (await request.get(`${MODEL_URL}/last-request`)).json();
   expect(switched.model).toBe("claude-haiku-4-5");
 
+  // A question card: Claude's turn waits for the user's answer, then resumes
+  // the same session with it.
+  await send(page, "Ask me which format to use");
+  const card = page.getByTestId("question-card");
+  await card.getByRole("radio", { name: /Plain text/ }).check(reply);
+  await card.getByRole("button", { name: "Send answers" }).click();
+  await expect(page.getByTestId("question-card-answered")).toContainText("Plain text");
+  await expect(answer).toContainText("Going with Plain text.", reply);
+  const answered = await (await request.get(`${MODEL_URL}/last-request`)).json();
+  expect((answered.tools as { name: string }[]).map((t) => t.name)).toContain("mcp__ag_ui__askUser");
+
   // A skill by its slash command: the agent server hands the run the skill's
   // files, Claude Code follows them, and the chat shows the skill used.
   await send(page, "/tldr RF power");
