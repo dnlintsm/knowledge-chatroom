@@ -1547,7 +1547,7 @@ test("preview images, code, HTML, tables, audio and other files", async ({ page 
   await page.getByTestId("upload-input").setInputFiles([
     { name: "etch-report.png", mimeType: "image/png", buffer: png },
     { name: "fit.py", mimeType: "text/x-python", buffer: Buffer.from("import numpy as np\n\n\ndef etch_rate(power: float, pressure: float) -> float:\n    \"\"\"Fitted rate in nm/min.\"\"\"\n    return 12.5 + 0.8 * power - 0.05 * pressure ** 2\n\n\nprint(etch_rate(300, 40))\n") },
-    { name: "summary.html", mimeType: "text/html", buffer: Buffer.from("<h1 style=\"font-family:sans-serif\">Etch summary</h1><p>Rate rose with <b>power</b>.</p><script>document.body.append('scripts ran')</script>") },
+    { name: "summary.html", mimeType: "text/html", buffer: Buffer.from("<h1 style=\"font-family:sans-serif\">Etch summary</h1><p>Rate rose with <b>power</b>.</p><script>document.body.append('scripts ran'); try { void window.parent.document.title; document.body.append(' parent leaked'); } catch {}</script>") },
     { name: "rates.tsv", mimeType: "text/tab-separated-values", buffer: Buffer.from("run\tpower\trate\nA\t200\t171\nB\t300\t252\n") },
     { name: "chamber-tone.wav", mimeType: "audio/wav", buffer: toneWav() },
     { name: "photo.heic", mimeType: "image/heic", buffer: Buffer.from("not an image the browser can show") },
@@ -1566,12 +1566,25 @@ test("preview images, code, HTML, tables, audio and other files", async ({ page 
   await openFile("summary.html");
   const html = page.frameLocator('[data-testid="html-preview"]');
   await expect(html.getByRole("heading", { name: "Etch summary" })).toBeVisible();
-  // Sandboxed: the page's own scripts don't run.
-  await expect(html.locator("body")).not.toContainText("scripts ran");
+  // Opaque-origin sandbox: the page's own scripts run, but parent/app access is blocked.
+  await expect(html.locator("body")).toContainText("scripts ran");
+  await expect(html.locator("body")).not.toContainText("parent leaked");
   await shot(page, "30c-html-preview");
+
+  // Workspace files download from the editor toolbar and from the file tree.
+  const [editorDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByTestId("download-active-file").click(),
+  ]);
+  expect(editorDownload.suggestedFilename()).toBe("summary.html");
 
   await openFile("rates.tsv");
   await expect(page.getByTestId("file-preview").getByRole("cell", { name: "252" })).toBeVisible();
+  const [treeDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByTestId("side-panel").getByRole("button", { name: "Download uploads/rates.tsv" }).click(),
+  ]);
+  expect(treeDownload.suggestedFilename()).toBe("rates.tsv");
 
   await openFile("chamber-tone.wav");
   await expect(page.getByTestId("audio-preview")).toBeVisible();

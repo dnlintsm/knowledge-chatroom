@@ -166,18 +166,7 @@ export function NoPreview({ file }: { file: WorkspaceFile }) {
   );
 }
 
-/** HTML rendered in a sandbox: no scripts, forms or access to this app. */
-export function HtmlPreview({ file }: { file: WorkspaceFile }) {
-  return (
-    <iframe
-      data-testid="html-preview"
-      title={file.path}
-      sandbox=""
-      srcDoc={file.content}
-      className="block h-full w-full border-0 bg-white"
-    />
-  );
-}
+export { HtmlPreview } from "./html-preview";
 
 /** Source with syntax highlighting, as a fenced block in the markdown renderer. */
 export function CodePreview({ file }: { file: WorkspaceFile }) {

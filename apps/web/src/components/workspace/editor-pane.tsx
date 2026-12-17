@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Bot, Brain, Code, Eye, FileDiff, FlaskConical, ListTodo, Lock, Pencil, Sparkles, Table2, TriangleAlert, X } from "lucide-react";
+import { Bot, Brain, Code, Download, Eye, FileDiff, FlaskConical, ListTodo, Lock, Pencil, Sparkles, Table2, TriangleAlert, X } from "lucide-react";
 import { defaultRehypePlugins, defaultRemarkPlugins, Streamdown } from "streamdown";
 import { ExampleCanvas } from "@/components/example-canvas";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { useAssistantName } from "./assistant-name";
 import { parseCsv } from "./csv";
+import { downloadWorkspaceFile } from "./download";
 import { ExperimentPanel, placeName, RunsPanel } from "./experiment-panel";
 import { FileIcon } from "./file-icon";
 import { leaveUnopenedLink, noAccessText, useUnopenedLink, type UnopenedLink } from "./link-access";
@@ -64,9 +66,11 @@ function canPreview(file: WorkspaceFile) {
 
 export function EditorPane() {
   const ws = useWorkspace();
+  const { notify } = useWorkbench();
   const assistantName = useAssistantName();
-  const { tabs, active, activeFile, getFile, open, close, canEdit, proposals, node, experiment, storageMode } = ws;
+  const { tabs, active, activeFile, getFile, loadFile, open, close, canEdit, proposals, node, experiment, storageMode } = ws;
   const unopened = useUnopenedLink();
+  const [downloading, setDownloading] = useState(false);
   // Why this place's files can't change, when they can't.
   const reason = canEdit
     ? null
@@ -92,6 +96,18 @@ export function EditorPane() {
     activeFile && canPreview(activeFile)
       ? (modes[activeFile.path] ?? (activeFile.content || activeFile.unloaded || !canEdit ? "preview" : "edit"))
       : null;
+
+  const downloadActive = async () => {
+    if (!activeFile || downloading) return;
+    setDownloading(true);
+    try {
+      await downloadWorkspaceFile(activeFile, loadFile);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : String(err), "error");
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   return (
     <section aria-label="Editor" className="flex h-full min-h-0 min-w-0 flex-col bg-[var(--background)]">
@@ -182,6 +198,15 @@ export function EditorPane() {
           <span className="ml-auto shrink-0 max-sm:hidden">
             {new Date(activeFile.updatedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
           </span>
+          <IconButton
+            data-testid="download-active-file"
+            aria-label={`Download ${activeFile.path}`}
+            title="Download"
+            disabled={downloading}
+            onClick={() => void downloadActive()}
+          >
+            <Download />
+          </IconButton>
           {mode === "preview" && previewKind(activeFile) !== "html" && (
             <PreviewWidthButton />
           )}
