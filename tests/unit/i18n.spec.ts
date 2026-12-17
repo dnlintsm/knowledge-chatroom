@@ -54,3 +54,29 @@ test("pending rows pluralize the file count without translating the author", () 
   expect(format(en.plugins.pendingFiles, "en")).toEqual(["A · 0 files", "A · 1 file", "A · 2 files"]);
   expect(format(zh.plugins.pendingFiles, "zh-TW")).toEqual(["A · 0 個檔案", "A · 1 個檔案", "A · 2 個檔案"]);
 });
+
+test("withdrawal messages use local punctuation only when a reason is present", () => {
+  const format = (message: string, locale: string) => {
+    const text = new IntlMessageFormat(message, locale);
+    return [
+      text.format({ hasReason: "no", reason: "" }),
+      text.format({ hasReason: "yes", reason: "v1 {test}" }),
+    ];
+  };
+  expect(format(en.plugins.yankedHint, "en")).toEqual([
+    "Its publisher withdrew this version",
+    "Its publisher withdrew this version: v1 {test}",
+  ]);
+  expect(format(zh.plugins.yankedHint, "zh-TW")).toEqual([
+    "發布者已撤回此版本",
+    "發布者已撤回此版本：v1 {test}",
+  ]);
+  expect(format(en.plugins.withdrawn, "en")).toEqual([
+    "This version was yanked. It still works. Update or remove it.",
+    "This version was yanked: v1 {test}. It still works. Update or remove it.",
+  ]);
+  expect(format(zh.plugins.withdrawn, "zh-TW")).toEqual([
+    "此版本已撤回。目前仍可使用，請更新或移除。",
+    "此版本已撤回：v1 {test}。目前仍可使用，請更新或移除。",
+  ]);
+});

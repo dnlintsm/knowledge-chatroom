@@ -31,7 +31,6 @@ The Next.js UI (`apps/web`, with `packages/contracts`).
 | `AUTH_ALLOW_HTTP` | unset | Only `true`, and only outside production, lets `OIDC_ISSUER` and `APP_URL` use plain http on hosts other than localhost. |
 | `AUTH_MODE` | oidc when AUTH_SECRET is set, otherwise local; a production build with neither refuses to start | Whether people sign in: `oidc` or `local`; any other value stops startup. Must be the same on api-py, agent-py and every MCP server. |
 | `AUTH_SECRET` | required | Signs the session cookie and identity tokens; needed with `AUTH_MODE=oidc`, at least 32 characters, refused with `AUTH_MODE=local`. api-py must have the same value. |
-| `UI_DEFAULT_LOCALE` | `en` | Default interface language, `en` or `zh-TW`. Invalid values fall back to English. A browser choice in Settings → Appearance takes priority across workspaces. [Translation coverage](i18n.md). |
 | `CHAT_STEPS` | `compact` | How much of each answer's steps the chat shows until a user chooses: `compact` or `detailed`; anything but `detailed` is compact. |
 | `CHAT_SUGGESTIONS` | unset | `static` keeps the first-round follow-up chips; any other value, or none, has api-py's `/suggest` write new chips after each reply. |
 | `CPK_INTELLIGENCE_API_KEY` | unset | When set, chat threads are kept in CopilotKit Intelligence instead of the app's own chat store; also read at build time. |
@@ -46,6 +45,7 @@ The Next.js UI (`apps/web`, with `packages/contracts`).
 | `OIDC_ISSUER` | required | The OpenID Connect provider's URL; with `AUTH_MODE=oidc` the app refuses to start without it, and it must be https except on localhost. |
 | `RULES_API_URL` | unset | Rules API the server calls for Generate Rules (`GET <url>?run=<title>&experiment=<id>`); unset, the built-in mock answers. |
 | `STORAGE_TOKEN_SECONDS` | `3600` | Lifetime of the storage and memory tokens signed for a remote backend: whole seconds from 60 to 86400, else signing fails. api-py must have the same value. |
+| `UI_DEFAULT_LOCALE` | `en` | Default interface language, `en` or `zh-TW`. Invalid values fall back to English. A browser choice in Settings → Appearance takes priority across workspaces. [Translation coverage](i18n.md). |
 
 Next.js sets `NODE_ENV` and `NEXT_RUNTIME` itself. In a production build (`NODE_ENV=production`)
 missing login settings stop startup and `AUTH_ALLOW_HTTP` is ignored. `next.config.ts` also

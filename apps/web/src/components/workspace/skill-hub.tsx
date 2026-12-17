@@ -83,7 +83,6 @@ const json = (method: string, body: unknown): RequestInit => ({
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-/** A version's standing: verified by a hub admin, yanked, and how many things the publish check flagged. */
 /** "Plugin · N skills" on a hub entry that is a plugin. */
 function PluginBadge({ count }: { count: number }) {
   return (
@@ -93,6 +92,11 @@ function PluginBadge({ count }: { count: number }) {
   );
 }
 
+function withdrawalReason(reason?: string | null) {
+  return { hasReason: reason ? "yes" : "no", reason: reason ?? "" };
+}
+
+/** A version's standing: verified by a hub admin, yanked, and how many things the publish check flagged. */
 export function TrustBadges({
   verified,
   yanked,
@@ -119,7 +123,7 @@ export function TrustBadges({
       {yanked && (
         <span
           data-testid="skill-yanked"
-          title={t("yankedHint", { reason: yankReason ? `: ${yankReason}` : "" })}
+          title={t("yankedHint", withdrawalReason(yankReason))}
           className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-medium text-red-600"
         >
           <Ban className="size-3.5" /> {t("yanked")}
@@ -346,7 +350,7 @@ export function SkillActions({ skill, notify }: { skill: SkillInfo; notify: Noti
     <>
       {skill.hub?.yanked && (
         <p className="mt-1 text-xs text-red-600">
-          {t("withdrawn", { reason: skill.hub.yankReason ? `: ${skill.hub.yankReason}` : "" })}
+          {t("withdrawn", withdrawalReason(skill.hub.yankReason))}
         </p>
       )}
       <div className="mt-1 flex flex-wrap items-center gap-x-2.5 text-xs">
