@@ -5,17 +5,19 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 import claude_agent_sdk
 import httpx
 import pytest
+from ag_ui.core import RunAgentInput
 from conftest import FakeClaude
 from fastapi.testclient import TestClient
 
 import agent.adapter as adapter_module
+from agent.adapter import after_outside_tool
 from agent.app import create_app, make_adapter
-from agent.memory import OFF, RunMemory, fetch_memory, memory_tools
+from agent.memory import OFF, RunMemory, fetch_memory, memory_tools, taint_hook
 from agent.prompt import SYSTEM_PROMPT
 from agent.workspace import Storage
 
@@ -273,6 +275,48 @@ def test_a_run_after_a_browser_tool_starts_tainted(client):
     assert memory is not None and memory.tainted
     events(post(client, run_input("a new message")))
     assert not client.app.state.adapter._memory("t1").tainted  # a new user turn starts clean
+
+
+def browser_tool_turn(text: str, tool: str, result: str) -> dict[str, Any]:
+    """A run that continues after the browser ran `tool`, with its result last."""
+    body = run_input(text)
+    call = {"id": "tc1", "type": "function", "function": {"name": tool, "arguments": "{}"}}
+    body["messages"] += [
+        {"id": "m2", "role": "assistant", "content": "", "toolCalls": [call]},
+        {"id": "m3", "role": "tool", "toolCallId": "tc1", "content": result},
+    ]
+    return body
+
+
+def test_a_run_after_the_question_card_starts_clean(client):
+    """The user's answers to Claude's questions are their own words, not outside content."""
+    answers = '{"answers":[{"question":"Which format?","answer":["Markdown"]}]}'
+    post(client, browser_tool_turn("summarize this", "askUser", answers))
+    memory = client.app.state.adapter._memory("t1")
+    assert memory is not None and not memory.tainted
+
+
+def test_after_outside_tool_counts_every_browser_tool_but_the_question_card():
+    def last(tool: str) -> list[Any]:
+        return RunAgentInput.model_validate(browser_tool_turn("x", tool, "r")).messages
+
+    assert not after_outside_tool(last("askUser"))
+    assert after_outside_tool(last("readWorkspaceFile"))
+    assert not after_outside_tool(RunAgentInput.model_validate(run_input("x")).messages)
+    # A result whose call isn't in the messages counts.
+    orphan = RunAgentInput.model_validate(browser_tool_turn("x", "askUser", "r")).messages
+    assert after_outside_tool([m for m in orphan if m.role != "assistant"])
+
+
+def test_the_question_card_does_not_taint_the_run_but_other_tools_do():
+    memory = RunMemory(token=TOKEN, run_id="r1", prompt=PROMPT, tools=TOOLS)
+    hook = taint_hook(lambda: memory).hooks[0]
+    asyncio.run(hook(cast(Any, {"tool_name": "mcp__ag_ui__askUser"}), None, cast(Any, {})))
+    assert not memory.tainted
+    asyncio.run(
+        hook(cast(Any, {"tool_name": "mcp__ag_ui__readWorkspaceFile"}), None, cast(Any, {}))
+    )
+    assert memory.tainted
 
 
 def test_a_run_with_workspace_text_in_its_context_starts_tainted(client):

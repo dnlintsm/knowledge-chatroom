@@ -68,7 +68,7 @@ from ag_ui_claude_sdk import ClaudeAgentAdapter
 
 from .keyproxy import KeyProxy, KeyRoute
 from .mcp import McpServer, RunServers, chips_from, run_servers, servers_from_run, trade_tokens
-from .memory import RunMemory, fetch_memory, memory_tools, taint_hook
+from .memory import ASK_USER_TOOL, RunMemory, fetch_memory, memory_tools, taint_hook
 from .place import carries_content, chatroom_props, workspace_note
 from .prompt import DEFAULT_ASSISTANT_NAME
 from .revocation import membership_hooks
@@ -158,6 +158,23 @@ def patience(*tokens: str | None, now: float | None = None) -> float | None:
     if not expiries:
         return None
     return max(0.0, (min(expiries) - (time.time() if now is None else now)) / 2)
+
+
+def after_outside_tool(messages: Sequence[Any]) -> bool:
+    """Whether the run continues after a browser tool that may have brought in outside content.
+
+    The last message is that tool's result. Every browser tool counts except
+    the question card (askUser), whose result is the user's own answers; a
+    result whose call can't be found counts too.
+    """
+    if not messages or not isinstance(messages[-1], ToolMessage):
+        return False
+    call_id = messages[-1].tool_call_id
+    for message in reversed(messages):
+        for call in getattr(message, "tool_calls", None) or ():
+            if call.id == call_id:
+                return call.function.name != ASK_USER_TOOL
+    return True
 
 
 def _folder_name(user: str, workspace: str | None) -> str:
@@ -545,13 +562,14 @@ class ChatroomAdapter(ClaudeAgentAdapter):
             except (WorkspaceError, ValueError) as err:
                 logger.warning("couldn't load memory; running without it: %s", err)
             # After a browser tool (its result is the last message) the turn has
-            # used another tool already: changes wait in the inbox from the start.
-            # The same when the run's context already holds workspace text (the
-            # open file, a selection, an experiment's report). What earlier runs
-            # of the chat read is the API server's to check (/memory/agent).
+            # used another tool already: changes wait in the inbox from the start,
+            # unless that tool was the question card, whose result is the user's
+            # own answers. The same when the run's context already holds workspace
+            # text (the open file, a selection, an experiment's report). What
+            # earlier runs of the chat read is the API server's to check
+            # (/memory/agent), including the run that asked.
             if run.memory and (
-                (input_data.messages and isinstance(input_data.messages[-1], ToolMessage))
-                or carries_content(input_data)
+                after_outside_tool(input_data.messages) or carries_content(input_data)
             ):
                 run.memory.tainted = True
         if servers:

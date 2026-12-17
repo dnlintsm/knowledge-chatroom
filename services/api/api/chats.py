@@ -146,6 +146,9 @@ async def list_chats(
 # finding (deferred) tools, and Claude's changes to memory. memory_view is one
 # too unless it reads a shared note (someone else's words).
 _OWN_TOOLS = frozenset({"ToolSearch", "memory_save", "memory_edit", "memory_delete", "memory_view"})
+# The browser's question card: its result is the user's own answers. Matched
+# by its whole name, so an outside server's tool of the same name still counts.
+_ASK_USER = frozenset({"askUser", "mcp__ag_ui__askUser"})
 
 
 def read_outside_content(messages: Any) -> bool:
@@ -165,6 +168,8 @@ def read_outside_content(messages: Any) -> bool:
             if not isinstance(function, dict):
                 return True
             name = function.get("name")
+            if name in _ASK_USER:
+                continue
             # mcp__memory__memory_save and the like: the tool's own name is the last part.
             base = name.rsplit("__", 1)[-1] if isinstance(name, str) else ""
             if base not in _OWN_TOOLS:

@@ -38,8 +38,11 @@ logger = logging.getLogger("agent")
 
 MEMORY_HEADER = "X-Knowledge-Memory"
 MEMORY_TOOLS = ("memory_view", "memory_search", "memory_save", "memory_edit", "memory_delete")
-# Finding (deferred) tools brings in no outside content.
-NEUTRAL_TOOLS = {"ToolSearch"}
+# The browser's question card (askUser): its result is the user's own answers.
+ASK_USER_TOOL = "askUser"
+# Finding (deferred) tools bring in no outside content, and neither do the
+# user's answers to Claude's questions.
+NEUTRAL_TOOLS = {"ToolSearch", f"mcp__ag_ui__{ASK_USER_TOOL}"}
 OFF = "Memory is off in this chat now (the user turned it off or made the chat incognito): don't read or save notes."
 
 

@@ -61,6 +61,11 @@ def test_which_chats_read_outside_content():
     for name in own:
         assert not read_outside_content([*said, used(name)]), name
     assert not read_outside_content([used("memory_view", '{"name":"reply-style"}')])
+    # The question card's answers are the user's own words; an outside tool of that name isn't.
+    for name in ("askUser", "mcp__ag_ui__askUser"):
+        assert not read_outside_content([*said, used(name)]), name
+    assert read_outside_content([*said, used("mcp__papers__askUser")])
+    assert read_outside_content([*said, used("askUser"), used("readWorkspaceFile")])
     # A shared note is someone else's words; so is anything a file or outside tool returns.
     assert read_outside_content([used("mcp__memory__memory_view", '{"name":"shared:1234"}')])
     for name in (

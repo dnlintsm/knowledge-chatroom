@@ -514,7 +514,11 @@ with the session, so a card left unanswered can still be answered after a reload
 restores a human-in-the-loop call that has no result). The SDK resumes one pending browser tool
 at a time, which is why the tool's description and the system prompt ask Claude to put every
 question into one call and make no other tool call in that turn. The card shows Claude's text as
-plain text, and the answers are the user's own words, so they don't count as outside content.
+plain text, and the answers are the user's own words, so they don't count as outside content for
+memory's inbox guard: the agent's taint hook (`NEUTRAL_TOOLS`), the run that continues after the
+card (`after_outside_tool` in `adapter.py`) and the saved chat's check (`read_outside_content` in
+`services/api/api/chats.py`, by the tool's whole name) all leave it out, while anything else the
+chat read still counts.
 
 ### Tool chips and paper search
 
