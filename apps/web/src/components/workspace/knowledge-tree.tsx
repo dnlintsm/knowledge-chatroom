@@ -408,6 +408,7 @@ function NameInput({
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
           if (e.key === "Enter" && value.trim()) onSubmit(value);
           if (e.key === "Escape") onCancel();
         }}

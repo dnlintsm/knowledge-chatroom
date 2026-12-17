@@ -48,6 +48,8 @@ test("knowledge tree", async ({ page }) => {
   // A tech at the top level, then a module under it.
   await tree.getByRole("button", { name: /^New / }).click();
   await page.getByPlaceholder(/^New .* name$/).fill(TECH);
+  await page.getByPlaceholder(/^New .* name$/).dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  await expect(page.getByPlaceholder(/^New .* name$/)).toBeFocused();
   await page.keyboard.press("Enter");
   await node(TECH).click();
   await expect(page.getByRole("navigation", { name: "Location" })).toContainText(TECH);
@@ -129,6 +131,8 @@ test("experiments", async ({ page, request }) => {
     await node("Main etch").hover();
     await node("Main etch").getByRole("button", { name: "New experiment on Main etch" }).click();
     await page.getByPlaceholder("New experiment title").fill(title);
+    await page.getByPlaceholder("New experiment title").dispatchEvent("keydown", { key: "Enter", isComposing: true });
+    await expect(page.getByPlaceholder("New experiment title")).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(location).toContainText(title);
     await expect(panel.getByLabel("Title")).toHaveValue(title);
