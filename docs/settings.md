@@ -31,6 +31,7 @@ The Next.js UI (`apps/web`, with `packages/contracts`).
 | `AUTH_ALLOW_HTTP` | unset | Only `true`, and only outside production, lets `OIDC_ISSUER` and `APP_URL` use plain http on hosts other than localhost. |
 | `AUTH_MODE` | oidc when AUTH_SECRET is set, otherwise local; a production build with neither refuses to start | Whether people sign in: `oidc` or `local`; any other value stops startup. Must be the same on api-py, agent-py and every MCP server. |
 | `AUTH_SECRET` | required | Signs the session cookie and identity tokens; needed with `AUTH_MODE=oidc`, at least 32 characters, refused with `AUTH_MODE=local`. api-py must have the same value. |
+| `UI_DEFAULT_LOCALE` | `en` | Default interface language, `en` or `zh-TW`. Invalid values fall back to English. A browser choice in Settings → Appearance takes priority across workspaces. [Translation coverage](i18n.md). |
 | `CHAT_STEPS` | `compact` | How much of each answer's steps the chat shows until a user chooses: `compact` or `detailed`; anything but `detailed` is compact. |
 | `CHAT_SUGGESTIONS` | unset | `static` keeps the first-round follow-up chips; any other value, or none, has api-py's `/suggest` write new chips after each reply. |
 | `CPK_INTELLIGENCE_API_KEY` | unset | When set, chat threads are kept in CopilotKit Intelligence instead of the app's own chat store; also read at build time. |
@@ -197,7 +198,7 @@ Read only by the developer scripts, the test runners, the mock servers in `e2e/`
 | `TEST_DATABASE_URL` | required | Disposable Postgres for `pnpm test:conformance`, which refuses to run without it and drops its public schema first. |
 
 `docker-compose.yml` also hands these from `.env` to the containers that read them, as
-described in the tables above: `ANTHROPIC_BASE_URL`, `ASSISTANT_NAME`, `CHAT_MODELS`, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, `CLAUDE_MODEL`, `EMBEDDING_API_KEY`, `EMBEDDING_BASE_URL`, `EMBEDDING_DIMENSIONS`, `EMBEDDING_MODEL`, `MCP_SERVERS`, `MEMORY`, `MEMORY_IDLE_MINUTES`, `MEMORY_LEARN`, `MEMORY_MODEL`, `OPENALEX_API_KEY`, `OPENALEX_MAILTO`, `SEARCH_MIN_SIMILARITY`, `SUGGESTIONS_MODEL`. Its own default
+described in the tables above: `ANTHROPIC_BASE_URL`, `ASSISTANT_NAME`, `CHAT_MODELS`, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, `CLAUDE_MODEL`, `EMBEDDING_API_KEY`, `EMBEDDING_BASE_URL`, `EMBEDDING_DIMENSIONS`, `EMBEDDING_MODEL`, `MCP_SERVERS`, `MEMORY`, `MEMORY_IDLE_MINUTES`, `MEMORY_LEARN`, `MEMORY_MODEL`, `OPENALEX_API_KEY`, `OPENALEX_MAILTO`, `SEARCH_MIN_SIMILARITY`, `SUGGESTIONS_MODEL`, `UI_DEFAULT_LOCALE`. Its own default
 for the app's `AGENT_URL` is `http://agent-py:9300`.
 
 GitHub Actions sets these itself and the scripts only read them: `CI`, `GITHUB_EVENT_NAME`,

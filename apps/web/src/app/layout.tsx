@@ -1,16 +1,17 @@
-"use client";
-
 import "./globals.css";
 import "@copilotkit/react-core/v2/styles.css";
 
+import { getLocale, getMessages } from "next-intl/server";
+import { LocaleProvider } from "@/i18n/provider";
 import { ThemeProvider } from "@/hooks/use-theme";
 import { THEME_KEY } from "@/lib/theme";
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
+  const [locale, messages] = await Promise.all([getLocale(), getMessages()]);
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang={locale} suppressHydrationWarning>
       <head>
         <title>CopilotKit</title>
         <link
@@ -39,7 +40,9 @@ export default function RootLayout({
       */}
       <body className={`antialiased`} suppressHydrationWarning>
         {/* CopilotKit is per workspace: src/app/home.tsx. */}
-        <ThemeProvider>{children}</ThemeProvider>
+        <LocaleProvider locale={locale} messages={messages}>
+          <ThemeProvider>{children}</ThemeProvider>
+        </LocaleProvider>
       </body>
     </html>
   );

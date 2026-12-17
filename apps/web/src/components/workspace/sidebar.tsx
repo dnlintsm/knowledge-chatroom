@@ -1,5 +1,7 @@
 "use client";
 
+import { useTranslations } from "next-intl";
+
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import {
   Bot,
@@ -107,6 +109,7 @@ export function ActivityBar({
   panelOpen: boolean;
   onSelect: (view: SidebarView) => void;
 }) {
+  const t = useTranslations("plugins");
   // Memory shows only where the server has it (MEMORY=on with storage).
   const memory = useMemory().status !== "unavailable";
   return (
@@ -115,13 +118,14 @@ export function ActivityBar({
       className="flex flex-col items-center gap-1 py-2 border-r border-[var(--border)] bg-[var(--secondary)]"
     >
       {VIEWS.filter(({ id }) => id !== "memory" || memory).map(({ id, label, icon: Icon }) => {
+        const title = id === "skills" ? t("title") : label;
         const active = panelOpen && view === id;
         return (
           <button
             key={id}
             type="button"
-            title={label}
-            aria-label={label}
+            title={title}
+            aria-label={title}
             aria-pressed={active}
             onClick={() => onSelect(id)}
             className={cn(
@@ -143,6 +147,7 @@ export function ActivityBar({
 }
 
 export function SidePanel({ view }: { view: SidebarView }) {
+  const t = useTranslations("plugins");
   const { files, write, canEdit: mayEdit, rootRole, storageMode } = useWorkspace();
   const assistantName = useAssistantName();
   const { editor, notify } = useWorkbench();
@@ -177,7 +182,7 @@ export function SidePanel({ view }: { view: SidebarView }) {
   };
 
   const label = [...VIEWS, ...PLACE_VIEWS].find((v) => v.id === view)?.label ?? "";
-  const title = label;
+  const title = view === "skills" ? t("title") : label;
   const placeView = isPlaceView(view);
   const fileTools = view === "files" && !loading;
   // Viewers see the files but get no controls that change them.
@@ -194,7 +199,7 @@ export function SidePanel({ view }: { view: SidebarView }) {
         </IconButton>
       )}
       {canDraftSkill && view === "skills" && (
-        <IconButton label="New skill" onClick={newSkill}>
+        <IconButton label={t("new")} onClick={newSkill}>
           <FilePlus className="size-4" />
         </IconButton>
       )}
@@ -223,7 +228,7 @@ export function SidePanel({ view }: { view: SidebarView }) {
       ) : (
         <header className="flex h-10 shrink-0 items-center justify-between gap-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
           <span className="min-w-0 truncate">{title}</span>
-          <div role="toolbar" aria-label={`${title} actions`} className="flex shrink-0 items-center normal-case">
+          <div role="toolbar" aria-label={view === "skills" ? t("actions") : `${title} actions`} className="flex shrink-0 items-center normal-case">
             {actions}
           </div>
         </header>
@@ -255,7 +260,7 @@ export function SidePanel({ view }: { view: SidebarView }) {
                   <FlatList
                     files={files.filter((f) => f.kind === "skill")}
                     label={(f) => f.path.split("/")[1] ?? fileName(f.path)}
-                    empty={`No skills yet. Skills are SKILL.md files that teach ${assistantName} a workflow.`}
+                    empty={t("empty", { assistantName })}
                   />
                 }
               />
@@ -271,7 +276,7 @@ export function SidePanel({ view }: { view: SidebarView }) {
           onClick={() => open(TASKS_TAB)}
           className="flex shrink-0 items-center gap-2 border-t border-[var(--border)] px-3 py-2 text-[13px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
         >
-          <ListTodo className="size-4" /> Task board
+          <ListTodo className="size-4" /> {t("tasks")}
         </button>
       )}
     </section>
