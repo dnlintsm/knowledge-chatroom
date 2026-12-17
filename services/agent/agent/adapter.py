@@ -61,6 +61,7 @@ from ag_ui.core import (
     RunAgentInput,
     RunErrorEvent,
     TextInputContent,
+    ToolCallStartEvent,
     ToolMessage,
     UserMessage,
 )
@@ -160,6 +161,21 @@ def patience(*tokens: str | None, now: float | None = None) -> float | None:
     return max(0.0, (min(expiries) - (time.time() if now is None else now)) / 2)
 
 
+def _last_result(messages: Sequence[Any]) -> tuple[str, str | None] | None:
+    """The id and tool name of the call the last message answers, when it is a tool's result.
+
+    The name is None when the call isn't among the messages.
+    """
+    if not messages or not isinstance(messages[-1], ToolMessage):
+        return None
+    call_id = messages[-1].tool_call_id
+    for message in reversed(messages):
+        for call in getattr(message, "tool_calls", None) or ():
+            if call.id == call_id:
+                return call_id, call.function.name
+    return call_id, None
+
+
 def after_outside_tool(messages: Sequence[Any]) -> bool:
     """Whether the run continues after a browser tool that may have brought in outside content.
 
@@ -167,14 +183,14 @@ def after_outside_tool(messages: Sequence[Any]) -> bool:
     the question card (askUser), whose result is the user's own answers; a
     result whose call can't be found counts too.
     """
-    if not messages or not isinstance(messages[-1], ToolMessage):
-        return False
-    call_id = messages[-1].tool_call_id
-    for message in reversed(messages):
-        for call in getattr(message, "tool_calls", None) or ():
-            if call.id == call_id:
-                return call.function.name != ASK_USER_TOOL
-    return True
+    last = _last_result(messages)
+    return last is not None and last[1] != ASK_USER_TOOL
+
+
+def answered_question(messages: Sequence[Any]) -> str | None:
+    """The question card's call id, when the run continues with the user's answers to it."""
+    last = _last_result(messages)
+    return last[0] if last is not None and last[1] == ASK_USER_TOOL else None
 
 
 def _folder_name(user: str, workspace: str | None) -> str:
@@ -510,13 +526,22 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         if slash:
             self._used(thread_id, slash.name, "slash")
         started = False
+        questions: set[str] = set()
         async with aclosing(cast(AsyncGenerator[BaseEvent], super().run(prepared))) as stream:
             async for event in stream:
                 yield transcript.project(event)
                 started = started or event.type == EventType.RUN_STARTED
+                if isinstance(event, ToolCallStartEvent) and event.tool_call_name == ASK_USER_TOOL:
+                    questions.add(event.tool_call_id)
                 while started and run.pending:
                     name, value = run.pending.pop(0)
                     yield CustomEvent(type=EventType.CUSTOM, name=name, value=value)
+        if questions and self._sessions is not None:
+            # The run that resumes with the answers starts as this one ended: if
+            # its memory changes had to wait for review, so do the next run's.
+            self._sessions.mark_questions(
+                thread_id, questions, clean=run.memory is not None and not run.memory.tainted
+            )
 
     async def _prepare(
         self,
@@ -562,14 +587,24 @@ class ChatroomAdapter(ClaudeAgentAdapter):
             except (WorkspaceError, ValueError) as err:
                 logger.warning("couldn't load memory; running without it: %s", err)
             # After a browser tool (its result is the last message) the turn has
-            # used another tool already: changes wait in the inbox from the start,
-            # unless that tool was the question card, whose result is the user's
-            # own answers. The same when the run's context already holds workspace
-            # text (the open file, a selection, an experiment's report). What
-            # earlier runs of the chat read is the API server's to check
-            # (/memory/agent), including the run that asked.
+            # used another tool already: changes wait in the inbox from the start.
+            # The question card's result is the user's own answers, so after it
+            # the run starts as the run that asked ended (sessions.py,
+            # mark_questions), and one the store doesn't know needs review. The
+            # same when the run's context already holds workspace text (the open
+            # file, a selection, an experiment's report). What earlier runs of
+            # the chat read is the API server's to check too (/memory/agent).
+            question = answered_question(input_data.messages)
             if run.memory and (
-                after_outside_tool(input_data.messages) or carries_content(input_data)
+                after_outside_tool(input_data.messages)
+                or (
+                    question is not None
+                    and not (
+                        self._sessions is not None
+                        and self._sessions.asked_clean(thread_id, question)
+                    )
+                )
+                or carries_content(input_data)
             ):
                 run.memory.tainted = True
         if servers:

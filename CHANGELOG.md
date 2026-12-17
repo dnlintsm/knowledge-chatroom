@@ -76,7 +76,11 @@ default workspace.
   with up to four questions, each with a few choices and a box for your own answer. Its turn
   waits for you, and carries on with your answers once you send them, also after a reload.
   Answered cards show your answers, also in a chat reopened from the history. The starter's
-  meeting-scheduling demo card is gone.
+  meeting-scheduling demo card is gone. Your answers don't send Claude's memory changes to
+  the inbox, unless the turn that asked had read outside content.
+- **Memory saves directly again in a clean chat**: CopilotKit's design guidelines for
+  generated UI, which every chat run carries, counted as workspace text, so every memory
+  change from the browser waited in the inbox. They no longer count.
 - **Helm chart** (#374): `infra/helm/knowledge-chatroom` deploys the UI, `api` and `agent`
   to Kubernetes, with a Job for the migrations (the schema owner's login reaches only the
   Job), an Ingress for the UI only, volumes for the agent's sessions, and an optional

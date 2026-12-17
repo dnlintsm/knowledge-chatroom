@@ -26,7 +26,7 @@ import json
 import logging
 import os
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -73,6 +73,8 @@ class SessionStore:
         # until the server restarts. By file, so it is one user's in one
         # workspace, as the file is.
         self._unsaved: OrderedDict[Path, SessionBinding] = OrderedDict()
+        # Questions file -> the clean question cards it names (mark_questions).
+        self._questions: OrderedDict[Path, frozenset[str]] = OrderedDict()
 
     def place(self, thread_id: str, folder: str, cwd: Path) -> None:
         """Says where `thread_id`'s runs work, before the adapter loads or saves its link."""
@@ -116,6 +118,49 @@ class SessionStore:
                 file.unlink()
             return None
         return binding
+
+    def mark_questions(self, thread_id: str, call_ids: Iterable[str], clean: bool) -> None:
+        """
+        Notes the question cards (askUser calls) a run ended on, and whether that
+        run had read nothing from outside, for the run that resumes with the
+        user's answers (adapter.py). Only clean questions are kept: one the
+        store doesn't know, after a failed write and a restart say, counts as
+        asked from a run that needs review.
+        """
+        found = self._file(thread_id)
+        if found is None:
+            return
+        file = found[0].with_name(f"{found[0].stem}.questions.json")
+        ids = sorted(call_ids) if clean else []
+        self._questions[file] = frozenset(ids)
+        self._questions.move_to_end(file)
+        while len(self._questions) > MAX_PLACES:
+            self._questions.popitem(last=False)
+        part = file.with_name(f"{file.name}.{os.getpid()}.part")
+        try:
+            file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as out:
+                json.dump({"clean": ids}, out)
+            os.replace(part, file)
+        except OSError as err:
+            logger.warning("[sessions] couldn't save a chat's open questions: %s", err)
+            with contextlib.suppress(OSError):
+                part.unlink()
+
+    def asked_clean(self, thread_id: str, call_id: str) -> bool:
+        """Whether question card `call_id` was asked from a run that had read nothing from outside."""
+        found = self._file(thread_id)
+        if found is None:
+            return False
+        file = found[0].with_name(f"{found[0].stem}.questions.json")
+        ids = self._questions.get(file)
+        if ids is None:
+            try:
+                data = json.loads(file.read_text(encoding="utf-8"))
+                ids = frozenset(i for i in data.get("clean", []) if isinstance(i, str))
+            except OSError, ValueError, TypeError, AttributeError:
+                return False
+        return call_id in ids
 
     def continues(self, thread_id: str) -> bool:
         """Whether the chat's next run resumes a session, which has its earlier turns."""

@@ -79,9 +79,10 @@ def test_which_chats_read_outside_content():
         assert read_outside_content([*said, used(name)]), name
     # A call it can't read counts: unknown is not known to be harmless.
     assert read_outside_content([{"role": "assistant", "toolCalls": [{"id": "c"}]}])
-    assert read_outside_content(
-        [{"role": "assistant", "toolCalls": [{"function": {"name": None}}]}]
-    )
+    for name in (None, [], {}):
+        assert read_outside_content(
+            [{"role": "assistant", "toolCalls": [{"function": {"name": name}}]}]
+        ), name
 
 
 @needs_database

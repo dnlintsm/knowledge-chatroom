@@ -168,10 +168,12 @@ def read_outside_content(messages: Any) -> bool:
             if not isinstance(function, dict):
                 return True
             name = function.get("name")
+            if not isinstance(name, str):
+                return True
             if name in _ASK_USER:
                 continue
             # mcp__memory__memory_save and the like: the tool's own name is the last part.
-            base = name.rsplit("__", 1)[-1] if isinstance(name, str) else ""
+            base = name.rsplit("__", 1)[-1]
             if base not in _OWN_TOOLS:
                 return True
             if base == "memory_view" and "shared:" in str(function.get("arguments") or ""):

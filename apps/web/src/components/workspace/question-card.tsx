@@ -88,7 +88,8 @@ export function QuestionCard({ status, args, result, respond }: CardProps) {
   return <OpenCard questions={questions} respond={respond} />;
 }
 
-const card = "my-2 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--card)] text-sm";
+// Long unbroken text (file names, say) wraps rather than running past the card.
+const card = "my-2 min-w-0 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--card)] text-sm wrap-anywhere";
 const header =
   "flex items-center gap-2 border-b border-[var(--border)] px-3 py-1.5 text-xs font-medium text-[var(--muted-foreground)]";
 
@@ -157,7 +158,8 @@ function QuestionField({
   const choice =
     "flex cursor-pointer items-start gap-2 rounded-md border border-[var(--border)] px-2.5 py-1.5 hover:bg-[var(--secondary)] has-[:checked]:border-[var(--primary)] has-[:checked]:bg-[var(--secondary)] has-[:disabled]:cursor-default";
   return (
-    <fieldset data-testid="question" className="space-y-1.5 px-3 py-2.5" disabled={disabled}>
+    // A fieldset is at least as wide as its content unless told otherwise.
+    <fieldset data-testid="question" className="min-w-0 space-y-1.5 px-3 py-2.5" disabled={disabled}>
       <legend className="contents">
         {question.header ? (
           <span className="block text-[11px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">{question.header}</span>
@@ -165,7 +167,7 @@ function QuestionField({
         <span className="block font-medium text-[var(--foreground)]">{question.question}</span>
       </legend>
       {question.multiSelect ? <p className="text-xs text-[var(--muted-foreground)]">Pick any that apply.</p> : null}
-      <div className="space-y-1">
+      <div className="min-w-0 space-y-1">
         {question.options.map((option) => (
           <label key={option.label} className={choice}>
             <input
@@ -175,7 +177,7 @@ function QuestionField({
               checked={pick.selected.includes(option.label)}
               onChange={() => onChange(toggle(pick, question, option.label))}
             />
-            <span className="min-w-0">
+            <span className="min-w-0 flex-1">
               <span className="block text-[var(--foreground)]">{option.label}</span>
               {option.description ? <span className="block text-xs text-[var(--muted-foreground)]">{option.description}</span> : null}
             </span>
@@ -223,11 +225,11 @@ function AnsweredCard({ questions, result }: { questions: Question[]; result: st
       ) : (
         <dl className="space-y-1 px-3 py-2">
           {answers.map((a, i) => (
-            <div key={i} className="flex flex-wrap gap-x-2">
-              <dt className="text-[var(--muted-foreground)]" title={a.question}>
+            <div key={i} className="flex min-w-0 flex-wrap gap-x-2">
+              <dt className="min-w-0 text-[var(--muted-foreground)]" title={a.question}>
                 {a.header ?? a.question}
               </dt>
-              <dd className="font-medium text-[var(--foreground)]">{a.answer.join(", ") || "—"}</dd>
+              <dd className="min-w-0 font-medium text-[var(--foreground)]">{a.answer.join(", ") || "—"}</dd>
             </div>
           ))}
         </dl>
