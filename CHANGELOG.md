@@ -24,6 +24,9 @@ default workspace.
   in with), so add people before you share with them. Members who joined by signing in
   before this keep their membership, which gives no content access; remove them in People
   if they shouldn't be there.
+- Chats started before this release have no record of what they read, so Claude's memory
+  changes in them wait in the Memory inbox for review. Chats started after the upgrade save
+  directly until they read outside content (an open file, a tool's result).
 - Saved browser state from before workspaces still moves into the default workspace once;
   that move goes in 0.6.0.
 - The built-in skills moved into built-in plugins (#360): `services/api/skills/<name>/` is

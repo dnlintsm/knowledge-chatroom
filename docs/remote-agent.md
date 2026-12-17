@@ -188,7 +188,8 @@ claims, accepted only by an API server without login. Pass it on unchanged:
   asked ended. Keep that across the pause (`agent/sessions.py`, `mark_questions`), and when you
   don't know how the asking run ended, start tainted. Once a run of a chat was tainted, start
   the chat's later runs tainted too, across restarts (`mark_review`): the API server sees the
-  tools a chat used in its saved messages, but not what a run's context held.
+  tools a chat used in its saved messages, but not what a run's context held. Record a new
+  chat as clean on its first run, and start a chat with earlier turns but no record tainted.
 - **Events**: send each of `events` to the chat as an AG-UI `CUSTOM` event named `memory`, for
   the "Used / Updated" line under the reply, where the user can undo a change.
 

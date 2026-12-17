@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from typing import Any, ClassVar, cast
 
@@ -390,6 +391,9 @@ def test_the_review_state_survives_a_restart(tmp_path):
         fresh.place("t2", "folder", tmp_path)
         return fresh
 
+    assert store().review_state("t1") is None  # no record yet
+    store().mark_clean("t1")
+    assert store().review_state("t1") is False
     store().mark_questions("t1", {"toolu_a"}, clean=True)
     assert store().asked_clean("t1", "toolu_a")
     assert not store().asked_clean("t1", "toolu_b")
@@ -399,13 +403,88 @@ def test_the_review_state_survives_a_restart(tmp_path):
     again = store()
     assert again.needs_review("t1")
     assert not again.asked_clean("t1", "toolu_a") and not again.asked_clean("t1", "toolu_b")
-    # Once it needs review, a clean question doesn't clear it.
+    # Once it needs review, neither a clean question nor mark_clean clears it.
     again.mark_questions("t1", {"toolu_c"}, clean=True)
+    again.mark_clean("t1")
     assert store().needs_review("t1") and not store().asked_clean("t1", "toolu_c")
-    # Another chat is its own.
-    assert not store().needs_review("t2")
-    store().mark_review("t2")
-    assert store().needs_review("t2")
+    # Another chat is its own; a question in a chat with no record isn't clean.
+    store().mark_questions("t2", {"toolu_d"}, clean=True)
+    assert store().needs_review("t2") and not store().asked_clean("t2", "toolu_d")
+
+
+def test_replicas_sharing_the_folder_agree_on_review(tmp_path):
+    """Two agents on the same volume, one turn at a time (docs/deployment.md)."""
+    a, b = SessionStore(tmp_path), SessionStore(tmp_path)
+    for store in (a, b):
+        store.place("t1", "folder", tmp_path)
+    a.mark_clean("t1")
+    a.mark_questions("t1", {"toolu_a"}, clean=True)
+    assert b.review_state("t1") is False and b.asked_clean("t1", "toolu_a")
+    b.mark_review("t1")
+    assert a.needs_review("t1") and not a.asked_clean("t1", "toolu_a")
+    # And the other way round, in another chat.
+    for store in (a, b):
+        store.place("t2", "folder", tmp_path)
+    b.mark_clean("t2")
+    assert a.review_state("t2") is False
+    a.mark_review("t2")
+    assert b.needs_review("t2")
+
+
+def test_a_review_that_could_not_be_written_still_holds_here(tmp_path, monkeypatch):
+    store, other = SessionStore(tmp_path), SessionStore(tmp_path)
+    for s in (store, other):
+        s.place("t1", "folder", tmp_path)
+    store.mark_clean("t1")
+    real = os.replace
+
+    def fail(src, dst):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", fail)
+    store.mark_review("t1")
+    monkeypatch.setattr(os, "replace", real)
+    # The file still says clean, so the other replica can't know; this one does.
+    assert other.review_state("t1") is False
+    assert store.needs_review("t1")
+    # Its next successful write records it for everyone.
+    store.mark_questions("t1", {"toolu_a"}, clean=True)
+    assert other.needs_review("t1") and not other.asked_clean("t1", "toolu_a")
+
+
+def earlier_turn(text: str = "and now?") -> dict[str, Any]:
+    """A run of a chat with an earlier turn in it."""
+    body = run_input(text)
+    body["messages"] = [
+        {"id": "m1", "role": "user", "content": "hi"},
+        {"id": "m2", "role": "assistant", "content": "Hello."},
+        {"id": "m3", "role": "user", "content": text},
+    ]
+    return body
+
+
+def test_a_chat_from_before_the_record_was_kept_waits_for_review(client):
+    """An upgrade: the chat has earlier turns but no record, so what it read is unknown."""
+    events(post(client, earlier_turn()))
+    memory = client.app.state.adapter._memory("t1")
+    assert memory is not None and memory.tainted
+
+
+def test_a_clean_chat_restarted_before_any_question_stays_clean(claude, memory_server, tmp_path):
+    """A new chat is recorded clean on its first run, so a restart doesn't make it unknown."""
+    env = {"AUTH_MODE": "local", "AGENT_PY_WORKDIR": str(tmp_path), "AGENT_WORKDIR": "off"}
+
+    def start() -> TestClient:
+        adapter = make_adapter(env, transport=httpx.MockTransport(memory_server.handle))
+        return TestClient(create_app(env=env, adapter=adapter))
+
+    with start() as first:
+        events(post(first, run_input("hi")))
+        assert not first.app.state.adapter._memory("t1").tainted
+    with start() as second:
+        events(post(second, earlier_turn()))
+        memory = second.app.state.adapter._memory("t1")
+        assert memory is not None and not memory.tainted
 
 
 def test_after_outside_tool_counts_every_browser_tool_but_the_question_card():

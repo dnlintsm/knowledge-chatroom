@@ -55,6 +55,7 @@ from weakref import WeakValueDictionary
 
 import httpx
 from ag_ui.core import (
+    AssistantMessage,
     BaseEvent,
     CustomEvent,
     EventType,
@@ -621,19 +622,30 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         - the run's context holds workspace text (the open file, a selection,
           an experiment's report);
         - an earlier run of the chat read outside content, which stays in the
-          conversation.
+          conversation;
+        - the chat has earlier turns but no record: it is from before the
+          record was kept, and what it read is not known.
+
+        A new chat (no earlier turns) without any of these is recorded as clean.
         """
         thread_id = input_data.thread_id
         store = self._sessions
-        question = answered_question(input_data.messages)
+        messages = input_data.messages or []
+        question = answered_question(messages)
+        known = store.review_state(thread_id) if store is not None else False
+        earlier_turns = any(isinstance(m, AssistantMessage) for m in messages)
         needs = (
-            after_outside_tool(input_data.messages)
+            after_outside_tool(messages)
             or (question is not None and not (store and store.asked_clean(thread_id, question)))
             or carries_content(input_data)
-            or (store is not None and store.needs_review(thread_id))
+            or known is True
+            or (known is None and earlier_turns)
         )
-        if needs and store is not None:
-            store.mark_review(thread_id)
+        if store is not None:
+            if needs:
+                store.mark_review(thread_id)
+            elif known is None:
+                store.mark_clean(thread_id)
         return needs
 
     async def _keys(self) -> KeyRoute | None:
