@@ -135,6 +135,7 @@ Start with the guide that matches what you want to do:
 | [Settings](docs/settings.md) | Every environment variable each process reads, with its default |
 | [Remote agent backend](docs/remote-agent.md) | Using an agent from a separate backend (`AGENT_URL`): what it receives and must do |
 | [CI merge gates](docs/ci.md) | The checks required before a PR merges, and preview limits |
+| [UI design system](docs/design/SYSTEM.md) | Theme tokens, shared `components/ui/` primitives, layout/dialog conventions, and UI state checklist |
 | [Workspaces (design)](docs/workspaces.md) | The design behind workspaces, shipped in 0.3.0: membership roles, the operation matrix, and isolation |
 
 Two examples show how to bring outside tools in as MCP servers:
