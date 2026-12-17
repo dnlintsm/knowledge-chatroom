@@ -71,6 +71,12 @@ default workspace.
 
 ### Added
 
+- **Questions in the chat** (#397): Claude can ask you before it goes on. When a choice
+  changes the result and the workspace doesn't settle it, Claude opens a card in the chat
+  with up to four questions, each with a few choices and a box for your own answer. Its turn
+  waits for you, and carries on with your answers once you send them, also after a reload.
+  Answered cards show your answers, also in a chat reopened from the history. The starter's
+  meeting-scheduling demo card is gone.
 - **Helm chart** (#374): `infra/helm/knowledge-chatroom` deploys the UI, `api` and `agent`
   to Kubernetes, with a Job for the migrations (the schema owner's login reaches only the
   Job), an Ingress for the UI only, volumes for the agent's sessions, and an optional

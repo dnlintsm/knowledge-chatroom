@@ -4,7 +4,6 @@ import { useTheme } from "@/hooks/use-theme";
 import {
   useComponent,
   useFrontendTool,
-  useHumanInTheLoop,
   useDefaultRenderTool,
 } from "@copilotkit/react-core/v2";
 
@@ -16,29 +15,11 @@ import {
   BarChart,
   BarChartProps,
 } from "@/components/generative-ui/charts/bar-chart";
-import { MeetingTimePicker } from "@/components/generative-ui/meeting-time-picker";
 import { ToolReasoning } from "@/components/tool-rendering";
 import { renderPaperTool } from "@/components/workspace/paper-cards";
 
 export const useGenerativeUIExamples = () => {
   const { theme, setTheme } = useTheme();
-
-  // Human-in-the-Loop (frontend tool requiring user decision)
-  useHumanInTheLoop({
-    name: "scheduleTime",
-    description: "Use human-in-the-loop to schedule a meeting with the user.",
-    parameters: z.object({
-      reasonForScheduling: z
-        .string()
-        .describe("Reason for scheduling, very brief - 5 words."),
-      meetingDuration: z
-        .number()
-        .describe("Duration of the meeting in minutes"),
-    }),
-    render: ({ respond, status, args }) => {
-      return <MeetingTimePicker status={status} respond={respond} {...args} />;
-    },
-  });
 
   // Controlled Generative UI (frontend-defined chart components)
   useComponent({

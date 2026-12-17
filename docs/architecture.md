@@ -497,6 +497,25 @@ on the UI makes Detailed the default. Durations come from the events' `timestamp
 runner (`apps/web/src/lib/chat-runner.ts`) sets on every event it streams and saves, so a chat reopened
 from the history still says how long its steps took.
 
+### Questions in the chat
+
+Claude can ask the user before it goes on (issue #397). `askUser` is a browser tool
+(`apps/web/src/components/workspace/question-card.tsx`, registered with CopilotKit's
+`useHumanInTheLoop`) shaped like Claude Code's AskUserQuestion: 1 to 4 questions, each with a
+short header and 2 to 4 choices, single or multi-select, and an "Other" box on every question.
+The card stays open in the chat until the user sends their answers or skips; the answers go back
+as the tool's result, JSON with each question's chosen labels and the user's own words
+(`questions.ts`). Once answered, the card folds into a summary of the answers, read back from that
+result, so a chat reopened from the history shows them too.
+
+The agent treats it like any browser tool (`ag-ui-claude-sdk`): Claude's call is deferred, the
+run ends, and the next run resumes the same SDK session with the result. The deferral is saved
+with the session, so a card left unanswered can still be answered after a reload (CopilotKit
+restores a human-in-the-loop call that has no result). The SDK resumes one pending browser tool
+at a time, which is why the tool's description and the system prompt ask Claude to put every
+question into one call and make no other tool call in that turn. The card shows Claude's text as
+plain text, and the answers are the user's own words, so they don't count as outside content.
+
 ### Tool chips and paper search
 
 Outside MCP servers whose `MCP_SERVERS` entry has a `ui` block show up in the chat's

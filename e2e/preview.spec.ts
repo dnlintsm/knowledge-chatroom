@@ -1282,6 +1282,69 @@ test("paper search: the + menu, the Papers chip and paper cards", async ({ page,
   await expect(chip).toHaveCount(0);
 });
 
+test("Claude asks questions in a card, and the turn goes on with the answers", async ({ page }) => {
+  await openHome(page);
+  const question = `Ask me how to summarize this report ${Date.now()}`;
+  await send(page, question);
+
+  // The card waits for the user: one choice for the format, any for the sections.
+  const card = page.getByTestId("question-card");
+  await expect(card).toBeVisible(reply);
+  await expect(card.getByTestId("question")).toHaveCount(2);
+  const submit = card.getByRole("button", { name: "Send answers" });
+  await expect(submit).toBeDisabled();
+  await card.getByRole("radio", { name: /Markdown \(Recommended\)/ }).check();
+  await expect(submit).toBeDisabled();
+  await card.getByRole("checkbox", { name: "Findings" }).check();
+  await card.getByRole("checkbox", { name: "Next steps" }).check();
+  await card.getByRole("textbox", { name: "Your own answer to: Which sections should it cover?" }).fill("Open questions");
+  await shot(page, "37-question-card");
+
+  // Sent: the card folds into the answers and Claude's turn goes on with them.
+  await submit.click();
+  const answered = page.getByTestId("question-card-answered");
+  await expect(answered).toContainText("Format");
+  await expect(answered).toContainText("Markdown (Recommended)");
+  await expect(answered).toContainText("Findings, Next steps, Open questions");
+  await expect(card).toHaveCount(0);
+  const answer = page.getByTestId("copilot-assistant-message").last();
+  await expect(answer).toContainText("Going with Markdown (Recommended), covering Findings, Next steps, Open questions.", reply);
+  await shot(page, "37b-question-answered");
+
+  // Reopened from the history: the answers, not the open card.
+  await expect(page.getByTestId("copilot-suggestion").first()).toBeVisible(reply);
+  await page.reload();
+  await expect(page.getByTestId("copilot-chat-textarea")).toBeVisible();
+  await page.getByRole("button", { name: "Chat history" }).click();
+  await page.getByTestId("chat-history").getByRole("option", { name: question }).click();
+  await expect(page.getByTestId("question-card-answered")).toContainText("Findings, Next steps, Open questions", reply);
+  await expect(page.getByTestId("question-card")).toHaveCount(0);
+
+  // Skipped: Claude carries on with its own choice.
+  await page.getByRole("button", { name: "New chat" }).click();
+  await send(page, "Ask me before you write the summary");
+  await page.getByTestId("question-card").getByRole("button", { name: "Skip" }).click();
+  await expect(page.getByTestId("question-card-answered")).toContainText("You skipped");
+  await expect(page.getByTestId("copilot-assistant-message").last()).toContainText("I'll use Markdown with every section", reply);
+});
+
+test("an unanswered question card can still be answered after a reload", async ({ page }) => {
+  await openHome(page);
+  const question = `Ask me before summarizing ${Date.now()}`;
+  await send(page, question);
+  await expect(page.getByTestId("question-card")).toBeVisible(reply);
+
+  await page.reload();
+  await expect(page.getByTestId("copilot-chat-textarea")).toBeVisible();
+  await page.getByRole("button", { name: "Chat history" }).click();
+  await page.getByTestId("chat-history").getByRole("option", { name: question }).click();
+  const card = page.getByTestId("question-card");
+  await card.getByRole("radio", { name: /Plain text/ }).check(reply);
+  await card.getByRole("checkbox", { name: "Method" }).check();
+  await card.getByRole("button", { name: "Send answers" }).click();
+  await expect(page.getByTestId("copilot-assistant-message").last()).toContainText("Going with Plain text, covering Method.", reply);
+});
+
 test("thinking and tool steps fold into one block per turn", async ({ page }) => {
   await openHome(page);
   const question = `Think it through: what should I read next? ${Date.now()}`;

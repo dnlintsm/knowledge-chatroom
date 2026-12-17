@@ -7,7 +7,10 @@
  * `POST /v1/messages` streams one scripted assistant turn, chosen by the last
  * user turn of the request:
  *
- * - it holds a tool result: one line saying it's done (with the result's path);
+ * - it holds a tool result: one line saying it's done (with the result's path),
+ *   or, for the question card's answers, which format it goes with;
+ * - the user's words ask it to "ask me" and the browser's askUser tool is
+ *   offered: a call to it, with QUESTIONS;
  * - the user's words (not the workspace note) mention "artifacts/" and the
  *   browser's writeWorkspaceFile tool is offered: a call to it, writing ARTIFACT;
  * - it holds the tldr skill's instructions (a "/tldr" message): a TL;DR;
@@ -26,6 +29,20 @@ const PORT = Number.parseInt(process.env.MOCK_MODEL_PORT || "9500", 10);
 const REPLY = "Hello from the Python agent. I can see your workspace.";
 const ARTIFACT = { path: "artifacts/python-agent.md", content: "# From the Python agent\n\nWritten through the browser's tool.\n" };
 const TLDR = "**TL;DR:** RF power drives etch rate (via the tldr skill).";
+/** The question card's questions (apps/web/src/components/workspace/question-card.tsx). */
+const QUESTIONS = {
+  questions: [
+    {
+      question: "Which format should the summary use?",
+      header: "Format",
+      options: [
+        { label: "Markdown (Recommended)", description: "Headings and bullet points" },
+        { label: "Plain text" },
+      ],
+      multiSelect: false,
+    },
+  ],
+};
 /** A line of the tldr skill's SKILL.md (mock-agent.mjs), which Claude Code puts in the turn. */
 const TLDR_MARKER = "Reply with one TL;DR line";
 
@@ -58,6 +75,8 @@ function answer(request) {
   if (result) {
     // The browser tool's answer, then (agent/place.py) a workspace note.
     const parts = typeof result.content === "string" ? [result.content] : (result.content ?? []).map((b) => b?.text ?? "");
+    const chosen = parts.map((part) => /"answer"\s*:\s*\[\s*"([^"]+)"/.exec(part.replace(/\\"/g, '"'))?.[1]).find(Boolean);
+    if (chosen) return { text: `Going with ${chosen}.` };
     const path = parts.map(pathIn).find(Boolean);
     return { text: path ? `Saved ${path} and opened it.` : "Done." };
   }
@@ -65,6 +84,8 @@ function answer(request) {
   const text = textOf(turn?.content).replace(/<workspace>[\s\S]*?<\/workspace>/g, "");
   const write = (request.tools ?? []).find((tool) => /(^|__)writeWorkspaceFile$/.test(tool.name));
   if (write && text.includes("artifacts/")) return { tool: { name: write.name, input: ARTIFACT } };
+  const ask = (request.tools ?? []).find((tool) => /(^|__)askUser$/.test(tool.name));
+  if (ask && /\bask me\b/i.test(text)) return { tool: { name: ask.name, input: QUESTIONS } };
   if (text.includes(TLDR_MARKER) || text.includes("one bold **TL;DR:** line")) return { text: TLDR };
   return { text: REPLY };
 }
