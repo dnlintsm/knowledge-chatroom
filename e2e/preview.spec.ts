@@ -1020,6 +1020,27 @@ test("customize hidden files and folders", async ({ page }) => {
   await expect(page.locator('[role="treeitem"][title="notes/scratch.tmp"]')).toBeVisible();
 });
 
+test("IME confirmation keeps file creation and rename open", async ({ page }) => {
+  await gotoReport(page);
+  await page.getByRole("button", { name: "New file", exact: true }).click();
+  const path = page.getByRole("textbox", { name: "New file path" });
+  await path.fill("notes/測試.md");
+  await path.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  await expect(path).toBeFocused();
+  await path.press("Enter");
+
+  const row = page.getByRole("treeitem", { name: /測試\.md/ });
+  await row.getByRole("button", { name: "Rename notes/測試.md" }).click();
+  const name = page.getByRole("textbox", { name: "New name for notes/測試.md" });
+  await name.fill("筆記.md");
+  await name.dispatchEvent("keydown", { key: "Enter", keyCode: 229 });
+  await name.dispatchEvent("keydown", { key: "Escape", isComposing: true });
+  await expect(name).toBeFocused();
+  await shot(page, "18-ime-rename");
+  await name.press("Enter");
+  await expect(page.getByRole("tab", { name: /筆記\.md/ })).toBeVisible();
+});
+
 test("rename a file", async ({ page }) => {
   const NOTES = "notes";
   await gotoReport(page);
