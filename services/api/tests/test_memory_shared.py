@@ -423,3 +423,40 @@ async def test_the_agent_api_needs_a_memory_token(place):
     api, _ids = place
     assert (await api.get("/memory/agent", headers=ALICE)).status_code == 401
     assert (await api.get("/memory/%zz", headers=ALICE)).status_code == 404
+
+
+@needs_database
+async def test_pack_list_reads_only_latest_available_summaries(place, monkeypatch):
+    from api import memory_packs
+
+    api, _ids = place
+    ws = {"scope": "workspace"}
+    await api.post("/memory/shared", headers=ALICE, json={**ws, "name": "units", **note("nm")})
+    for name, description in [("units", "Original"), ("units", "New"), ("other", "Retired")]:
+        answer = await api.post(
+            "/memory/packs", headers=ALICE, json={**ws, "name": name, "description": description}
+        )
+        assert answer.is_success, answer.text
+    for name, version in [("units", 2), ("other", 1)]:
+        answer = await api.post(
+            f"/memory/packs/{name}/yank", headers=ALICE, json={"version": version}
+        )
+        assert answer.is_success, answer.text
+    detail = (await api.get("/memory/packs/units", headers=BOB)).json()["pack"]
+
+    batches = []
+    read_rows = memory_packs._rows
+
+    async def capture(*args, **kwargs):
+        rows = await read_rows(*args, **kwargs)
+        batches.append(rows)
+        return rows
+
+    monkeypatch.setattr(memory_packs, "_rows", capture)
+    packs = (await api.get("/memory/packs", headers=BOB)).json()["packs"]
+    latest = {p["name"]: p["latest"] for p in packs}
+    assert latest == {"units": detail["latest"], "other": None}
+    assert latest["units"]["version"] == latest["units"]["notes"] == 1
+    assert len(batches) == 1
+    assert all("notes" not in row for row in batches[0])
+    assert (await api.get("/memory/packs?q=new", headers=BOB)).json()["packs"] == []

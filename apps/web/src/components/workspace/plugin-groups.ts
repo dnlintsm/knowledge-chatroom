@@ -102,3 +102,34 @@ export function serverMode(
   if (!server.configured) return null;
   return levels.map((l) => plugin[SCOPE_FIELD[l]]).find((m) => m !== null) ?? server.defaultMode;
 }
+
+export const PLUGIN_FILTERS = ["All", "MCP", "Skills", "Auto"] as const;
+export type PluginFilter = (typeof PLUGIN_FILTERS)[number];
+
+export function showPluginSearch(groups: PluginGroup[]) {
+  return groups.reduce((n, g) => n + g.skills.length + g.plugin.servers.length, 0) >= 6;
+}
+
+/** Keep the complete group for its header and actions, even if just one row matches. */
+export function filterPlugins(groups: PluginGroup[], filter: PluginFilter, query: string) {
+  const term = query.trim().toLowerCase();
+  const matches = (...values: (string | null)[]) => values.some((v) => v?.toLowerCase().includes(term));
+  const levels: ModeScope[] = ["user", "workspace"];
+  return groups.flatMap(({ plugin, skills }) => {
+    if (filter === "MCP" && !plugin.servers.length) return [];
+    const groupMatch = matches(plugin.name, plugin.title, plugin.description) ||
+      plugin.servers.some((s) => matches(s.name, s.label, s.chip));
+    const visibleSkills = skills.filter((s) =>
+      (filter !== "Auto" || resolveMode(s, levels, plugin) === "auto") &&
+      (groupMatch || matches("/" + s.name, s.description, s.argumentHint)),
+    );
+    const visibleServers = plugin.servers.filter((s) =>
+      filter !== "Skills" && (groupMatch || (filter === "MCP" && visibleSkills.length > 0)) &&
+      (filter !== "Auto" || (s.approval !== "awaiting" && s.approval !== "workspace" &&
+        serverMode(s, plugin, levels) === "auto")),
+    );
+    return visibleSkills.length || visibleServers.length
+      ? [{ plugin, skills, visibleSkills, visibleServers }]
+      : [];
+  });
+}

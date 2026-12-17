@@ -140,6 +140,36 @@ test("workspace walkthrough", async ({ page }) => {
   await expect(page).toHaveURL(/\/w\/default$/);
 });
 
+test("plugins: search and quick filters leave the catalog intact", async ({ page }) => {
+  await page.route(/\/api\/plugins(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const { plugins } = await response.json();
+    const papers = plugins.find((p: { name: string }) => p.name === "papers");
+    const lab = { ...papers, id: "deployment:lab", name: "lab", title: "Lab", skills: [],
+      source: "deployment", description: "", servers: [{ ...papers.servers[0], name: "lab", label: "Run batch" }] };
+    await route.fulfill({ json: { plugins: [...plugins, lab] } });
+  });
+  await openHome(page);
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  const panel = page.getByTestId("skills-panel");
+  const filters = panel.getByRole("group", { name: "Filter plugins" });
+  const search = panel.getByRole("searchbox");
+  await filters.getByRole("button", { name: "MCP" }).click();
+  await expect(panel.getByTestId("plugin-server")).toHaveCount(2);
+  await search.fill("run batch");
+  await expect(panel.getByTestId("plugin-server")).toHaveAttribute("data-server", "lab");
+  await search.fill("/paper-search");
+  await expect(panel.getByTestId("skill-row")).toHaveAttribute("data-skill", "paper-search");
+  await shot(page, "05a-plugin-filter");
+  await filters.getByRole("button", { name: "Skills" }).click();
+  await expect(panel.getByTestId("plugin-server")).toHaveCount(0);
+  await search.fill("");
+  await filters.getByRole("button", { name: "Auto" }).click();
+  await expect(panel.locator('[data-skill="write-skill"]')).toHaveCount(0);
+  await filters.getByRole("button", { name: "All" }).click();
+  await expect(panel.getByTestId("skill-row")).toHaveCount(4);
+});
+
 test("skills: modes, the / menu and the status bar", async ({ page }) => {
   await openHome(page);
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
@@ -214,7 +244,11 @@ test("skills: defaults for everyone, your choice, and one chat's own", async ({ 
   await expect(status).toContainText("2 auto · 1 manual skills");
   await shot(page, "05e-skill-this-chat");
   await page.getByTestId("chat-skills-toggle").click();
-  // Your choice in the panel is unchanged.
+  // Auto uses the personal choice, with the chat override still visible.
+  const filters = page.getByRole("group", { name: "Filter plugins" });
+  await filters.getByRole("button", { name: "Auto" }).click();
+  await expect(tldr).toContainText("This chat: Off");
+  await filters.getByRole("button", { name: "All" }).click();
   await expect(tldr.getByRole("radio", { name: "Auto" })).toHaveAttribute("aria-checked", "true");
 
   if (process.env.E2E_MODE !== "live") {
@@ -1358,6 +1392,60 @@ test("detailed mode only expands the latest turn's steps block", async ({ page }
   // Back to compact for the other screens.
   await page.getByTestId("steps-mode").click();
   await expect(page.getByTestId("steps-mode")).toHaveAttribute("aria-pressed", "false");
+});
+
+test("wide previews size to the editor and scroll tables locally", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await gotoReport(page);
+  const preview = page.getByTestId("file-preview");
+  expect(await preview.evaluate((el) => el.clientWidth)).toBeGreaterThan(1000);
+  await expect(preview).toHaveCSS("padding-left", "24px");
+  await page.setViewportSize({ width: 2560, height: 1080 });
+  await expect(preview).toHaveCSS("padding-left", "40px");
+  await expect(preview).toHaveCSS("max-width", "1440px");
+
+  const fields = Array.from({ length: 30 }, (_, i) => "measurement_" + i);
+  for (const name of ["wide.csv", "wide.tsv", "wide.md"]) {
+    const sep = name.endsWith(".csv") ? "," : name.endsWith(".tsv") ? "\t" : "|";
+    const header = fields.join(sep);
+    const divider = sep === "|" ? fields.map(() => "---").join(sep) + "\n" : "";
+    await page.getByTestId("upload-input").setInputFiles({
+      name, mimeType: "text/plain", buffer: Buffer.from(header + "\n" + divider + header),
+    });
+    await expect(page.getByRole("tab", { name: new RegExp(name) })).toHaveAttribute("aria-selected", "true");
+    const table = preview.getByRole("table");
+    await expect(table).toBeVisible();
+    if (sep !== "|") {
+      expect(await preview.evaluate((el) => el.clientWidth === el.parentElement!.clientWidth)).toBe(true);
+      await expect(table.locator('tr[data-line="2"]')).toBeVisible();
+    }
+    for (const width of [1920, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(preview).toHaveCSS("padding-left", width === 390 ? "16px" : "24px");
+      expect(await preview.evaluate((el) => el.parentElement!.scrollWidth === el.parentElement!.clientWidth)).toBe(true);
+      await table.getByRole("cell").last().scrollIntoViewIfNeeded();
+      await expect(table.getByRole("cell").last()).toBeInViewport();
+    }
+    await page.setViewportSize({ width: 2560, height: 1080 });
+  }
+  await shot(page, "30f-wide-table");
+});
+
+test("narrow preview is remembered in this browser", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await gotoReport(page);
+  const preview = page.getByTestId("file-preview");
+  await page.getByRole("button", { name: "Use narrow preview" }).click();
+  await expect(preview).toHaveCSS("max-width", "768px");
+  await page.reload();
+  const widen = page.getByRole("button", { name: "Use wide preview" });
+  await expect(widen).toHaveAttribute("aria-pressed", "false");
+  await expect(preview).toHaveCSS("max-width", "768px");
+  await shot(page, "30g-narrow-preview");
+  await widen.click();
+  await expect(preview).toHaveCSS("max-width", "1440px");
+  await page.getByRole("button", { name: "edit", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Use narrow preview" })).toHaveCount(0);
 });
 
 test("preview images, code, HTML, tables, audio and other files", async ({ page }) => {

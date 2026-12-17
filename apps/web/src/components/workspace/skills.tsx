@@ -17,7 +17,10 @@ import { CopilotChatInput, useAgent, useCopilotChatConfiguration } from "@copilo
 import { cn } from "@/lib/utils";
 import { useAssistantName } from "./assistant-name";
 import { ChatDraftContext, ChatSendButton, ChatSuggestions } from "./chat-composer";
-import { pluginGroups, resolveMode, serverMode, SCOPE_FIELD, type ModeScope, type PluginModes } from "./plugin-groups";
+import {
+  filterPlugins, PLUGIN_FILTERS, pluginGroups, resolveMode, serverMode, showPluginSearch, SCOPE_FIELD,
+  type ModeScope, type PluginFilter, type PluginModes,
+} from "./plugin-groups";
 import { HubBrowser, HubEntryActions, PluginPublish, SkillActions, SkillsToolbar, TrustBadges, type Notice } from "./skill-hub";
 import { useWorkspace } from "./store";
 import { ToolChipRow, toolsMenuItems, useToolMenu } from "./tool-menu";
@@ -347,6 +350,7 @@ function SkillRow({ skill, notify }: { skill: SkillInfo; notify: (notice: Notice
   // Yours (or what you get without a choice); a chat's own choice shows in the status bar.
   const yours = resolveMode(skill, ["user", "workspace"], plugin);
   const everyone = resolveMode(skill, ["workspace"], plugin);
+  const inChat = resolveMode(skill, undefined, plugin);
   return (
     <div
       data-testid="skill-row"
@@ -418,6 +422,9 @@ function SkillRow({ skill, notify }: { skill: SkillInfo; notify: (notice: Notice
           </span>
         )}
       </div>
+      {inChat !== yours && (
+        <p className="mt-1 text-xs text-[var(--muted-foreground)]">This chat: {MODE_LABEL[inChat]}</p>
+      )}
       {canSetDefaults && (
         <label className="mt-1 flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
           For everyone:
@@ -521,11 +528,15 @@ function PluginModes({ plugin }: { plugin: PluginInfo }) {
 function PluginSection({
   plugin,
   skills,
+  visibleSkills = skills,
+  visibleServers = plugin.servers,
   notify,
   editable = true,
 }: {
   plugin: PluginInfo;
   skills: SkillInfo[];
+  visibleSkills?: SkillInfo[];
+  visibleServers?: PluginInfo["servers"];
   notify: (notice: Notice) => void;
   /** Its modes can be set (the workspace is stored on the server). */
   editable?: boolean;
@@ -570,14 +581,14 @@ function PluginSection({
               {hubPin && <HubEntryActions name={plugin.name} pin={hubPin} notify={notify} />}
             </div>
           )}
-          {plugin.servers.map((server) => (
+          {visibleServers.map((server) => (
             <PluginServerLine key={server.name} server={server} plugin={plugin} />
           ))}
           {editable && <PluginModes plugin={plugin} />}
         </div>
       )}
       <div className={cn(!single && "ml-3 border-l border-[var(--border)]")}>
-        {skills.map((skill) => (
+        {visibleSkills.map((skill) => (
           <SkillRow key={skill.name} skill={skill} notify={notify} />
         ))}
       </div>
@@ -593,6 +604,9 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
   const atRoot = ws.node === null && !ws.experiment;
   const [browsing, setBrowsing] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+
+  const [filter, setFilter] = useState<PluginFilter>("All");
+  const [query, setQuery] = useState("");
 
   const pendingBySkill = useMemo(() => {
     const map = new Map<string, { name: string; count: number; mine: boolean; canDecide: boolean; authorName: string | null }>();
@@ -661,6 +675,9 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
     );
   }
 
+  const groups = pluginGroups(skills, plugins);
+  const searchable = showPluginSearch(groups);
+  const results = filterPlugins(groups, filter, searchable ? query : "");
   return (
     <div data-testid="skills-panel" className="flex flex-col">
       <SkillsToolbar onBrowse={() => { setNotice(null); setBrowsing(true); }} notify={setNotice} />
@@ -701,19 +718,40 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
           </div>
         </div>
       )}
-      {skills.length === 0 && (
-        <p className="px-3 py-2 text-[var(--muted-foreground)]">
-          No skills yet. Skills are SKILL.md files that teach {assistantName} a workflow.
+      {groups.length > 0 && (
+        <div className="flex flex-col gap-2 px-3 pb-2">
+          {searchable && (
+            <input
+              type="search"
+              aria-label="Search plugins and skills"
+              placeholder="Search plugins and skills"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              className="min-w-0 rounded border border-[var(--border)] bg-transparent px-2 py-1 text-xs"
+            />
+          )}
+          <div role="group" aria-label="Filter plugins" className="flex flex-wrap gap-1">
+            {PLUGIN_FILTERS.map((choice) => (
+              <button
+                key={choice}
+                type="button"
+                aria-pressed={choice === filter}
+                onClick={() => setFilter(choice)}
+                className="h-8 cursor-pointer rounded-full border border-[var(--border)] px-2 text-xs hover:bg-[var(--secondary)] aria-pressed:bg-[var(--foreground)] aria-pressed:text-[var(--background)]"
+              >
+                {choice}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {results.length === 0 && (
+        <p role="status" className="px-3 py-2 text-[var(--muted-foreground)]">
+          {groups.length ? "No matching plugins or skills." : `No skills yet. Skills are SKILL.md files that teach ${assistantName} a workflow.`}
         </p>
       )}
-      {pluginGroups(skills, plugins).map(({ plugin, skills: own }) => (
-        <PluginSection
-          key={plugin.id}
-          plugin={plugin}
-          skills={own}
-          notify={setNotice}
-          editable={ws.storageMode === "server"}
-        />
+      {results.map((group) => (
+        <PluginSection key={group.plugin.id} {...group} notify={setNotice} editable={ws.storageMode === "server"} />
       ))}
       {ws.storageMode === "local" && (
         <>

@@ -77,6 +77,7 @@ from .memory import (
 )
 from .memory_import import import_memory
 from .memory_packs import MemoryPackHub
+from .request_body import MAX_JSON_BYTES, declares_json, parse_json, read_body
 from .run_report import js_json
 from .session import Session
 from .shared_memory import SharedMemoryService
@@ -85,12 +86,9 @@ from .skills_routes import js_to_number
 from .storage_routes import (
     ALL_METHODS,
     _MalformedPath,
-    declares_json,
     decode_component,
     first_param,
-    parse_json,
     raw_path,
-    read_body,
 )
 from .text_index import from_units, to_units
 from .unserved import not_served
@@ -113,7 +111,6 @@ OWN_SECTIONS = (
     "installs",
     "import",
 )
-MAX_JSON_BYTES = 64 * 1024
 # An import's body at most: a pasted memory, a file or a .zip export.
 MAX_IMPORT_BYTES = 2 * 1024 * 1024
 

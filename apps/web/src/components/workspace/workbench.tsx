@@ -57,6 +57,7 @@ export interface Workbench {
     show(view: SidebarView): void;
   };
   editor: {
+    setPreviewWidth(width: Layout["previewWidth"]): void;
     /** Opens a file (or the task board) in the middle pane, at `lines` if given. */
     open(tab: TabId, lines?: LineRange): void;
   };
@@ -293,7 +294,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
         select: (view) => apply({ type: "selectView", view }),
         show: (view) => apply({ type: "showView", view }),
       },
-      editor: { open },
+      editor: { open, setPreviewWidth: (width) => apply({ type: "setPreviewWidth", width }) },
       chat: {
         newThread: () => {
           startNewThread?.();

@@ -43,6 +43,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from .access import AccessService, PipelineScope, Principal, is_uuid, iso
 from .identity import identify
+from .request_body import read_json
 from .unserved import ALL_METHODS as _ALL_METHODS
 from .unserved import not_served
 from .workspaces import WorkspaceError, resolve
@@ -605,8 +606,6 @@ async def _route(
     principal: Principal,
     manages: bool,
 ) -> Response:
-    from .storage_routes import read_json
-
     parts = [p for p in request.url.path.split("/")[2:] if p]
     method = request.method
     max_days = request.app.state.settings.pipeline_key_max_days
