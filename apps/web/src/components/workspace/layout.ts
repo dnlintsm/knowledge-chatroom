@@ -15,6 +15,7 @@ export type SidebarView =
   | "memory";
 
 export interface Layout {
+  previewWidth: "wide" | "narrow";
   sideOpen: boolean;
   sideWidth: number;
   chatWidth: number;
@@ -25,6 +26,7 @@ export interface Layout {
 }
 
 export const DEFAULT_LAYOUT: Layout = {
+  previewWidth: "wide",
   sideOpen: true,
   sideWidth: 260,
   chatWidth: 420,
@@ -40,9 +42,10 @@ export const PANE_WIDTHS: Record<ResizablePane, { min: number; max: number }> = 
 };
 
 /** What survives a reload; the view and the phone pane start fresh. */
-export const PERSISTED_KEYS = ["sideOpen", "sideWidth", "chatWidth"] as const;
+export const PERSISTED_KEYS = ["sideOpen", "sideWidth", "chatWidth", "previewWidth"] as const;
 
 export type LayoutCommand =
+  | { type: "setPreviewWidth"; width: Layout["previewWidth"] }
   | { type: "show"; pane: PaneId }
   | { type: "hide"; pane: PaneId }
   | { type: "toggle"; pane: PaneId }
@@ -74,6 +77,8 @@ function setOpen(layout: Layout, pane: PaneId, open: boolean): Layout {
 
 export function reduceLayout(layout: Layout, command: LayoutCommand): Layout {
   switch (command.type) {
+    case "setPreviewWidth":
+      return { ...layout, previewWidth: command.width };
     case "show":
       return setOpen({ ...layout, mobilePane: command.pane }, command.pane, true);
     case "hide": {
@@ -104,6 +109,9 @@ export function reduceLayout(layout: Layout, command: LayoutCommand): Layout {
     case "restore": {
       const saved = (command.saved ?? {}) as Partial<Record<string, unknown>>;
       let next = layout;
+      if (saved.previewWidth === "wide" || saved.previewWidth === "narrow") {
+        next = { ...next, previewWidth: saved.previewWidth };
+      }
       if (typeof saved.sideOpen === "boolean") next = { ...next, sideOpen: saved.sideOpen };
       if (typeof saved.sideWidth === "number" && Number.isFinite(saved.sideWidth)) {
         next = reduceLayout(next, { type: "resize", pane: "explorer", width: saved.sideWidth });

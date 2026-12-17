@@ -8,6 +8,7 @@ import {
   isLocalImage,
   localImagesOnly,
   rootRelativeLinks,
+  remarkSoftBreaks,
   sourceLines,
   workspaceNoteImages,
 } from "../../apps/web/src/components/workspace/file-refs";
@@ -181,4 +182,21 @@ test("images from other servers become links; local ones and their surroundings 
   expect(unnamed).toMatchObject({ tagName: "a", children: [{ type: "text", value: "//evil.example/p.png" }] });
   expect(nested).toMatchObject({ tagName: "a", properties: { href: "https://evil.example/q.png" } });
   expect(JSON.stringify(tree)).not.toContain('"src":"https://evil');
+});
+
+test("SOP soft breaks split nested text only, leaving code and existing breaks alone", () => {
+  const code = { type: "code", value: "a\nb" };
+  const inline = { type: "inlineCode", value: "c\nd" };
+  const root = { type: "root", children: [
+    { type: "strong", children: [{ type: "text", value: "first\r\nsecond\n" }] },
+    code, inline, { type: "break" },
+  ] };
+  remarkSoftBreaks()(root);
+  expect(root.children).toEqual([
+    { type: "strong", children: [
+      { type: "text", value: "first" }, { type: "break" },
+      { type: "text", value: "second" }, { type: "break" },
+    ] },
+    { type: "code", value: "a\nb" }, { type: "inlineCode", value: "c\nd" }, { type: "break" },
+  ]);
 });

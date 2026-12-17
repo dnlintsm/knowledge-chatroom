@@ -52,6 +52,11 @@ In the **Plugins** view (the rail's puzzle icon) each one is set to:
 - **Manual:** only when you type `/name` in the chat.
 - **Off:** not available.
 
+The Plugins view filters by MCP (whole plugins with servers), Skills (including those
+in MCP plugins), or Auto (your effective settings before chat overrides). With six or more
+skills and servers in total, search by name, slash command, description, argument hint or
+server label. Filters leave drafts and pending reviews visible.
+
 A mode can be chosen at three levels, and the most specific one applies: **for everyone**
 (set in the Plugins view by editors and owners of the workspace root), **yours** (the Plugins
 view's Auto / Manual / Off, with "Use default" to go back), and **this chat** (the "This chat"
@@ -62,7 +67,9 @@ Claude never turns skills on or off.
 Clicking any skill (or **New skill**) opens the **Skill Studio** tab in the middle pane
 (`GET /api/skills/<name>/detail`), showing its SOP sections, supporting files, safety scan
 flags, diffs and raw `SKILL.md` beside the chat, and syncing unsaved edits to Claude as
-`openSkill`. Before an editor approves a proposed skill, its author can pin their own draft
+`openSkill`. SOP fields keep spaces and line breaks while you type. The read-only SOP view
+and `SKILL.md` previews show single line breaks. Other Markdown files keep normal paragraph
+wrapping. Before an editor approves a proposed skill, its author can pin their own draft
 snapshot for one chat (`PUT|DELETE /api/skills/<name>/try`, `034_skill_draft_trials.sql`) to
 test `/name` in that chat only; non-editor drafts never run scripts.
 
@@ -649,6 +656,13 @@ Code's memory files and `SKILL.md`.
   since earlier chats may hold text from files or web pages. Outside MCP servers don't
   get these tools.
 - Not yet: suggesting notes become skills or knowledge nodes.
+
+### File previews
+
+Markdown, code and CSV/TSV previews use the editor pane's width. Markdown stops at 1440 px
+to keep long lines readable. Wide tables scroll horizontally inside the preview.
+The button beside Preview / Edit switches to a narrow reading column (768 px). The browser
+remembers the choice across files and workspaces.
 
 ### File references in answers
 

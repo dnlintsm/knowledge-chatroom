@@ -116,9 +116,14 @@ trigger, owned by that maintainer: it reads `REVIEW.md` from `main`, and submits
 review under the maintainer's own GitHub account. What it may approve on its own is set
 in the task's prompt, not in this repository.
 
-The workflow runs on `pull_request_target` with a read-only token, so the version that
-runs is `main`'s and a change to it takes effect after it merges. It checks out and runs
-nothing from the pull request: the one file it checks out is `main`'s
+The workflow runs on `pull_request` with a read-only token. GitHub blocks
+`pull_request_target` in public repositories unless an Actions policy allows it, and a
+run of it fails at startup. So the workflow that runs is the pull request's merge with
+its base, and a change to it takes effect in the pull request that makes it. Three kinds
+of pull request start no review: one from a fork, which gets no secrets and is skipped;
+one that conflicts with its base, which has no merge commit to run; and the reviewer's
+own. Start the task by hand for the first two. The script it runs is not the pull
+request's: the one file it checks out is the base branch's
 [`scripts/review-due.mjs`](../scripts/review-due.mjs), which decides whether a review is
 due (cases in `tests/unit/review-due.spec.ts`). It waits a minute, reads the pull
 request's current state, and starts the task only when the pull request is open, not a

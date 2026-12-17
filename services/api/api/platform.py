@@ -32,6 +32,7 @@ from psycopg_pool import AsyncConnectionPool
 from .access import Principal, is_uuid, iso
 from .access import parse_admins as parse_admins
 from .identity import identify
+from .request_body import read_json
 from .workspaces import SHARED_EMAIL, SharedEmail
 
 logger = logging.getLogger("api")
@@ -327,8 +328,6 @@ async def _route(request: Request, platform: Platform, principal: Principal) -> 
     if len(parts) == 3 and parts[0] == "workspaces" and parts[2] == "owners":
         if method != "POST":
             return _send(405, {"error": "Method not allowed"})
-        from .storage_routes import read_json
-
         body = await read_json(request)  # at most 64 KiB
         user_id = body.get("userId") if isinstance(body, dict) else None
         full_access = body.get("fullAccess", False) if isinstance(body, dict) else None
