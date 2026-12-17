@@ -108,6 +108,7 @@ services:
       AUTH_MODE: local
       ASSISTANT_NAME: ${ASSISTANT_NAME:-}
       CHAT_SUGGESTIONS: ${CHAT_SUGGESTIONS:-}
+      UI_DEFAULT_LOCALE: ${UI_DEFAULT_LOCALE:-en}
       CHAT_STEPS: ${CHAT_STEPS:-}
     ports:
       - "3000:3000"

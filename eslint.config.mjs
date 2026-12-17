@@ -9,6 +9,16 @@ export default tseslint.config(
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  // Extend this list as each component finishes moving to message catalogs.
+  {
+    files: ["apps/web/src/components/workspace/{settings,hide-rules-settings}.tsx"],
+    rules: {
+      "no-restricted-syntax": ["error", {
+        selector: "JSXText[value=/[a-zA-Z一-龥]/], JSXAttribute[name.name=/^(aria-label|title|placeholder)$/] > Literal",
+        message: "Use the locale catalog for visible text and accessible labels.",
+      }],
+    },
+  },
   {
     languageOptions: { globals: { ...globals.browser, ...globals.node } },
     rules: {

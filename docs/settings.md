@@ -45,6 +45,7 @@ The Next.js UI (`apps/web`, with `packages/contracts`).
 | `OIDC_ISSUER` | required | The OpenID Connect provider's URL; with `AUTH_MODE=oidc` the app refuses to start without it, and it must be https except on localhost. |
 | `RULES_API_URL` | unset | Rules API the server calls for Generate Rules (`GET <url>?run=<title>&experiment=<id>`); unset, the built-in mock answers. |
 | `STORAGE_TOKEN_SECONDS` | `3600` | Lifetime of the storage and memory tokens signed for a remote backend: whole seconds from 60 to 86400, else signing fails. api-py must have the same value. |
+| `UI_DEFAULT_LOCALE` | `en` | Default interface language, `en` or `zh-TW`. Invalid values fall back to English. A browser choice in Settings → Appearance takes priority across workspaces. [Translation coverage](i18n.md). |
 
 Next.js sets `NODE_ENV` and `NEXT_RUNTIME` itself. In a production build (`NODE_ENV=production`)
 missing login settings stop startup and `AUTH_ALLOW_HTTP` is ignored. `next.config.ts` also
@@ -197,7 +198,7 @@ Read only by the developer scripts, the test runners, the mock servers in `e2e/`
 | `TEST_DATABASE_URL` | required | Disposable Postgres for `pnpm test:conformance`, which refuses to run without it and drops its public schema first. |
 
 `docker-compose.yml` also hands these from `.env` to the containers that read them, as
-described in the tables above: `ANTHROPIC_BASE_URL`, `ASSISTANT_NAME`, `CHAT_MODELS`, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, `CLAUDE_MODEL`, `EMBEDDING_API_KEY`, `EMBEDDING_BASE_URL`, `EMBEDDING_DIMENSIONS`, `EMBEDDING_MODEL`, `MCP_SERVERS`, `MEMORY`, `MEMORY_IDLE_MINUTES`, `MEMORY_LEARN`, `MEMORY_MODEL`, `OPENALEX_API_KEY`, `OPENALEX_MAILTO`, `SEARCH_MIN_SIMILARITY`, `SUGGESTIONS_MODEL`. Its own default
+described in the tables above: `ANTHROPIC_BASE_URL`, `ASSISTANT_NAME`, `CHAT_MODELS`, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, `CLAUDE_MODEL`, `EMBEDDING_API_KEY`, `EMBEDDING_BASE_URL`, `EMBEDDING_DIMENSIONS`, `EMBEDDING_MODEL`, `MCP_SERVERS`, `MEMORY`, `MEMORY_IDLE_MINUTES`, `MEMORY_LEARN`, `MEMORY_MODEL`, `OPENALEX_API_KEY`, `OPENALEX_MAILTO`, `SEARCH_MIN_SIMILARITY`, `SUGGESTIONS_MODEL`, `UI_DEFAULT_LOCALE`. Its own default
 for the app's `AGENT_URL` is `http://agent-py:9300`.
 
 GitHub Actions sets these itself and the scripts only read them: `CI`, `GITHUB_EVENT_NAME`,

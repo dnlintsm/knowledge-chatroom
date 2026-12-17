@@ -41,6 +41,7 @@
     "eslint": "^10.12.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.13.0",
+    "intl-messageformat": "12.2.1",
     "next": "16.4.5",
     "postgres": "^3.4.9",
     "rxjs": "7.8.1",

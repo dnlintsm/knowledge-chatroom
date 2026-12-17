@@ -1,5 +1,7 @@
 "use client";
 
+import { useTranslations } from "next-intl";
+
 import {
   createContext,
   useCallback,
@@ -21,6 +23,9 @@ import {
   normalizeHideExtension,
   normalizeHideFolder,
   partitionTechnicalFiles,
+  MAX_HIDE_EXTENSION_LENGTH,
+  MAX_HIDE_FOLDER_LENGTH,
+  type HideRuleError,
   type HideRules,
 } from "./file-tree";
 import {
@@ -108,14 +113,25 @@ export function useHideFiles(): HideFilesContextValue {
  * folders are hidden in the Files sidebar.
  */
 export function HideFilesSettings() {
+  const t = useTranslations("hidden");
   const { hideTechnical, setHideTechnical, rules, setRules } = useHideFiles();
   const { files, active } = useWorkspace();
   const activePath = active && !isBuiltInTab(active) ? active : null;
 
+  type RuleError = HideRuleError | "maxExtensions" | "maxFolders" | { duplicate: string };
+  const errorText = (code: RuleError) => {
+    if (typeof code === "object") return t("duplicate", { name: code.duplicate });
+    return t(code, {
+      max: MAX_HIDE_RULE_ENTRIES,
+      extensionLimit: MAX_HIDE_EXTENSION_LENGTH,
+      folderLimit: MAX_HIDE_FOLDER_LENGTH,
+    });
+  };
+
   const [extInput, setExtInput] = useState("");
-  const [extError, setExtError] = useState<string | null>(null);
+  const [extError, setExtError] = useState<RuleError | null>(null);
   const [folderInput, setFolderInput] = useState("");
-  const [folderError, setFolderError] = useState<string | null>(null);
+  const [folderError, setFolderError] = useState<RuleError | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
 
   const sectionRef = useRef<HTMLDivElement>(null);
@@ -143,11 +159,11 @@ export function HideFilesSettings() {
       return;
     }
     if (rules.extensions.includes(normalized.value)) {
-      setExtError(`.${normalized.value} is already hidden`);
+      setExtError({ duplicate: `.${normalized.value}` });
       return;
     }
     if (rules.extensions.length >= MAX_HIDE_RULE_ENTRIES) {
-      setExtError(`At most ${MAX_HIDE_RULE_ENTRIES} extensions can be added`);
+      setExtError("maxExtensions");
       return;
     }
     setExtError(null);
@@ -170,11 +186,11 @@ export function HideFilesSettings() {
       return;
     }
     if (rules.folders.includes(normalized.value)) {
-      setFolderError(`${normalized.value} is already hidden`);
+      setFolderError({ duplicate: normalized.value });
       return;
     }
     if (rules.folders.length >= MAX_HIDE_RULE_ENTRIES) {
-      setFolderError(`At most ${MAX_HIDE_RULE_ENTRIES} folders can be added`);
+      setFolderError("maxFolders");
       return;
     }
     setFolderError(null);
@@ -209,10 +225,9 @@ export function HideFilesSettings() {
     >
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1.5">
         <div className="min-w-0 flex-1">
-          <p className="font-medium">Hidden files in the sidebar</p>
+          <p className="font-medium">{t("heading")}</p>
           <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
-            Choose which files and folders are hidden when &ldquo;Hide technical files&rdquo; is on. Saved per workspace
-            in this browser.
+            {t("description")}
           </p>
         </div>
         <span
@@ -220,7 +235,7 @@ export function HideFilesSettings() {
           aria-live="polite"
           className="shrink-0 rounded bg-[var(--secondary)] px-2 py-0.5 text-xs text-[var(--muted-foreground)]"
         >
-          {hideTechnical ? "Hides" : "Would hide"} {matchCount} {matchCount === 1 ? "file" : "files"} here
+          {t(hideTechnical ? "hides" : "wouldHide", { count: matchCount })}
         </span>
       </div>
 
@@ -236,7 +251,7 @@ export function HideFilesSettings() {
             htmlFor="settings-hide-technical-toggle"
             className="cursor-pointer select-none text-[13px] font-medium leading-snug"
           >
-            Hide technical files in the Files sidebar
+            {t("toggle")}
           </label>
         </div>
 
@@ -255,11 +270,11 @@ export function HideFilesSettings() {
               htmlFor="hide-dotfiles-toggle"
               className="cursor-pointer select-none text-[13px] font-medium leading-snug"
             >
-              Dotfiles &amp; dotfolders
+              {t("dot")}
             </label>
           </div>
           <p className="mt-0.5 pl-6 text-xs text-[var(--muted-foreground)]">
-            Keeps .mcp.json and .claude-plugin/ visible.
+            {t("dotHint")}
           </p>
         </div>
 
@@ -278,12 +293,12 @@ export function HideFilesSettings() {
               htmlFor="hide-extensions-toggle"
               className="cursor-pointer select-none text-[13px] font-medium leading-snug"
             >
-              Extensions
+              {t("extensions")}
             </label>
           </div>
           <div className={rules.hideExtensions ? "pl-6" : "pl-6 opacity-55"}>
             <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
-              Single extension without dots (e.g. tmp, json).
+              {t("extensionHint")}
             </p>
             <form
               onSubmit={(event) => {
@@ -296,8 +311,8 @@ export function HideFilesSettings() {
                 ref={extInputRef}
                 id="hide-extension-input"
                 type="text"
-                aria-label="Add file extension"
-                placeholder="e.g. tmp"
+                aria-label={t("extensionInput")}
+                placeholder={t("extensionExample")}
                 value={extInput}
                 onChange={(event) => {
                   setExtInput(event.target.value);
@@ -307,19 +322,19 @@ export function HideFilesSettings() {
               />
               <button
                 type="submit"
-                aria-label="Add extension"
+                aria-label={t("addExtension")}
                 className="min-h-8 min-w-8 shrink-0 cursor-pointer rounded border border-[var(--border)] bg-[var(--background)] px-3 text-xs font-medium hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
               >
-                Add
+                {t("add")}
               </button>
             </form>
             {extError && (
               <p role="alert" className="mt-1 text-xs text-[var(--destructive)]">
-                {extError}
+                {errorText(extError)}
               </p>
             )}
             {rules.extensions.length > 0 && (
-              <ul aria-label="Hidden extensions" className="mt-2 flex flex-wrap gap-1.5">
+              <ul aria-label={t("extensionList")} className="mt-2 flex flex-wrap gap-1.5">
                 {rules.extensions.map((ext) => (
                   <li
                     key={ext}
@@ -328,7 +343,7 @@ export function HideFilesSettings() {
                     <span className="truncate font-[family-name:var(--font-code)]">.{ext}</span>
                     <button
                       type="button"
-                      aria-label={`Remove .${ext}`}
+                      aria-label={t("remove", { name: `.${ext}` })}
                       onClick={() => removeExtension(ext)}
                       className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-r-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                     >
@@ -356,12 +371,12 @@ export function HideFilesSettings() {
               htmlFor="hide-folders-toggle"
               className="cursor-pointer select-none text-[13px] font-medium leading-snug"
             >
-              Folders
+              {t("folders")}
             </label>
           </div>
           <div className={rules.hideFolders ? "pl-6" : "pl-6 opacity-55"}>
             <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
-              Name matches at any depth (raw). Path with / matches from here (runs/cache).
+              {t("folderHint")}
             </p>
             <form
               onSubmit={(event) => {
@@ -374,8 +389,8 @@ export function HideFilesSettings() {
                 ref={folderInputRef}
                 id="hide-folder-input"
                 type="text"
-                aria-label="Add folder to hide"
-                placeholder="e.g. raw or runs/cache"
+                aria-label={t("folderInput")}
+                placeholder={t("folderExample")}
                 value={folderInput}
                 onChange={(event) => {
                   setFolderInput(event.target.value);
@@ -385,19 +400,19 @@ export function HideFilesSettings() {
               />
               <button
                 type="submit"
-                aria-label="Add folder"
+                aria-label={t("addFolder")}
                 className="min-h-8 min-w-8 shrink-0 cursor-pointer rounded border border-[var(--border)] bg-[var(--background)] px-3 text-xs font-medium hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
               >
-                Add
+                {t("add")}
               </button>
             </form>
             {folderError && (
               <p role="alert" className="mt-1 text-xs text-[var(--destructive)]">
-                {folderError}
+                {errorText(folderError)}
               </p>
             )}
             {rules.folders.length > 0 && (
-              <ul aria-label="Hidden folders" className="mt-2 flex flex-wrap gap-1.5">
+              <ul aria-label={t("folderList")} className="mt-2 flex flex-wrap gap-1.5">
                 {rules.folders.map((folder) => (
                   <li
                     key={folder}
@@ -406,7 +421,7 @@ export function HideFilesSettings() {
                     <span className="truncate font-[family-name:var(--font-code)]">{folder}/</span>
                     <button
                       type="button"
-                      aria-label={`Remove ${folder}`}
+                      aria-label={t("remove", { name: folder })}
                       onClick={() => removeFolder(folder)}
                       className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-r-md text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                     >
@@ -422,7 +437,7 @@ export function HideFilesSettings() {
         <div className="pt-1">
           {confirmReset ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--border)] bg-[var(--secondary)]/50 px-2.5 py-1.5">
-              <span className="text-xs text-[var(--muted-foreground)]">Reset custom rules?</span>
+              <span className="text-xs text-[var(--muted-foreground)]">{t("reset")}</span>
               <div className="flex items-center gap-1.5">
                 <button
                   ref={confirmResetRef}
@@ -430,7 +445,7 @@ export function HideFilesSettings() {
                   onClick={applyReset}
                   className="min-h-8 cursor-pointer rounded bg-[var(--destructive)] px-2.5 text-xs font-medium text-[var(--destructive-foreground)] hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                 >
-                  Confirm reset
+                  {t("confirm")}
                 </button>
                 <button
                   type="button"
@@ -440,7 +455,7 @@ export function HideFilesSettings() {
                   }}
                   className="min-h-8 cursor-pointer rounded border border-[var(--border)] bg-[var(--background)] px-2.5 text-xs hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                 >
-                  Cancel
+                  {t("cancel")}
                 </button>
               </div>
             </div>
@@ -455,7 +470,7 @@ export function HideFilesSettings() {
               }}
               className="min-h-8 cursor-pointer rounded px-2 text-xs font-medium text-brand-text hover:bg-brand-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
             >
-              Reset to defaults
+              {t("defaults")}
             </button>
           )}
         </div>
