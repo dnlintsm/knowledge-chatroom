@@ -187,7 +187,9 @@ function failure(err: unknown, fallback: StudioMessage["key"]): Notice {
     };
   }
   if (err instanceof StudioError) return { kind: "error", key: err.key, detail: err.detail };
-  return { kind: "error", key: fallback };
+  // Proposal refusals and workspace refresh failures carry their reason in a plain Error.
+  const detail = err instanceof Error && err.constructor === Error ? err.message : undefined;
+  return { kind: "error", key: fallback, detail };
 }
 
 type ViewMode = "sop" | "diff" | "raw";
