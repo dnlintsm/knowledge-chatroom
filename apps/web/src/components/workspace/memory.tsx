@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Archive, Bot, Brain, Check, Download, EyeOff, History, Inbox, Plus, RotateCcw, Trash2, Undo2, X } from "lucide-react";
 import { useAgent, useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
@@ -929,39 +930,33 @@ function NoteEditor({ name }: { name: string }) {
   );
 }
 
-const CHANGE_LABEL: Record<MemoryEvent["kind"], string> = {
-  read: "used",
-  create: "saved",
-  update: "updated",
-  archive: "deleted",
-  propose: "for review",
-};
-
 export function ChatMemoryControl() {
+  const t = useTranslations("chat");
   const { status, mode, incognito, setIncognito } = useMemory();
   const { sidebar } = useWorkbench();
   if (status !== "ready") return null;
-  const label = mode === "off" ? "Off" : incognito ? "Incognito" : mode === "ask" ? "Ask" : "On";
+  const label = mode === "off" ? t("off") : incognito ? t("incognito") : mode === "ask" ? t("askMemory") : t("on");
   return (
     <PopoverMenu className="me-auto" data-testid="memory-status"
       triggerClassName={buttonVariants({ variant: "quiet", size: "xs" })}
-      trigger={<><Brain aria-hidden="true" /><span>Memory · {label}</span></>}>
+      trigger={<><Brain aria-hidden="true" /><span>{t("memory", { label })}</span></>}>
       {mode !== "off" && (
         <PopoverMenuItem data-testid="memory-incognito" aria-pressed={incognito}
           onClick={() => void setIncognito(!incognito)}>
-          <EyeOff aria-hidden="true" /> {incognito ? "Resume memory in this chat" : "Pause memory in this chat"}
+          <EyeOff aria-hidden="true" /> {incognito ? t("resume") : t("pause")}
         </PopoverMenuItem>
       )}
       <PopoverMenuItem onClick={(event) => {
         closePopoverMenu(event.currentTarget);
         sidebar.show("memory");
-      }}><Brain aria-hidden="true" /> Manage memory</PopoverMenuItem>
+      }}><Brain aria-hidden="true" /> {t("manage")}</PopoverMenuItem>
     </PopoverMenu>
   );
 }
 
 /** What Claude read or changed in the current turn, with links and Undo for changes. */
 export function ChatMemoryActivity({ reads = false }: { reads?: boolean }) {
+  const t = useTranslations("chat");
   const { status, turn, undo, openNote } = useMemory();
   const { sidebar } = useWorkbench();
   const [failed, setFailed] = useState<string | null>(null);
@@ -995,10 +990,10 @@ export function ChatMemoryActivity({ reads = false }: { reads?: boolean }) {
               title={
                 event.kind === "propose"
                   ? event.shared
-                    ? `Proposed to ${event.shared.label}'s shared memory`
-                    : "Waiting in your Memory inbox"
+                    ? t("proposed", { label: event.shared.label })
+                    : t("waiting")
                   : event.shared
-                    ? `Shared · ${event.shared.label}: ${event.description}`
+                    ? t("shared", { label: event.shared.label, description: event.description })
                     : event.description
               }
               onClick={() =>
@@ -1010,13 +1005,13 @@ export function ChatMemoryActivity({ reads = false }: { reads?: boolean }) {
             >
               {event.name}
             </button>
-            <span className="opacity-70">· {CHANGE_LABEL[event.kind]}</span>
+            <span className="opacity-70">· {t(`memory_${event.kind}`)}</span>
             {event.kind !== "read" && event.kind !== "propose" && !event.undone && (
               <button
                 type="button"
                 data-testid="memory-undo"
-                title="Undo this change"
-                aria-label={`Undo ${event.name}`}
+                title={t("undo")}
+                aria-label={t("undoNamed", { name: event.name })}
                 onClick={() =>
                   void undo(event).then(
                     () => setFailed(null),

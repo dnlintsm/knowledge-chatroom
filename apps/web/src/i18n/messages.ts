@@ -13,6 +13,7 @@ export function withFallback(base: Messages, translation: { [K in keyof Messages
     studio: { ...base.studio, ...translation.studio },
     entry: { ...base.entry, ...translation.entry },
     inventory: { ...base.inventory, ...translation.inventory },
+    chat: { ...base.chat, ...translation.chat },
   };
 }
 

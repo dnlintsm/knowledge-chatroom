@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import {
   createContext,
   useCallback,
@@ -218,6 +219,7 @@ export function toolsMenuItems({ menu, chips, setChip }: Pick<ToolMenu, "menu" |
 
 /** The chips that are on, above the message box; × turns one off. */
 export function ToolChipRow() {
+  const t = useTranslations("chat");
   const { menu, chips, setChip } = useToolMenu();
   const assistantName = useAssistantName();
   if (!chips.length) return null;
@@ -230,14 +232,14 @@ export function ToolChipRow() {
           <span
             key={server}
             data-tool-chip={server}
-            title={`${item.label} is on for this chat: ${assistantName} answers with it`}
+            title={t("toolOn", { label: item.label, assistantName })}
             className="pointer-events-auto flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--accent)] py-0.5 pl-2 pr-1 text-xs font-medium text-[var(--accent-foreground)] shadow-sm"
           >
             <Icon className="size-3.5 shrink-0" />
             {item.chip}
             <button
               type="button"
-              aria-label={`Turn off ${item.label}`}
+              aria-label={t("toolOff", { label: item.label })}
               onClick={() => setChip(server, false)}
               className="flex size-4 items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/15 cursor-pointer"
             >

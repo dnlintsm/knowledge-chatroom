@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { createContext, useCallback, useContext, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { ExternalLink, FileText, MessagesSquare, type LucideIcon } from "lucide-react";
 import { fromMarkdown } from "mdast-util-from-markdown";
@@ -17,8 +18,8 @@ import { useWorkbench } from "./workbench";
 const { harden, ...beforeHarden } = defaultRehypePlugins;
 const SourcesContext = createContext<FileRef[]>([]);
 const refKey = ({ path, lines }: FileRef) => JSON.stringify([path, lines?.start, lines?.end]);
-const lineLabel = (lines: FileRef["lines"]) => !lines ? "" : lines.start === lines.end
-  ? `Line ${lines.start}` : `Lines ${lines.start}–${lines.end}`;
+const lineLabel = (t: ReturnType<typeof useTranslations<"chat">>, lines: FileRef["lines"]) => !lines ? "" : lines.start === lines.end
+  ? t("line", { start: lines.start }) : t("lines", { start: lines.start, end: lines.end });
 
 type MarkdownNode = { type: string; children?: MarkdownNode[]; identifier?: string; url?: string };
 
@@ -87,16 +88,17 @@ function AnswerLink({ href, className, children, node: _node, ...props }: Compon
 }
 
 function FileRefLink({ fileRef, children }: { fileRef: FileRef; children: ReactNode }) {
+  const t = useTranslations("chat");
   const sources = useContext(SourcesContext);
   const { getFile } = useWorkspace();
   const { open } = useWorkbench().editor;
   const { path, lines } = fileRef;
   const file = getFile(path);
-  const label = [path, lineLabel(lines)].filter(Boolean).join(" · ");
+  const label = [path, lineLabel(t, lines)].filter(Boolean).join(" · ");
   const number = sources.findIndex((source) => refKey(source) === refKey(fileRef)) + 1;
-  if (!file) return <span title={`${label} (not a file in your workspace)`} className="text-muted-foreground underline decoration-dashed">{children}</span>;
+  if (!file) return <span title={t("missing", { label })} className="text-muted-foreground underline decoration-dashed">{children}</span>;
   return (
-    <button type="button" data-testid="file-ref" title={label} aria-label={`Open ${label}`}
+    <button type="button" data-testid="file-ref" title={label} aria-label={t("open", { label })}
       onClick={() => open(file.path, lines)}
       className="group/cite cursor-pointer text-brand-text underline decoration-current/40 underline-offset-2 wrap-anywhere hover:decoration-current">
       {/* The link text is often a noun the sentence needs, so it stays visible; the number matches Sources. */}
@@ -135,6 +137,7 @@ function AnswerActions({ children }: { children: ReactNode }) {
 }
 
 export function ChatAnswer({ children, isRunning, actions }: { children: ReactNode; isRunning?: boolean; actions?: ReactNode }) {
+  const t = useTranslations("chat");
   const sources = useContext(SourcesContext);
   const assistantName = useAssistantName();
   const [view, setView] = useState<"answer" | "sources">("answer");
@@ -148,9 +151,9 @@ export function ChatAnswer({ children, isRunning, actions }: { children: ReactNo
       </div>
       {sources.length > 0 && (
         <div className="mb-2.5 flex items-center gap-2 border-b border-[var(--border)] pb-1">
-          <SegmentedControl aria-label="Answer view" className="border-0 pb-0">
-            <SegmentedControlItem selected={!showSources} onClick={() => setView("answer")}>Answer</SegmentedControlItem>
-            <SegmentedControlItem selected={showSources} onClick={() => setView("sources")}>Sources <span>{sources.length}</span></SegmentedControlItem>
+          <SegmentedControl aria-label={t("answerView")} className="border-0 pb-0">
+            <SegmentedControlItem selected={!showSources} onClick={() => setView("answer")}>{t("answer")}</SegmentedControlItem>
+            <SegmentedControlItem selected={showSources} onClick={() => setView("sources")}>{t("sources")} <span>{sources.length}</span></SegmentedControlItem>
           </SegmentedControl>
           {tools}
         </div>
@@ -163,6 +166,7 @@ export function ChatAnswer({ children, isRunning, actions }: { children: ReactNo
 }
 
 function ChatSources({ sources }: { sources: FileRef[] }) {
+  const t = useTranslations("chat");
   const { getFile, loadFile } = useWorkspace();
   const { open } = useWorkbench().editor;
   const [selected, setSelected] = useState<string | null>(null);
@@ -177,7 +181,7 @@ function ChatSources({ sources }: { sources: FileRef[] }) {
     <div className="grid gap-1.5" data-testid="chat-sources">
       {sources.map((source, i) => {
         const key = refKey(source);
-        const label = lineLabel(source.lines);
+        const label = lineLabel(t, source.lines);
         return (
           <button key={key} type="button" aria-expanded={key === selected}
             className="flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--border)] px-2.5 py-2 text-start text-body hover:bg-surface-raised hover:text-brand-text aria-expanded:bg-surface-raised aria-expanded:text-brand-text [&_svg]:size-4 [&_svg]:shrink-0"
@@ -200,11 +204,11 @@ function ChatSources({ sources }: { sources: FileRef[] }) {
             <span className="min-w-0 truncate font-medium" title={ref.path}>{fileName(ref.path)}</span>
             <button type="button" onClick={() => open(file.path, ref.lines)}
               className={cn(buttonVariants({ variant: "quiet", size: "xs" }), "shrink-0")}>
-              <ExternalLink aria-hidden="true" /> Open in editor
+              <ExternalLink aria-hidden="true" /> {t("editor")}
             </button>
           </div>
           {excerpt !== null ? <pre className="mt-1.5 max-h-48 overflow-auto text-label whitespace-pre-wrap wrap-anywhere">{excerpt}</pre> : file.unloaded && (
-            <p role="status" className="text-xs text-muted-foreground">{failure === selected ? "Couldn't load the excerpt." : "Loading excerpt…"}</p>
+            <p role="status" className="text-xs text-muted-foreground">{failure === selected ? t("excerptFailed") : t("loadingExcerpt")}</p>
           )}
         </div>
       )}

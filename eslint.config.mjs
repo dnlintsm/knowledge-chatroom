@@ -12,7 +12,7 @@ export default tseslint.config(
   // Extend this list as each component finishes moving to message catalogs.
   {
     files: [
-      "apps/web/src/components/workspace/{settings,hide-rules-settings,skill-studio,create-workspace,workspace-switcher,inventory}.tsx",
+      "apps/web/src/components/workspace/{settings,hide-rules-settings,skill-studio,create-workspace,workspace-switcher,inventory,chat-pane,chat-answer,chat-history,chat-composer,chat-model,question-card,agent-steps-view,paper-cards}.tsx",
       "apps/web/src/app/w/*/{page,no-workspace}.tsx",
     ],
     rules: {

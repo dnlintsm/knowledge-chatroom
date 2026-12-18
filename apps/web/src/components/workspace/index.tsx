@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useRef } from "react";
 import {
   ChevronRight,
@@ -76,6 +77,7 @@ export function Workspace() {
 }
 
 function WorkspaceLayout() {
+  const t = useTranslations("chat");
   useWorkspaceAgent();
   useChatSuggestions();
   const { layout, panes, sidebar } = useWorkbench();
@@ -116,7 +118,7 @@ function WorkspaceLayout() {
         </div>
 
         <Splitter
-          label="Resize chat"
+          label={t("resize")}
           onDragStart={() => (dragStart.current = layout.chatWidth)}
           onDrag={(dx) => panes.resize("chat", dragStart.current - dx)}
           onReset={() => panes.resetSize("chat")}
@@ -319,12 +321,13 @@ function PlaceBreadcrumb() {
 }
 
 function MobileSwitcher() {
+  const t = useTranslations("chat");
   const { layout, panes } = useWorkbench();
   const pane = layout.mobilePane;
   const items = [
     { id: "explorer" as const, label: "Files", icon: FolderTree },
     { id: "editor" as const, label: "Editor", icon: PanelsTopLeft },
-    { id: "chat" as const, label: "Chat", icon: MessagesSquare },
+    { id: "chat" as const, label: t("chat"), icon: MessagesSquare },
   ];
   return (
     <nav aria-label="Panes" className="flex shrink-0 border-t border-[var(--border)] bg-[var(--secondary)] lg:hidden">

@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useMemo, useRef, useSyncExternalStore } from "react";
 import { useAgent, useConfigureSuggestions, useCopilotKit, UseAgentUpdate } from "@copilotkit/react-core/v2";
 import { FOLLOW_UP_INSTRUCTIONS, firstRoundSuggestions } from "./chat-suggestions";
@@ -28,6 +29,7 @@ function useRuntimeHasAgent(id: string): boolean {
  * after each reply. Without the suggester the first-round chips stay.
  */
 export function useChatSuggestions() {
+  const t = useTranslations("chat");
   const ws = useWorkspace();
   const open = ws.activeFile && isTextFile(ws.activeFile) ? ws.activeFile.path : null;
   const runTitle = ws.experiment?.title ?? null;
@@ -36,8 +38,8 @@ export function useChatSuggestions() {
   const serverStorage = ws.storageMode === "server";
 
   const firstRound = useMemo(
-    () => firstRoundSuggestions({ openFile: open, runTitle, report, nodeName, serverStorage }),
-    [open, runTitle, report, nodeName, serverStorage],
+    () => firstRoundSuggestions(t, { openFile: open, runTitle, report, nodeName, serverStorage }),
+    [t, open, runTitle, report, nodeName, serverStorage],
   );
 
   const followUps = useRuntimeHasAgent(SUGGESTER);

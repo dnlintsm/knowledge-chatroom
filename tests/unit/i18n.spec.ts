@@ -93,3 +93,11 @@ test("review messages distinguish one file from multiple changes in each locale"
     expect(conflict.format({ path: "notes/{batch}.md" })).toContain("notes/{batch}.md");
   }
 });
+
+test("chat history uses the chosen language for recent and older timestamps", async () => {
+  const { ago } = await import("../../apps/web/src/lib/utils");
+  const relative = new Intl.RelativeTimeFormat("zh-TW", { numeric: "auto" });
+  expect(ago(null, relative, zh.chat.now)).toBe("—");
+  expect(ago(new Date().toISOString(), relative, zh.chat.now)).toBe("剛剛");
+  expect(ago(new Date(Date.now() - 120_000).toISOString(), relative, zh.chat.now)).toBe("2 分鐘前");
+});

@@ -12,9 +12,10 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-const relative = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+const defaultRelative = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+
 /** "3 days ago", "just now"; a dash for no time. */
-export function ago(iso: string | null) {
+export function ago(iso: string | null, relative = defaultRelative, justNow = "just now") {
   if (!iso) return "—";
   const seconds = (new Date(iso).getTime() - Date.now()) / 1000;
   const steps: [Intl.RelativeTimeFormatUnit, number][] = [
@@ -27,5 +28,5 @@ export function ago(iso: string | null) {
   for (const [unit, size] of steps) {
     if (Math.abs(seconds) >= size) return relative.format(Math.round(seconds / size), unit);
   }
-  return "just now";
+  return justNow;
 }

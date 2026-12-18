@@ -1,3 +1,4 @@
+import type { ChatTranslator } from "./chat-translate";
 import type { Message } from "@ag-ui/client";
 import { splitToolName } from "./tool-chips";
 
@@ -100,17 +101,17 @@ export function parseArgs(args: unknown): Record<string, unknown> {
 }
 
 /** What the block's header says while it runs: the step under way. */
-export function currentActivity(messages: Message[]): string {
+export function currentActivity(t: ChatTranslator, messages: Message[]): string {
   const done = new Set(messages.flatMap((m) => (m.role === "tool" ? [m.toolCallId] : [])));
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
-    if (m.role === "reasoning") return "Thinking…";
+    if (m.role === "reasoning") return t("thinking");
     const calls = toolCallsOf(m);
     const pending = [...calls].reverse().find((c) => !done.has(c.id));
-    if (pending) return `${stepLabel(pending.function.name, parseArgs(pending.function.arguments), "running")}…`;
+    if (pending) return `${stepLabel(t, pending.function.name, parseArgs(pending.function.arguments), "running")}…`;
     if (calls.length) break;
   }
-  return "Thinking…";
+  return t("thinking");
 }
 
 const short = (value: unknown, max = 48) => {
@@ -118,7 +119,6 @@ const short = (value: unknown, max = 48) => {
   const text = value.replace(/\s+/g, " ").trim();
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 };
-const quoted = (value: unknown) => (short(value) ? ` for “${short(value)}”` : "");
 const host = (value: unknown) => {
   try {
     return typeof value === "string" ? new URL(value).host : "";
@@ -127,64 +127,57 @@ const host = (value: unknown) => {
   }
 };
 
-type Verb = [running: string, done: string];
-/** [while running, once done], with what the arguments add. */
-const LABELS: Record<string, (args: Record<string, unknown>) => Verb> = {
-  // The agent's storage and memory tools (services/agent/agent/workspace.py, services/api/api/memory_agent.py).
-  read_file: (a) => [`Reading ${short(a.path) || "a file"}`, `Read ${short(a.path) || "a file"}`],
-  write_file: (a) => [`Writing ${short(a.path) || "a file"}`, `Wrote ${short(a.path) || "a file"}`],
-  save_file: (a) => [`Saving ${short(a.path) || "a file"}`, `Saved ${short(a.path) || "a file"}`],
-  edit_file: (a) => [`Editing ${short(a.path) || "a file"}`, `Edited ${short(a.path) || "a file"}`],
-  list_files: () => ["Listing files", "Listed files"],
-  search_files: (a) => [`Searching your files${quoted(a.query)}`, `Searched your files${quoted(a.query)}`],
-  list_nodes: () => ["Looking at the knowledge tree", "Looked at the knowledge tree"],
-  create_node: (a) => [`Creating ${short(a.name) || "a node"}`, `Created ${short(a.name) || "a node"}`],
-  memory_search: (a) => [`Checking memory${quoted(a.query)}`, `Checked memory${quoted(a.query)}`],
-  memory_view: () => ["Checking memory", "Checked memory"],
-  memory_save: () => ["Saving to memory", "Saved to memory"],
-  memory_edit: () => ["Updating memory", "Updated memory"],
-  memory_delete: () => ["Forgetting a note", "Forgot a note"],
-  chats_search: (a) => [`Looking through past chats${quoted(a.query)}`, `Looked through past chats${quoted(a.query)}`],
-  chats_read: () => ["Reading a past chat", "Read a past chat"],
-  list_experiments: () => ["Looking at experiments", "Looked at experiments"],
-  create_experiment: () => ["Setting up an experiment", "Set up an experiment"],
-  propose_experiment: () => ["Proposing an experiment", "Proposed an experiment"],
-  update_experiment: () => ["Updating the experiment", "Updated the experiment"],
-  set_experiment_results: () => ["Recording the experiment's results", "Recorded the experiment's results"],
-  start_run: () => ["Starting a run", "Started a run"],
-  finish_run: () => ["Recording the run's results", "Recorded the run's results"],
-  // Paper search (services/papers-mcp).
-  search_papers: (a) => [`Searching papers${quoted(a.query)}`, `Searched papers${quoted(a.query)}`],
-  related_papers: () => ["Finding related papers", "Found related papers"],
-  get_paper: () => ["Looking up a paper", "Looked up a paper"],
-  save_paper: () => ["Saving a paper", "Saved a paper"],
-  // Claude Code's own tools.
-  Skill: (a) => [`Using the ${short(a.skill) || "a"} skill`, `Used the ${short(a.skill) || "a"} skill`],
-  Bash: () => ["Running a command", "Ran a command"],
-  Read: (a) => [`Reading ${short(a.file_path) || "a file"}`, `Read ${short(a.file_path) || "a file"}`],
-  Write: (a) => [`Writing ${short(a.file_path) || "a file"}`, `Wrote ${short(a.file_path) || "a file"}`],
-  Edit: (a) => [`Editing ${short(a.file_path) || "a file"}`, `Edited ${short(a.file_path) || "a file"}`],
-  Grep: (a) => [`Searching${quoted(a.pattern)}`, `Searched${quoted(a.pattern)}`],
-  Glob: () => ["Finding files", "Found files"],
-  WebSearch: (a) => [`Searching the web${quoted(a.query)}`, `Searched the web${quoted(a.query)}`],
-  WebFetch: (a) => [`Reading ${host(a.url) || "a web page"}`, `Read ${host(a.url) || "a web page"}`],
-  TodoWrite: () => ["Planning", "Planned"],
-  // The browser's tools (agent-bridge.tsx).
-  listWorkspaceFiles: () => ["Listing files", "Listed files"],
-  readWorkspaceFile: (a) => [`Reading ${short(a.path) || "a file"}`, `Read ${short(a.path) || "a file"}`],
-  writeWorkspaceFile: (a) => [`Writing ${short(a.path) || "a file"}`, `Wrote ${short(a.path) || "a file"}`],
-  editWorkspaceFile: (a) => [`Editing ${short(a.path) || "a file"}`, `Edited ${short(a.path) || "a file"}`],
-  openWorkspaceFile: (a) => [`Opening ${short(a.path) || "a file"}`, `Opened ${short(a.path) || "a file"}`],
-  openTaskBoard: () => ["Opening the task board", "Opened the task board"],
-  showPane: () => ["Showing a pane", "Showed a pane"],
-  hidePane: () => ["Hiding a pane", "Hid a pane"],
-  // listRuns and openRun keep their names (saved chats call them by name);
-  // only what the user reads changed when "run" became "experiment".
-  listRuns: () => ["Looking at experiments", "Looked at experiments"],
-  openRun: () => ["Opening an experiment", "Opened an experiment"],
-  listActions: () => ["Looking at actions", "Looked at actions"],
-  runAction: (a) => [`Running ${short(a.id) || "an action"}`, `Ran ${short(a.id) || "an action"}`],
-};
+// Tool IDs in saved turns stay stable. Aliases share a message but can use different arguments.
+const steps = {
+  read_file: ["read_file", "path"],
+  write_file: ["write_file", "path"],
+  save_file: ["save_file", "path"],
+  edit_file: ["edit_file", "path"],
+  list_files: ["list_files", ""],
+  search_files: ["search_files", "query"],
+  list_nodes: ["list_nodes", ""],
+  create_node: ["create_node", "name"],
+  memory_search: ["memory_search", "query"],
+  memory_view: ["memory_view", ""],
+  memory_save: ["memory_save", ""],
+  memory_edit: ["memory_edit", ""],
+  memory_delete: ["memory_delete", ""],
+  chats_search: ["chats_search", "query"],
+  chats_read: ["chats_read", ""],
+  list_experiments: ["list_experiments", ""],
+  create_experiment: ["create_experiment", ""],
+  propose_experiment: ["propose_experiment", ""],
+  update_experiment: ["update_experiment", ""],
+  set_experiment_results: ["set_experiment_results", ""],
+  start_run: ["start_run", ""],
+  finish_run: ["finish_run", ""],
+  search_papers: ["search_papers", "query"],
+  related_papers: ["related_papers", ""],
+  get_paper: ["get_paper", ""],
+  save_paper: ["save_paper", ""],
+  Skill: ["Skill", "skill"],
+  Bash: ["Bash", ""],
+  Grep: ["Grep", "pattern"],
+  Glob: ["Glob", ""],
+  WebSearch: ["WebSearch", "query"],
+  WebFetch: ["WebFetch", "url"],
+  TodoWrite: ["TodoWrite", ""],
+  openWorkspaceFile: ["openWorkspaceFile", "path"],
+  openTaskBoard: ["openTaskBoard", ""],
+  showPane: ["showPane", ""],
+  hidePane: ["hidePane", ""],
+  openRun: ["openRun", ""],
+  listActions: ["listActions", ""],
+  runAction: ["runAction", "id"],
+  Read: ["read_file", "file_path"],
+  Write: ["write_file", "file_path"],
+  Edit: ["edit_file", "file_path"],
+  listWorkspaceFiles: ["list_files", ""],
+  readWorkspaceFile: ["read_file", "path"],
+  writeWorkspaceFile: ["write_file", "path"],
+  editWorkspaceFile: ["edit_file", "path"],
+  listRuns: ["list_experiments", ""],
+} as const;
 
 /** "search_papers" or "listWorkspaceFiles" as words: "search papers", "list workspace files". */
 export function humanize(name: string): string {
@@ -200,29 +193,27 @@ export function humanize(name: string): string {
  * "Reading notes/x.md" while it runs and "Read notes/x.md" once done.
  * Outside servers' tools (mcp__<server>__<tool>) are named by their tool.
  */
-export function stepLabel(name: string, args: Record<string, unknown>, state: "running" | "done"): string {
+export function stepLabel(t: ChatTranslator, name: string, args: Record<string, unknown>, state: "running" | "done"): string {
   const tool = splitToolName(name)?.tool ?? name;
-  const verb = LABELS[tool]?.(args);
-  if (verb) return state === "running" ? verb[0] : verb[1];
-  return `${state === "running" ? "Using" : "Used"} ${humanize(tool) || "a tool"}`;
+  const [key, field] = Object.hasOwn(steps, tool) ? steps[tool as keyof typeof steps] : ["other", "tool"] as const;
+  const value = field === "tool" ? humanize(tool) : field === "url" ? host(args.url) : short(args[field]);
+  return t(`${state}_${key}`, { named: value ? "yes" : "no", value });
 }
 
 /** "14s", "2m 5s": how long the steps took. */
-export function formatDuration(ms: number): string {
+export function formatDuration(t: ChatTranslator, ms: number): string {
   const seconds = Math.max(1, Math.round(ms / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return s ? `${m}m ${s}s` : `${m}m`;
+  if (seconds < 60) return t("seconds", { seconds });
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return rest ? t("minutesSeconds", { minutes, seconds: rest }) : t("minutes", { minutes });
 }
 
-/** The block's header once the turn is done, e.g. "Worked for 14s · 5 steps". */
-export function stepsSummary(messages: Message[], ms: number | null): string {
+export function stepsSummary(t: ChatTranslator, messages: Message[], ms: number | null): string {
   const { tools, total } = countSteps(messages);
-  const time = ms !== null && ms > 0 ? formatDuration(ms) : null;
-  if (tools === 0) return time ? `Thought for ${time}` : "Thought it through";
-  const steps = `${total} step${total === 1 ? "" : "s"}`;
-  return time ? `Worked for ${time} · ${steps}` : steps;
+  const time = ms !== null && ms > 0 ? formatDuration(t, ms) : null;
+  if (!tools) return time ? t("thoughtTime", { time }) : t("thoughtThrough");
+  return time ? t("worked", { time, total }) : t("steps", { total });
 }
 
 /**

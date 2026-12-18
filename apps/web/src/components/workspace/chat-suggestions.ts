@@ -3,6 +3,7 @@
  * user has in front of them. Each chip shows only when it applies and names
  * the file or run it works on, so selecting one fills the composer with a complete request.
  */
+import type { ChatTranslator } from "./chat-translate";
 import { fileName } from "./types";
 
 export interface ChatSuggestion {
@@ -23,20 +24,20 @@ export interface SuggestionPlace {
   serverStorage: boolean;
 }
 
-export function firstRoundSuggestions(place: SuggestionPlace): ChatSuggestion[] {
+export function firstRoundSuggestions(t: ChatTranslator, place: SuggestionPlace): ChatSuggestion[] {
   const { openFile, runTitle, report, nodeName, serverStorage } = place;
   const run = runTitle ? `the experiment "${runTitle}"` : null;
   const chips: ChatSuggestion[] = [];
 
   if (openFile) {
     chips.push({
-      title: `Summarize ${fileName(openFile)}`,
+      title: t("summarize", { file: fileName(openFile) }),
       message: `Summarize ${openFile} in a few bullets, then save the summary as a new file in the artifacts folder.`,
     });
   }
 
   chips.push({
-    title: "Draft a note",
+    title: t("draft"),
     message: run
       ? `Draft a short note on what I should do next for ${run}, based on its report, files and results, ` +
         "and save it as notes/next-steps.md in the experiment."
@@ -45,7 +46,7 @@ export function firstRoundSuggestions(place: SuggestionPlace): ChatSuggestion[] 
 
   if (run && report) {
     chips.push({
-      title: "Analyze the report",
+      title: t("analyze"),
       message:
         `Analyze the report of ${run} at ${report}: the key findings and how strong the evidence is, ` +
         "anything that looks off or inconsistent, and which experiments to try next.",
@@ -55,7 +56,7 @@ export function firstRoundSuggestions(place: SuggestionPlace): ChatSuggestion[] 
   if (serverStorage) {
     const like = run ?? (nodeName ? `the work on ${nodeName}` : "what I'm working on");
     chips.push({
-      title: "Search similar experiments",
+      title: t("similar"),
       message:
         `Find experiments similar to ${like} (same goal, hypothesis or parameters) across the knowledge ` +
         "tree: use list_experiments and search_files by meaning. Compare the closest ones in a table " +

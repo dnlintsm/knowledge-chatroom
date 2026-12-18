@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useId, useState } from "react";
 import { History, MessageSquarePlus, MessagesSquare } from "lucide-react";
 import {
@@ -75,6 +76,7 @@ function ChatMessageView(props: CopilotChatMessageViewProps) {
 }
 
 function ChatMessageWindow(props: CopilotChatMessageViewProps) {
+  const t = useTranslations("chat");
   const { running } = useChatSteps();
   const [turns, setTurns] = useState(HISTORY_TURNS);
   const listId = useId();
@@ -93,7 +95,7 @@ function ChatMessageWindow(props: CopilotChatMessageViewProps) {
             className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2"
             onClick={() => setTurns(hasEarlier ? turns + HISTORY_TURNS : HISTORY_TURNS)}
           >
-            {hasEarlier ? "Show earlier messages" : "Show recent messages"}
+            {hasEarlier ? t("earlier") : t("recent")}
           </button>
         </div>
       )}
@@ -119,6 +121,7 @@ export function ChatPane() {
 }
 
 function ChatPaneView() {
+  const t = useTranslations("chat");
   const { chat } = useWorkbench();
   // Past chats show in place of the conversation (on phones the list slides
   // over it). Picking one, or starting a new one, changes the thread, which
@@ -134,13 +137,13 @@ function ChatPaneView() {
     chatConfig?.setDrawerOpen(false);
   }, [threadId, shownThread, chatConfig]);
   return (
-    <section aria-label="Chat" className="flex h-full min-h-0 flex-col bg-[var(--background)]">
+    <section aria-label={t("chat")} className="flex h-full min-h-0 flex-col bg-[var(--background)]">
       {/* Controls stay left: the CopilotKit inspector button floats at the top-right. */}
       <header className="flex min-h-11 shrink-0 items-center gap-2 border-b border-[var(--border)] px-3">
-        <span className="flex items-center gap-2 text-body font-semibold"><BrandMark icon={MessagesSquare} /> Chat</span>
+        <span className="flex items-center gap-2 text-body font-semibold"><BrandMark icon={MessagesSquare} /> {t("chat")}</span>
         <IconButton
-          title="New chat"
-          aria-label="New chat"
+          title={t("newChat")}
+          aria-label={t("newChat")}
           onClick={() => {
             setHistory(false);
             chat.newThread();
@@ -149,8 +152,8 @@ function ChatPaneView() {
           <MessageSquarePlus />
         </IconButton>
         <IconButton
-          title={history ? "Back to chat" : "Chat history"}
-          aria-label="Chat history"
+          title={history ? t("back") : t("history")}
+          aria-label={t("history")}
           aria-pressed={history}
           onClick={() => setHistory(!history)}
         >
@@ -183,6 +186,7 @@ function ChatPaneView() {
 
 /** A new chat says what the assistant can work with, above the suggestions and the composer. */
 function ChatEmptyState() {
+  const t = useTranslations("chat");
   const { agent } = useAgent({ updates: [UseAgentUpdate.OnMessagesChanged, UseAgentUpdate.OnRunStatusChanged] });
   const { status, mode, incognito } = useMemory();
   const assistantName = useAssistantName();
@@ -192,12 +196,12 @@ function ChatEmptyState() {
     // Over the empty message list, under CopilotKit's input overlay (z-20).
     <div data-testid="chat-empty"
       className="pointer-events-none absolute inset-x-0 top-0 z-10 grid gap-1.5 px-6 pt-[12%] text-center text-body text-[var(--muted-foreground)]">
-      <p className="text-title font-semibold text-[var(--foreground)]">Ask {assistantName} about your workspace</p>
+      <p className="text-title font-semibold text-[var(--foreground)]">{t("ask", { assistantName })}</p>
       <p>
-        {assistantName} sees the file you have open and any text you select, and can read, create and edit files here.
-        {remembers && " It remembers what helps across chats."}
+        {t("context", { assistantName })}
+        {remembers && t("remember")}
       </p>
-      <p>Pick a suggestion below, or type <kbd className="rounded border border-[var(--border)] px-1.25 font-[family-name:var(--font-code)] text-label">/</kbd> to run a skill.</p>
+      <p>{t.rich("hint", { key: (text) => <kbd className="rounded border border-[var(--border)] px-1.25 font-[family-name:var(--font-code)] text-label">{text}</kbd> })}</p>
     </div>
   );
 }
