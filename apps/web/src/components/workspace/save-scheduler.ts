@@ -271,8 +271,11 @@ export class SaveScheduler {
     for (let i = 0; i < 200 && onWire(); i++) await new Promise((resolve) => setTimeout(resolve, 50));
     const conflict = mine(this.conflicts.keys())[0];
     if (conflict) {
-      throw new Error(
-        `${this.conflicts.get(conflict)!.path} was changed by someone else while you edited it; choose which version to keep first`,
+      const { path, sha256 } = this.conflicts.get(conflict)!;
+      throw new FileChangedError(
+        path,
+        sha256,
+        `${path} was changed by someone else while you edited it; choose which version to keep first`,
       );
     }
     if (onWire() || mine(this.pending.keys()).length || mine(this.failed).length) {

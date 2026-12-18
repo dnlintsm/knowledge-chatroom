@@ -297,6 +297,74 @@ test("proposed changes", async ({ page, request }) => {
   await expect(tree.getByRole("treeitem", { name: /purge\.md/ })).toHaveCount(0);
 });
 
+test("Skill Studio keeps the reviewed proposal intact across a language switch", async ({ page, request }) => {
+  const name = `review-locale-${Date.now()}`;
+  const path = `/api/files/skills/${name}/SKILL.md`;
+  const data = `---\nname: ${name}\ndescription: Review a batch\n---\n\n# 量測 SOP\n\n## Steps\n\n1. Check lot {A}.\n`;
+  const proposal = await request.put(`${path}?propose`, { data, headers: { "Content-Type": "text/markdown" } });
+  expect(proposal.ok()).toBe(true);
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  const row = page.getByTestId("skill-pending-row").filter({ hasText: name });
+  await expect(row).toContainText("1 file");
+  await row.click();
+  const studio = page.getByTestId("skill-studio");
+  await expect(studio.getByRole("button", { name: "Approve and enable" })).toBeEnabled();
+  await studio.getByRole("tab", { name: "Compare changes" }).click();
+  await expect(studio.getByTestId("diff")).toContainText("1. Check lot {A}.");
+
+  await page.getByTestId("settings-button").click();
+  const settings = page.getByTestId("settings-dialog");
+  await settings.getByRole("button", { name: "Appearance" }).click();
+  await settings.getByRole("radio", { name: "Dark" }).click();
+  await settings.getByRole("combobox", { name: "Language" }).selectOption("zh-TW");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
+  await page.keyboard.press("Escape");
+  await expect(row).toContainText("1 個檔案");
+  await expect(studio.getByTestId("skill-approval-bar")).toContainText("1 個待簽核檔案變更");
+  await expect(studio.getByTestId("diff")).toContainText("1. Check lot {A}.");
+  await shot(page, "21-skill-review-zh-TW");
+
+  // A refusal from the API keeps its original reason even in a translated Studio.
+  const reason = "This proposal was revised after you opened it; look at it again before accepting";
+  await page.route(
+    "**/api/proposals/*/accept",
+    (route) => route.fulfill({ status: 409, json: { error: reason } }),
+    { times: 1 },
+  );
+  const approve = studio.getByRole("button", { name: "簽核啟用" });
+  await approve.click();
+  await expect(studio.getByTestId("skill-studio-notice")).toHaveText(reason);
+  await expect(row).toBeVisible();
+  await shot(page, "21-skill-refusal-zh-TW");
+
+  await approve.click();
+  await expect(studio.getByTestId("skill-studio-notice")).toHaveText(`已簽核啟用 /${name}。`);
+  await expect(row).toHaveCount(0);
+  expect(await (await request.get(path)).text()).toBe(data);
+  await request.delete(path);
+});
+
+test("Skill Studio reports a failed refresh after a successful save", async ({ page, request }) => {
+  const name = `refresh-sop-${Date.now()}`;
+  const path = `/api/files/skills/${name}/SKILL.md`;
+  await page.goto("/");
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  await page.getByRole("button", { name: "New skill" }).click();
+  const studio = page.getByTestId("skill-studio");
+  await studio.getByTestId("skill-start-blank").click();
+  await studio.getByLabel("Skill name").fill(name);
+  await studio.getByLabel("SOP title").fill("Saved before refresh");
+  await page.route("**/api/files", (route) => route.fulfill({ status: 503 }));
+  await studio.getByRole("button", { name: "Save and activate" }).click();
+  await expect(studio.getByTestId("skill-studio-notice")).toHaveText(
+    "Couldn't reach storage to refresh the files.",
+  );
+  expect(await (await request.get(path)).text()).toContain("# Saved before refresh");
+  await request.delete(path);
+});
+
 test("skill hub", async ({ page, request }) => {
   const NAME = "standup-notes";
   const md = { "Content-Type": "text/markdown" };

@@ -4,6 +4,8 @@
  * engineers, plus starter SOP templates.
  */
 
+import type { Messages } from "@/i18n/messages";
+
 export interface SkillSopSection {
   id: string;
   heading: string;
@@ -217,130 +219,99 @@ export function serializeSkillSop(doc: SkillSopDocument): string {
   return `${parts.join("\n\n")}\n`;
 }
 
-export const PROCESS_SKILL_TEMPLATES: ProcessSkillTemplate[] = [
-  {
-    id: "metrology-analysis",
-    label: "量測數據分析 SOP",
-    summary: "針對 CSV / 量測報表計算均值、均勻度與 CPK，標記超規批號並產出摘要表。",
-    suggestedName: "metrology-check",
-    doc: {
-      description:
-        "分析製程量測數據（CSV / 表格），計算關鍵指標（Mean, Std, Uniformity, CPK），比對規格上下限並標示超規項目。",
-      argumentHint: "[量測 CSV 檔案與批號/規格條件]",
-      modelInvocable: true,
-      userInvocable: true,
-      extraFrontmatterLines: [],
-      title: "量測數據分析 SOP",
-      intro: "收到製程量測數據時，依以下標準流程檢查數據品質、計算統計值並輸出結論。",
-      sections: [
-        {
-          id: "sec-0",
-          heading: "執行步驟",
-          body: [
-            "1. 確認輸入檔案欄位（批號 Lot、片號 Wafer、量測值與單位），檢查是否有缺漏值或異常極端點。",
-            "2. 依機台／腔體（Chamber）或批號分組，計算平均值（Mean）、標準差（Std）、極差（Range）與均勻度（Uniformity %）。",
-            "3. 比對規格上下限（USL / LSL），計算 CPK 並列出超規（OOS）或接近警戒線（OOC）的項目。",
-          ].join("\n"),
-        },
-        {
-          id: "sec-1",
-          heading: "判斷標準與規格",
-          body: [
-            "- 均勻度（1σ/Mean 或 Range/2Mean）超過 3% 標記為需注意。",
-            "- CPK < 1.33 標記為風險項，CPK < 1.00 標記為異常項。",
-            "- 不可自行捏造未出現在檔案中的量測值；缺少規格界線時先詢問工程師。",
-          ].join("\n"),
-        },
-        {
-          id: "sec-2",
-          heading: "產出報告格式",
-          body: [
-            "- 一句話總結：整體是否 Pass / 異常集中在哪一台機台或哪一批。",
-            "- 摘要表格：列出各組 Mean、Std、Uniformity、CPK 與判定結果（附單位）。",
-            "- 建議下一步：列出最值得優先排查的 2~3 個方向。",
-          ].join("\n"),
-        },
-      ],
+/** Only the selected template becomes draft content. Keep IDs and command names stable. */
+export function processSkillTemplates(t: (key: keyof Messages["sop"]) => string): ProcessSkillTemplate[] {
+  return [
+    {
+      id: "metrology-analysis",
+      label: t("metrologyTitle"),
+      summary: t("metrologySummary"),
+      suggestedName: "metrology-check",
+      doc: {
+        description: t("metrologyDescription"),
+        argumentHint: t("metrologyHint"),
+        modelInvocable: true,
+        userInvocable: true,
+        extraFrontmatterLines: [],
+        title: t("metrologyTitle"),
+        intro: t("metrologyIntro"),
+        sections: [
+          {
+            id: "sec-0",
+            heading: t("steps"),
+            body: t("metrologySteps"),
+          },
+          {
+            id: "sec-1",
+            heading: t("criteria"),
+            body: t("metrologyCriteria"),
+          },
+          {
+            id: "sec-2",
+            heading: t("report"),
+            body: t("metrologyReport"),
+          },
+        ],
+      },
     },
-  },
-  {
-    id: "excursion-triage",
-    label: "製程異常排查 Checklist",
-    summary: "遇良率下降、膜厚漂移或 Particle 飆高時，依序比對歷史紀錄與機台參數。",
-    suggestedName: "excursion-triage",
-    doc: {
-      description:
-        "當製程出現良率異常、參數漂移或 Particle 偏高時，系統化整理異常時間點、機台共通性與可能根因清單。",
-      argumentHint: "[異常現象描述、受影響批號與相關紀錄檔]",
-      modelInvocable: true,
-      userInvocable: true,
-      extraFrontmatterLines: [],
-      title: "製程異常排查 Checklist",
-      intro: "透過結構化排除法快速收斂異常範圍，避免遺漏關鍵比對項目。",
-      sections: [
-        {
-          id: "sec-0",
-          heading: "執行步驟",
-          body: [
-            "1. 盤點受影響批號的進站時間、機台／腔體、Recipe 版本與前一站別共通性。",
-            "2. 搜尋工作區內同節點的歷史實驗與維護紀錄（PM、零件更換、氣體／靶材換批）。",
-            "3. 依證據強弱整理可能根因假說，區分「機台硬體」、「配方參數」與「來料變異」。",
-          ].join("\n"),
-        },
-        {
-          id: "sec-1",
-          heading: "判斷標準與規格",
-          body: [
-            "- 每個假說都必須附上支持或反駁的數據／紀錄來源。",
-            "- 尚未確認的推測明確標註為「待驗證假說」，不可寫成已定案結論。",
-          ].join("\n"),
-        },
-        {
-          id: "sec-2",
-          heading: "產出報告格式",
-          body: [
-            "- 異常範圍摘要（時間、機台、影響批數）。",
-            "- 根因假說排序表（假說、現有證據、建議驗證動作）。",
-            "- 立即圍堵（Containment）與驗證實驗建議。",
-          ].join("\n"),
-        },
-      ],
+    {
+      id: "excursion-triage",
+      label: t("excursionTitle"),
+      summary: t("excursionSummary"),
+      suggestedName: "excursion-triage",
+      doc: {
+        description: t("excursionDescription"),
+        argumentHint: t("excursionHint"),
+        modelInvocable: true,
+        userInvocable: true,
+        extraFrontmatterLines: [],
+        title: t("excursionTitle"),
+        intro: t("excursionIntro"),
+        sections: [
+          {
+            id: "sec-0",
+            heading: t("steps"),
+            body: t("excursionSteps"),
+          },
+          {
+            id: "sec-1",
+            heading: t("criteria"),
+            body: t("excursionCriteria"),
+          },
+          {
+            id: "sec-2",
+            heading: t("report"),
+            body: t("excursionReport"),
+          },
+        ],
+      },
     },
-  },
-  {
-    id: "shift-handover",
-    label: "實驗交接與報告整理",
-    summary: "將實驗條件、量測結果與討論結論整理成標準化的交接／週報格式。",
-    suggestedName: "experiment-handover",
-    doc: {
-      description:
-        "將目前實驗的假說、參數設定、量測結果與未決事項整理為簡潔清楚的交接摘要或工程週報。",
-      argumentHint: "[實驗名稱或交接對象]",
-      modelInvocable: true,
-      userInvocable: true,
-      extraFrontmatterLines: [],
-      title: "實驗交接與報告整理",
-      intro: "確保接班工程師或主管在 1 分鐘內掌握實驗目的、關鍵數據與待辦事項。",
-      sections: [
-        {
-          id: "sec-0",
-          heading: "執行步驟",
-          body: [
-            "1. 讀取目前實驗的假說、參數（Params）、結果（Results）與報告內文。",
-            "2. 整理與前一次基準實驗（Baseline）的參數差異與數據變化幅度。",
-            "3. 彙整尚未完成或需要下一班追蹤的待辦項目與風險提示。",
-          ].join("\n"),
-        },
-        {
-          id: "sec-1",
-          heading: "產出報告格式",
-          body: [
-            "- **結論亮點**（3 點以內，每點帶實際數字與單位）。",
-            "- **條件與結果對照表**（Baseline vs. 本次實驗）。",
-            "- **待辦與交接事項**（負責人／下一班需確認項目）。",
-          ].join("\n"),
-        },
-      ],
+    {
+      id: "shift-handover",
+      label: t("handoverTitle"),
+      summary: t("handoverSummary"),
+      suggestedName: "experiment-handover",
+      doc: {
+        description: t("handoverDescription"),
+        argumentHint: t("handoverHint"),
+        modelInvocable: true,
+        userInvocable: true,
+        extraFrontmatterLines: [],
+        title: t("handoverTitle"),
+        intro: t("handoverIntro"),
+        sections: [
+          {
+            id: "sec-0",
+            heading: t("steps"),
+            body: t("handoverSteps"),
+          },
+          {
+            id: "sec-1",
+            heading: t("report"),
+            body: t("handoverReport"),
+          },
+        ],
+      },
     },
-  },
-];
+  ];
+}

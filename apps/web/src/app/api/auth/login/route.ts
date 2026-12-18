@@ -1,3 +1,4 @@
+import { getTranslations } from "next-intl/server";
 import { NextResponse, type NextRequest } from "next/server";
 import * as oidc from "openid-client";
 
@@ -14,7 +15,8 @@ export async function GET(req: NextRequest) {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`[auth] login provider unavailable: ${message}`);
-    return new NextResponse(`Sign-in is not available: ${message}`, { status: 503 });
+    const t = await getTranslations("entry");
+    return new NextResponse(t("loginUnavailable"), { status: 503 });
   }
 
   const verifier = oidc.randomPKCECodeVerifier();

@@ -80,3 +80,16 @@ test("withdrawal messages use local punctuation only when a reason is present", 
     "此版本已撤回：v1 {test}。目前仍可使用，請更新或移除。",
   ]);
 });
+
+test("review messages distinguish one file from multiple changes in each locale", () => {
+  for (const [locale, catalog] of [["en", en], ["zh-TW", zh]] as const) {
+    const review = new IntlMessageFormat(catalog.studio.review, locale);
+    expect([1, 2].map((count) => review.format({ count }))).toEqual(
+      locale === "en"
+        ? ["1 file change needs review.", "2 file changes need review."]
+        : ["此技能有 1 個待簽核檔案變更。", "此技能有 2 個待簽核檔案變更。"],
+    );
+    const conflict = new IntlMessageFormat(catalog.entry.changed, locale);
+    expect(conflict.format({ path: "notes/{batch}.md" })).toContain("notes/{batch}.md");
+  }
+});

@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
+import en from "../../apps/web/src/i18n/en.json";
+import zh from "../../apps/web/src/i18n/zh-TW.json";
 import {
   isValidSkillName,
   parseSkillSop,
-  PROCESS_SKILL_TEMPLATES,
+  processSkillTemplates,
   serializeSkillSop,
   slugifySkillName,
   sopDraft,
@@ -87,15 +89,18 @@ test("slugifySkillName and isValidSkillName enforce Agent Skills naming rules", 
   expect(isValidSkillName("")).toBe(false);
 });
 
-test("starter process templates produce valid SKILL.md documents", () => {
-  expect(PROCESS_SKILL_TEMPLATES.length).toBeGreaterThanOrEqual(3);
-  for (const tpl of PROCESS_SKILL_TEMPLATES) {
-    expect(isValidSkillName(tpl.suggestedName)).toBe(true);
-    const md = serializeSkillSop({ ...tpl.doc, name: tpl.suggestedName });
-    const parsed = parseSkillSop(md);
-    expect(parsed.name).toBe(tpl.suggestedName);
-    expect(parsed.description.length).toBeGreaterThan(10);
-    expect(parsed.sections.length).toBeGreaterThanOrEqual(2);
+test("starter process templates produce valid SKILL.md documents in both languages", () => {
+  for (const catalog of [en, zh]) {
+    const templates = processSkillTemplates((key) => catalog.sop[key]);
+    expect(templates.length).toBeGreaterThanOrEqual(3);
+    for (const tpl of templates) {
+      expect(isValidSkillName(tpl.suggestedName)).toBe(true);
+      const md = serializeSkillSop({ ...tpl.doc, name: tpl.suggestedName });
+      const parsed = parseSkillSop(md);
+      expect(parsed.name).toBe(tpl.suggestedName);
+      expect(parsed.description.length).toBeGreaterThan(10);
+      expect(parsed.sections.length).toBeGreaterThanOrEqual(2);
+    }
   }
 });
 

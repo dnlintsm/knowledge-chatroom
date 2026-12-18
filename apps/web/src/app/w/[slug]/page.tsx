@@ -1,10 +1,11 @@
+import { getTranslations } from "next-intl/server";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { stepsModeFrom } from "@/components/workspace/agent-steps";
 import { assistantNameFrom } from "@/lib/assistant-name";
 import { SESSION_COOKIE, authSecret, readSession } from "@/lib/auth";
-import { MEMBER_ROLE_LABEL, workspacePath } from "@/lib/workspace-choice";
+import { workspacePath } from "@/lib/workspace-choice";
 import { DEFAULT_SLUG, type WorkspaceInfo } from "@/lib/workspace-request";
 import { findWorkspace, opensWithoutWorkspace } from "@/lib/workspaces";
 import { Home } from "../../home";
@@ -83,21 +84,21 @@ function Centered({ testId, children }: { testId: string; children: React.ReactN
  * asked for, so it can't tell anyone whether that workspace exists; it lists
  * the user's own instead.
  */
-function NoAccess({ mine }: { mine: WorkspaceInfo[] }) {
+async function NoAccess({ mine }: { mine: WorkspaceInfo[] }) {
+  const t = await getTranslations("entry");
   return (
     <Centered testId="workspace-no-access">
-      <h1 className="mb-2 text-lg font-semibold">You can&apos;t open this workspace</h1>
+      <h1 className="mb-2 text-lg font-semibold">{t("denied")}</h1>
       <p className="mb-5 text-sm text-[var(--muted-foreground)]">
-        It doesn&apos;t exist, or you aren&apos;t a member of it. To join a workspace, ask one of its Owners or Admins to
-        add you.
+        {t("deniedHint")}
       </p>
-      <h2 className="mb-1.5 text-xs font-medium text-[var(--muted-foreground)]">Your workspaces</h2>
-      <ul aria-label="Your workspaces" className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)] text-sm">
+      <h2 className="mb-1.5 text-xs font-medium text-[var(--muted-foreground)]">{t("yours")}</h2>
+      <ul aria-label={t("yours")} className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)] text-sm">
         {mine.map((w) => (
           <li key={w.id}>
             <a href={workspacePath(w.slug)} className="flex items-center justify-between gap-2 px-3 py-2 hover:bg-[var(--secondary)]">
               <span className="truncate">{w.name}</span>
-              <span className="shrink-0 text-xs text-[var(--muted-foreground)]">{MEMBER_ROLE_LABEL[w.role]}</span>
+              <span className="shrink-0 text-xs text-[var(--muted-foreground)]">{t(w.role)}</span>
             </a>
           </li>
         ))}
@@ -107,16 +108,17 @@ function NoAccess({ mine }: { mine: WorkspaceInfo[] }) {
 }
 
 /** The server that keeps the workspaces didn't answer (it may be starting). */
-function Unavailable({ slug }: { slug: string }) {
+async function Unavailable({ slug }: { slug: string }) {
   const here = slug.toLowerCase() === DEFAULT_SLUG;
+  const t = await getTranslations("entry");
   return (
     <Centered testId="workspace-unavailable">
-      <h1 className="mb-2 text-lg font-semibold">Workspaces are unavailable right now</h1>
+      <h1 className="mb-2 text-lg font-semibold">{t("unavailable")}</h1>
       <p className="mb-4 text-sm text-[var(--muted-foreground)]">
-        The server that keeps your workspaces didn&apos;t answer. Try again in a moment.
+        {t("unavailableHint")}
       </p>
       <a href={workspacePath(here ? slug : DEFAULT_SLUG)} className="text-sm underline underline-offset-2">
-        {here ? "Try again" : "Go to the default workspace"}
+        {here ? t("retry") : t("defaultWorkspace")}
       </a>
     </Centered>
   );

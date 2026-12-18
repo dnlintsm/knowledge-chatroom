@@ -803,6 +803,8 @@ const copilotInputLayout = [
 
 /** The composer keeps CopilotKit's submission and attachment handlers and adds the workspace actions. */
 export function SkillChatInput(props: ChatInputProps) {
+  const sop = useTranslations("sop");
+  const studio = useTranslations("studio");
   const { skills, plugins, status, turn } = useSkills();
   const { chat, editor } = useWorkbench();
   const value = props.value ?? "";
@@ -848,18 +850,18 @@ export function SkillChatInput(props: ChatInputProps) {
         action: () => { setSettings(false); setPicker(true); chat.focus(); },
       }] : []),
       {
-        label: "Save workflow as a skill",
+        label: studio("saveWorkflow"),
         action: () => {
           setPicker(false);
           setSettings(false);
           editor.open(NEW_SKILL_TAB);
-          tools.fillComposer("/write-skill 請根據我們目前的對話流程，整理成一份可重複執行的製程 SOP Skill。");
+          tools.fillComposer(`/write-skill ${sop("fromChat")}`);
           chat.focus();
         },
       },
       { label: "Skills in this chat", action: () => { setPicker(false); setSettings((open) => !open); } },
     ] : []),
-  ], [chat, editor, skills, status, tools]);
+  ], [chat, editor, skills, sop, status, studio, tools]);
 
   const slash: SlashMenu = {
     onKey: (e) => {
