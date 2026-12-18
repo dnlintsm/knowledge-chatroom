@@ -11,7 +11,10 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   // Extend this list as each component finishes moving to message catalogs.
   {
-    files: ["apps/web/src/components/workspace/{settings,hide-rules-settings}.tsx"],
+    files: [
+      "apps/web/src/components/workspace/{settings,hide-rules-settings,skill-studio,create-workspace,workspace-switcher,inventory}.tsx",
+      "apps/web/src/app/w/*/{page,no-workspace}.tsx",
+    ],
     rules: {
       "no-restricted-syntax": ["error", {
         selector: "JSXText[value=/[a-zA-Z一-龥]/], JSXAttribute[name.name=/^(aria-label|title|placeholder)$/] > Literal",

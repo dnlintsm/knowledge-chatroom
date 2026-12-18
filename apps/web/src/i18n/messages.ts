@@ -9,6 +9,10 @@ export function withFallback(base: Messages, translation: { [K in keyof Messages
     settings: { ...base.settings, ...translation.settings },
     hidden: { ...base.hidden, ...translation.hidden },
     plugins: { ...base.plugins, ...translation.plugins },
+    sop: { ...base.sop, ...translation.sop },
+    studio: { ...base.studio, ...translation.studio },
+    entry: { ...base.entry, ...translation.entry },
+    inventory: { ...base.inventory, ...translation.inventory },
   };
 }
 

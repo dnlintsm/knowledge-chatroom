@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useEffect, useState, type ReactNode } from "react";
 import { Bot, Check, FileDiff, FlaskConical, TriangleAlert, Undo2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -253,14 +254,19 @@ function ReviewButton({
 
 /** A file's line diff; also shows hub skill updates (skill-hub.tsx). */
 export function Diff({ before, after }: { before: string; after: string }) {
+  const t = useTranslations("studio");
   const rows = diffRows(before, after);
   const added = rows.filter((r) => r.type === "added").length;
   const removed = rows.filter((r) => r.type === "removed").length;
   return (
     <div>
       <p className="px-4 pt-2 text-[11px] text-[var(--muted-foreground)]">
-        <span className="text-emerald-700 dark:text-emerald-400">+{added}</span>{" "}
-        <span className="text-red-700 dark:text-red-400">−{removed}</span> lines
+        {t.rich("lines", {
+          addedCount: added,
+          removedCount: removed,
+          added: (count) => <span className="text-emerald-700 dark:text-emerald-400">{count}</span>,
+          removed: (count) => <span className="text-red-700 dark:text-red-400">{count}</span>,
+        })}
       </p>
       <table data-testid="diff" className="w-full border-collapse font-[family-name:var(--font-code)] text-[12px] leading-5">
         <tbody>
@@ -268,7 +274,7 @@ export function Diff({ before, after }: { before: string; after: string }) {
             r.type === "fold" ? (
               <tr key={i} className="bg-[var(--secondary)] text-[var(--muted-foreground)]">
                 <td colSpan={3} className="px-4 py-0.5 text-[11px]">
-                  {r.count} unchanged {r.count === 1 ? "line" : "lines"}
+                  {t("unchangedLines", { count: r.count })}
                 </td>
               </tr>
             ) : (

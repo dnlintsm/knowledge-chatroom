@@ -1,16 +1,19 @@
 "use client";
 
+import { useTranslations } from "next-intl";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArchiveRestore, Check, ChevronDown, KeyRound, LayoutList, LogOut, Plus, Settings } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { MEMBER_ROLE_LABEL, readRecent, switcherSections, workspacePath } from "@/lib/workspace-choice";
+import { readRecent, switcherSections, workspacePath } from "@/lib/workspace-choice";
 import { isAborted, workspaceFetch, type WorkspaceInfo } from "@/lib/workspace-request";
 import { CreateWorkspaceDialog, Dialog } from "./create-workspace";
 import { useCurrentWorkspace } from "./current-workspace";
 import { savedStateScope } from "./local-persistence";
 import { PipelinesDialog, usePipelinesServed } from "./pipelines";
+import { FileChangedError, FileExistsError } from "./types";
 import { useWorkspace } from "./store";
 import { LeaveWorkspaceDialog, WorkspaceSettingsDialog } from "./workspace-settings";
 
@@ -28,6 +31,7 @@ import { LeaveWorkspaceDialog, WorkspaceSettingsDialog } from "./workspace-setti
  * the workspace inventory.
  */
 export function WorkspaceSwitcher({ onRoot, current }: { onRoot: () => void; current: boolean }) {
+  const t = useTranslations("entry");
   const workspace = useCurrentWorkspace();
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -43,7 +47,7 @@ export function WorkspaceSwitcher({ onRoot, current }: { onRoot: () => void; cur
         type="button"
         aria-current={current ? "location" : undefined}
         onClick={onRoot}
-        title={`${workspace.name}: the workspace root`}
+        title={t("root", { name: workspace.name })}
         className={cn(
           "flex min-w-0 items-center gap-1 rounded-l px-1 hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer",
           current && "text-[var(--foreground)]",
@@ -53,10 +57,10 @@ export function WorkspaceSwitcher({ onRoot, current }: { onRoot: () => void; cur
       </button>
       <button
         type="button"
-        aria-label="Switch workspace"
+        aria-label={t("switch")}
         aria-haspopup="menu"
         aria-expanded={open}
-        title="Switch workspace"
+        title={t("switch")}
         onClick={() => setOpen((o) => !o)}
         className="flex h-5 items-center rounded-r px-0.5 hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
       >
@@ -144,13 +148,14 @@ function SwitcherMenu({
   /** Leaving the current workspace, with login. */
   onLeave?: () => void;
 }) {
+  const t = useTranslations("entry");
   const [listed, setListed] = useState<WorkspaceInfo[] | null>(null);
   // The archived workspaces this user owns, which they may restore.
   const [archived, setArchived] = useState<WorkspaceInfo[]>([]);
   const [restoring, setRestoring] = useState<string | null>(null);
   // Whether the server lets this user create one (WORKSPACE_CREATORS); unknown until listed.
   const [canCreate, setCanCreate] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ name: string; detail?: string } | "list" | null>(null);
   const deploymentAdmin = useDeploymentAdmin();
   const menu = useRef<HTMLDivElement>(null);
 
@@ -158,7 +163,7 @@ function SwitcherMenu({
     const controller = new AbortController();
     workspaceFetch("/api/workspaces?archived=true", { signal: controller.signal })
       .then(async (res) => {
-        if (!res.ok) throw new Error(`Couldn't list your workspaces (${res.status})`);
+        if (!res.ok) return setError("list");
         const body = (await res.json()) as { workspaces?: WorkspaceInfo[]; canCreate?: boolean };
         const all = body.workspaces ?? [];
         setListed(all.filter((w) => w.status !== "archived"));
@@ -166,7 +171,7 @@ function SwitcherMenu({
         setCanCreate(body.canCreate !== false);
       })
       .catch((err) => {
-        if (!isAborted(err)) setError(err instanceof Error ? err.message : String(err));
+        if (!isAborted(err)) setError("list");
       });
     return () => controller.abort();
   }, []);
@@ -205,11 +210,13 @@ function SwitcherMenu({
       });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(body.error ?? `Couldn't restore ${w.name} (${res.status})`);
+        setError({ name: w.name, detail: body.error });
+        return;
       }
       onPick({ ...w, status: "active" });
     } catch (err) {
-      if (!isAborted(err)) setError(err instanceof Error ? err.message : String(err));
+      if (!isAborted(err)) setError({ name: w.name });
+    } finally {
       setRestoring(null);
     }
   };
@@ -233,7 +240,7 @@ function SwitcherMenu({
       >
         <Check className={cn("size-3.5 shrink-0", !here && "invisible")} />
         <span className="min-w-0 flex-1 truncate">{w.name}</span>
-        <span className="shrink-0 text-[var(--muted-foreground)]">{MEMBER_ROLE_LABEL[w.role]}</span>
+        <span className="shrink-0 text-[var(--muted-foreground)]">{t(w.role)}</span>
       </a>
     );
   };
@@ -242,41 +249,41 @@ function SwitcherMenu({
     <div
       ref={menu}
       role="menu"
-      aria-label="Workspaces"
+      aria-label={t("workspaces")}
       className="absolute left-0 top-6 z-50 w-64 rounded-md border border-[var(--border)] bg-[var(--background)] p-1 text-xs shadow-lg"
     >
       {sections.recent.length > 0 && (
         <>
-          <p className="px-2 pb-1 pt-1.5 text-[11px] font-medium text-[var(--muted-foreground)]">Recent</p>
+          <p className="px-2 pb-1 pt-1.5 text-[11px] font-medium text-[var(--muted-foreground)]">{t("recent")}</p>
           {sections.recent.map((w) => item(w, `recent:${w.id}`))}
           <div className="my-1 border-t border-[var(--border)]" />
         </>
       )}
-      <p className="px-2 pb-1 pt-1.5 text-[11px] font-medium text-[var(--muted-foreground)]">Your workspaces</p>
+      <p className="px-2 pb-1 pt-1.5 text-[11px] font-medium text-[var(--muted-foreground)]">{t("yours")}</p>
       <div className="max-h-72 overflow-auto">{sections.all.map((w) => item(w, w.id))}</div>
-      {!listed && !error && <p className="px-2 py-1.5 text-[var(--muted-foreground)]">Loading…</p>}
+      {!listed && !error && <p className="px-2 py-1.5 text-[var(--muted-foreground)]">{t("loading")}</p>}
       {error && (
         <p role="alert" className="px-2 py-1.5 text-red-500">
-          {error}
+          {error === "list" ? t("listFailed") : error.detail || t("restoreFailed", { name: error.name })}
         </p>
       )}
       {archived.length > 0 && (
         <>
           <div className="my-1 border-t border-[var(--border)]" />
-          <p className="px-2 pb-1 pt-1.5 text-[11px] font-medium text-[var(--muted-foreground)]">Archived workspaces</p>
-          <ul aria-label="Archived workspaces" className="max-h-40 overflow-auto">
+          <p className="px-2 pb-1 pt-1.5 text-[11px] font-medium text-[var(--muted-foreground)]">{t("archived")}</p>
+          <ul aria-label={t("archived")} className="max-h-40 overflow-auto">
             {archived.map((w) => (
               <li key={w.id} className="flex items-center gap-2 px-2 py-1 text-[var(--muted-foreground)]">
                 <span className="min-w-0 flex-1 truncate">{w.name}</span>
                 <button
                   type="button"
                   role="menuitem"
-                  aria-label={`Restore ${w.name}`}
+                  aria-label={t("restoreNamed", { name: w.name })}
                   disabled={restoring !== null}
                   onClick={() => void restore(w)}
                   className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[var(--foreground)] hover:bg-[var(--secondary)] cursor-pointer disabled:cursor-wait disabled:opacity-50"
                 >
-                  <ArchiveRestore className="size-3" /> {restoring === w.id ? "Restoring…" : "Restore"}
+                  <ArchiveRestore className="size-3" /> {restoring === w.id ? t("restoring") : t("restore")}
                 </button>
               </li>
             ))}
@@ -286,27 +293,27 @@ function SwitcherMenu({
       {(onSettings || onPipelines || onLeave || canCreate || deploymentAdmin) && <div className="my-1 border-t border-[var(--border)]" />}
       {onSettings && (
         <button type="button" role="menuitem" onClick={onSettings} className={action}>
-          <Settings className="size-3.5" /> Workspace settings
+          <Settings className="size-3.5" /> {t("settings")}
         </button>
       )}
       {onPipelines && (
         <button type="button" role="menuitem" onClick={onPipelines} className={action}>
-          <KeyRound className="size-3.5" /> Pipelines
+          <KeyRound className="size-3.5" /> {t("pipelines")}
         </button>
       )}
       {onLeave && (
         <button type="button" role="menuitem" onClick={onLeave} className={action}>
-          <LogOut className="size-3.5" /> Leave workspace
+          <LogOut className="size-3.5" /> {t("leave")}
         </button>
       )}
       {canCreate && (
         <button type="button" role="menuitem" onClick={onCreate} className={action}>
-          <Plus className="size-3.5" /> Create workspace
+          <Plus className="size-3.5" /> {t("create")}
         </button>
       )}
       {deploymentAdmin && (
         <button type="button" role="menuitem" onClick={onInventory} className={action}>
-          <LayoutList className="size-3.5" /> Workspace inventory
+          <LayoutList className="size-3.5" /> {t("inventory")}
         </button>
       )}
     </div>
@@ -345,10 +352,11 @@ function useDeploymentAdmin(): boolean {
  * this workspace's carries over.
  */
 export function useLeave(go: (href: string) => void = (href) => window.location.assign(href)) {
+  const t = useTranslations("entry");
   const { edits } = useWorkspace();
   const [target, setTarget] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<FileChangedError | FileExistsError | "unknown" | null>(null);
 
   const leave = useCallback(
     (href: string) => {
@@ -369,7 +377,7 @@ export function useLeave(go: (href: string) => void = (href) => window.location.
       await edits.save();
       go(target);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(err instanceof FileChangedError || err instanceof FileExistsError ? err : "unknown");
       setSaving(false);
     }
   };
@@ -380,24 +388,26 @@ export function useLeave(go: (href: string) => void = (href) => window.location.
   };
 
   const prompt = target && (
-    <Dialog label="Unsaved edits" onClose={close}>
+    <Dialog label={t("unsaved")} onClose={close}>
       <p className="mb-4 text-sm text-[var(--muted-foreground)]">
-        Some of your edits here haven&apos;t saved yet. Save them before you switch workspace?
+        {t("unsavedHint")}
       </p>
       {error && (
         <p role="alert" className="mb-3 text-xs text-red-500">
-          {error}
+          {error === "unknown"
+            ? t("saveFailed")
+            : t(error instanceof FileChangedError ? "changed" : "exists", { path: error.path })}
         </p>
       )}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={close} disabled={saving}>
-          Stay
+          {t("stay")}
         </Button>
         <Button type="button" variant="outline" size="sm" onClick={discard} disabled={saving}>
-          Discard
+          {t("discard")}
         </Button>
         <Button type="button" size="sm" onClick={() => void save()} disabled={saving}>
-          {saving ? "Saving…" : "Save"}
+          {saving ? t("saving") : t("save")}
         </Button>
       </div>
     </Dialog>

@@ -1,5 +1,7 @@
 "use client";
 
+import { useTranslations } from "next-intl";
+
 import {
   createContext,
   useCallback,
@@ -34,6 +36,7 @@ import {
 } from "lucide-react";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { defaultRehypePlugins, defaultRemarkPlugins, Streamdown } from "streamdown";
+import type { Messages } from "@/i18n/messages";
 import { cn } from "@/lib/utils";
 import { workspaceUrl } from "@/lib/workspace-request";
 import { useAssistantName } from "./assistant-name";
@@ -43,7 +46,7 @@ import { apiFetch, fileUrl, proposalText, type Proposal } from "./server-files";
 import {
   isValidSkillName,
   parseSkillSop,
-  PROCESS_SKILL_TEMPLATES,
+  processSkillTemplates,
   serializeSkillSop,
   slugifySkillName,
   sopDraft,
@@ -52,18 +55,17 @@ import {
   type SkillSopSection,
 } from "./skill-sop";
 import { resolveMode } from "./plugin-groups";
-import { ScriptsBadge, useSkills, type SkillMode } from "./skills";
+import { ScriptsBadge, useSkills } from "./skills";
 import { useCurrentWorkspace } from "./current-workspace";
 import { useWorkspace } from "./store";
 import { useToolMenu } from "./tool-menu";
-import { isTextFile, NEW_SKILL_TAB, skillTab } from "./types";
+import { FileChangedError, FileExistsError, isTextFile, NEW_SKILL_TAB, skillTab } from "./types";
 import { useWorkbench } from "./workbench";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
 
 type Schema = components["schemas"];
 type SkillDetail = Schema["SkillDetail"];
 type SkillContentFile = Schema["SkillContentFile"];
-type ScanFlag = Schema["ScanFlag"];
 
 const { harden, ...beforeHarden } = defaultRehypePlugins;
 const skillRemarkPlugins = [...Object.values(defaultRemarkPlugins), remarkSoftBreaks];
@@ -160,20 +162,33 @@ export function useSkillStudio(): SkillStudioState {
   return ctx;
 }
 
-const FLAG_LABEL: Record<ScanFlag["kind"], string> = {
-  scripts: "含腳本",
-  network: "含網路指令或連結",
-  large: "檔案較大",
-  binary: "二進位檔",
-  "hidden-text": "含隱藏字元或註解",
-  instructions: "疑似特殊指令",
+type StudioMessage = {
+  key: keyof Messages["studio"];
+  values?: Record<string, string | number>;
+  detail?: string;
 };
 
-const MODES: { mode: SkillMode; label: string }[] = [
-  { mode: "auto", label: "Auto" },
-  { mode: "manual", label: "Manual" },
-  { mode: "off", label: "Off" },
-];
+type Notice =
+  | ({ kind: "ok" | "error" } & StudioMessage)
+  | { kind: "published" | "unchanged"; name: string; version: number };
+
+class StudioError extends Error {
+  constructor(readonly key: StudioMessage["key"], readonly detail?: string) {
+    super(key);
+  }
+}
+
+function failure(err: unknown, fallback: StudioMessage["key"]): Notice {
+  if (err instanceof FileChangedError || err instanceof FileExistsError) {
+    return {
+      kind: "error",
+      key: err instanceof FileChangedError ? "fileChanged" : "fileExists",
+      values: { path: err.path },
+    };
+  }
+  if (err instanceof StudioError) return { kind: "error", key: err.key, detail: err.detail };
+  return { kind: "error", key: fallback };
+}
 
 type ViewMode = "sop" | "diff" | "raw";
 
@@ -193,6 +208,9 @@ function skillPrefix(name: string) {
  * `skillName === ""` renders the onboarding / new-skill creation flow.
  */
 export function SkillStudio({ skillName }: { skillName: string }) {
+  const t = useTranslations("studio");
+  const sop = useTranslations("sop");
+  const plugins = useTranslations("plugins");
   const ws = useWorkspace();
   const currentWorkspace = useCurrentWorkspace();
   const workbench = useWorkbench();
@@ -213,7 +231,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
   // Server detail (for existing skills or server proposals)
   const [detail, setDetail] = useState<SkillDetail | null>(null);
   const [loading, setLoading] = useState(!isNew);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<StudioMessage | null>(null);
 
   // Proposal contents for `skills/<skillName>/...` at root
   const [loadedProposals, setLoadedProposals] = useState<Record<string, LoadedProposal>>({});
@@ -256,7 +274,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
 
   // Action feedback
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
 
   const skillProposals = useMemo(() => {
     if (!skillName) return [];
@@ -310,12 +328,13 @@ export function SkillStudio({ skillName }: { skillName: string }) {
           return;
         }
         const body = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(body.error ?? `Couldn't load skill (${res.status})`);
+        setLoadError({ key: "loadFailed", detail: body.error });
+        return;
       }
       const data = (await res.json()) as SkillDetail;
       setDetail(data);
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setLoadError({ key: "loadFailed" });
     } finally {
       setLoading(false);
     }
@@ -520,12 +539,12 @@ export function SkillStudio({ skillName }: { skillName: string }) {
       modelInvocable: true,
       userInvocable: true,
       extraFrontmatterLines: [],
-      title: "新製程 SOP",
+      title: sop("blankTitle"),
       intro: "",
       sections: [
-        { id: "sec-0", heading: "執行步驟", body: "1. " },
-        { id: "sec-1", heading: "判斷標準與規格", body: "- " },
-        { id: "sec-2", heading: "產出報告格式", body: "- " },
+        { id: "sec-0", heading: sop("steps"), body: "1. " },
+        { id: "sec-1", heading: sop("criteria"), body: "- " },
+        { id: "sec-2", heading: sop("report"), body: "- " },
       ],
     });
   };
@@ -533,7 +552,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
   const saveOrPropose = async () => {
     const targetName = isNew ? slugifySkillName(newName) : skillName;
     if (!isValidSkillName(targetName)) {
-      setNotice({ kind: "error", text: "Skill 名稱需使用小寫英數字與連字號（例如 etch-check）。" });
+      setNotice({ kind: "error", key: "invalidName" });
       return;
     }
     const entries = Object.entries(drafts);
@@ -552,7 +571,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
           ws.close(NEW_SKILL_TAB);
           ws.open(skillTab(targetName));
         }
-        setNotice({ kind: "ok", text: `已儲存 skills/${targetName}/。` });
+        setNotice({ kind: "ok", key: "savedLocal", values: { name: targetName } });
         return;
       }
 
@@ -574,7 +593,10 @@ export function SkillStudio({ skillName }: { skillName: string }) {
           });
           if (!res.ok) {
             const body = (await res.json().catch(() => ({}))) as { error?: string };
-            throw new Error(body.error ?? `儲存失敗 (${res.status})`);
+            if (res.status === 412) {
+              throw existingBase?.sha256 ? new FileChangedError(path, null) : new FileExistsError(path);
+            }
+            throw new StudioError("saveFailed", body.error);
           }
         } else {
           const url = `${fileUrl(path, null)}?propose&note=${encodeURIComponent(`Update ${targetName} SOP`)}`;
@@ -585,7 +607,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
           });
           if (!res.ok) {
             const body = (await res.json().catch(() => ({}))) as { error?: string };
-            throw new Error(body.error ?? `送出草稿提案失敗 (${res.status})`);
+            throw new StudioError("proposalFailed", body.error);
           }
         }
       }
@@ -601,12 +623,11 @@ export function SkillStudio({ skillName }: { skillName: string }) {
       }
       setNotice({
         kind: "ok",
-        text: canDirectSave
-          ? `已儲存 ${targetName} 並立即生效。`
-          : `已送出 ${targetName} 草稿提案；你可以先按「試跑草稿」測試，或等待 Editor / Owner 簽核。`,
+        key: canDirectSave ? "saved" : "proposed",
+        values: { name: targetName },
       });
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : String(err) });
+      setNotice(failure(err, canDirectSave ? "saveFailed" : "proposalFailed"));
     } finally {
       setBusy(false);
     }
@@ -685,15 +706,11 @@ export function SkillStudio({ skillName }: { skillName: string }) {
       await Promise.all([skillsCtx.reload(), loadDetail()]);
       setNotice({
         kind: "ok",
-        text:
-          decision === "accept"
-            ? `已簽核啟用 /${skillName}。`
-            : decision === "reject"
-              ? `已退回 /${skillName} 的提案。`
-              : `已撤回 /${skillName} 的草稿提案。`,
+        key: decision,
+        values: { name: skillName },
       });
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : String(err) });
+      setNotice(failure(err, "decisionFailed"));
       await loadDetail();
     } finally {
       setBusy(false);
@@ -705,15 +722,15 @@ export function SkillStudio({ skillName }: { skillName: string }) {
     setNotice(null);
     if (hasMyDraft && ws.storageMode === "server") {
       if (!threadId) {
-        setNotice({ kind: "error", text: "目前尚未建立對話，請先在右側開啟對話。" });
+        setNotice({ kind: "error", key: "noChat" });
         return;
       }
       if (isDirty) {
-        setNotice({ kind: "error", text: "請先儲存／更新草稿，再開始試跑。" });
+        setNotice({ kind: "error", key: "saveFirst" });
         return;
       }
       if (!reviewedTrialFiles) {
-        setNotice({ kind: "error", text: "草稿內容尚在載入中，請稍候再試。" });
+        setNotice({ kind: "error", key: "notReady" });
         return;
       }
       setBusy(true);
@@ -728,18 +745,17 @@ export function SkillStudio({ skillName }: { skillName: string }) {
           if (res.status === 409) {
             await Promise.all([ws.refresh(), loadDetail()]);
           }
-          throw new Error(body.error ?? `無法啟用草稿試跑 (${res.status})`);
+          throw new StudioError("trialFailed", body.error);
         }
         setDetail(body);
         askAi(`/${skillName} `);
         setNotice({
           kind: "ok",
-          text: body.trial?.scriptsStripped
-            ? `已在此對話載入 /${skillName} 草稿（未簽核前僅執行純文字 SOP，不執行腳本）。`
-            : `已在此對話載入 /${skillName} 草稿，可直接送出測試。`,
+          key: body.trial?.scriptsStripped ? "trialText" : "trialReady",
+          values: { name: skillName },
         });
       } catch (err) {
-        setNotice({ kind: "error", text: err instanceof Error ? err.message : String(err) });
+        setNotice(failure(err, "trialFailed"));
       } finally {
         setBusy(false);
       }
@@ -757,11 +773,11 @@ export function SkillStudio({ skillName }: { skillName: string }) {
         `/api/skills/${encodeURIComponent(skillName)}/try?thread=${encodeURIComponent(threadId)}`,
         { method: "DELETE" },
       );
-      if (!res.ok) throw new Error(`無法停止試跑 (${res.status})`);
+      if (!res.ok) throw new StudioError("stopFailed");
       await loadDetail();
-      setNotice({ kind: "ok", text: `已關閉此對話的 /${skillName} 草稿試跑。` });
+      setNotice({ kind: "ok", key: "stopped", values: { name: skillName } });
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : String(err) });
+      setNotice(failure(err, "stopFailed"));
     } finally {
       setBusy(false);
     }
@@ -775,9 +791,9 @@ export function SkillStudio({ skillName }: { skillName: string }) {
       if (source === "hub" && skillsCtx.canSetDefaults) {
         const res = await apiFetch(`/api/hub/${encodeURIComponent(skillName)}/fork`, { method: "POST" });
         const body = (await res.json().catch(() => ({}))) as { error?: string };
-        if (!res.ok) throw new Error(body.error ?? `Fork 失敗 (${res.status})`);
+        if (!res.ok) throw new StudioError("copyFailed", body.error);
         await Promise.all([skillsCtx.reload(), loadDetail()]);
-        setNotice({ kind: "ok", text: `已將 ${skillName} 複製到 Workspace，現在可以直接客製化修改。` });
+        setNotice({ kind: "ok", key: "copied", values: { name: skillName } });
         return;
       }
       // Copy Built-in or Hub skill into a new editable draft in Skill Studio
@@ -796,12 +812,12 @@ export function SkillStudio({ skillName }: { skillName: string }) {
       );
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(body.error ?? `建立客製草稿失敗 (${res.status})`);
+        throw new StudioError("copyFailed", body.error);
       }
       await ws.refresh();
       ws.open(skillTab(copyName));
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : String(err) });
+      setNotice(failure(err, "copyFailed"));
     } finally {
       setBusy(false);
     }
@@ -818,15 +834,14 @@ export function SkillStudio({ skillName }: { skillName: string }) {
         body: JSON.stringify({ skill: skillName }),
       });
       const body = (await res.json().catch(() => ({}))) as { version?: number; unchanged?: boolean; error?: string };
-      if (!res.ok) throw new Error(body.error ?? `發布失敗 (${res.status})`);
+      if (!res.ok || body.version === undefined) throw new StudioError("publishFailed", body.error);
       setNotice({
-        kind: "ok",
-        text: body.unchanged
-          ? `${skillName} v${body.version} 內容未變更，已與 Hub 同步。`
-          : `已發布 ${skillName} v${body.version} 至 Skill Hub。`,
+        kind: body.unchanged ? "unchanged" : "published",
+        name: skillName,
+        version: body.version,
       });
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : String(err) });
+      setNotice(failure(err, "publishFailed"));
     } finally {
       setBusy(false);
     }
@@ -848,10 +863,10 @@ export function SkillStudio({ skillName }: { skillName: string }) {
         <header className="flex flex-col gap-1.5">
           <div className="flex items-center gap-2 text-lg font-semibold">
             <Sparkles className="size-5 text-amber-500" />
-            <h2>建立新的製程 SOP Skill</h2>
+            <h2>{t("create")}</h2>
           </div>
           <p className="text-xs text-[var(--muted-foreground)]">
-            把常用的量測分析、異常排查或報告格式寫成可重複執行的 SOP。任何人都能起草並在自己的對話先試跑，確認無誤後由 Editor / Owner 簽核啟用給全團隊。
+            {t("intro")}
           </p>
         </header>
 
@@ -859,17 +874,13 @@ export function SkillStudio({ skillName }: { skillName: string }) {
           <button
             type="button"
             data-testid="skill-start-from-chat"
-            onClick={() =>
-              askAi(
-                `/write-skill 請根據我們剛才的對話流程，整理成一份給製程工程師使用的 SOP Skill（包含適用情境、輸入檔案、執行步驟、判斷標準與產出格式）。`,
-              )
-            }
+            onClick={() => askAi(`/write-skill ${sop("extract")}`)}
             className="flex flex-col items-start gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 text-left transition-colors hover:border-[var(--ring)] hover:bg-[var(--secondary)]/60 cursor-pointer"
           >
             <MessageSquarePlus className="size-5 text-amber-500" />
-            <span className="font-medium">從目前對話萃取流程</span>
+            <span className="font-medium">{t("extract")}</span>
             <span className="text-xs text-[var(--muted-foreground)]">
-              讓 {assistantName} 把剛剛做過的分析或排查步驟自動歸納成 SOP 草稿。
+              {t("extractHint", { assistantName })}
             </span>
           </button>
 
@@ -883,35 +894,31 @@ export function SkillStudio({ skillName }: { skillName: string }) {
             )}
           >
             <FlaskConical className="size-5 text-emerald-600 dark:text-emerald-400" />
-            <span className="font-medium">套用製程常見範本</span>
+            <span className="font-medium">{t("template")}</span>
             <span className="text-xs text-[var(--muted-foreground)]">
-              直接套用量測數據分析、異常排查或實驗交接範本，再微調細節。
+              {t("templateHint")}
             </span>
           </button>
 
           <button
             type="button"
             data-testid="skill-start-interview"
-            onClick={() =>
-              askAi(
-                `/write-skill 我想新增一個製程 SOP Skill，請先用白話問我 2~3 個關鍵問題（適用情境、會提供哪些檔案或數據、期望產出什麼結論），再幫我起草。`,
-              )
-            }
+            onClick={() => askAi(`/write-skill ${sop("interview")}`)}
             className="flex flex-col items-start gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 text-left transition-colors hover:border-[var(--ring)] hover:bg-[var(--secondary)]/60 cursor-pointer"
           >
             <Wand2 className="size-5 text-violet-500" />
-            <span className="font-medium">讓 AI 問答引導起草</span>
+            <span className="font-medium">{t("interview")}</span>
             <span className="text-xs text-[var(--muted-foreground)]">
-              不知道怎麼開頭？由 {assistantName} 一步步提問，邊聊邊完成草稿。
+              {t("interviewHint", { assistantName })}
             </span>
           </button>
         </div>
 
         {showTemplates && (
           <div data-testid="skill-template-list" className="flex flex-col gap-2 rounded-lg border border-[var(--border)] bg-[var(--secondary)]/30 p-4">
-            <p className="text-xs font-medium text-[var(--muted-foreground)]">選擇一個製程範本：</p>
+            <p className="text-xs font-medium text-[var(--muted-foreground)]">{t("choose")}</p>
             <div className="grid gap-2">
-              {PROCESS_SKILL_TEMPLATES.map((tpl) => (
+              {processSkillTemplates(sop).map((tpl) => (
                 <button
                   key={tpl.id}
                   type="button"
@@ -933,14 +940,14 @@ export function SkillStudio({ skillName }: { skillName: string }) {
         )}
 
         <div className="flex items-center justify-between border-t border-[var(--border)] pt-4 text-xs text-[var(--muted-foreground)]">
-          <span>習慣自己填寫？</span>
+          <span>{t("yourself")}</span>
           <button
             type="button"
             data-testid="skill-start-blank"
             onClick={startBlank}
             className="rounded border border-[var(--border)] px-2.5 py-1 text-[var(--foreground)] hover:bg-[var(--secondary)] cursor-pointer"
           >
-            從空白 SOP 表單開始
+            {t("blank")}
           </button>
         </div>
       </div>
@@ -950,7 +957,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
   if (loading && !detail && skillProposals.length === 0) {
     return (
       <div data-testid="skill-studio" className="p-8 text-sm text-[var(--muted-foreground)]">
-        Loading skill…
+        {t("loading")}
       </div>
     );
   }
@@ -959,7 +966,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
     return (
       <div data-testid="skill-studio" className="mx-auto max-w-2xl p-8 text-sm">
         <p className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-red-700 dark:text-red-300">
-          {loadError}
+          {loadError.detail || t(loadError.key)}
         </p>
       </div>
     );
@@ -979,19 +986,19 @@ export function SkillStudio({ skillName }: { skillName: string }) {
     <div data-testid="skill-studio" className="flex h-full min-h-0 flex-col">
       {/* Top sticky studio header */}
       <header className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--card)] px-5 py-3">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Sparkles className="size-4 shrink-0 text-amber-500" />
           {isNew ? (
             <div className="flex items-center gap-1.5">
               <span className="font-mono text-xs text-[var(--muted-foreground)]">/</span>
               <input
                 type="text"
-                aria-label="Skill name"
+                aria-label={t("name")}
                 data-testid="skill-name-input"
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 onBlur={() => setNewName((v) => slugifySkillName(v) || v)}
-                placeholder="例如 etch-check"
+                placeholder={t("nameHint")}
                 className="w-44 rounded border border-[var(--border)] bg-[var(--background)] px-2 py-0.5 font-mono text-sm font-medium focus:border-[var(--ring)] focus:outline-none"
               />
             </div>
@@ -1000,19 +1007,19 @@ export function SkillStudio({ skillName }: { skillName: string }) {
           )}
           <span className="shrink-0 rounded bg-[var(--secondary)] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
             {source === "builtin"
-              ? "Built-in"
+              ? plugins("builtin")
               : source === "hub" && effectiveSkillInfo?.hub
-                ? `Hub v${effectiveSkillInfo.hub.version}`
+                ? plugins("hubVersion", { version: effectiveSkillInfo.hub.version })
                 : source === "workspace"
-                  ? "Workspace"
-                  : "草稿 Draft"}
+                  ? plugins("workspace")
+                  : t("draft")}
           </span>
           {skillProposals.length > 0 && (
             <span
               data-testid="skill-pending-badge"
               className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300"
             >
-              待簽核 ({skillProposals.length})
+              {t("pending", { count: skillProposals.length })}
             </span>
           )}
           {trialState?.active && (
@@ -1020,7 +1027,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
               data-testid="skill-trial-badge"
               className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
             >
-              {trialState.stale ? "試跑中（草稿已更新）" : "此對話試跑中"}
+              {t(trialState.stale ? "stale" : "active")}
             </span>
           )}
           {effectiveSkillInfo?.needsExecution && <ScriptsBadge />}
@@ -1028,12 +1035,12 @@ export function SkillStudio({ skillName }: { skillName: string }) {
 
         {/* View switcher */}
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <div role="tablist" aria-label="Skill view mode" className="flex rounded-md border border-[var(--border)] p-0.5 text-xs">
+          <div role="tablist" aria-label={t("view")} className="flex rounded-md border border-[var(--border)] p-0.5 text-xs">
             {(
               [
-                { id: "sop", label: "SOP 視角", icon: FileText },
-                { id: "diff", label: hasDiff ? "變更對比" : "對比", icon: FileDiff },
-                { id: "raw", label: "原始碼", icon: Code2 },
+                { id: "sop", label: t("sop"), icon: FileText },
+                { id: "diff", label: t(hasDiff ? "changes" : "compare"), icon: FileDiff },
+                { id: "raw", label: t("raw"), icon: Code2 },
               ] as const
             ).map(({ id, label, icon: Icon }) => (
               <button
@@ -1065,17 +1072,17 @@ export function SkillStudio({ skillName }: { skillName: string }) {
               onClick={() => void trySkillInChat()}
               title={
                 hasMyDraft
-                  ? "將你的最新草稿載入目前對話試跑（不影響其他成員）"
-                  : `在右側對話帶入 /${skillName}`
+                  ? t("trialHint")
+                  : t("tryHint", { name: skillName })
               }
               className="inline-flex h-7 items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--background)] px-2.5 text-xs font-medium hover:bg-[var(--secondary)] cursor-pointer disabled:opacity-50"
             >
               <Play className="size-3" />
               {hasMyDraft
                 ? trialState?.active && trialState.stale
-                  ? "更新試跑草稿"
-                  : "試跑草稿"
-                : "在對話中試用"}
+                  ? t("refresh")
+                  : t("tryDraft")
+                : t("tryChat")}
             </button>
           )}
           {trialState?.active && (
@@ -1086,7 +1093,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
               onClick={() => void stopTrial()}
               className="inline-flex h-7 items-center gap-1 rounded-md border border-[var(--border)] px-2 text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer disabled:opacity-50"
             >
-              <Square className="size-3" /> 停止試跑
+              <Square className="size-3" /> {t("stop")}
             </button>
           )}
           {isEditable && isDirty && (
@@ -1098,7 +1105,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
               className="inline-flex h-7 items-center gap-1 rounded-md bg-[var(--primary)] px-2.5 text-xs font-medium text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer disabled:opacity-50"
             >
               {canDirectSave ? <Check className="size-3.5" /> : <Send className="size-3" />}
-              {canDirectSave ? "儲存生效" : "送出／更新草稿"}
+              {t(canDirectSave ? "save" : "submit")}
             </button>
           )}
           {isReadOnlySource && canAuthor && (
@@ -1109,16 +1116,17 @@ export function SkillStudio({ skillName }: { skillName: string }) {
               onClick={() => void forkOrCopySkill()}
               className="inline-flex h-7 items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--background)] px-2.5 text-xs font-medium hover:bg-[var(--secondary)] cursor-pointer disabled:opacity-50"
             >
-              <Copy className="size-3" /> 複製為自訂流程
+              <Copy className="size-3" /> {t("copy")}
             </button>
           )}
           {!isNew && effectiveSkillInfo && ws.storageMode === "server" && (
             <a
               href={workspaceUrl(`/api/skills/${encodeURIComponent(skillName)}/export`)}
+              title={plugins("downloadSkill")}
               download={`${skillName}.zip`}
               className="inline-flex h-7 items-center gap-1 rounded-md border border-[var(--border)] px-2 text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
             >
-              <Download className="size-3" /> .zip
+              <Download className="size-3" /> {plugins("export")}
             </a>
           )}
           {source === "workspace" && skillsCtx.canPublish && skillProposals.length === 0 && (
@@ -1129,7 +1137,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
               onClick={() => void publishToHub()}
               className="inline-flex h-7 items-center gap-1 rounded-md border border-[var(--border)] px-2 text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer disabled:opacity-50"
             >
-              <Upload className="size-3" /> Publish
+              <Upload className="size-3" /> {plugins("publish")}
             </button>
           )}
         </div>
@@ -1144,7 +1152,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
         >
           <AlertTriangle className="size-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
           <span className="flex-1">
-            {assistantName} 已送出新版草稿，但你目前有尚未儲存的手動修改。
+            {t("conflict", { assistantName })}
           </span>
           <button
             type="button"
@@ -1154,14 +1162,14 @@ export function SkillStudio({ skillName }: { skillName: string }) {
             }}
             className="rounded border border-[var(--border)] bg-[var(--background)] px-2 py-0.5 font-medium hover:bg-[var(--secondary)] cursor-pointer"
           >
-            套用 AI 新版
+            {t("useNew")}
           </button>
           <button
             type="button"
             onClick={() => setIncomingUpdate(false)}
             className="rounded px-2 py-0.5 text-[var(--muted-foreground)] hover:underline cursor-pointer"
           >
-            保留我的修改
+            {t("keep")}
           </button>
         </div>
       )}
@@ -1177,8 +1185,12 @@ export function SkillStudio({ skillName }: { skillName: string }) {
               : "bg-[var(--secondary)] text-[var(--foreground)]",
           )}
         >
-          <span>{notice.text}</span>
-          <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)} className="cursor-pointer">
+          <span>
+            {"key" in notice
+              ? notice.detail || t(notice.key, notice.values)
+              : plugins(notice.kind, { name: notice.name, version: notice.version })}
+          </span>
+          <button type="button" aria-label={t("dismiss")} onClick={() => setNotice(null)} className="cursor-pointer">
             <X className="size-3.5" />
           </button>
         </div>
@@ -1191,8 +1203,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
         >
           <FileDiff className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
           <span className="min-w-0 flex-1">
-            此 Skill 有 {skillProposals.length} 個待簽核檔案變更
-            {!canApprove && "（等待 Workspace Editor / Owner 核准啟用）"}。
+            {t(canApprove ? "review" : "waiting", { count: skillProposals.length })}
           </span>
           {hasMyDraft && (
             <button
@@ -1202,7 +1213,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
               onClick={() => void decideAll("withdraw")}
               className="inline-flex h-6 items-center gap-1 rounded border border-[var(--border)] bg-[var(--background)] px-2 hover:bg-[var(--secondary)] cursor-pointer disabled:opacity-50"
             >
-              <Undo2 className="size-3" /> 撤回草稿
+              <Undo2 className="size-3" /> {t("withdrawDraft")}
             </button>
           )}
           {canApprove && (
@@ -1214,7 +1225,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                 onClick={() => void decideAll("reject")}
                 className="inline-flex h-6 items-center gap-1 rounded border border-[var(--border)] bg-[var(--background)] px-2 hover:bg-[var(--secondary)] cursor-pointer disabled:opacity-50"
               >
-                <X className="size-3" /> 退回
+                <X className="size-3" /> {t("rejectDraft")}
               </button>
               <button
                 type="button"
@@ -1222,15 +1233,15 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                 disabled={busy || isDirty || !approvalReady}
                 title={
                   isDirty
-                    ? "請先儲存目前的修改再簽核"
+                    ? t("saveToApprove")
                     : !approvalReady
-                      ? "正在載入變更對比版本…"
-                      : "核准並套用到 Workspace"
+                      ? t("loadingDiff")
+                      : t("approveHint")
                 }
                 onClick={() => void decideAll("accept")}
                 className="inline-flex h-6 items-center gap-1 rounded bg-[var(--primary)] px-2.5 font-medium text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer disabled:opacity-50"
               >
-                <Check className="size-3" /> Approve 啟用
+                <Check className="size-3" /> {t("approve")}
               </button>
             </>
           )}
@@ -1259,7 +1270,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
               >
                 {rel}
                 {(hasProposal || fileDirty) && (
-                  <span className="size-1.5 rounded-full bg-amber-500" title="有變更" />
+                  <span className="size-1.5 rounded-full bg-amber-500" title={t("changed")} />
                 )}
               </button>
             );
@@ -1271,7 +1282,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
               onClick={() => setAddingFile(true)}
               className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
             >
-              <FilePlus className="size-3" /> 新增附屬檔
+              <FilePlus className="size-3" /> {t("addFile")}
             </button>
           )}
           {addingFile && (
@@ -1286,7 +1297,8 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                 type="text"
                 value={newFilePath}
                 onChange={(e) => setNewFilePath(e.target.value)}
-                placeholder="reference/template.md"
+                aria-label={t("path")}
+                placeholder={t("pathExample")}
                 className="w-44 rounded border border-[var(--border)] bg-[var(--background)] px-1.5 py-0.5 font-mono text-[11px]"
                 autoFocus
               />
@@ -1294,10 +1306,11 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                 type="submit"
                 className="rounded border border-[var(--border)] bg-[var(--background)] px-1.5 py-0.5 text-[11px] hover:bg-[var(--secondary)] cursor-pointer"
               >
-                新增
+                {t("add")}
               </button>
               <button
                 type="button"
+                aria-label={t("cancel")}
                 onClick={() => setAddingFile(false)}
                 className="px-1 text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
               >
@@ -1319,13 +1332,13 @@ export function SkillStudio({ skillName }: { skillName: string }) {
             >
               <div className="flex items-center gap-1.5 font-medium text-amber-800 dark:text-amber-300">
                 <ShieldAlert className="size-4" />
-                安全檢查提醒（{displayFlags.length} 項）
+                {t("warnings", { count: displayFlags.length })}
               </div>
               <ul className="mt-1.5 flex flex-col gap-1 text-[var(--muted-foreground)]">
                 {displayFlags.map((flag, i) => (
                   <li key={i} className="flex gap-1.5">
                     <span className="shrink-0 font-medium text-amber-700 dark:text-amber-400">
-                      {FLAG_LABEL[flag.kind]}
+                      {t(flag.kind)}
                     </span>
                     <span>
                       {flag.path}
@@ -1349,13 +1362,13 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                     <header className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--secondary)] px-4 py-2 text-xs">
                       <span className="font-mono font-medium">{rel}</span>
                       <span className="text-[var(--muted-foreground)]">
-                        {changed ? "有變更" : "與正式版相同"}
+                        {t(changed ? "changed" : "same")}
                       </span>
                     </header>
                     {changed ? (
                       <Diff before={before} after={after} />
                     ) : (
-                      <p className="px-4 py-3 text-xs text-[var(--muted-foreground)]">此檔案沒有差異。</p>
+                      <p className="px-4 py-3 text-xs text-[var(--muted-foreground)]">{t("noDiff")}</p>
                     )}
                   </article>
                 );
@@ -1366,11 +1379,11 @@ export function SkillStudio({ skillName }: { skillName: string }) {
             <div data-testid="skill-raw-view" className="flex flex-col gap-2">
               {activeIsBinary ? (
                 <p className="rounded-lg border border-[var(--border)] p-6 text-center text-xs text-[var(--muted-foreground)]">
-                  二進位檔案無法直接以文字編輯。
+                  {t("binaryHint")}
                 </p>
               ) : isEditable ? (
                 <textarea
-                  aria-label={`${selectedFile} source`}
+                  aria-label={t("source", { file: selectedFile })}
                   data-testid="skill-raw-editor"
                   value={activeContent}
                   onChange={(e) => updateFileDraft(selectedFile, e.target.value)}
@@ -1393,19 +1406,15 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                 <section className="flex flex-col gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] p-4">
                   <div className="flex items-center justify-between gap-2">
                     <label htmlFor="skill-sop-description" className="text-xs font-semibold">
-                      適用情境（何時會套用此 SOP）
+                      {t("description")}
                     </label>
                     {isEditable && (
                       <button
                         type="button"
-                        onClick={() =>
-                          askAi(
-                            `請幫我優化目前開啟的 Skill（/${effectiveName || "新 Skill"}）的「適用情境 (description)」，讓你在產線日常對話中更準確判斷何時套用：`,
-                          )
-                        }
+                        onClick={() => askAi(sop("improveDescription", { name: effectiveName || sop("newSkill") }))}
                         className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
                       >
-                        <Wand2 className="size-3" /> 請 AI 調整
+                        <Wand2 className="size-3" /> {t("improve")}
                       </button>
                     )}
                   </div>
@@ -1417,35 +1426,31 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                       onChange={(e) => updateSop((d) => ({ ...d, description: e.target.value }))}
                       onSelect={(e) => captureSelection(e.currentTarget)}
                       rows={3}
-                      placeholder="例如：當我上傳蝕刻量測 CSV 或詢問均勻度與 CPK 時套用此 SOP..."
+                      placeholder={t("example")}
                       className="w-full rounded border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-xs leading-relaxed focus:border-[var(--ring)] focus:outline-none"
                     />
                   ) : (
                     <p className="text-xs leading-relaxed text-[var(--foreground)]">
-                      {sopDoc.description || "未填寫適用情境"}
+                      {sopDoc.description || t("noDescription")}
                     </p>
                   )}
                   <p className="text-[11px] text-[var(--muted-foreground)]">
-                    {assistantName} 會依據這段白話說明判斷是否自動套用這份 SOP。
+                    {t("descriptionHint", { assistantName })}
                   </p>
                 </section>
 
                 <section className="flex flex-col gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-4">
                   <div className="flex items-center justify-between gap-2">
                     <label htmlFor="skill-sop-inputs" className="text-xs font-semibold">
-                      需要的輸入資料或參數
+                      {t("inputs")}
                     </label>
                     {isEditable && (
                       <button
                         type="button"
-                        onClick={() =>
-                          askAi(
-                            `請幫我調整目前開啟的 Skill（/${effectiveName || "新 Skill"}）所需的輸入資料提示（argument-hint）：`,
-                          )
-                        }
+                        onClick={() => askAi(sop("improveInputs", { name: effectiveName || sop("newSkill") }))}
                         className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
                       >
-                        <Wand2 className="size-3" /> 請 AI 調整
+                        <Wand2 className="size-3" /> {t("improve")}
                       </button>
                     )}
                   </div>
@@ -1456,20 +1461,20 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                       type="text"
                       value={sopDoc.argumentHint}
                       onChange={(e) => updateSop((d) => ({ ...d, argumentHint: e.target.value }))}
-                      placeholder="例如：[量測 CSV 檔案、批號或規格上下限]"
+                      placeholder={t("inputsExample")}
                       className="w-full rounded border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-xs focus:border-[var(--ring)] focus:outline-none"
                     />
                   ) : (
                     <p className="text-xs text-[var(--foreground)]">
-                      {sopDoc.argumentHint || "不限特定輸入（直接描述需求即可）"}
+                      {sopDoc.argumentHint || t("noInputs")}
                     </p>
                   )}
 
                   {effectiveSkillInfo && yoursMode && (
                     <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-2 text-xs">
-                      <span className="text-[var(--muted-foreground)]">個人啟用模式：</span>
+                      <span className="text-[var(--muted-foreground)]">{t("mode")}</span>
                       <div className="inline-flex overflow-hidden rounded border border-[var(--border)]">
-                        {MODES.map(({ mode, label }) => {
+                        {(["auto", "manual", "off"] as const).map((mode) => {
                           const disabled =
                             (mode === "auto" && !effectiveSkillInfo.modelInvocable) ||
                             (mode === "manual" && !effectiveSkillInfo.userInvocable);
@@ -1477,6 +1482,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                           return (
                             <button
                               key={mode}
+                              aria-pressed={active}
                               type="button"
                               disabled={disabled}
                               onClick={() => void skillsCtx.setMode(effectiveSkillInfo.name, mode, "user")}
@@ -1487,7 +1493,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                                   : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
                               )}
                             >
-                              {label}
+                              {plugins(mode)}
                             </button>
                           );
                         })}
@@ -1500,26 +1506,26 @@ export function SkillStudio({ skillName }: { skillName: string }) {
               {/* SOP Title & Intro */}
               <section className="flex flex-col gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[var(--muted-foreground)]">SOP 標題與概述</span>
+                  <span className="text-xs font-semibold text-[var(--muted-foreground)]">{t("overview")}</span>
                 </div>
                 {isEditable ? (
                   <>
                     <input
                       type="text"
-                      aria-label="SOP title"
+                      aria-label={t("title")}
                       data-testid="skill-sop-title"
                       value={sopDoc.title}
                       onChange={(e) => updateSop((d) => ({ ...d, title: e.target.value }))}
-                      placeholder="輸入 SOP 標題"
+                      placeholder={t("titleHint")}
                       className="rounded border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-sm font-semibold focus:border-[var(--ring)] focus:outline-none"
                     />
                     <textarea
-                      aria-label="SOP intro"
+                      aria-label={t("introduction")}
                       value={sopDoc.intro}
                       onChange={(e) => updateSop((d) => ({ ...d, intro: e.target.value }))}
                       onSelect={(e) => captureSelection(e.currentTarget)}
                       rows={Math.max(2, Math.min(14, sopDoc.intro.split("\n").length + 1))}
-                      placeholder="簡要說明這份 SOP 的目的與背景（可留空）"
+                      placeholder={t("introHint")}
                       className="rounded border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-xs leading-relaxed focus:border-[var(--ring)] focus:outline-none"
                     />
                   </>
@@ -1546,7 +1552,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                     {isEditable ? (
                       <input
                         type="text"
-                        aria-label={`Section ${idx + 1} heading`}
+                        aria-label={t("heading", { number: idx + 1 })}
                         value={section.heading}
                         onChange={(e) =>
                           updateSop((d) => ({
@@ -1564,20 +1570,16 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                     {isEditable && (
                       <button
                         type="button"
-                        onClick={() =>
-                          askAi(
-                            `請幫我調整目前開啟的 Skill（/${effectiveName || "新 Skill"}）中的「${section.heading}」段落：`,
-                          )
-                        }
+                        onClick={() => askAi(sop("improveSection", { name: effectiveName || sop("newSkill"), heading: section.heading }))}
                         className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-[11px] text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
                       >
-                        <Wand2 className="size-3" /> 請 AI 調整這段
+                        <Wand2 className="size-3" /> {t("reviseSection")}
                       </button>
                     )}
                     {isEditable && sopDoc.sections.length > 1 && (
                       <button
                         type="button"
-                        aria-label={`Delete section ${section.heading}`}
+                        aria-label={t("deleteSection", { heading: section.heading })}
                         onClick={() =>
                           updateSop((d) => ({
                             ...d,
@@ -1592,7 +1594,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                   </div>
                   {isEditable ? (
                     <textarea
-                      aria-label={`${section.heading} body`}
+                      aria-label={t("body", { heading: section.heading })}
                       value={section.body}
                       onChange={(e) =>
                         updateSop((d) => ({
@@ -1623,13 +1625,13 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                       ...d,
                       sections: [
                         ...d.sections,
-                        { id: `sec-${Date.now()}`, heading: "注意事項", body: "- " },
+                        { id: `sec-${Date.now()}`, heading: sop("notes"), body: "- " },
                       ],
                     }))
                   }
                   className="inline-flex w-fit items-center gap-1.5 rounded-md border border-dashed border-[var(--border)] px-3 py-1.5 text-xs text-[var(--muted-foreground)] hover:border-[var(--ring)] hover:text-[var(--foreground)] cursor-pointer"
                 >
-                  <Plus className="size-3.5" /> 新增 SOP 段落
+                  <Plus className="size-3.5" /> {t("addSection")}
                 </button>
               )}
             </div>

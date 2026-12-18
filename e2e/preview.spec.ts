@@ -382,9 +382,9 @@ test("skills: Skill Studio SOP viewer and process template onboarding", async ({
   await studio.getByTestId("skill-start-template").click();
   await studio.getByTestId("skill-template-metrology-analysis").click();
   await expect(studio.getByTestId("skill-name-input")).toHaveValue("metrology-check");
-  await expect(studio.getByTestId("skill-sop-title")).toHaveValue("量測數據分析 SOP");
+  await expect(studio.getByTestId("skill-sop-title")).toHaveValue("Metrology data analysis SOP");
   const intro = studio.getByLabel("SOP intro");
-  const body = studio.getByLabel("執行步驟 body");
+  const body = studio.getByLabel("Steps body");
   for (const field of [intro, body]) {
     await field.fill("step 1");
     await field.press("End");
@@ -417,6 +417,55 @@ test("skills: Skill Studio SOP viewer and process template onboarding", async ({
   // Save writes skills/metrology-check/SKILL.md and switches the tab to /metrology-check.
   await studio.getByTestId("skill-save-button").click();
   await expect(page.getByRole("tab", { name: "/metrology-check" })).toBeVisible();
+});
+
+test("Skill Studio translates open notices but keeps SOP content and composer prompts", async ({ page }) => {
+  await openHome(page);
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  await page.getByRole("button", { name: "New skill" }).click();
+  const studio = page.getByTestId("skill-studio");
+  const composer = page.getByTestId("copilot-chat-textarea");
+  const switchTo = async (locale: "en" | "zh-TW") => {
+    await page.getByTestId("settings-button").click();
+    const settings = page.getByTestId("settings-dialog");
+    await settings.getByRole("button", { name: /^(Appearance|外觀)$/ }).click();
+    await settings.getByRole("combobox", { name: /^(Language|語言)$/ }).selectOption(locale);
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    await page.keyboard.press("Escape");
+  };
+
+  await studio.getByTestId("skill-start-from-chat").click();
+  await expect(composer).toHaveValue(/^\/write-skill Turn our conversation/);
+  const english = await composer.inputValue();
+  await switchTo("zh-TW");
+  await expect(composer).toHaveValue(english);
+  await studio.getByTestId("skill-start-interview").click();
+  await expect(composer).toHaveValue(/^\/write-skill 我想新增/);
+  const prompt = await composer.inputValue();
+  await studio.getByRole("button", { name: /套用製程常見範本/ }).click();
+  await studio.getByTestId("skill-template-metrology-analysis").click();
+  await expect(studio.getByLabel("SOP 標題", { exact: true })).toHaveValue("量測數據分析 SOP");
+  await studio.getByLabel("執行步驟內文").fill("1. Wafer {A}\n2. 量測");
+  await studio.getByRole("tab", { name: "原始碼" }).click();
+  const source = await studio.getByLabel("SKILL.md 原始碼").inputValue();
+  expect(source).toContain("## 執行步驟\n\n1. Wafer {A}\n2. 量測");
+  await studio.getByRole("tab", { name: "變更對比" }).click();
+  await expect(studio.getByTestId("diff")).toContainText("1. Wafer {A}");
+  await expect(studio).toContainText("−0 行");
+  await studio.getByRole("tab", { name: "SOP 視角" }).click();
+  await studio.getByLabel("技能名稱").fill("!!!");
+  await studio.getByTestId("skill-save-button").click();
+  const notice = studio.getByTestId("skill-studio-notice");
+  await expect(notice).toContainText("技能名稱需使用小寫英數字");
+  await shot(page, "05g-studio-zh-TW");
+
+  await switchTo("en");
+  await expect(notice).toContainText("Use lowercase letters");
+  await expect(studio.getByLabel("Skill name")).toHaveValue("!!!");
+  await expect(studio.getByLabel("Section 1 heading")).toHaveValue("執行步驟");
+  await studio.getByRole("tab", { name: "Source" }).click();
+  await expect(studio.getByLabel("SKILL.md source")).toHaveValue(source);
+  await expect(composer).toHaveValue(prompt);
 });
 
 test("plugins: the skills don't wait for the plugin list", async ({ page }) => {

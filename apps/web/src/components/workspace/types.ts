@@ -43,8 +43,12 @@ export class FileExistsError extends Error {
  */
 export class FileChangedError extends Error {
   /** `sha256`: the server's version now; null when the file is gone there. */
-  constructor(readonly path: string, readonly sha256: string | null) {
-    super(`${path} changed on the server since it was opened here`);
+  constructor(
+    readonly path: string,
+    readonly sha256: string | null,
+    message = `${path} changed on the server since it was opened here`,
+  ) {
+    super(message);
     this.name = "FileChangedError";
   }
 }

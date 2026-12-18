@@ -1,5 +1,7 @@
 "use client";
 
+import { useTranslations } from "next-intl";
+
 import { useEffect, useRef, useState } from "react";
 import { Bot, Brain, Code, Eye, FileDiff, FlaskConical, ListTodo, Lock, Pencil, Sparkles, Table2, TriangleAlert, X } from "lucide-react";
 import { defaultRehypePlugins, defaultRemarkPlugins, Streamdown } from "streamdown";
@@ -63,6 +65,8 @@ function canPreview(file: WorkspaceFile) {
 }
 
 export function EditorPane() {
+  const plugins = useTranslations("plugins");
+  const studio = useTranslations("studio");
   const ws = useWorkspace();
   const assistantName = useAssistantName();
   const { tabs, active, activeFile, getFile, open, close, canEdit, proposals, node, experiment, storageMode } = ws;
@@ -101,7 +105,7 @@ export function EditorPane() {
             const skillTabName = isSkillTab(tab) ? skillNameFromTab(tab) : null;
             const builtIn =
               skillTabName !== null
-                ? { label: skillTabName ? `/${skillTabName}` : "New skill", icon: Sparkles }
+                ? { label: skillTabName ? `/${skillTabName}` : plugins("new"), icon: Sparkles }
                 : isBuiltInTab(tab)
                   ? BUILT_IN_TABS[tab]
                   : null;
@@ -132,7 +136,7 @@ export function EditorPane() {
                 <span className="max-w-[180px] truncate">{builtIn?.label ?? fileName(tab)}</span>
                 <button
                   type="button"
-                  aria-label="Close tab"
+                  aria-label={studio("closeTab")}
                   onClick={(e) => {
                     e.stopPropagation();
                     close(tab);

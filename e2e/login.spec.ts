@@ -302,6 +302,26 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   await expect(bob.getByTestId("workspace-no-access")).not.toContainText(lab);
   await expect(bob.getByTestId("workspace-no-access")).not.toContainText("Lab finding");
 
+  // A fresh browser keeps both the locale and the experiment URL through OIDC.
+  const localized = await browser.newPage();
+  await localized.context().addCookies([
+    { name: "knowledge-chatroom.locale", value: "zh-TW", url: new URL("/", bob.url()).href },
+  ]);
+  await localized.goto(findingUrl);
+  await localized.getByRole("button", { name: "Sign in as Bob Builder" }).click();
+  await expect(localized).toHaveURL(findingUrl);
+  const denied = localized.getByTestId("workspace-no-access");
+  await expect(denied.getByRole("heading", { name: "無法開啟此工作區" })).toBeVisible();
+  await expect(denied).not.toContainText(lab);
+  await expect(denied).not.toContainText("Lab finding");
+  const message = await denied.innerText();
+  const missing = await localized.goto("/w/missing-workspace");
+  const html = await missing!.text();
+  expect(html).toContain('<html lang="zh-TW"');
+  expect(html).toContain("無法開啟此工作區");
+  expect(await denied.innerText()).toBe(message);
+  await shot(localized, "22-workspace-access-zh-TW");
+
   await alice.getByRole("button", { name: "Admin", exact: true }).click();
   const add = admin.getByRole("form", { name: "Add a member" });
   await add.getByLabel("Email").fill("nobody@example.com");
@@ -331,6 +351,15 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   const bobLocation = bob.getByRole("navigation", { name: "Location" });
   await expect(bobLocation.getByRole("button", { name: lab, exact: true })).toBeVisible();
   await expect(bobLocation).toContainText("Lab finding");
+  await localized.goto(findingUrl);
+  await expect(localized.getByRole("navigation", { name: "Location" })).toContainText("Lab finding");
+  await localized.getByRole("button", { name: "切換工作區" }).click();
+  await expect(localized.getByRole("menu", { name: "工作區" })).toContainText(lab);
+  await localized.goto("/api/auth/callback");
+  await expect(localized.getByRole("link", { name: "再試一次" })).toBeVisible();
+  const signedOut = await localized.request.post("/api/auth/logout");
+  expect(await signedOut.text()).toContain("你已登出。");
+  await localized.close();
 
   // Administration: Alice makes Bob an Admin, then hands the lab
   // over to him and becomes an Admin herself.
@@ -524,6 +553,15 @@ test("the workspace inventory is for the deployment's admins, who add Owners but
   await expect(inventory.getByRole("list", { name: `Owners of ${name}` })).toContainText("Bob Builder");
   await alice.getByRole("searchbox", { name: "Find a workspace" }).fill("");
   await shot(alice, "35-workspace-inventory");
+  await alice.context().addCookies([
+    { name: "knowledge-chatroom.locale", value: "zh-TW", url: new URL("/", alice.url()).href },
+  ]);
+  await alice.reload();
+  await alice.getByRole("searchbox", { name: "搜尋工作區" }).fill(name);
+  const table = alice.getByRole("table", { name: "工作區" });
+  await expect(table.getByRole("list", { name: `${name} 的擁有者` })).toContainText("Bob Builder");
+  await expect(table.getByRole("button", { name: `為 ${name} 新增擁有者` })).toBeVisible();
+  await shot(alice, "35-workspace-inventory-zh-TW");
 
   // Bob now has it, as an Owner.
   const mine = (await (await api(bob).get("/api/workspaces")).json()) as { workspaces: { name: string; role: string }[] };
