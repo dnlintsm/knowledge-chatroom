@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { useFormatter, useTranslations } from "next-intl";
 import {
   BarChart as RechartsBarChart,
   Bar,
@@ -63,8 +64,12 @@ function AnimatedBar({ isNew, ...rest }: BarShapeProps & { isNew: boolean }) {
   );
 }
 
+// Titles, descriptions and data labels come from the agent and are shown as given.
 export function BarChart({ title, description, data }: BarChartProps) {
   const { isNew } = useSeenIndices();
+  const t = useTranslations("chat");
+  const format = useFormatter();
+  const number = (value: unknown) => format.number(Number(value) || 0);
 
   if (!data || !Array.isArray(data) || data.length === 0) {
     return (
@@ -78,7 +83,7 @@ export function BarChart({ title, description, data }: BarChartProps) {
         </CardHeader>
         <CardContent>
           <p className="text-[var(--muted-foreground)] text-center py-8 text-sm">
-            No data available
+            {t("chartNoData")}
           </p>
         </CardContent>
       </Card>
@@ -123,6 +128,7 @@ export function BarChart({ title, description, data }: BarChartProps) {
               axisLine={false}
             />
             <YAxis
+              tickFormatter={number}
               tick={{ fontSize: 12, fill: "var(--muted-foreground)" }}
               stroke="var(--border)"
               tickLine={false}
@@ -131,10 +137,12 @@ export function BarChart({ title, description, data }: BarChartProps) {
             <Tooltip
               contentStyle={CHART_CONFIG.tooltipStyle}
               cursor={{ fill: "var(--secondary)", opacity: 0.5 }}
+              formatter={number}
             />
             <Bar
               isAnimationActive={false}
               dataKey="value"
+              name={t("chartValue")}
               radius={[6, 6, 0, 0]}
               maxBarSize={48}
               shape={(props: BarShapeProps) => (

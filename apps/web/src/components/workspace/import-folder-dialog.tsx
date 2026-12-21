@@ -6,6 +6,7 @@ import { Lock } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog } from "./create-workspace";
+import { importDestination } from "./fallback-labels";
 import { importFolder, type FolderImport } from "./folder-import";
 import { formatSize } from "./review-panel";
 import { useWorkspace } from "./store";
@@ -106,8 +107,7 @@ export function ImportFolderDialog({
 
   const total = preview?.files.reduce((sum, f) => sum + f.size, 0) ?? 0;
   const params = Object.entries(preview?.params ?? {});
-  const placeLabel =
-    destination === ROOT ? ui("importRoot") : (destinations.find((d) => d.id === destination)?.label ?? "there");
+  const placeLabel = importDestination(ui, destination, ROOT, destinations);
   return (
     <Dialog label={ui("importAsAnExperiment", { name })} onClose={() => !busy && onClose()} wide>
       <form onSubmit={submit} className="space-y-4 text-sm" aria-busy={!preview}>

@@ -693,7 +693,9 @@
     "paperPage": "原文頁面",
     "paperProposal": "已將 <file>{path}</file> 送交此節點的編輯者審核。",
     "savedPath": "已儲存至 <file>{path}</file>",
-    "paperSaveError": "無法儲存：{message}"
+    "paperSaveError": "無法儲存：{message}",
+    "chartNoData": "沒有資料",
+    "chartValue": "數值"
   },
   "files": {
     "sidebarViews": "側欄檢視",
@@ -937,7 +939,8 @@
     "refreshFailed": "無法連線至儲存空間以重新整理檔案。",
     "fileAccessDenied": "你沒有權限在這裡修改檔案（{path}）。請申請編輯權限。",
     "emptyTree": "目前沒有{top}。按 + 新增，再於下方新增 {levels} 層級。",
-    "nodes": "節點"
+    "nodes": "節點",
+    "importThere": "該位置"
   },
   "access": {
     "couldnTLookUpThatEmail": "無法查詢該電子郵件地址（{status}）。",
@@ -1168,7 +1171,8 @@
     "commentQuoted": "移除了 {experiment} 中 {comment}：「{text}」",
     "commentRedacted": "移除了 {experiment} 中 {comment}（只有能檢視該實驗的人可查看留言內容）",
     "threadResolved": "將 {experiment} 的一則討論標為已解決",
-    "threadReopened": "重新開啟了 {experiment} 的一則討論"
+    "threadReopened": "重新開啟了 {experiment} 的一則討論",
+    "groupChoice": "{name}（群組）"
   },
   "experiments": {
     "loadingTheExperiment": "正在載入實驗…",

@@ -3,7 +3,8 @@ import type english from "./en.json";
 
 export type Messages = typeof english;
 export type ActivityTranslator = (key: keyof Messages["access"], values?: Record<string, string | number>) => string;
-export type FileTranslator = (key: keyof Messages["files"], values?: Record<string, string | number>) => string;
+/** Takes a `files` key and arguments. `R` is text, or the key and arguments kept for later. */
+export type FileTranslator<R = string> = (key: keyof Messages["files"], values?: Record<string, string | number>) => R;
 
 // Each namespace contains flat ICU messages. An untranslated key keeps its English text.
 export function withFallback(base: Messages, translation: { [K in keyof Messages]?: Partial<Messages[K]> }): Messages {

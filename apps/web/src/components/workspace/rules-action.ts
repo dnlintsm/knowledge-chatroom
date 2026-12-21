@@ -45,7 +45,7 @@ export class RulesApiError extends Error {
   }
 }
 
-async function generateOrOpenRules({ run, workbench, workspace, ui }: ActionContext) {
+async function generateOrOpenRules({ run, workbench, workspace }: ActionContext) {
   const path = RULES_FILE;
   if (workspace.getFile(path)) {
     workbench.editor.open(path);
@@ -69,11 +69,11 @@ async function generateOrOpenRules({ run, workbench, workspace, ui }: ActionCont
       throw err;
     }
     workbench.editor.open(path);
-    workbench.notify(ui("rulesCreated", { path: RULES_FILE }), "success");
+    workbench.notify({ ns: "experiments", key: "rulesCreated", values: { path: RULES_FILE } }, "success");
   });
 
   function alreadyGenerated() {
-    workbench.notify(ui("rulesExist", { path: RULES_FILE }), "info");
+    workbench.notify({ ns: "experiments", key: "rulesExist", values: { path: RULES_FILE } }, "info");
     workbench.editor.open(path);
   }
 }

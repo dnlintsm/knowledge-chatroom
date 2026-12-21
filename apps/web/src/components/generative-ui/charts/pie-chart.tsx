@@ -1,3 +1,4 @@
+import { useFormatter, useTranslations } from "next-intl";
 import { z } from "zod";
 import { CHART_COLORS } from "./config";
 import {
@@ -91,7 +92,10 @@ function DonutChart({
   );
 }
 
+// Titles, descriptions and data labels come from the agent and are shown as given.
 export function PieChart({ title, description, data }: PieChartProps) {
+  const t = useTranslations("chat");
+  const format = useFormatter();
   if (!data || !Array.isArray(data) || data.length === 0) {
     return (
       <Card className="max-w-lg mx-auto my-4">
@@ -101,7 +105,7 @@ export function PieChart({ title, description, data }: PieChartProps) {
         </CardHeader>
         <CardContent>
           <p className="text-[var(--muted-foreground)] text-center py-8 text-sm">
-            No data available
+            {t("chartNoData")}
           </p>
         </CardContent>
       </Card>
@@ -123,7 +127,7 @@ export function PieChart({ title, description, data }: PieChartProps) {
         <div className="space-y-2 pt-4">
           {data.map((item, index) => {
             const val = Number(item.value) || 0;
-            const pct = total > 0 ? ((val / total) * 100).toFixed(0) : 0;
+            const share = format.number(total > 0 ? val / total : 0, { style: "percent", maximumFractionDigits: 0 });
             return (
               <div
                 key={index}
@@ -140,10 +144,10 @@ export function PieChart({ title, description, data }: PieChartProps) {
                   {item.label}
                 </span>
                 <span className="text-[var(--muted-foreground)] tabular-nums">
-                  {val.toLocaleString()}
+                  {format.number(val)}
                 </span>
                 <span className="text-[var(--muted-foreground)] text-sm w-10 text-right tabular-nums">
-                  {pct}%
+                  {share}
                 </span>
               </div>
             );

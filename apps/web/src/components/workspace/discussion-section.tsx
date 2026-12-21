@@ -43,6 +43,7 @@ import { runName, type Run } from "./run-records";
 import { RunsSection, type RunTalk } from "./runs-section";
 import { listServerFiles, loadServerText, type Experiment } from "./server-files";
 import { useWorkspace } from "./store";
+import { useShowText, type ShownText } from "@/i18n/message-ref";
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -741,6 +742,7 @@ function ConclusionForm({
 }) {
   const placeName = usePlaceName();
   const ui = useTranslations("review");
+  const show = useShowText();
   const ws = useWorkspace();
   const node = experiment.nodeId;
   const nodeName = placeName(ws.nodes, node);
@@ -753,7 +755,7 @@ function ConclusionForm({
   const [round, setRound] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<ShownText | null>(null);
 
   useEffect(() => {
     if (target.mode !== "section" || files !== null) return;
@@ -805,13 +807,13 @@ function ConclusionForm({
         if (err.data.sha256 == null) {
           // The file went: propose it as a new one there, if that is still wanted.
           setTarget({ mode: "new", path });
-          setNotice(ui("isnTThereAnyMoreSend", { path }));
+          setNotice({ ns: "review", key: "isnTThereAnyMoreSend", values: { path } });
         } else if (target.mode === "new") {
           setTarget({ mode: "section", path });
-          setNotice(ui("existsNowSoTheConclusionIs", { path }));
+          setNotice({ ns: "review", key: "existsNowSoTheConclusionIs", values: { path } });
         } else {
           setRound((n) => n + 1);
-          setNotice(ui("changedSinceYouLookedThePreview", { path }));
+          setNotice({ ns: "review", key: "changedSinceYouLookedThePreview", values: { path } });
         }
         setError(null);
         return;
@@ -908,7 +910,7 @@ function ConclusionForm({
       </div>
       {notice && (
         <p role="status" className="text-amber-700 dark:text-amber-400">
-          {notice}
+          {show(notice)}
         </p>
       )}
       {error && (

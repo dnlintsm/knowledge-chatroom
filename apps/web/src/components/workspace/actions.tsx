@@ -191,10 +191,15 @@ export function ActionsProvider({
         await def.run(c);
         return { ok: true };
       } catch (err) {
-        const error = err instanceof RulesApiError
-          ? ui("rulesError", { status: err.status })
-          : err instanceof Error ? err.message : String(err);
-        c.workbench.notify(ui("failed", { label: view.label, error }), "error");
+        const detail = err instanceof Error ? err.message : String(err);
+        const failure = (t: ActionContext["ui"]) =>
+          err instanceof RulesApiError ? t("rulesError", { status: err.status }) : detail;
+        const error = failure(ui);
+        // Rebuilt when shown, so an open notice follows a language change.
+        c.workbench.notify(
+          { ns: "experiments", render: (t) => t("failed", { label: def.view({ ...c, ui: t }).label, error: failure(t) }) },
+          "error",
+        );
         return { ok: false, error: by === "agent" && err instanceof RulesApiError ? err.message : error };
       } finally {
         running.current.delete(id);

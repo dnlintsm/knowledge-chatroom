@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { workspaceUrl } from "@/lib/workspace-request";
 import { useAssistantName } from "./assistant-name";
 import { ExperimentPeople } from "./experiment-people";
+import { versionWriter } from "./fallback-labels";
 import { ActionButton, KeyValues, Section, show } from "./panel-parts";
 import { RunsAndDiscussion } from "./discussion-section";
 import { compareRuns, onRunEvent, runName, type ComparedRun } from "./run-records";
@@ -141,8 +142,8 @@ export function ExperimentPanel() {
       setError(err instanceof Error ? err.message : String(err));
       return;
     }
-    notify(ui("deleted", { title }), "info", {
-      label: ui("undo"),
+    notify({ ns: "experiments", key: "deleted", values: { title } }, "info", {
+      label: { ns: "experiments", key: "undo" },
       run: () =>
         void ws.restoreExperiment(id, true).catch((err: unknown) =>
           notify(err instanceof Error ? err.message : String(err), "error"),
@@ -734,8 +735,7 @@ function RulesEvidence({ experiment, onView }: { experiment: Experiment; onView:
     [experiment.maintainerId, experiment.maintainerName],
     ...experiment.collaborators.map((c) => [c.id, c.name] as [string, string | null]),
   ]);
-  const writer = (v: FileVersion) =>
-    v.author === "agent" ? assistantName : ((v.authorId && people.get(v.authorId)) ?? "someone");
+  const writer = (v: FileVersion) => versionWriter(ui, v, people, assistantName);
   const version = (id: string, sha256: string, label: string) => {
     const live = versions?.find((v) => v.id === id);
     const short = sha256.slice(0, 8);

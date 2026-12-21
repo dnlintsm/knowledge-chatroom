@@ -293,11 +293,11 @@ export function filterWithHidden<T extends Pick<WorkspaceFile, "path">>(
  * The path typed into the new-file box, cleaned up, or a message saying
  * what's wrong with it. A name without an extension becomes a .md note.
  */
-export function newFilePath(
-  t: FileTranslator,
+export function newFilePath<R>(
+  t: FileTranslator<R>,
   input: string,
   taken: ReadonlySet<string>,
-): { path: string } | { error: string } {
+): { path: string } | { error: R } {
   if (!input.trim()) return { error: t("emptyPath") };
   if (input.trim().endsWith("/")) return { error: t("missingFilename") };
   let path: string;

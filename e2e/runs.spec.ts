@@ -547,6 +547,35 @@ test("a deleted experiment comes back with Undo, and later from Recently deleted
   await expect(page).toHaveURL(new RegExp(`experiment_id=${run.id}$`));
 });
 
+test("an open notice and its Undo button follow a language switch", async ({ page, request }) => {
+  const title = `Etch notice ${Date.now().toString(36)}`;
+  const run = await makeRun(request, title, { "report.md": "# Etch notice\n\nKeep me.\n" });
+  await gotoRun(page, run, "Keep me.");
+  const location = page.getByRole("navigation", { name: "Location" });
+  await location.getByRole("button", { name: run.title }).click();
+  await page.getByTestId("experiment-panel").getByRole("button", { name: "Delete", exact: true }).click();
+  const notices = page.getByTestId("notices").locator("[data-level]");
+  await expect(notices).toHaveCount(1);
+  await expect(notices).toContainText(`Deleted ${run.title}`);
+  await expect(notices.getByRole("button", { name: "Undo" })).toBeVisible();
+
+  // The same notice, still open, now reads in the new language.
+  await page.getByTestId("settings-button").click();
+  const settings = page.getByTestId("settings-dialog");
+  await settings.getByRole("button", { name: "Appearance" }).click();
+  await settings.getByRole("combobox", { name: "Language" }).selectOption("zh-TW");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
+  await page.keyboard.press("Escape");
+  await expect(notices).toHaveCount(1);
+  await expect(notices).toContainText(`已刪除 ${run.title}`);
+  await expect(notices.getByRole("button", { name: "關閉" })).toBeVisible();
+  await shot(page, "02i-notice-zh-TW");
+  await notices.getByRole("button", { name: "復原" }).click();
+  await expect(notices).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`experiment_id=${run.id}$`));
+  expect(await (await request.get(`/api/files/report.md?experiment=${run.id}`)).text()).toContain("Keep me.");
+});
+
 test("files can be uploaded into an existing run and added as its inputs", async ({ page, request }) => {
   const run = await makeRun(request, "Wafer data", { "report.md": "# Wafer data\n" });
   await gotoRun(page, run, "Wafer data");

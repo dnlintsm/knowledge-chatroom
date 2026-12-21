@@ -19,6 +19,7 @@ import { useListScope } from "./list-scope";
 import { Centered, CodePreview, HtmlPreview, MediaPreview, NoPreview, PreviewWidthButton } from "./file-previews";
 import { MemoryEditor } from "./memory";
 import { fileError } from "./file-error";
+import { fileMessage, type FileMessage } from "@/i18n/message-ref";
 import { readOnlyReason } from "./read-only";
 import { Diff, ReviewPanel } from "./review-panel";
 import { hasRole } from "./roles";
@@ -267,7 +268,7 @@ function SaveConflict({ file }: { file: WorkspaceFile }) {
   const [theirs, setTheirs] = useState<string | null | undefined>(undefined);
   const [comparing, setComparing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<FileMessage | null>(null);
 
   const attempt = async (work: () => Promise<unknown>) => {
     setBusy(true);
@@ -275,7 +276,7 @@ function SaveConflict({ file }: { file: WorkspaceFile }) {
     try {
       await work();
     } catch (err) {
-      setError(fileError(ui, err));
+      setError(fileError(fileMessage, err));
     } finally {
       setBusy(false);
     }
@@ -327,7 +328,7 @@ function SaveConflict({ file }: { file: WorkspaceFile }) {
           </button>
         </span>
       </div>
-      {error && <p className="px-4 pb-2 text-red-500">{error}</p>}
+      {error && <p className="px-4 pb-2 text-red-500">{ui(error.key, error.values)}</p>}
       {comparing && !error && (
         <div data-testid="save-conflict-diff" className="max-h-64 overflow-auto border-t border-amber-500/40 bg-[var(--background)]">
           {theirs === undefined ? (
