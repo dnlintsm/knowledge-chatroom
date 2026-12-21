@@ -569,7 +569,7 @@ test("an open notice and its Undo button follow a language switch", async ({ pag
   await expect(notices).toHaveCount(1);
   await expect(notices).toContainText(`已刪除 ${run.title}`);
   await expect(notices.getByRole("button", { name: "關閉" })).toBeVisible();
-  await shot(page, "02i-notice-zh-TW");
+  await shot(page, "02j-notice-zh-TW");
   await notices.getByRole("button", { name: "復原" }).click();
   await expect(notices).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`experiment_id=${run.id}$`));
