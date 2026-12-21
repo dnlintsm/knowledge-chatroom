@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { apiFetch, type NodeId, type Role } from "./server-files";
 import { useWorkspace } from "./store";
 import { RestrictControl, WhoHasAccess } from "./restricted-access";
+import { personLabel } from "./fallback-labels";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
 
 /** The API's shapes, generated from packages/contracts/openapi/storage.yaml. */
@@ -52,8 +53,6 @@ export async function access<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) throw new Error(data.error ?? `${init?.method ?? "GET"} ${path}: ${res.status}`);
   return data;
 }
-
-export const personLabel = (p: Person) => p.name ?? p.email ?? p.subject ?? "Unnamed member";
 
 /** The signed-in user, appearance toggle, and signing out. Shown only with login on. */
 export function AccountMenu() {
@@ -185,12 +184,12 @@ function ShareDialog({ node, name, onClose }: { node: NodeId; name: string; onCl
   const nameOf = (g: Grant) => {
     if (g.principalType === "group") return groups.find((x) => x.id === g.principalId)?.name ?? ui("unknownGroup");
     const person = people.find((p) => p.id === g.principalId);
-    return person ? personLabel(person) : ui("unknownUser");
+    return person ? personLabel(ui, person) : ui("unknownUser");
   };
   const granted = new Set(grants?.map((g) => `${g.principalType}:${g.principalId}`));
   const choices = [
-    ...people.map((p) => ({ value: `user:${p.id}`, label: personLabel(p) })),
-    ...groups.map((g) => ({ value: `group:${g.id}`, label: `${g.name} (group)` })),
+    ...people.map((p) => ({ value: `user:${p.id}`, label: personLabel(ui, p) })),
+    ...groups.map((g) => ({ value: `group:${g.id}`, label: ui("groupChoice", { name: g.name }) })),
   ].filter((c) => !granted.has(c.value));
 
   return (

@@ -67,6 +67,7 @@ import { SettingsButton } from "./settings";
 import { SkillsPanel } from "./skills";
 import { useWorkspace } from "./store";
 import { fileError } from "./file-error";
+import { fileMessage, type FileMessage } from "@/i18n/message-ref";
 import { uploadFiles } from "./upload";
 import { useWorkbench } from "./workbench";
 import {
@@ -165,7 +166,7 @@ export function SidePanel({ view }: { view: SidebarView }) {
 
   const upload = async (list: FileList | null) => {
     const written = await uploadFiles(list, write, (path) =>
-      notify(ui("isBeingRenamedSoTheUpload", { path }), "warning"),
+      notify({ ns: "files", key: "isBeingRenamedSoTheUpload", values: { path } }, "warning"),
     );
     if (written.length) {
       open(written[written.length - 1]);
@@ -419,7 +420,7 @@ function FileRow({
   const assistantName = useAssistantName();
   const { open } = useWorkbench().editor;
   const [renaming, setRenaming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<FileMessage | null>(null);
   const selected = active === file.path;
   const name = fileName(file.path);
   const submit = async (next: string) => {
@@ -430,7 +431,7 @@ function FileRow({
       return;
     }
     if (trimmed.includes("/")) {
-      setError(ui("aNameCanTContain"));
+      setError(fileMessage("aNameCanTContain"));
       return;
     }
     const folder = file.path.slice(0, file.path.length - name.length);
@@ -442,8 +443,8 @@ function FileRow({
     } catch (err) {
       setError(
         err instanceof FileExistsError
-          ? ui("alreadyExistsHere", { trimmed })
-          : fileError(ui, err),
+          ? fileMessage("alreadyExistsHere", { trimmed })
+          : fileError(fileMessage, err),
       );
     }
   };
@@ -469,7 +470,7 @@ function FileRow({
         </div>
         {error && (
           <p role="alert" className="pb-1 text-[12px] text-[var(--destructive)]">
-            {error}
+            {ui(error.key, error.values)}
           </p>
         )}
       </div>
@@ -633,7 +634,6 @@ type CollapsedFolders = ReturnType<typeof useCollapsedFolders>;
  * the name filter, the new-file box, and requests to reveal a file.
  */
 function useExplorer() {
-  const ui = useTranslations("files");
   const { files, active, openCount, reveal: focusReveal, node, experiment, refresh, storageMode } = useWorkspace();
   const { notify } = useWorkbench();
   const folders = useCollapsedFolders();
@@ -894,7 +894,7 @@ function useExplorer() {
         await refresh();
       } catch (error) {
         console.error("[workspace] file refresh failed", error);
-        notify(ui("refreshFailed"), "error");
+        notify({ ns: "files", key: "refreshFailed" }, "error");
       } finally {
         setRefreshing(false);
       }
@@ -1112,12 +1112,12 @@ function NewFileInput({
   const place = useRef<PlaceId>(null);
   place.current = experiment ? experimentPlace(experiment.id) : node;
   const [value, setValue] = useState(initial);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<FileMessage | null>(null);
   // Leaving the box cancels it, except while it creates the file.
   const busy = useRef(false);
   const submit = async () => {
     if (busy.current) return;
-    const checked = newFilePath(ui, value, new Set(files.map((f) => f.path)));
+    const checked = newFilePath(fileMessage, value, new Set(files.map((f) => f.path)));
     if ("error" in checked) {
       setError(checked.error);
       return;
@@ -1134,7 +1134,7 @@ function NewFileInput({
       onDone(file.path);
       open(file.path);
     } catch (err) {
-      setError(fileError(ui, err));
+      setError(fileError(fileMessage, err));
     } finally {
       busy.current = false;
     }
@@ -1169,7 +1169,7 @@ function NewFileInput({
       </div>
       {error && (
         <p role="alert" className="pb-1 pl-5 text-[12px] text-[var(--destructive)]">
-          {error}
+          {ui(error.key, error.values)}
         </p>
       )}
     </div>

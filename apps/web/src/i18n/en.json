@@ -693,7 +693,9 @@
     "paperPage": "Page",
     "paperProposal": "Proposed <file>{path}</file> for an editor of this node to accept.",
     "savedPath": "Saved to <file>{path}</file>",
-    "paperSaveError": "Couldn't save: {message}"
+    "paperSaveError": "Couldn't save: {message}",
+    "chartNoData": "No data available",
+    "chartValue": "Value"
   },
   "files": {
     "sidebarViews": "Sidebar views",
@@ -937,7 +939,8 @@
     "refreshFailed": "Couldn't reach storage to refresh the files.",
     "fileAccessDenied": "You can't change files here ({path}). Ask for edit access.",
     "emptyTree": "No {top} yet. Use + to add one, then add {levels} levels under it.",
-    "nodes": "nodes"
+    "nodes": "nodes",
+    "importThere": "there"
   },
   "access": {
     "couldnTLookUpThatEmail": "Couldn't look up that email ({status}).",
@@ -1168,7 +1171,8 @@
     "commentQuoted": "removed {comment} on {experiment}: “{text}”",
     "commentRedacted": "removed {comment} on {experiment} (its text shows only to people who can see that experiment)",
     "threadResolved": "resolved a thread on {experiment}",
-    "threadReopened": "reopened a thread on {experiment}"
+    "threadReopened": "reopened a thread on {experiment}",
+    "groupChoice": "{name} (group)"
   },
   "experiments": {
     "loadingTheExperiment": "Loading the experiment…",

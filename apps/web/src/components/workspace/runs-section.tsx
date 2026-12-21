@@ -337,8 +337,8 @@ function RunView({
   const remove = () =>
     act(async () => {
       await deleteRun(id);
-      notify(ui("deletionTime", { value: runName(ui, run) }), "info", {
-        label: ui("undo"),
+      notify({ ns: "experiments", render: (t) => t("deletionTime", { value: runName(t, run) }) }, "info", {
+        label: { ns: "experiments", key: "undo" },
         run: () =>
           void restoreRun(id)
             .then(onChanged)

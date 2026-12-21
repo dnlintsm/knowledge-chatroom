@@ -1,6 +1,7 @@
 "use client";
 
 import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
+import { useShowText, type ShownText } from "@/i18n/message-ref";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { Building2, Check, FolderTree, History, Package, Share2, Trash2, Undo2, Users, X } from "lucide-react";
@@ -389,13 +390,14 @@ export function SharedNoteEditor({ id }: { id: string }) {
  */
 export function ShareCopy({ note }: { note: MemoryNote }) {
   const ui = useTranslations("notes");
+  const show = useShowText();
   const { targets, shareCopy, openNote } = useMemory();
   const [open, setOpen] = useState(false);
   const [target, setTarget] = useState(0);
   const [draft, setDraft] = useState({ name: note.name, description: note.description, body: note.body });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<ShownText | null>(null);
   if (!targets.length) return null;
   if (!open) {
     return (
@@ -411,7 +413,7 @@ export function ShareCopy({ note }: { note: MemoryNote }) {
         >
           <Share2 className="size-3.5" /> {ui("shareACopy")}
         </button>
-        {done && <p role="status" className="text-xs text-[var(--muted-foreground)]">{done}</p>}
+        {done && <p role="status" className="text-xs text-[var(--muted-foreground)]">{show(done)}</p>}
       </div>
     );
   }
@@ -423,10 +425,10 @@ export function ShareCopy({ note }: { note: MemoryNote }) {
       const made = await shareCopy(place, draft.name.trim(), { description: draft.description, type: note.type, body: draft.body });
       setOpen(false);
       if (made.note) {
-        setDone(ui("sharedTo", { label: place.label }));
+        setDone({ ns: "notes", key: "sharedTo", values: { label: place.label } });
         openNote(sharedSelection(made.note.id));
       } else {
-        setDone(ui("sentToSEditorsForReview", { label: place.label }));
+        setDone({ ns: "notes", key: "sentToSEditorsForReview", values: { label: place.label } });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
