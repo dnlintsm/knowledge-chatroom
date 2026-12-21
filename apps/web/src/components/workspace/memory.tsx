@@ -1,6 +1,7 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
+import { useLocale, useTranslations } from "next-intl";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Archive, Bot, Brain, Check, Download, EyeOff, History, Inbox, Plus, RotateCcw, Trash2, Undo2, X } from "lucide-react";
 import { useAgent, useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
@@ -94,20 +95,6 @@ export const TYPES: { type: MemoryType; label: string }[] = [
   { type: "reference", label: "Reference" },
 ];
 
-function typeHint(type: MemoryType, assistantName: string): string {
-  switch (type) {
-    case "preference":
-      return "How you like to work";
-    case "profile":
-      return "Who you are, your role";
-    case "project":
-      return "Ongoing work and its decisions";
-    case "feedback":
-      return `Corrections you gave ${assistantName}`;
-    case "reference":
-      return "Where things are";
-  }
-}
 
 /** In the editor, a note not saved yet. */
 export const NEW_NOTE = "";
@@ -437,18 +424,15 @@ export function MemoryProvider({ children }: { children: ReactNode }) {
   return <MemoryContext.Provider value={value}>{children}</MemoryContext.Provider>;
 }
 
-export const typeLabel = (type: MemoryType) => TYPES.find((t) => t.type === type)?.label ?? type;
 
-export const when = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 const STALE_DAYS = 60;
 const isStale = (note: MemorySummary) =>
   !note.archived && Date.now() - Date.parse(note.lastUsedAt ?? note.updatedAt) > STALE_DAYS * 86_400_000;
 
-const OP_LABEL: Record<InboxItem["op"], string> = { add: "New", update: "Change", delete: "Delete" };
 
 function InboxRow({ item }: { item: InboxItem }) {
+  const ui = useTranslations("notes");
   const { accept, reject } = useMemory();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -463,14 +447,14 @@ function InboxRow({ item }: { item: InboxItem }) {
     <div data-testid="memory-inbox-item" data-memory={item.name} className="border-b border-[var(--border)] px-3 py-2 last:border-b-0">
       <div className="flex items-center gap-1.5">
         <span className="rounded bg-violet-100 px-1.5 text-[10px] uppercase tracking-wide text-violet-900 dark:bg-violet-950 dark:text-violet-200">
-          {OP_LABEL[item.op]}
+          {ui(`op_${item.op}`)}
         </span>
         <span className="min-w-0 flex-1 truncate font-medium">{item.name}</span>
         <button
           type="button"
           disabled={busy}
-          title="Accept"
-          aria-label={`Accept ${item.name}`}
+          title={ui("accept")}
+          aria-label={ui("acceptNamedNote", { name: item.name })}
           onClick={() => act(accept)}
           className="flex size-6 items-center justify-center rounded text-green-700 hover:bg-[var(--secondary)] cursor-pointer"
         >
@@ -479,8 +463,8 @@ function InboxRow({ item }: { item: InboxItem }) {
         <button
           type="button"
           disabled={busy}
-          title="Reject"
-          aria-label={`Reject ${item.name}`}
+          title={ui("reject")}
+          aria-label={ui("rejectNamedNote", { name: item.name })}
           onClick={() => act(reject)}
           className="flex size-6 items-center justify-center rounded text-red-600 hover:bg-[var(--secondary)] cursor-pointer"
         >
@@ -489,11 +473,11 @@ function InboxRow({ item }: { item: InboxItem }) {
       </div>
       {item.description && <p className="mt-0.5 text-xs">{item.description}</p>}
       <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
-        {item.reason ?? (item.source === "learn" ? "From a past chat" : item.source === "import" ? "Imported" : "From a chat")}
+        {item.reason ?? (item.source === "learn" ? ui("fromAPastChat") : item.source === "import" ? ui("imported") : ui("fromAChat"))}
       </p>
       {item.body && (
         <details className="mt-1 text-xs">
-          <summary className="cursor-pointer text-[var(--muted-foreground)]">Note</summary>
+          <summary className="cursor-pointer text-[var(--muted-foreground)]">{ui("note")}</summary>
           <pre className="mt-1 whitespace-pre-wrap rounded bg-[var(--secondary)] p-1.5">{item.body}</pre>
         </details>
       )}
@@ -503,21 +487,11 @@ function InboxRow({ item }: { item: InboxItem }) {
 }
 
 // The activity list holds changes; the API's type also allows the two kinds a chat shows.
-const ACTIVITY_LABEL: Record<MemoryActivity["kind"], string> = {
-  create: "saved",
-  update: "updated",
-  archive: "deleted",
-  read: "used",
-  propose: "proposed",
-};
-const SOURCE_LABEL: Record<MemoryActivity["source"], string> = {
-  chat: "in a chat",
-  learn: "from a past chat",
-  inbox: "accepted from the inbox",
-};
 
 /** Claude's recent changes, with Undo while each is the note's latest. */
 function ActivityList() {
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("notes");
   const { activity, undoChange, notes } = useMemory();
   const assistantName = useAssistantName();
   const [items, setItems] = useState<MemoryActivity[] | null>(null);
@@ -533,22 +507,22 @@ function ActivityList() {
       live = false;
     };
   }, [activity, stamp]);
-  if (!items) return <p className="px-3 py-1 text-xs text-[var(--muted-foreground)]">Loading…</p>;
-  if (!items.length) return <p className="px-3 py-1 text-xs text-[var(--muted-foreground)]">No changes by {assistantName} yet.</p>;
+  if (!items) return <p className="px-3 py-1 text-xs text-[var(--muted-foreground)]">{ui("loading")}</p>;
+  if (!items.length) return <p className="px-3 py-1 text-xs text-[var(--muted-foreground)]">{ui("noChangesBy")} {assistantName} {ui("yet")}</p>;
   return (
     <div data-testid="memory-activity">
       {error && <p role="alert" className="px-3 text-xs text-red-600">{error}</p>}
       {items.map((item) => (
         <div key={item.id} data-testid="memory-activity-item" className="flex items-center gap-1.5 px-3 py-1 text-xs">
           <span className={cn("min-w-0 flex-1 truncate", item.undone && "line-through opacity-60")}>
-            <span className="font-medium">{item.name}</span> {ACTIVITY_LABEL[item.kind]} {SOURCE_LABEL[item.source]} ·{" "}
-            {when(item.at)}
+            <span className="font-medium">{item.name}</span> {ui(`activity_${item.kind}`)} {ui(`source_${item.source}`)} ·{" "}
+            {fmt.when(item.at)}
           </span>
           {item.undoable && (
             <button
               type="button"
-              title="Undo this change"
-              aria-label={`Undo ${item.name}`}
+              title={ui("undoThisChange")}
+              aria-label={ui("undo", { name: item.name })}
               onClick={() => {
                 setError(null);
                 undoChange(item.id).catch((err: Error) => setError(err.message));
@@ -565,6 +539,7 @@ function ActivityList() {
 }
 
 function NoteRow({ note }: { note: MemorySummary }) {
+  const ui = useTranslations("notes");
   const { selected, openNote } = useMemory();
   const assistantName = useAssistantName();
   return (
@@ -583,17 +558,17 @@ function NoteRow({ note }: { note: MemorySummary }) {
         <Brain className="size-3.5 shrink-0 text-violet-500" />
         <span className="min-w-0 flex-1 truncate font-medium">{note.name}</span>
         {isStale(note) && (
-          <span title="Not used or changed in 60 days: still true?" className="text-[10px] text-amber-600">
-            stale
+          <span title={ui("staleNoteHint")} className="text-[10px] text-amber-600">
+            {ui("stale")}
           </span>
         )}
         {note.updatedBy === "agent" && (
-          <span title={`${assistantName} changed it last`}>
+          <span title={ui("changedItLast", { assistantName })}>
             <Bot className="size-3.5 text-[var(--muted-foreground)]" />
           </span>
         )}
         <span className="shrink-0 rounded bg-[var(--secondary)] px-1.5 text-[10px] uppercase tracking-wide text-[var(--muted-foreground)]">
-          {typeLabel(note.type)}
+          {ui(note.type)}
         </span>
       </span>
       <span className="line-clamp-2 text-xs text-[var(--muted-foreground)]">{note.description}</span>
@@ -603,6 +578,8 @@ function NoteRow({ note }: { note: MemorySummary }) {
 
 /** The Memory view of the side panel. */
 export function MemoryPanel() {
+  const locale = useLocale();
+  const ui = useTranslations("notes");
   const { status, mode, searchSentTo, notes, inbox, setMode, openNote, reload } = useMemory();
   const assistantName = useAssistantName();
   const [showArchived, setShowArchived] = useState(false);
@@ -615,9 +592,9 @@ export function MemoryPanel() {
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [reload]);
-  if (status === "loading") return <p className="px-3 py-2 text-[var(--muted-foreground)]">Loading memory…</p>;
+  if (status === "loading") return <p className="px-3 py-2 text-[var(--muted-foreground)]">{ui("loadingMemory")}</p>;
   if (status === "unavailable") {
-    return <p className="px-3 py-2 text-[var(--muted-foreground)]">Memory isn&apos;t available on this server.</p>;
+    return <p className="px-3 py-2 text-[var(--muted-foreground)]">{ui("memoryIsnTAvailableOnThis")}</p>;
   }
   const active = notes.filter((n) => !n.archived);
   const archived = notes.filter((n) => n.archived);
@@ -625,22 +602,22 @@ export function MemoryPanel() {
     <div data-testid="memory-panel" className="flex flex-col">
       <div className="flex items-center gap-2 px-3 pb-2">
         <label className="flex flex-1 items-center gap-2 text-xs">
-          Memory
+          {ui("memory")}
           <select
             data-testid="memory-mode"
             value={mode}
             onChange={(e) => void setMode(e.target.value as MemoryMode)}
             className="rounded border border-[var(--border)] bg-[var(--background)] px-1 py-0.5 text-xs"
           >
-            <option value="on">On</option>
-            <option value="ask">Ask first</option>
-            <option value="off">Off</option>
+            <option value="on">{ui("on")}</option>
+            <option value="ask">{ui("askFirst")}</option>
+            <option value="off">{ui("off")}</option>
           </select>
         </label>
         <button
           type="button"
-          title="New memory"
-          aria-label="New memory"
+          title={ui("newMemory")}
+          aria-label={ui("newMemory")}
           onClick={() => openNote(NEW_NOTE)}
           className="flex size-7 items-center justify-center rounded text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
         >
@@ -649,8 +626,8 @@ export function MemoryPanel() {
         <a
           href={workspaceUrl("/api/memory/export")}
           download="memory.zip"
-          title="Export as .zip"
-          aria-label="Export memory"
+          title={ui("exportAsZip")}
+          aria-label={ui("exportMemory")}
           className="flex size-7 items-center justify-center rounded text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
         >
           <Download className="size-4" />
@@ -658,21 +635,18 @@ export function MemoryPanel() {
       </div>
       <p className="px-3 pb-2 text-xs text-[var(--muted-foreground)]">
         {mode === "off"
-          ? `Memory is off: ${assistantName} doesn't read or save notes in any chat. Your notes stay here.`
-          : `Notes ${assistantName} keeps about you across chats, also learned from chats after they go quiet. Only you can see them; edit or delete any. Incognito chats leave them alone.${
-              mode === "ask" ? ` ${assistantPossessive(assistantName)} changes wait below for you to accept.` : ""
-            }`}
+          ? ui("memoryIsOffDoesnTRead", { assistantName })
+          : ui("notesKeepsAboutYouAcrossChats", { assistantName, value: mode === "ask" ? ui("reviewReminder", { who: locale === "en" ? assistantPossessive(assistantName) : assistantName }) : "" })}
       </p>
       {searchSentTo && mode !== "off" && (
         <p data-testid="memory-search-sent" className="px-3 pb-2 text-xs text-[var(--muted-foreground)]">
-          When {assistantName} searches your notes by meaning, their text is sent to {searchSentTo}, the embedding service this
-          deployment uses.
+          {ui("when")} {assistantName} {ui("searchesYourNotesByMeaningTheir")} {searchSentTo}{ui("theEmbeddingServiceThisDeploymentUses")}
         </p>
       )}
       {inbox.length > 0 && (
-        <section aria-label="For review" className="mb-2 border-y border-[var(--border)] bg-[var(--secondary)]/40">
+        <section aria-label={ui("forReview")} className="mb-2 border-y border-[var(--border)] bg-[var(--secondary)]/40">
           <h3 className="flex items-center gap-1.5 px-3 pt-2 text-xs font-semibold">
-            <Inbox className="size-3.5 text-violet-500" /> For review ({inbox.length})
+            <Inbox className="size-3.5 text-violet-500" /> {ui("reviewCount", { count: inbox.length })}
           </h3>
           {inbox.map((item) => (
             <InboxRow key={item.id} item={item} />
@@ -681,7 +655,7 @@ export function MemoryPanel() {
       )}
       {active.length === 0 && (
         <p className="px-3 py-2 text-[var(--muted-foreground)]">
-          No memories yet. Tell {assistantName} &ldquo;remember that…&rdquo;, or add one with +.
+          {ui("noMemoriesYetTell")} {assistantName} {ui("rememberThatOrAddOneWith")}
         </p>
       )}
       {active.map((note) => (
@@ -695,7 +669,7 @@ export function MemoryPanel() {
             onClick={() => setShowArchived((s) => !s)}
             className="mt-2 flex items-center gap-1.5 px-3 py-1.5 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
           >
-            <Archive className="size-3.5" /> Archived ({archived.length})
+            <Archive className="size-3.5" /> {ui("archived", { count: archived.length })}
           </button>
           {showArchived && archived.map((note) => <NoteRow key={note.name} note={note} />)}
         </>
@@ -709,7 +683,7 @@ export function MemoryPanel() {
         onClick={() => setShowActivity((s) => !s)}
         className="mt-2 flex items-center gap-1.5 px-3 py-1.5 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
       >
-        <History className="size-3.5" /> Recent changes by {assistantName}
+        <History className="size-3.5" /> {ui("recentChangesBy")} {assistantName}
       </button>
       {showActivity && <ActivityList />}
     </div>
@@ -721,11 +695,12 @@ export const field =
 
 /** The middle pane's Memory tab: one note to read and edit, with its versions. */
 export function MemoryEditor() {
+  const ui = useTranslations("notes");
   const { selected, status } = useMemory();
   if (status !== "ready" || selected === null) {
     return (
       <div className="flex h-full items-center justify-center p-8 text-sm text-[var(--muted-foreground)]">
-        Pick a memory in the Memory panel.
+        {ui("pickAMemoryInTheMemory")}
       </div>
     );
   }
@@ -735,6 +710,9 @@ export function MemoryEditor() {
 }
 
 function NoteEditor({ name }: { name: string }) {
+  const fmt = useWorkspaceFormat();
+  const locale = useLocale();
+  const ui = useTranslations("notes");
   const { detail, save, remove, archive, restore, openNote, notes } = useMemory();
   const assistantName = useAssistantName();
   const creating = name === NEW_NOTE;
@@ -788,7 +766,7 @@ function NoteEditor({ name }: { name: string }) {
     });
 
   if (!creating && !note) {
-    return <div className="p-6 text-sm text-[var(--muted-foreground)]">{error ?? "Loading…"}</div>;
+    return <div className="p-6 text-sm text-[var(--muted-foreground)]">{error ?? ui("loading")}</div>;
   }
   const shown = viewing === null ? null : versions.find((v) => v.version === viewing);
 
@@ -798,8 +776,8 @@ function NoteEditor({ name }: { name: string }) {
         <Brain className="size-5 text-violet-500" />
         {creating ? (
           <input
-            aria-label="Name"
-            placeholder="name, e.g. writing-style"
+            aria-label={ui("name")}
+            placeholder={ui("nameEGWritingStyle")}
             value={draft.name}
             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
             className={cn(field, "max-w-xs font-medium")}
@@ -808,43 +786,43 @@ function NoteEditor({ name }: { name: string }) {
           <h2 className="text-lg font-semibold">{name}</h2>
         )}
         {note?.archived && (
-          <span className="rounded bg-[var(--secondary)] px-1.5 text-xs text-[var(--muted-foreground)]">Archived</span>
+          <span className="rounded bg-[var(--secondary)] px-1.5 text-xs text-[var(--muted-foreground)]">{ui("archivedTab")}</span>
         )}
       </div>
       {note && (
         <p className="text-xs text-[var(--muted-foreground)]">
-          Version {note.version} · {note.updatedBy === "agent" ? assistantName : "You"} · {when(note.updatedAt)}
-          {note.lastUsedAt && ` · ${assistantName} last read it ${when(note.lastUsedAt)}`}
+          {ui("version")} {note.version} · {note.updatedBy === "agent" ? assistantName : ui("you")} · {fmt.when(note.updatedAt)}
+          {note.lastUsedAt && ui("lastReadIt", { assistantName, value: fmt.when(note.lastUsedAt) })}
         </p>
       )}
       <label className="flex flex-col gap-1 text-xs font-medium">
-        Description (one line, in {assistantPossessive(assistantName)} index)
+        {ui("indexDescription", { who: locale === "en" ? assistantPossessive(assistantName) : assistantName })}
         <input
-          aria-label="Description"
+          aria-label={ui("description")}
           value={draft.description}
           onChange={(e) => setDraft({ ...draft, description: e.target.value })}
           className={field}
         />
       </label>
       <label className="flex flex-col gap-1 text-xs font-medium">
-        Type
+        {ui("type")}
         <select
-          aria-label="Type"
+          aria-label={ui("type")}
           value={draft.type}
           onChange={(e) => setDraft({ ...draft, type: e.target.value as MemoryType })}
           className={cn(field, "max-w-xs")}
         >
           {TYPES.map((t) => (
             <option key={t.type} value={t.type}>
-              {t.label}: {typeHint(t.type, assistantName)}
+              {ui(t.type)}: {ui(`${t.type}Hint`, { assistantName })}
             </option>
           ))}
         </select>
       </label>
       <label className="flex flex-col gap-1 text-xs font-medium">
-        Note
+        {ui("note")}
         <textarea
-          aria-label="Note"
+          aria-label={ui("note")}
           value={draft.body}
           rows={10}
           onChange={(e) => setDraft({ ...draft, body: e.target.value })}
@@ -863,7 +841,7 @@ function NoteEditor({ name }: { name: string }) {
           onClick={() => void onSave()}
           className="rounded bg-[var(--primary)] px-3 py-1.5 text-sm text-[var(--primary-foreground)] disabled:opacity-50 cursor-pointer"
         >
-          {note?.archived ? "Save and bring back" : "Save"}
+          {note?.archived ? ui("saveAndBringBack") : ui("save")}
         </button>
         {note && (
           <button
@@ -872,7 +850,7 @@ function NoteEditor({ name }: { name: string }) {
             onClick={() => void run(() => archive(name, !note.archived))}
             className="flex items-center gap-1 rounded border border-[var(--border)] px-3 py-1.5 text-sm hover:bg-[var(--secondary)] cursor-pointer"
           >
-            <Archive className="size-3.5" /> {note.archived ? "Bring back" : "Archive"}
+            <Archive className="size-3.5" /> {note.archived ? ui("bringBack") : ui("archive")}
           </button>
         )}
         {note && (
@@ -880,21 +858,21 @@ function NoteEditor({ name }: { name: string }) {
             type="button"
             disabled={saving}
             onClick={() => {
-              if (window.confirm(`Delete the memory "${name}" and all its versions? This can't be undone.`)) {
+              if (window.confirm(ui("deleteTheMemoryAndAllIts", { name }))) {
                 void run(() => remove(name));
               }
             }}
             className="ml-auto flex items-center gap-1 rounded px-3 py-1.5 text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-950 cursor-pointer"
           >
-            <Trash2 className="size-3.5" /> Delete
+            <Trash2 className="size-3.5" /> {ui("delete")}
           </button>
         )}
       </div>
       {note && !note.archived && <ShareCopy note={note} />}
       {versions.length > 1 && (
-        <section aria-label="Versions" className="mt-2 border-t border-[var(--border)] pt-3">
+        <section aria-label={ui("versions")} className="mt-2 border-t border-[var(--border)] pt-3">
           <h3 className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
-            <History className="size-3.5" /> Versions
+            <History className="size-3.5" /> {ui("versions")}
           </h3>
           {versions.map((v) => (
             <div key={v.version} data-testid="memory-version" className="flex items-center gap-2 py-1 text-xs">
@@ -904,7 +882,7 @@ function NoteEditor({ name }: { name: string }) {
                 onClick={() => setViewing(viewing === v.version ? null : v.version)}
                 className="flex-1 text-left hover:underline cursor-pointer"
               >
-                v{v.version} · {v.changedBy === "agent" ? assistantName : "You"} · {when(v.createdAt)}
+                {ui("v")}{v.version} · {v.changedBy === "agent" ? assistantName : ui("you")} · {fmt.when(v.createdAt)}
               </button>
               {note && v.version !== note.version && (
                 <button
@@ -912,7 +890,7 @@ function NoteEditor({ name }: { name: string }) {
                   onClick={() => void run(() => restore(name, v.version))}
                   className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[var(--secondary)] cursor-pointer"
                 >
-                  <RotateCcw className="size-3" /> Restore
+                  <RotateCcw className="size-3" /> {ui("restore")}
                 </button>
               )}
             </div>

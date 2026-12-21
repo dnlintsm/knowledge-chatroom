@@ -1,6 +1,7 @@
+import en from "../../apps/web/src/i18n/en.json";
 import { test, expect } from "@playwright/test";
 import {
-  DRIFT_LABEL,
+  driftLabel,
   inputDrift,
   reader,
   rulesRecord,
@@ -29,9 +30,9 @@ test("an input is compared by content, and a missing copy or record says so", ()
   expect(inputDrift(undefined, true, A)).toBe("unrecorded");
   // Listed, but this browser doesn't know its version yet: no claim either way.
   expect(inputDrift(A, true, undefined)).toBe("unknown");
-  expect(DRIFT_LABEL.same).toBeUndefined();
-  expect(DRIFT_LABEL.unknown).toBeUndefined();
-  expect(DRIFT_LABEL.differs).toBe("Content differs from the recorded input");
+  expect(driftLabel((key) => en.experiments[key], "same")).toBeUndefined();
+  expect(driftLabel((key) => en.experiments[key], "unknown")).toBeUndefined();
+  expect(driftLabel((key) => en.experiments[key], "differs")).toBe("Content differs from the recorded input");
 });
 
 test("the recorded content is the first version that had those bytes", () => {

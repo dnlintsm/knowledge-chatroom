@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { Lock } from "lucide-react";
 
@@ -28,6 +29,7 @@ export function ImportFolderDialog({
   folder: string;
   onClose: () => void;
 }) {
+  const ui = useTranslations("files");
   const ws = useWorkspace();
   const ids = useId();
   const [destination, setDestination] = useState<string>(node ?? ROOT);
@@ -66,14 +68,14 @@ export function ImportFolderDialog({
           .join(" / "),
       }))
       .sort((a, b) => a.label.localeCompare(b.label));
-    return ws.rootRole !== null ? [{ id: ROOT, label: "The workspace" }, ...list] : list;
-  }, [ws.nodes, ws.rootRole]);
+    return ws.rootRole !== null ? [{ id: ROOT, label: ui("theWorkspace") }, ...list] : list;
+  }, [ws.nodes, ws.rootRole, ui]);
 
   const blocked = preview?.restricted && !preview.restricted.fullAccess;
   // A pointer never replaces the folder's own EXPERIMENT.md: Move takes that one
   // into the Experiment, Copy (or leaving it out) keeps it where the pointer would go.
   const ownPointer = preview?.skipped.includes(POINTER)
-    ? "left out"
+    ? ui("leftOut")
     : preview?.files.some((f) => f.path === POINTER) && !(move && preview.canMove)
       ? "kept"
       : null;
@@ -105,12 +107,12 @@ export function ImportFolderDialog({
   const total = preview?.files.reduce((sum, f) => sum + f.size, 0) ?? 0;
   const params = Object.entries(preview?.params ?? {});
   const placeLabel =
-    destination === ROOT ? "the workspace" : (destinations.find((d) => d.id === destination)?.label ?? "there");
+    destination === ROOT ? ui("importRoot") : (destinations.find((d) => d.id === destination)?.label ?? "there");
   return (
-    <Dialog label={`Import ${name} as an Experiment`} onClose={() => !busy && onClose()} wide>
+    <Dialog label={ui("importAsAnExperiment", { name })} onClose={() => !busy && onClose()} wide>
       <form onSubmit={submit} className="space-y-4 text-sm" aria-busy={!preview}>
         <label className="block">
-          <span className="mb-1 block text-xs font-medium">Title</span>
+          <span className="mb-1 block text-xs font-medium">{ui("title")}</span>
           <input
             value={title ?? ""}
             onChange={(e) => setTitle(e.target.value)}
@@ -120,17 +122,17 @@ export function ImportFolderDialog({
           />
         </label>
         <label className="block">
-          <span className="mb-1 block text-xs font-medium">Hypothesis</span>
+          <span className="mb-1 block text-xs font-medium">{ui("hypothesis")}</span>
           <textarea
             value={hypothesis}
             onChange={(e) => setHypothesis(e.target.value)}
             rows={2}
-            placeholder="Optional: what this experiment asks"
+            placeholder={ui("optionalWhatThisExperimentAsks")}
             className="w-full rounded border border-[var(--border)] bg-[var(--background)] px-2 py-1 outline-none focus:border-[var(--ring)]"
           />
         </label>
         <label className="block">
-          <span className="mb-1 block text-xs font-medium">Destination</span>
+          <span className="mb-1 block text-xs font-medium">{ui("destination")}</span>
           <select
             value={destination}
             onChange={(e) => setDestination(e.target.value)}
@@ -152,29 +154,28 @@ export function ImportFolderDialog({
           >
             <Lock className="mt-0.5 size-3.5 shrink-0" />
             <span>
-              {name} is inside {preview.restricted.name}, which is restricted. Importing it to {placeLabel} opens its
-              content to everyone who can see there.{" "}
+              {name} {ui("isInside")} {preview.restricted.name}{ui("whichIsRestrictedImportingItTo")} {placeLabel} {ui("opensItsContentToEveryoneWho")}{" "}
               {preview.restricted.fullAccess
-                ? "You have Full access there, so you can."
-                : `It needs Full access on ${preview.restricted.name}; choose a destination inside it instead.`}
+                ? ui("youHaveFullAccessThereSo")
+                : ui("itNeedsFullAccessOnChoose", { name: preview.restricted.name })}
             </span>
           </p>
         )}
 
         <fieldset>
-          <legend className="mb-1 text-xs font-medium">Who sees it</legend>
+          <legend className="mb-1 text-xs font-medium">{ui("whoSeesIt")}</legend>
           <label className="flex items-center gap-2 py-0.5">
             <input type="radio" name={`${ids}-status`} checked={!shared} onChange={() => setShared(false)} />
-            Draft: only you
+            {ui("draftOnlyYou")}
           </label>
           <label className="flex items-center gap-2 py-0.5">
             <input type="radio" name={`${ids}-status`} checked={shared} onChange={() => setShared(true)} />
-            Shared: everyone who can see {placeLabel}
+            {ui("sharedEveryoneWhoCanSee")} {placeLabel}
           </label>
         </fieldset>
 
-        <section aria-label="Planned parameters">
-          <h3 className="mb-1 text-xs font-medium">Planned parameters</h3>
+        <section aria-label={ui("plannedParameters")}>
+          <h3 className="mb-1 text-xs font-medium">{ui("plannedParameters")}</h3>
           {params.length ? (
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 font-mono text-xs">
               {params.map(([key, value]) => (
@@ -186,19 +187,19 @@ export function ImportFolderDialog({
             </dl>
           ) : (
             <p className="text-xs text-[var(--muted-foreground)]">
-              None. A params.json at the top of the folder gives each new run its parameters.
+              {ui("noneAParamsJsonAtThe")}
             </p>
           )}
         </section>
 
-        <section aria-label="Files it will hold">
+        <section aria-label={ui("filesItWillHold")}>
           <h3 className="mb-1 text-xs font-medium">
             {preview
-              ? `${preview.files.length} ${preview.files.length === 1 ? "file" : "files"}, ${formatSize(total)}`
-              : "Files"}
+              ? ui("importCount", { count: preview.files.length, size: formatSize(total) })
+              : ui("files")}
           </h3>
           {!preview ? (
-            <p className="text-xs text-[var(--muted-foreground)]">{error ? "" : "Reading the folder…"}</p>
+            <p className="text-xs text-[var(--muted-foreground)]">{error ? "" : ui("readingTheFolder")}</p>
           ) : (
             <ul className="max-h-40 overflow-y-auto rounded border border-[var(--border)] text-xs">
               {preview.files.map((f) => (
@@ -215,13 +216,13 @@ export function ImportFolderDialog({
           )}
           {preview && preview.skipped.length > 0 && (
             <p className="mt-1 text-xs text-[var(--muted-foreground)]" title={preview.skipped.join("\n")}>
-              {preview.skipped.length} left out, larger than an upload may be: {preview.skipped.join(", ")}
+              {preview.skipped.length} {ui("leftOutLargerThanAnUpload")} {preview.skipped.join(", ")}
             </p>
           )}
         </section>
 
         <fieldset>
-          <legend className="mb-1 text-xs font-medium">The folder</legend>
+          <legend className="mb-1 text-xs font-medium">{ui("theFolder")}</legend>
           <label className="flex items-start gap-2 py-0.5">
             <input
               type="radio"
@@ -231,8 +232,8 @@ export function ImportFolderDialog({
               onChange={() => setMove(false)}
             />
             <span>
-              Copy
-              <span className="block text-xs text-[var(--muted-foreground)]">The folder stays as it is.</span>
+              {ui("copy")}
+              <span className="block text-xs text-[var(--muted-foreground)]">{ui("theFolderStaysAsItIs")}</span>
             </span>
           </label>
           <label className="flex items-start gap-2 py-0.5">
@@ -245,11 +246,11 @@ export function ImportFolderDialog({
               onChange={() => setMove(true)}
             />
             <span className={preview?.canMove ? "" : "text-[var(--muted-foreground)]"}>
-              Move
+              {ui("move")}
               <span className="block text-xs text-[var(--muted-foreground)]">
                 {preview && !preview.canMove
-                  ? "Needs Can edit where the folder is."
-                  : "The files it imports leave the folder, keeping their history; files left out stay."}
+                  ? ui("needsCanEditWhereTheFolder")
+                  : ui("theFilesItImportsLeaveThe")}
               </span>
             </span>
           </label>
@@ -262,14 +263,14 @@ export function ImportFolderDialog({
               onChange={(e) => setPointer(e.target.checked)}
             />
             <span className={canPoint ? "" : "text-[var(--muted-foreground)]"}>
-              Leave an EXPERIMENT.md in the folder that links to it
+              {ui("leaveAnEXPERIMENTMdInThe")}
               {preview && !canPoint && (
                 <span className="block text-xs text-[var(--muted-foreground)]">
                   {!preview.canPoint
-                    ? "Needs Can edit where the folder is."
+                    ? ui("needsCanEditWhereTheFolder")
                     : ownPointer === "kept"
-                      ? "The folder has an EXPERIMENT.md of its own. Move takes it into the Experiment."
-                      : "The folder has an EXPERIMENT.md of its own, too large to import."}
+                      ? ui("theFolderHasAnEXPERIMENTMd")
+                      : ui("experimentManifestTooLarge")}
                 </span>
               )}
             </span>
@@ -283,10 +284,10 @@ export function ImportFolderDialog({
         )}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={busy}>
-            Cancel
+            {ui("cancel")}
           </Button>
           <Button type="submit" size="sm" disabled={!preview || !!blocked || busy}>
-            {busy ? "Importing…" : move ? "Move into an Experiment" : "Import"}
+            {busy ? ui("importing") : move ? ui("moveIntoAnExperiment") : ui("import")}
           </Button>
         </div>
       </form>

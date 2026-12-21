@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LogOut, Moon, Share2, Sun, User, Users, X } from "lucide-react";
 import { useTheme } from "@/hooks/use-theme";
@@ -56,6 +57,7 @@ export const personLabel = (p: Person) => p.name ?? p.email ?? p.subject ?? "Unn
 
 /** The signed-in user, appearance toggle, and signing out. Shown only with login on. */
 export function AccountMenu() {
+  const ui = useTranslations("access");
   const { account } = useWorkspace();
   const { setTheme } = useTheme();
   const [open, setOpen] = useState(false);
@@ -65,9 +67,9 @@ export function AccountMenu() {
     <div className="relative">
       <button
         type="button"
-        aria-label="Account"
+        aria-label={ui("account")}
         aria-expanded={open}
-        title={email ?? name ?? "Account"}
+        title={email ?? name ?? ui("account")}
         onClick={() => setOpen((o) => !o)}
         className="flex h-7 items-center gap-1.5 rounded px-1.5 text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
       >
@@ -91,10 +93,10 @@ export function AccountMenu() {
               <span className="flex items-center gap-1.5">
                 <Sun className="size-3.5 dark:hidden" />
                 <Moon className="hidden size-3.5 dark:block" />
-                Appearance
+                {ui("appearance")}
               </span>
-              <span className="text-[var(--muted-foreground)] dark:hidden">Light</span>
-              <span className="hidden text-[var(--muted-foreground)] dark:inline">Dark</span>
+              <span className="text-[var(--muted-foreground)] dark:hidden">{ui("light")}</span>
+              <span className="hidden text-[var(--muted-foreground)] dark:inline">{ui("dark")}</span>
             </button>
           </div>
           <form method="post" action="/api/auth/logout" className="mt-2 border-t border-[var(--border)] pt-2">
@@ -102,7 +104,7 @@ export function AccountMenu() {
               type="submit"
               className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 hover:bg-[var(--secondary)] cursor-pointer"
             >
-              <LogOut className="size-3.5" /> Sign out
+              <LogOut className="size-3.5" /> {ui("signOut")}
             </button>
           </form>
         </div>
@@ -113,10 +115,11 @@ export function AccountMenu() {
 
 /** Opens sharing for the current place; only owners there see it. */
 export function ShareButton() {
+  const ui = useTranslations("access");
   const { account, placeRole, storageMode, node, lineage } = useWorkspace();
   const [open, setOpen] = useState(false);
   if (!account.login || storageMode !== "server" || placeRole !== "owner") return null;
-  const name = lineage[lineage.length - 1]?.name ?? "Workspace";
+  const name = lineage[lineage.length - 1]?.name ?? ui("workspace");
   return (
     <>
       <button
@@ -124,7 +127,7 @@ export function ShareButton() {
         onClick={() => setOpen(true)}
         className="flex h-7 items-center gap-1 rounded px-2 text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
       >
-        <Share2 className="size-3.5" /> Share
+        <Share2 className="size-3.5" /> {ui("share")}
       </button>
       {open && <ShareDialog node={node} name={name} onClose={() => setOpen(false)} />}
     </>
@@ -132,6 +135,7 @@ export function ShareButton() {
 }
 
 function ShareDialog({ node, name, onClose }: { node: NodeId; name: string; onClose: () => void }) {
+  const ui = useTranslations("access");
   const [people, setPeople] = useState<Person[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
   const [grants, setGrants] = useState<Grant[] | null>(null);
@@ -179,9 +183,9 @@ function ShareDialog({ node, name, onClose }: { node: NodeId; name: string; onCl
     );
 
   const nameOf = (g: Grant) => {
-    if (g.principalType === "group") return groups.find((x) => x.id === g.principalId)?.name ?? "Unknown group";
+    if (g.principalType === "group") return groups.find((x) => x.id === g.principalId)?.name ?? ui("unknownGroup");
     const person = people.find((p) => p.id === g.principalId);
-    return person ? personLabel(person) : "Unknown user";
+    return person ? personLabel(person) : ui("unknownUser");
   };
   const granted = new Set(grants?.map((g) => `${g.principalType}:${g.principalId}`));
   const choices = [
@@ -198,16 +202,16 @@ function ShareDialog({ node, name, onClose }: { node: NodeId; name: string; onCl
         ref={dialog}
         role="dialog"
         aria-modal="true"
-        aria-label={`Share ${name}`}
+        aria-label={ui("shareItem", { name })}
         tabIndex={-1}
         onKeyDown={(e) => e.key === "Escape" && onClose()}
         className="max-h-[calc(88vh-1rem)] w-full max-w-md overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--background)] p-4 text-sm shadow-xl outline-none"
       >
         <header className="mb-1 flex items-center justify-between">
-          <h2 className="truncate font-semibold">Share {name}</h2>
+          <h2 className="truncate font-semibold">{ui("share")} {name}</h2>
           <button
             type="button"
-            aria-label="Close"
+            aria-label={ui("close")}
             onClick={onClose}
             className="flex size-6 items-center justify-center rounded text-[var(--muted-foreground)] hover:bg-[var(--secondary)] cursor-pointer"
           >
@@ -216,17 +220,17 @@ function ShareDialog({ node, name, onClose }: { node: NodeId; name: string; onCl
         </header>
         <p className="mb-3 text-xs text-[var(--muted-foreground)]">
           {!node
-            ? "Access to the workspace applies to everything in it."
+            ? ui("accessToTheWorkspaceAppliesTo")
             : here?.restricted
-              ? "Access applies to everything below this too. Access from higher up stops here."
-              : "Access applies to everything below this too. People with access higher up keep it here."}{" "}
-          People appear here once they have signed in.
+              ? ui("accessAppliesToEverythingBelowThis")
+              : ui("inheritedAccessHint")}{" "}
+          {ui("peopleAppearHereOnceTheyHave")}
         </p>
 
-        <ul aria-label="People with access" className="mb-3 divide-y divide-[var(--border)]">
-          {grants === null && !error && <li className="py-2 text-[var(--muted-foreground)]">Loading…</li>}
+        <ul aria-label={ui("peopleWithAccess")} className="mb-3 divide-y divide-[var(--border)]">
+          {grants === null && !error && <li className="py-2 text-[var(--muted-foreground)]">{ui("loading")}</li>}
           {grants?.length === 0 && (
-            <li className="py-2 text-[var(--muted-foreground)]">Not shared here yet.</li>
+            <li className="py-2 text-[var(--muted-foreground)]">{ui("notSharedHereYet")}</li>
           )}
           {grants?.map((g) => {
             const Icon = g.principalType === "user" ? User : Users;
@@ -235,13 +239,13 @@ function ShareDialog({ node, name, onClose }: { node: NodeId; name: string; onCl
                 <Icon className="size-4 shrink-0 text-[var(--muted-foreground)]" />
                 <span className="min-w-0 flex-1 truncate">{nameOf(g)}</span>
                 <RoleSelect
-                  label={`Role for ${nameOf(g)}`}
+                  label={ui("roleFor", { value: nameOf(g) })}
                   value={g.role}
                   onChange={(r) => void grant(g.principalType, g.principalId, r)}
                 />
                 <button
                   type="button"
-                  aria-label={`Remove ${nameOf(g)}`}
+                  aria-label={ui("removeValue", { value: nameOf(g) })}
                   onClick={() => void run(() => access(`/grants/${g.id}`, { method: "DELETE" }))}
                   className="flex size-6 items-center justify-center rounded text-[var(--muted-foreground)] hover:text-[var(--destructive)] cursor-pointer"
                 >
@@ -263,19 +267,19 @@ function ShareDialog({ node, name, onClose }: { node: NodeId; name: string; onCl
           }}
         >
           <select
-            aria-label="Person or group"
+            aria-label={ui("personOrGroup")}
             value={pick}
             onChange={(e) => setPick(e.target.value)}
             className="h-8 min-w-0 flex-1 rounded border border-[var(--border)] bg-[var(--background)] px-2 text-sm"
           >
-            <option value="">Add a person or group…</option>
+            <option value="">{ui("addAPersonOrGroup")}</option>
             {choices.map((c) => (
               <option key={c.value} value={c.value}>
                 {c.label}
               </option>
             ))}
           </select>
-          <RoleSelect label="Role to give" value={role} onChange={setRole} />
+          <RoleSelect label={ui("roleToGive")} value={role} onChange={setRole} />
           <button
             type="submit"
             disabled={!pick}
@@ -284,7 +288,7 @@ function ShareDialog({ node, name, onClose }: { node: NodeId; name: string; onCl
               !pick && "cursor-not-allowed opacity-50",
             )}
           >
-            Share
+            {ui("share")}
           </button>
         </form>
         {error && (
@@ -304,6 +308,7 @@ function ShareDialog({ node, name, onClose }: { node: NodeId; name: string; onCl
 }
 
 export function RoleSelect({ label, value, onChange }: { label: string; value: Role; onChange: (r: Role) => void }) {
+  const ui = useTranslations("access");
   return (
     <select
       aria-label={label}
@@ -313,7 +318,7 @@ export function RoleSelect({ label, value, onChange }: { label: string; value: R
     >
       {ROLES.map((r) => (
         <option key={r.role} value={r.role}>
-          {r.label}
+          {ui(r.role === "owner" ? "full" : r.role)}
         </option>
       ))}
     </select>

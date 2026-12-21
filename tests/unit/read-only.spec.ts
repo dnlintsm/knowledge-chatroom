@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { files } from "./file-messages";
 import { readOnlyReason } from "../../apps/web/src/components/workspace/read-only";
 import type { Experiment } from "../../apps/web/src/components/workspace/server-files";
 
@@ -15,7 +16,7 @@ const exp = (fields: Partial<Experiment>) =>
     ...fields,
   }) as Experiment;
 const at = (experiment: Experiment | null, placeRole: "viewer" | "editor" | "owner" | null = "viewer") =>
-  readOnlyReason({ experiment, placeRole, placeName: "Main etch" });
+  readOnlyReason(files, { experiment, placeRole, placeName: "Main etch" });
 
 test("an experiment you can change, or a node you can edit, has no reason", () => {
   expect(at(exp({ access: "writer", mine: true }))).toBeNull();
@@ -42,7 +43,7 @@ test("someone else's experiment names its maintainer (not who started it) and of
   const shared = at(exp({ collaborators: [{ id: "c", name: "Carol" }] }))!;
   expect(shared.detail).toBe("Only Alice and the collaborators can edit this experiment. Rerun it to work on your own copy.");
   // Rerun is offered only where the user may start one.
-  const noRerun = readOnlyReason({ experiment: exp({}), placeRole: "viewer", placeName: "Main etch", canRerun: false })!;
+  const noRerun = readOnlyReason(files, { experiment: exp({}), placeRole: "viewer", placeName: "Main etch", canRerun: false })!;
   expect(noRerun.detail).toBe("Only Alice can edit this experiment.");
 });
 

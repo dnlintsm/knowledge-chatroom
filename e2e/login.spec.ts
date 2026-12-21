@@ -352,7 +352,7 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   await expect(bobLocation.getByRole("button", { name: lab, exact: true })).toBeVisible();
   await expect(bobLocation).toContainText("Lab finding");
   await localized.goto(findingUrl);
-  await expect(localized.getByRole("navigation", { name: "Location" })).toContainText("Lab finding");
+  await expect(localized.getByRole("navigation", { name: "位置" })).toContainText("Lab finding");
   await localized.getByRole("button", { name: "切換工作區" }).click();
   await expect(localized.getByRole("menu", { name: "工作區" })).toContainText(lab);
   await localized.goto("/api/auth/callback");

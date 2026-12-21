@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { TodoColumn } from "./todo-column";
 import { Button } from "@/components/ui/button";
 
@@ -18,6 +19,7 @@ interface TodoListProps {
 }
 
 export function TodoList({ todos, onUpdate, isAgentRunning }: TodoListProps) {
+  const ui = useTranslations("files");
   const pendingTodos = todos.filter((t) => t.status === "pending");
   const completedTodos = todos.filter((t) => t.status === "completed");
 
@@ -59,8 +61,8 @@ export function TodoList({ todos, onUpdate, isAgentRunning }: TodoListProps) {
   const addTodo = () => {
     const newTodo: Todo = {
       id: crypto.randomUUID(),
-      title: "New Todo",
-      description: "Add a description",
+      title: ui("todoTitle"),
+      description: ui("todoDescription"),
       emoji: "🎯",
       status: "pending",
     };
@@ -72,13 +74,13 @@ export function TodoList({ todos, onUpdate, isAgentRunning }: TodoListProps) {
       <div className="flex flex-col items-center justify-center h-full gap-4">
         <div className="text-5xl">✏️</div>
         <p className="text-base font-semibold text-[var(--foreground)]">
-          No todos yet
+          {ui("noTodos")}
         </p>
         <p className="text-sm text-[var(--muted-foreground)]">
-          Create your first task to get started
+          {ui("firstTask")}
         </p>
         <Button onClick={addTodo} disabled={isAgentRunning} className="mt-2">
-          Add a task
+          {ui("addTask")}
         </Button>
       </div>
     );
@@ -87,9 +89,9 @@ export function TodoList({ todos, onUpdate, isAgentRunning }: TodoListProps) {
   return (
     <div className="flex gap-8 h-full">
       <TodoColumn
-        title="To Do"
+        title={ui("pendingTitle")}
         todos={pendingTodos}
-        emptyMessage="No pending todos"
+        emptyMessage={ui("noPending")}
         showAddButton
         onAddTodo={addTodo}
         onToggleStatus={toggleStatus}
@@ -100,9 +102,9 @@ export function TodoList({ todos, onUpdate, isAgentRunning }: TodoListProps) {
         isAgentRunning={isAgentRunning}
       />
       <TodoColumn
-        title="Done"
+        title={ui("completedTitle")}
         todos={completedTodos}
-        emptyMessage="No completed todos yet"
+        emptyMessage={ui("noCompleted")}
         onToggleStatus={toggleStatus}
         onDelete={deleteTodo}
         onUpdateTitle={updateTitle}

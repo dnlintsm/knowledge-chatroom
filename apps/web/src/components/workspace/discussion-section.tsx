@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
+import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Check, ChevronRight, FileText, MessageSquare, RotateCcw, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -34,7 +36,7 @@ import {
   type Discussion,
   type ShownComment,
 } from "./discussion";
-import { placeName } from "./experiment-panel";
+import { usePlaceName } from "./experiment-panel";
 import { ActionButton, Section } from "./panel-parts";
 import { Diff } from "./review-panel";
 import { runName, type Run } from "./run-records";
@@ -42,7 +44,6 @@ import { RunsSection, type RunTalk } from "./runs-section";
 import { listServerFiles, loadServerText, type Experiment } from "./server-files";
 import { useWorkspace } from "./store";
 
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /**
@@ -170,6 +171,7 @@ export function DiscussionSection({
   sectionRef?: Ref<HTMLDivElement>;
   composerRef?: Ref<HTMLTextAreaElement>;
 }) {
+  const ui = useTranslations("review");
   const { discussion, error, unavailable, reload } = state;
   // The thread a link or the proposal review asked for: shown unfolded, once loaded.
   const [focus, setFocus] = useState<string | null>(null);
@@ -191,17 +193,17 @@ export function DiscussionSection({
 
   return (
     <div ref={sectionRef} className="scroll-mt-4">
-      <Section title={count ? `Discussion · ${count} open` : "Discussion"}>
+      <Section title={count ? ui("discussionOpen", { count }) : ui("discussion")}>
         {discussion && !discussion.open && (
           <p role="status" className="px-2 text-xs text-[var(--muted-foreground)]">
-            Discussion is closed while this Experiment is archived.
+            {ui("discussionIsClosedWhileThisExperiment")}
           </p>
         )}
         {discussion?.canComment && (
           <Composer
-            label="New thread"
-            placeholder={composeRun ? `What about ${runName(composeRun)}?` : "Start a thread about this Experiment or its results"}
-            submit="Comment"
+            label={ui("newThread")}
+            placeholder={composeRun ? ui("whatAbout", { value: runName(ui, composeRun) }) : ui("startAThreadAboutThisExperiment")}
+            submit={ui("comment")}
             textareaRef={composerRef}
             run={composeRun}
             onClearRun={() => onComposeRun(null)}
@@ -219,22 +221,22 @@ export function DiscussionSection({
         )}
         {onlyRun && (
           <p className="flex items-center gap-2 px-2 text-xs text-[var(--muted-foreground)]">
-            Threads on {runName(onlyRun)}
+            {ui("threadsOn")} {runName(ui, onlyRun)}
             <button type="button" className="cursor-pointer underline underline-offset-2 hover:text-[var(--foreground)]" onClick={() => onOnlyRun(null)}>
-              Show all
+              {ui("showAll")}
             </button>
           </p>
         )}
         {discussion === null ? (
-          !error && <p className="text-xs text-[var(--muted-foreground)]">Loading the discussion…</p>
+          !error && <p className="text-xs text-[var(--muted-foreground)]">{ui("loadingTheDiscussion")}</p>
         ) : shown.length === 0 ? (
           <p className="px-2 text-xs text-[var(--muted-foreground)]">
             {onlyRun
-              ? `No threads on ${runName(onlyRun)} yet.`
-              : "No comments yet. Comments are kept beside the Runs they are about; they never change a Run's record."}
+              ? ui("noThreadsOnYet", { value: runName(ui, onlyRun) })
+              : ui("noCommentsYetCommentsAreKept")}
           </p>
         ) : (
-          <ul aria-label="Threads" className="flex flex-col gap-2">
+          <ul aria-label={ui("threads")} className="flex flex-col gap-2">
             {shown.map((thread) => (
               <ThreadView
                 key={thread.id}
@@ -265,6 +267,8 @@ function ThreadView({
   highlighted: boolean;
   onChanged: () => void;
 }) {
+  const placeName = usePlaceName();
+  const ui = useTranslations("review");
   const ws = useWorkspace();
   const resolved = thread.resolvedAt !== null;
   const [unfolded, setUnfolded] = useState(highlighted);
@@ -291,7 +295,7 @@ function ThreadView({
   const [error, setError] = useState<string | null>(null);
   const author = personName(thread.author);
   const nodeName = placeName(ws.nodes, experiment.nodeId);
-  const run = thread.runNumber !== null ? `Run ${thread.runNumber}` : null;
+  const run = thread.runNumber !== null ? ui("run", { runNumber: thread.runNumber }) : null;
 
   const resolve = async (to: boolean) => {
     setBusy(true);
@@ -313,13 +317,13 @@ function ThreadView({
         <button
           type="button"
           aria-expanded={false}
-          aria-label={`Resolved thread by ${author}`}
+          aria-label={ui("resolvedThreadBy", { author })}
           onClick={() => setUnfolded(true)}
           className="flex w-full min-w-0 cursor-pointer items-center gap-2 px-2 py-1.5 text-left text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)]"
         >
           <ChevronRight className="size-3.5 shrink-0" />
           <Check className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
-          <span className="shrink-0">Resolved</span>
+          <span className="shrink-0">{ui("resolved")}</span>
           {run && <span className="shrink-0">· {run}</span>}
           <span className="min-w-0 truncate">
             · <span className="text-[var(--foreground)]">{author}</span>: {foldedLine(thread)}
@@ -335,7 +339,7 @@ function ThreadView({
       id={threadAnchor(thread.id)}
       data-testid="thread"
       data-resolved={resolved}
-      aria-label={`Thread by ${author}`}
+      aria-label={ui("threadBy", { author })}
       className={cn(
         "flex flex-col gap-2 rounded-md border border-[var(--border)] px-3 py-2 text-xs",
         highlighted && "border-[var(--ring)] ring-1 ring-[var(--ring)]",
@@ -348,21 +352,21 @@ function ThreadView({
               type="button"
               aria-expanded
               disabled={drafting}
-              title={drafting ? "Send or cancel what you're writing first" : "Fold this thread"}
+              title={drafting ? ui("sendOrCancelWhatYouRe") : ui("foldThisThread")}
               onClick={() => setUnfolded(false)}
               className="flex cursor-pointer items-center gap-1 hover:text-[var(--foreground)] disabled:cursor-default"
             >
               <ChevronRight className="size-3.5 rotate-90" />
               <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
-              Resolved{thread.resolvedBy ? ` by ${personName(thread.resolvedBy)}` : ""}
+              {thread.resolvedBy ? ui("resolvedBy", { name: personName(thread.resolvedBy) }) : ui("resolved")}
             </button>
           )}
-          {run && <span className="rounded-full border border-[var(--border)] px-1.5 text-[10px] uppercase tracking-wide">on {run}</span>}
+          {run && <span className="rounded-full border border-[var(--border)] px-1.5 text-[10px] uppercase tracking-wide">{ui("on")} {run}</span>}
         </div>
       )}
       <CommentView comment={thread} onChanged={onChanged} onEditing={onEditing} />
       {thread.replies.length > 0 && (
-        <ul aria-label="Replies" className="ml-3 flex flex-col gap-2 border-l border-[var(--border)] pl-3">
+        <ul aria-label={ui("replies")} className="ml-3 flex flex-col gap-2 border-l border-[var(--border)] pl-3">
           {thread.replies.map((reply) => (
             <li key={reply.id}>
               <CommentView comment={reply} onChanged={onChanged} onEditing={onEditing} />
@@ -373,9 +377,9 @@ function ThreadView({
       {replying && (
         <div className="ml-3 pl-3">
           <Composer
-            label={`Reply to ${author}`}
-            placeholder="Reply"
-            submit="Reply"
+            label={ui("replyTo", { author })}
+            placeholder={ui("reply")}
+            submit={ui("reply")}
             autoFocus
             onCancel={() => setReplying(false)}
             onSend={async (body) => {
@@ -387,7 +391,7 @@ function ThreadView({
         </div>
       )}
       {thread.conclusions.length > 0 && (
-        <ul aria-label="Conclusions" className="flex flex-col gap-0.5">
+        <ul aria-label={ui("conclusions")} className="flex flex-col gap-0.5">
           {thread.conclusions.map((c) => (
             <li key={c.id} data-testid="conclusion" data-status={c.status} className="flex min-w-0 items-center gap-1.5 text-[var(--muted-foreground)]">
               <FileText className="size-3.5 shrink-0" aria-hidden />
@@ -405,22 +409,22 @@ function ThreadView({
         <div className="flex flex-wrap gap-2">
           {thread.canReply && !replying && (
             <ActionButton onClick={() => setReplying(true)}>
-              <MessageSquare className="size-3.5" /> Reply
+              <MessageSquare className="size-3.5" /> {ui("reply")}
             </ActionButton>
           )}
           {thread.canResolve && !resolved && (
-            <ActionButton onClick={() => void resolve(true)} disabled={busy} title="The question is answered. Resolving doesn't change Knowledge.">
-              <Check className="size-3.5" /> Resolve
+            <ActionButton onClick={() => void resolve(true)} disabled={busy} title={ui("theQuestionIsAnsweredResolvingDoesn")}>
+              <Check className="size-3.5" /> {ui("resolve")}
             </ActionButton>
           )}
           {thread.canReopen && resolved && (
             <ActionButton onClick={() => void resolve(false)} disabled={busy}>
-              <RotateCcw className="size-3.5" /> Reopen
+              <RotateCcw className="size-3.5" /> {ui("reopen")}
             </ActionButton>
           )}
           {thread.canConclude && (
-            <ActionButton onClick={() => setConcluding(true)} title={`Propose what this thread concluded to ${nodeName}'s Knowledge`}>
-              <FileText className="size-3.5" /> Propose as conclusion
+            <ActionButton onClick={() => setConcluding(true)} title={ui("proposeWhatThisThreadConcludedTo", { nodeName })}>
+              <FileText className="size-3.5" /> {ui("proposeAsConclusion")}
             </ActionButton>
           )}
         </div>
@@ -451,6 +455,8 @@ function CommentView({
   /** Says when an edit of it is open here, so its thread stays open meanwhile. */
   onEditing: (id: string, on: boolean) => void;
 }) {
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("review");
   const [editing, setEditing] = useState(false);
   useEffect(() => {
     onEditing(comment.id, editing);
@@ -510,23 +516,23 @@ function CommentView({
     <div data-testid="comment" className="flex flex-col gap-0.5">
       <div className="flex flex-wrap items-baseline gap-x-1.5 text-[var(--muted-foreground)]">
         <span className="font-medium text-[var(--foreground)]">{personName(comment.author)}</span>
-        <span>{when(comment.createdAt)}</span>
+        <span>{fmt.when(comment.createdAt)}</span>
         {comment.editedAt && !gone && (
           <button
             type="button"
             aria-expanded={history !== null}
-            title={`Edited ${when(comment.editedAt)}. Show earlier versions`}
+            title={ui("editedShowEarlierVersions", { value: fmt.when(comment.editedAt) })}
             onClick={() => void showHistory()}
             className="cursor-pointer underline-offset-2 hover:text-[var(--foreground)] hover:underline"
           >
-            · edited
+            {ui("edited")}
           </button>
         )}
         {!editing && !confirming && !gone && (
           <span className="ml-auto flex gap-2">
-            {comment.canEdit && <TextButton onClick={startEditing}>Edit</TextButton>}
-            {comment.canDelete && <TextButton onClick={() => setConfirming(true)}>Delete</TextButton>}
-            {removing && <TextButton onClick={() => setConfirming(true)}>Remove</TextButton>}
+            {comment.canEdit && <TextButton onClick={startEditing}>{ui("edit")}</TextButton>}
+            {comment.canDelete && <TextButton onClick={() => setConfirming(true)}>{ui("delete")}</TextButton>}
+            {removing && <TextButton onClick={() => setConfirming(true)}>{ui("remove")}</TextButton>}
           </span>
         )}
       </div>
@@ -534,9 +540,9 @@ function CommentView({
         <p className="italic text-[var(--muted-foreground)]">{gone}</p>
       ) : editing ? (
         <Composer
-          label="Edit comment"
+          label={ui("editComment")}
           initial={comment.body ?? ""}
-          submit="Save"
+          submit={ui("save")}
           autoFocus
           onCancel={() => setEditing(false)}
           onSend={async (body) => {
@@ -556,7 +562,7 @@ function CommentView({
           }}
           explain={(err) =>
             err instanceof CommentRequestError && err.data.changed
-              ? "This comment was edited somewhere else since you started. Save again to replace that version with yours, or Cancel to keep it."
+              ? ui("thisCommentWasEditedSomewhereElse")
               : null
           }
         />
@@ -564,24 +570,24 @@ function CommentView({
         <CommentMarkdown text={comment.body ?? ""} />
       )}
       {confirming && (
-        <div role="group" aria-label={removing ? "Remove comment" : "Delete comment"} className="flex flex-wrap items-center gap-2 text-[var(--muted-foreground)]">
+        <div role="group" aria-label={removing ? ui("removeComment") : ui("deleteComment")} className="flex flex-wrap items-center gap-2 text-[var(--muted-foreground)]">
           {removing
-            ? `Remove ${personName(comment.author)}'s comment? The thread says who removed it, and the audit log keeps its text.`
-            : "Delete your comment? Replies keep their place."}
+            ? ui("removeSCommentTheThreadSays", { value: personName(comment.author) })
+            : ui("deleteYourCommentRepliesKeepTheir")}
           <ActionButton onClick={() => void takeAway()} disabled={busy} destructive>
-            {removing ? "Remove comment" : "Delete comment"}
+            {removing ? ui("removeComment") : ui("deleteComment")}
           </ActionButton>
-          <ActionButton onClick={() => setConfirming(false)}>Cancel</ActionButton>
+          <ActionButton onClick={() => setConfirming(false)}>{ui("cancel")}</ActionButton>
         </div>
       )}
       {history && !gone && (
-        <div aria-label="Earlier versions" role="region" className="flex flex-col gap-1 rounded-md bg-surface-raised px-2 py-1">
+        <div aria-label={ui("earlierVersions")} role="region" className="flex flex-col gap-1 rounded-md bg-surface-raised px-2 py-1">
           {history.length === 0 ? (
-            <p className="text-[var(--muted-foreground)]">No earlier versions.</p>
+            <p className="text-[var(--muted-foreground)]">{ui("noEarlierVersions")}</p>
           ) : (
             history.map((v, i) => (
               <div key={i} className="flex flex-col">
-                <span className="text-[var(--muted-foreground)]">{when(v.createdAt)}</span>
+                <span className="text-[var(--muted-foreground)]">{fmt.when(v.createdAt)}</span>
                 <CommentMarkdown text={v.body} />
               </div>
             ))
@@ -636,6 +642,8 @@ function Composer({
   explain?: (err: unknown) => string | null;
   textareaRef?: Ref<HTMLTextAreaElement>;
 }) {
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("review");
   const [body, setBody] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -665,8 +673,8 @@ function Composer({
     >
       {run && (
         <span className="flex w-fit items-center gap-1 rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] text-[var(--muted-foreground)]">
-          On {runName(run)}
-          <button type="button" aria-label={`Not about ${runName(run)}`} onClick={onClearRun} className="cursor-pointer hover:text-[var(--foreground)]">
+          {ui("onLabel")} {runName(ui, run)}
+          <button type="button" aria-label={ui("notAbout", { value: runName(ui, run) })} onClick={onClearRun} className="cursor-pointer hover:text-[var(--foreground)]">
             <X className="size-3" />
           </button>
         </span>
@@ -703,9 +711,9 @@ function Composer({
         >
           {submit}
         </button>
-        {onCancel && <ActionButton onClick={onCancel}>Cancel</ActionButton>}
+        {onCancel && <ActionButton onClick={onCancel}>{ui("cancel")}</ActionButton>}
         <span className={cn("ml-auto text-[var(--muted-foreground)]", tooLong && "text-red-500")}>
-          {body.length > MAX_COMMENT * 0.9 ? `${body.length.toLocaleString()} / ${MAX_COMMENT.toLocaleString()}` : "Markdown"}
+          {body.length > MAX_COMMENT * 0.9 ? `${fmt.number(body.length)} / ${fmt.number(MAX_COMMENT)}` : ui("markdown")}
         </span>
       </div>
     </form>
@@ -731,6 +739,8 @@ function ConclusionForm({
   onCancel: () => void;
   onProposed: () => void;
 }) {
+  const placeName = usePlaceName();
+  const ui = useTranslations("review");
   const ws = useWorkspace();
   const node = experiment.nodeId;
   const nodeName = placeName(ws.nodes, node);
@@ -795,13 +805,13 @@ function ConclusionForm({
         if (err.data.sha256 == null) {
           // The file went: propose it as a new one there, if that is still wanted.
           setTarget({ mode: "new", path });
-          setNotice(`${path} isn't there any more. Send again to propose it as a new file.`);
+          setNotice(ui("isnTThereAnyMoreSend", { path }));
         } else if (target.mode === "new") {
           setTarget({ mode: "section", path });
-          setNotice(`${path} exists now, so the conclusion is added to it as a section. Check the preview and send again.`);
+          setNotice(ui("existsNowSoTheConclusionIs", { path }));
         } else {
           setRound((n) => n + 1);
-          setNotice(`${path} changed since you looked. The preview shows it as it is now; send again to propose.`);
+          setNotice(ui("changedSinceYouLookedThePreview", { path }));
         }
         setError(null);
         return;
@@ -812,7 +822,7 @@ function ConclusionForm({
 
   return (
     <form
-      aria-label="Propose as conclusion"
+      aria-label={ui("proposeAsConclusion")}
       className="flex flex-col gap-2 rounded-md border border-[var(--border)] bg-surface-raised p-2"
       onSubmit={(e) => {
         e.preventDefault();
@@ -820,12 +830,12 @@ function ConclusionForm({
       }}
     >
       <p className="text-[var(--muted-foreground)]">
-        A proposal to {nodeName}&apos;s Knowledge, with links back to this thread. Someone who can edit {nodeName} accepts or rejects it.
+        {ui("aProposalTo")} {nodeName}{ui("sKnowledgeWithLinksBackTo")} {nodeName} {ui("acceptsOrRejectsIt")}
       </p>
       <label className="flex flex-col gap-1">
-        <span className="font-medium">Conclusion</span>
+        <span className="font-medium">{ui("conclusion")}</span>
         <textarea
-          aria-label="Conclusion"
+          aria-label={ui("conclusion")}
           value={text}
           rows={4}
           onChange={(e) => setText(e.target.value)}
@@ -833,7 +843,7 @@ function ConclusionForm({
         />
       </label>
       <fieldset className="flex flex-col gap-1">
-        <legend className="mb-1 font-medium">Where it goes in {nodeName}</legend>
+        <legend className="mb-1 font-medium">{ui("whereItGoesIn")} {nodeName}</legend>
         <label className="flex items-center gap-2">
           <input
             type="radio"
@@ -841,13 +851,13 @@ function ConclusionForm({
             checked={target.mode === "new"}
             onChange={() => setTarget({ mode: "new", path: "" })}
           />
-          A new file
+          {ui("aNewFile")}
         </label>
         {target.mode === "new" && (
           <input
-            aria-label="New file"
+            aria-label={ui("newFile")}
             value={target.path}
-            placeholder={`${defaultConclusionPath(experiment.title)} (or the next free name)`}
+            placeholder={ui("orTheNextFreeName", { value: defaultConclusionPath(experiment.title) })}
             onChange={(e) => setTarget({ mode: "new", path: e.target.value })}
             className="ml-6 rounded-md border border-[var(--border)] bg-transparent px-2 py-1 font-[family-name:var(--font-code)] outline-none focus:border-[var(--ring)]"
           />
@@ -859,21 +869,21 @@ function ConclusionForm({
             checked={target.mode === "section"}
             onChange={() => setTarget({ mode: "section", path: "" })}
           />
-          A section of a Markdown file there
+          {ui("aSectionOfAMarkdownFile")}
         </label>
         {target.mode === "section" &&
           (files === null ? (
-            <p className="ml-6 text-[var(--muted-foreground)]">Loading its files…</p>
+            <p className="ml-6 text-[var(--muted-foreground)]">{ui("loadingItsFiles")}</p>
           ) : files.length === 0 && !target.path ? (
-            <p className="ml-6 text-[var(--muted-foreground)]">{nodeName} has no Markdown files yet.</p>
+            <p className="ml-6 text-[var(--muted-foreground)]">{nodeName} {ui("hasNoMarkdownFilesYet")}</p>
           ) : (
             <select
-              aria-label="File"
+              aria-label={ui("file")}
               value={target.path}
               onChange={(e) => setTarget({ mode: "section", path: e.target.value })}
               className="ml-6 rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1 font-[family-name:var(--font-code)] outline-none focus:border-[var(--ring)]"
             >
-              <option value="">Choose a file</option>
+              <option value="">{ui("chooseAFile")}</option>
               {[...new Set([...(files ?? []), ...(target.path ? [target.path] : [])])].map((path) => (
                 <option key={path} value={path}>
                   {path}
@@ -883,14 +893,14 @@ function ConclusionForm({
           ))}
       </fieldset>
       <div className="flex flex-col gap-1">
-        <span className="font-medium">What the reviewer will see</span>
-        <div aria-label="Preview" role="region" className="max-h-72 overflow-auto rounded-md border border-[var(--border)] bg-[var(--card)]">
+        <span className="font-medium">{ui("whatTheReviewerWillSee")}</span>
+        <div aria-label={ui("preview")} role="region" className="max-h-72 overflow-auto rounded-md border border-[var(--border)] bg-[var(--card)]">
           <p className="border-b border-[var(--border)] px-3 py-1 font-[family-name:var(--font-code)] text-[12px]">
             {shownPath}
-            {target.mode === "new" && " · new file"}
+            {target.mode === "new" && ui("newFileSuffix")}
           </p>
           {after === null ? (
-            <p className="px-3 py-2 text-[var(--muted-foreground)]">{target.path ? "Loading the file…" : "Choose the file to add it to."}</p>
+            <p className="px-3 py-2 text-[var(--muted-foreground)]">{target.path ? ui("loadingTheFile") : ui("chooseTheFileToAddIt")}</p>
           ) : (
             <Diff before={before ?? ""} after={after} />
           )}
@@ -912,9 +922,9 @@ function ConclusionForm({
           disabled={!ready || busy}
           className="h-7 cursor-pointer rounded-md bg-brand px-2 text-brand-foreground disabled:cursor-default disabled:opacity-50"
         >
-          Propose to {nodeName}
+          {ui("proposeTo")} {nodeName}
         </button>
-        <ActionButton onClick={onCancel}>Cancel</ActionButton>
+        <ActionButton onClick={onCancel}>{ui("cancel")}</ActionButton>
       </div>
     </form>
   );
@@ -936,6 +946,8 @@ export function ConclusionThread({
   title: string;
   onOpen: () => void;
 }) {
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("review");
   const [thread, setThread] = useState<CommentThread | null | undefined>(undefined);
   // Loaded again when the discussion changes, so the reviewer reads it as it is now.
   const [round, setRound] = useState(0);
@@ -958,27 +970,27 @@ export function ConclusionThread({
   if (thread === null) return null;
   return (
     <section
-      aria-label={`From a discussion on ${title}`}
+      aria-label={ui("fromADiscussionOn", { title })}
       className="flex flex-col gap-2 border-b border-[var(--border)] px-4 py-2 text-xs"
     >
       <div className="flex items-center gap-2">
         <MessageSquare className="size-3.5 text-[var(--muted-foreground)]" aria-hidden />
-        <span className="font-medium">From a discussion on {title}</span>
-        {thread?.runNumber != null && <span className="text-[var(--muted-foreground)]">· on Run {thread.runNumber}</span>}
-        {thread?.resolvedAt && <span className="text-[var(--muted-foreground)]">· resolved</span>}
+        <span className="font-medium">{ui("discussionSource")} {title}</span>
+        {thread?.runNumber != null && <span className="text-[var(--muted-foreground)]">{ui("onRun", { number: thread.runNumber })}</span>}
+        {thread?.resolvedAt && <span className="text-[var(--muted-foreground)]">{ui("resolvedSuffix")}</span>}
         <button type="button" onClick={onOpen} className="ml-auto cursor-pointer text-[var(--muted-foreground)] underline-offset-2 hover:text-[var(--foreground)] hover:underline">
-          Open the discussion
+          {ui("openTheDiscussion")}
         </button>
       </div>
       {thread === undefined ? (
-        <p className="text-[var(--muted-foreground)]">Loading the thread…</p>
+        <p className="text-[var(--muted-foreground)]">{ui("loadingTheThread")}</p>
       ) : (
-        <ol aria-label="Thread" className="flex max-h-64 flex-col gap-2 overflow-auto">
+        <ol aria-label={ui("thread")} className="flex max-h-64 flex-col gap-2 overflow-auto">
           {[thread, ...thread.replies].map((c) => (
             <li key={c.id} className="flex flex-col gap-0.5">
               <span className="text-[var(--muted-foreground)]">
-                <span className="font-medium text-[var(--foreground)]">{personName(c.author)}</span> {when(c.createdAt)}
-                {c.editedAt && !goneText(c) && " · edited"}
+                <span className="font-medium text-[var(--foreground)]">{personName(c.author)}</span> {fmt.when(c.createdAt)}
+                {c.editedAt && !goneText(c) && ui("editedSuffix")}
               </span>
               {goneText(c) ? <p className="italic text-[var(--muted-foreground)]">{goneText(c)}</p> : <CommentMarkdown text={c.body ?? ""} />}
             </li>

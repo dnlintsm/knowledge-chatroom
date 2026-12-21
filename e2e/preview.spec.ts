@@ -238,7 +238,7 @@ test("change language without replacing the workspace or its drafts", async ({ p
   await dialog.getByRole("radio", { name: "深色" }).click();
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "Files" }).last().click();
+  await page.getByRole("button", { name: "檔案", exact: true }).last().click();
   await page.getByTestId("settings-button").click();
   await dialog.getByRole("button", { name: "外觀" }).click();
   const appearance = dialog.getByTestId("settings-appearance");
@@ -712,6 +712,35 @@ test("selection is dropped when its file closes", async ({ page }) => {
   await page.getByRole("tab", { name: /report\.md/ }).getByRole("button", { name: "Close tab" }).click();
   await expect(preview).toContainText("Welcome to Knowledge Chatroom");
   await expect(context).not.toContainText("selected chars");
+});
+
+test("files keep the open editor, filter and paths when switching languages", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("console", (entry) => {
+    if (/MISSING_MESSAGE|FORMATTING_ERROR|INVALID_MESSAGE|hydration failed/i.test(entry.text())) errors.push(entry.text());
+  });
+  await openHome(page);
+  await page.getByRole("group", { name: "View mode" }).getByRole("button", { name: /edit/i }).click();
+  const editor = page.getByTestId("file-editor");
+  const text = "# 實驗 {A} / draft";
+  await editor.fill(text);
+  await page.getByRole("button", { name: "Filter files" }).click();
+  await page.getByRole("searchbox", { name: "Filter files by name" }).fill("report.md");
+  await switchLanguage(page, "zh-TW");
+  await expect(page.getByRole("searchbox", { name: "依名稱篩選檔案" })).toHaveValue("report.md");
+  await expect(page.getByRole("textbox", { name: `編輯 ${REPORT}` })).toHaveValue(text);
+  await expect(page.getByRole("button", { name: "收合所有資料夾" })).toBeVisible();
+  await expect(page.locator(`[role="treeitem"][title="${REPORT}"]`)).toBeVisible();
+  await shot(page, "35-files-zh-TW");
+  await page.getByRole("button", { name: "關閉篩選" }).click();
+  const rail = page.getByRole("navigation", { name: "側欄檢視" });
+  await rail.getByRole("button", { name: "記憶" }).click();
+  await expect(page.getByRole("button", { name: "新增記憶" })).toBeVisible();
+  await rail.getByRole("button", { name: "檔案" }).click();
+  await switchLanguage(page, "en");
+  await expect(editor).toHaveValue(text);
+  await expect(page.getByRole("button", { name: "New file", exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 test("files and layout survive a reload", async ({ page }) => {

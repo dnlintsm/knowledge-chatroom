@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useEffect, useId, useState } from "react";
 import { UserPlus, Users, X } from "lucide-react";
 
@@ -22,6 +23,7 @@ import { useWorkspace } from "./store";
  * when someone can't view the experiment's node.
  */
 export function ExperimentPeople({ experiment: exp, nodeName }: { experiment: Experiment; nodeName: string }) {
+  const ui = useTranslations("experiments");
   const ws = useWorkspace();
   const workspace = useCurrentWorkspace();
   const me = useMyId();
@@ -46,18 +48,18 @@ export function ExperimentPeople({ experiment: exp, nodeName }: { experiment: Ex
       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
         <Users className="size-3.5" />
         <span>
-          Maintained by <span className="font-medium text-[var(--foreground)]">{maintainer}</span>
+          {ui("maintainedBy")} <span className="font-medium text-[var(--foreground)]">{maintainer}</span>
         </span>
         {!exp.maintainerIsMember && (
           <span className="rounded bg-amber-100 px-1 text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-            No longer a member
+            {ui("noLongerAMember")}
           </span>
         )}
-        {exp.authorId !== exp.maintainerId && <span>· started by {exp.authorName ?? "someone"}</span>}
+        {exp.authorId !== exp.maintainerId && <span>{ui("startedBy")} {exp.authorName ?? "someone"}</span>}
         {exp.collaborators.length > 0 && (
           <>
-            <span>· with</span>
-            <ul aria-label="Collaborators" className="flex flex-wrap items-center gap-1">
+            <span>{ui("with")}</span>
+            <ul aria-label={ui("collaborators")} className="flex flex-wrap items-center gap-1">
               {exp.collaborators.map((c) => {
                 const name = c.id === me ? "you" : (c.name ?? "someone");
                 return (
@@ -69,7 +71,7 @@ export function ExperimentPeople({ experiment: exp, nodeName }: { experiment: Ex
                     {may.collaborators && (
                       <button
                         type="button"
-                        aria-label={`Remove ${c.name ?? "them"} as a collaborator`}
+                        aria-label={ui("removeAsACollaborator", { value: c.name ?? "them" })}
                         onClick={() => void removeCollaborator(c.id)}
                         className="flex size-3.5 items-center justify-center rounded-full hover:bg-[var(--secondary)] cursor-pointer"
                       >
@@ -84,11 +86,11 @@ export function ExperimentPeople({ experiment: exp, nodeName }: { experiment: Ex
         )}
         {may.collaborators && picks && (
           <LinkButton onClick={() => setDialog("add")}>
-            <UserPlus className="size-3" /> Add collaborator
+            <UserPlus className="size-3" /> {ui("addCollaborator")}
           </LinkButton>
         )}
-        {may.handOver && picks && <LinkButton onClick={() => setDialog("handOver")}>Hand over</LinkButton>}
-        {may.leave && <LinkButton onClick={() => setDialog("leave")}>Stop collaborating</LinkButton>}
+        {may.handOver && picks && <LinkButton onClick={() => setDialog("handOver")}>{ui("handOver")}</LinkButton>}
+        {may.leave && <LinkButton onClick={() => setDialog("leave")}>{ui("stopCollaborating")}</LinkButton>}
       </div>
       {error && (
         <p role="alert" className="text-red-500">
@@ -158,6 +160,7 @@ interface Member {
 
 /** The workspace's members, but for those `leaveOut` names; null while loading. */
 function useMembers(workspaceId: string, leaveOut: string[]) {
+  const ui = useTranslations("experiments");
   const [members, setMembers] = useState<Member[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -165,14 +168,14 @@ function useMembers(workspaceId: string, leaveOut: string[]) {
     workspacesApi<{ members?: Member[] }>(`/${encodeURIComponent(workspaceId)}/members`)
       .then(({ status, body }) => {
         if (!live) return;
-        if (status !== 200) setError(body.error ?? `Couldn't list the members (${status}).`);
+        if (status !== 200) setError(body.error ?? ui("couldnTListTheMembers", { status }));
         else setMembers(body.members ?? []);
       })
       .catch((err) => live && setError(err instanceof Error ? err.message : String(err)));
     return () => {
       live = false;
     };
-  }, [workspaceId]);
+  }, [workspaceId, ui]);
   return { members: members?.filter((m) => !leaveOut.includes(m.id)) ?? null, error };
 }
 
@@ -189,6 +192,7 @@ function MemberSelect({
   value: string;
   onChange: (id: string) => void;
 }) {
+  const ui = useTranslations("experiments");
   return (
     <select
       id={id}
@@ -197,7 +201,7 @@ function MemberSelect({
       className="h-8 w-full rounded-md border border-[var(--border)] bg-transparent px-2 text-sm cursor-pointer"
     >
       <option value="" disabled>
-        Pick a member
+        {ui("pickAMember")}
       </option>
       {members.map((m) => (
         <option key={m.id} value={m.id}>
@@ -238,6 +242,7 @@ function AddCollaboratorDialog({
   nodeName: string;
   onClose: () => void;
 }) {
+  const ui = useTranslations("experiments");
   const ws = useWorkspace();
   const { members, error: listError } = useMembers(workspaceId, [
     exp.maintainerId,
@@ -247,20 +252,19 @@ function AddCollaboratorDialog({
   const ids = useId();
   const { busy, error, submit } = useSubmit(() => ws.changeExperimentPeople(exp.id, { add: pick }), onClose);
   return (
-    <Dialog label="Add a collaborator" onClose={() => !busy && onClose()}>
+    <Dialog label={ui("addACollaborator")} onClose={() => !busy && onClose()}>
       <form onSubmit={submit} className="text-sm">
         <p className="mb-3 text-[var(--muted-foreground)]">
-          Collaborators edit it with you{exp.status === "draft" ? " and see it while it's a draft" : ""}. They
-          don&apos;t share, archive or delete it, or choose who works on it. They need Can view on {nodeName}.
+          {ui("collaboratorsEditItWithYou")}{exp.status === "draft" ? ui("andSeeItWhileItS") : ""}{ui("theyDonTShareArchiveOr")} {nodeName}.
         </p>
-        {members === null && !listError && <p className="mb-3 text-[var(--muted-foreground)]">Loading the members…</p>}
+        {members === null && !listError && <p className="mb-3 text-[var(--muted-foreground)]">{ui("loadingTheMembers")}</p>}
         {members?.length === 0 && (
-          <p className="mb-3 text-[var(--muted-foreground)]">Everyone in the workspace already works on it.</p>
+          <p className="mb-3 text-[var(--muted-foreground)]">{ui("everyoneInTheWorkspaceAlreadyWorks")}</p>
         )}
         {members && members.length > 0 && (
           <div className="mb-3">
             <label htmlFor={`${ids}-who`} className="mb-1 block text-xs font-medium">
-              Collaborator
+              {ui("collaborator")}
             </label>
             <MemberSelect id={`${ids}-who`} members={members} value={pick} onChange={setPick} />
           </div>
@@ -272,10 +276,10 @@ function AddCollaboratorDialog({
         )}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={busy}>
-            Cancel
+            {ui("cancel")}
           </Button>
           <Button type="submit" size="sm" disabled={busy || !pick}>
-            {busy ? "Adding…" : "Add"}
+            {busy ? ui("adding") : ui("add")}
           </Button>
         </div>
       </form>
@@ -294,6 +298,7 @@ function HandOverDialog({
   nodeName: string;
   onClose: () => void;
 }) {
+  const ui = useTranslations("experiments");
   const ws = useWorkspace();
   const { members, error: listError } = useMembers(workspaceId, [exp.maintainerId]);
   const [pick, setPick] = useState("");
@@ -304,23 +309,22 @@ function HandOverDialog({
     () => ws.changeExperimentPeople(exp.id, { handOver: pick, keepAsCollaborator: exp.mine && keep }),
     onClose,
   );
-  const previous = exp.mine ? "you" : (exp.maintainerName ?? "its maintainer");
+  const previous = exp.mine ? "you" : (exp.maintainerName ?? ui("itsMaintainer"));
   return (
-    <Dialog label="Hand over the experiment" onClose={() => !busy && onClose()}>
+    <Dialog label={ui("handOverTheExperiment")} onClose={() => !busy && onClose()}>
       <form onSubmit={submit} className="text-sm">
         <p className="mb-3 text-[var(--muted-foreground)]">
-          The new maintainer is responsible for it instead of {previous}: they share, archive, restore or delete it and
-          choose who works on it. They need Can view on {nodeName}.
-          {exp.authorName ? ` It still says ${exp.authorName} started it.` : ""}
+          {ui("theNewMaintainerIsResponsibleFor")} {previous}{ui("theyShareArchiveRestoreOrDelete")} {nodeName}.
+          {exp.authorName ? ui("itStillSaysStartedIt", { authorName: exp.authorName }) : ""}
         </p>
-        {members === null && !listError && <p className="mb-3 text-[var(--muted-foreground)]">Loading the members…</p>}
+        {members === null && !listError && <p className="mb-3 text-[var(--muted-foreground)]">{ui("loadingTheMembers")}</p>}
         {members?.length === 0 && (
-          <p className="mb-3 text-[var(--muted-foreground)]">There&apos;s nobody else in the workspace yet.</p>
+          <p className="mb-3 text-[var(--muted-foreground)]">{ui("thereSNobodyElseInThe")}</p>
         )}
         {members && members.length > 0 && (
           <div className="mb-3">
             <label htmlFor={`${ids}-who`} className="mb-1 block text-xs font-medium">
-              New maintainer
+              {ui("newMaintainer")}
             </label>
             <MemberSelect id={`${ids}-who`} members={members} value={pick} onChange={setPick} />
           </div>
@@ -328,12 +332,12 @@ function HandOverDialog({
         {exp.mine && (
           <label className="mb-1 flex items-center gap-2">
             <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
-            Stay on as a collaborator
+            {ui("stayOnAsACollaborator")}
           </label>
         )}
         {exp.mine && !keep && exp.status === "draft" && (
           <p className="mb-1 text-xs text-[var(--muted-foreground)]">
-            It&apos;s a draft, so you won&apos;t see it any more.
+            {ui("itSADraftSoYou")}
           </p>
         )}
         {(error ?? listError) && (
@@ -343,10 +347,10 @@ function HandOverDialog({
         )}
         <div className="mt-3 flex justify-end gap-2">
           <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={busy}>
-            Cancel
+            {ui("cancel")}
           </Button>
           <Button type="submit" size="sm" disabled={busy || !pick}>
-            {busy ? "Handing over…" : "Hand over"}
+            {busy ? ui("handingOver") : ui("handOver")}
           </Button>
         </div>
       </form>
@@ -355,16 +359,16 @@ function HandOverDialog({
 }
 
 function LeaveDialog({ experiment: exp, me, onClose }: { experiment: Experiment; me: string; onClose: () => void }) {
+  const ui = useTranslations("experiments");
   const ws = useWorkspace();
   const { busy, error, submit } = useSubmit(() => ws.changeExperimentPeople(exp.id, { remove: me }), onClose);
-  const maintainer = exp.maintainerName ?? "its maintainer";
+  const maintainer = exp.maintainerName ?? ui("itsMaintainer");
   return (
-    <Dialog label="Stop collaborating?" onClose={() => !busy && onClose()}>
+    <Dialog label={ui("confirmStopCollaborating")} onClose={() => !busy && onClose()}>
       <div className="text-sm">
         <p className="mb-4 text-[var(--muted-foreground)]">
-          You stop editing {exp.title}
-          {exp.status === "draft" ? ", and as it's a draft you won't see it any more" : ""}. Only {maintainer} can add
-          you again.
+          {ui("youStopEditing")} {exp.title}
+          {exp.status === "draft" ? ui("andAsItSADraft") : ""}{ui("only")} {maintainer} {ui("canAddYouAgain")}
         </p>
         {error && (
           <p role="alert" className="mb-3 text-xs text-red-500">
@@ -373,10 +377,10 @@ function LeaveDialog({ experiment: exp, me, onClose }: { experiment: Experiment;
         )}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={busy}>
-            Cancel
+            {ui("cancel")}
           </Button>
           <Button type="button" variant="destructive" size="sm" onClick={() => void submit()} disabled={busy}>
-            {busy ? "Leaving…" : "Stop collaborating"}
+            {busy ? ui("leaving") : ui("stopCollaborating")}
           </Button>
         </div>
       </div>

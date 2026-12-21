@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { files } from "./file-messages";
 import {
   ancestorFolders,
   buildTree,
@@ -57,14 +58,14 @@ test("the name filter matches every word anywhere in the path, ignoring case", (
 
 test("new file paths are cleaned up, get .md without an extension, and refuse clashes", () => {
   const taken = new Set(FILES.map((f) => f.path));
-  expect(newFilePath("notes/b.md", taken)).toEqual({ path: "notes/b.md" });
-  expect(newFilePath("  /notes//plan ", taken)).toEqual({ path: "notes/plan.md" });
-  expect(newFilePath("new/folder/data.csv", taken)).toEqual({ path: "new/folder/data.csv" });
-  expect(newFilePath("notes/a", taken)).toEqual({ error: "notes/a.md already exists" });
-  expect(newFilePath("welcome.md/x.md", taken)).toEqual({ error: "welcome.md is a file, not a folder" });
-  expect(newFilePath("", taken)).toEqual({ error: "Type a file name" });
-  expect(newFilePath("notes/", taken)).toEqual({ error: "Add a file name after the folder" });
-  expect(newFilePath("../x.md", taken)).toEqual({ error: "That isn't a valid file name" });
+  expect(newFilePath(files, "notes/b.md", taken)).toEqual({ path: "notes/b.md" });
+  expect(newFilePath(files, "  /notes//plan ", taken)).toEqual({ path: "notes/plan.md" });
+  expect(newFilePath(files, "new/folder/data.csv", taken)).toEqual({ path: "new/folder/data.csv" });
+  expect(newFilePath(files, "notes/a", taken)).toEqual({ error: "notes/a.md already exists" });
+  expect(newFilePath(files, "welcome.md/x.md", taken)).toEqual({ error: "welcome.md is a file, not a folder" });
+  expect(newFilePath(files, "", taken)).toEqual({ error: "Type a file name" });
+  expect(newFilePath(files, "notes/", taken)).toEqual({ error: "Add a file name after the folder" });
+  expect(newFilePath(files, "../x.md", taken)).toEqual({ error: "That isn't a valid file name" });
 });
 
 test("technical file detection hides logs, jsonl, and internal dotfiles while keeping params, plugin manifests, and mcp configs visible", () => {

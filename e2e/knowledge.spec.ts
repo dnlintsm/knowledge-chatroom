@@ -395,6 +395,18 @@ test("skill hub", async ({ page, request }) => {
   await shot(page, "22-skill-hub");
   await card.getByRole("button", { name: NAME }).click();
   await expect(panel.getByTestId("hub-skill-md")).toContainText("List yesterday, today and blockers.");
+  // The open version and publisher's Markdown survive a live language change.
+  const settings = page.getByTestId("settings-dialog");
+  await page.getByTestId("settings-button").click();
+  await settings.getByRole("button", { name: "Appearance" }).click();
+  await settings.getByRole("combobox", { name: "Language" }).selectOption("zh-TW");
+  await page.keyboard.press("Escape");
+  await expect(panel.getByRole("button", { name: "返回你的技能" })).toBeVisible();
+  await expect(panel.getByTestId("hub-skill-md")).toContainText("List yesterday, today and blockers.");
+  await page.getByTestId("settings-button").click();
+  await settings.getByRole("button", { name: "外觀" }).click();
+  await settings.getByRole("combobox", { name: "語言" }).selectOption("en");
+  await page.keyboard.press("Escape");
   await panel.getByRole("button", { name: "Back to your skills" }).click();
   await card.getByTestId("hub-install").click();
   await expect(panel.getByTestId("skill-notice")).toContainText(`Installed ${NAME} v`);
