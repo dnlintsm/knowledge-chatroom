@@ -1,6 +1,7 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { createTranslator, useTranslations } from "next-intl";
+import english from "@/i18n/en.json";
 import {
   createContext,
   useCallback,
@@ -15,7 +16,7 @@ import { ChevronDown, ChevronRight, MessageSquarePlus, type LucideIcon } from "l
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { useAssistantName } from "./assistant-name";
-import { generateRules } from "./rules-action";
+import { generateRules, RulesApiError } from "./rules-action";
 import { hasRole, roleName } from "./roles";
 import type { Experiment, Role } from "./server-files";
 import { useWorkspace } from "./store";
@@ -84,9 +85,14 @@ function roleFor(def: ActionDef, ctx: ActionContext): Role {
   return typeof def.requiredRole === "function" ? def.requiredRole(ctx) : def.requiredRole;
 }
 
+// Tool results are saved in the transcript. Keep their wording independent
+// of the display locale while sharing the registry and permission checks.
+const agentText = createTranslator({ locale: "en", messages: english, namespace: "experiments" });
+
 export interface ActionItem {
   def: ActionDef;
   view: ActionView;
+  agentView: ActionView;
 }
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
@@ -141,14 +147,18 @@ export function ActionsProvider({
         ...view,
         busy: isBusy,
         enabled: view.enabled && allowed && !isBusy,
-        hint: allowed ? view.hint : ui("needsTheRoleHereYouAre", { required, current: c.role ?? "none" }),
+        hint: allowed ? view.hint : c.ui("needsTheRoleHereYouAre", { required, current: c.role ?? "none" }),
       };
     },
-    [busy, ui],
+    [busy],
   );
 
   const items = useMemo(
-    () => (ctx ? actions.map((def) => ({ def, view: viewOf(def, ctx) })) : []),
+    () => {
+      if (!ctx) return [];
+      const agent = { ...ctx, ui: agentText };
+      return actions.map((def) => ({ def, view: viewOf(def, ctx), agentView: viewOf(def, agent) }));
+    },
     [ctx, actions, viewOf],
   );
 
@@ -169,7 +179,10 @@ export function ActionsProvider({
       const repeated = Date.now() - (lastStart.current.get(id) ?? -Infinity) < REPEAT_MS;
       if (running.current.has(id) || repeated) return { ok: false, error: `"${id}" is already running` };
       const view = viewOf(def, c);
-      if (!view.enabled) return { ok: false, error: view.hint ?? `"${id}" is not available` };
+      if (!view.enabled) {
+        const hint = by === "agent" ? viewOf(def, { ...c, ui: agentText }).hint : view.hint;
+        return { ok: false, error: hint ?? `"${id}" is not available` };
+      }
 
       running.current.add(id);
       lastStart.current.set(id, Date.now());
@@ -178,9 +191,11 @@ export function ActionsProvider({
         await def.run(c);
         return { ok: true };
       } catch (err) {
-        const error = err instanceof Error ? err.message : String(err);
+        const error = err instanceof RulesApiError
+          ? ui("rulesError", { status: err.status })
+          : err instanceof Error ? err.message : String(err);
         c.workbench.notify(ui("failed", { label: view.label, error }), "error");
-        return { ok: false, error };
+        return { ok: false, error: by === "agent" && err instanceof RulesApiError ? err.message : error };
       } finally {
         running.current.delete(id);
         setBusy(new Set(running.current));

@@ -1,3 +1,4 @@
+import { english, chinese } from "./activity-translator";
 import { test, expect } from "@playwright/test";
 import {
   conclusionFile,
@@ -152,11 +153,14 @@ test("Activity says what happened to a comment, and keeps a removed text from re
   const titles = (id: unknown) => ({ x1: "Overnight sweep" })[id as string];
   const people = (id: unknown) => ({ u2: "Bob" })[id as string] ?? "a former member";
   const removed = { comment: "c1", experiment: "x1", node: "n1", author: "u2", text: "Wrong   wafer\nlot" };
-  expect(discussionActivity("comment.remove", removed, titles, people)).toBe("removed Bob's comment on Overnight sweep: “Wrong wafer lot”");
-  expect(discussionActivity("comment.remove", { comment: "c1", experiment: "x9", node: "n1", author: "u2", redacted: true }, titles, people)).toBe(
+  expect(discussionActivity(english, "comment.remove", removed, titles, people)).toBe("removed Bob's comment on Overnight sweep: “Wrong wafer lot”");
+  expect(discussionActivity(english, "comment.remove", { comment: "c1", experiment: "x9", node: "n1", author: "u2", redacted: true }, titles, people)).toBe(
     "removed Bob's comment on an experiment (its text shows only to people who can see that experiment)",
   );
-  expect(discussionActivity("comment.resolve", { comment: "c1", experiment: "x1" }, titles, people)).toBe("resolved a thread on Overnight sweep");
-  expect(discussionActivity("comment.reopen", { comment: "c1", experiment: "x9" }, titles, people)).toBe("reopened a thread on an experiment");
-  expect(discussionActivity("grant.set", {}, titles, people)).toBeNull();
+  expect(discussionActivity(english, "comment.resolve", { comment: "c1", experiment: "x1" }, titles, people)).toBe("resolved a thread on Overnight sweep");
+  expect(discussionActivity(english, "comment.reopen", { comment: "c1", experiment: "x9" }, titles, people)).toBe("reopened a thread on an experiment");
+  expect(discussionActivity(chinese, "comment.remove", { ...removed, redacted: true }, titles, people)).toBe(
+    "移除了 Overnight sweep 中 Bob 的留言（只有能檢視該實驗的人可查看留言內容）",
+  );
+  expect(discussionActivity(english, "grant.set", {}, titles, people)).toBeNull();
 });

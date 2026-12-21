@@ -609,17 +609,17 @@ function ActivityTab({
       case "group.delete":
         return ui("deletedAGroup");
       case "group.add_member":
-        return `added ${person(t.user)} to ${group(t.group)}`;
+        return ui("groupAdded", { person: person(t.user), group: group(t.group) });
       case "group.remove_member":
-        return `removed ${person(t.user)} from ${group(t.group)}`;
+        return ui("groupRemoved", { person: person(t.user), group: group(t.group) });
       case "grant.set":
         return ui("gaveAccessTo", { principal: principal(t), role: String(t.role), place: place(t.node) });
       case "grant.revoke":
         return ui("removedSAccessTo", { value: principal(t), value1: place(t.node) });
       case "member.add":
-        return `added ${person(t.user)} as ${memberRole(t.role)}`;
+        return ui("memberAdded", { person: person(t.user), role: memberRole(t.role) });
       case "member.role":
-        return `made ${person(t.user)} ${memberRole(t.role)} (was ${memberRole(t.previous)})`;
+        return ui("memberChanged", { person: person(t.user), role: memberRole(t.role), previous: memberRole(t.previous) });
       case "member.remove":
         return ui("removedFromTheWorkspace", { value: person(t.user) });
       case "member.leave":
@@ -635,7 +635,7 @@ function ActivityTab({
       case "platform.owner":
         return ui("madeOwner", { value: person(t.user) });
       default:
-        return pipelineActivity(e.action, t, pipeline, person) ?? discussionActivity(e.action, t, experiment, person) ?? e.action;
+        return pipelineActivity(ui, e.action, t, pipeline, person) ?? discussionActivity(ui, e.action, t, experiment, person) ?? e.action;
     }
   };
 
@@ -650,11 +650,11 @@ function ActivityTab({
             <span className="font-medium">
               {e.action === "platform.owner" || e.target.recovery === true ? ui("aDeploymentAdmin") : person(e.actorId)}
             </span>
-            {e.actorType === "agent" && <span className="text-[var(--muted-foreground)]"> {ui("via")} {assistantName})</span>}
+            {e.actorType === "agent" && <span className="text-[var(--muted-foreground)]"> {ui("via", { source: assistantName })}</span>}
             {e.actorType === "pipeline" && (
               <span className="text-[var(--muted-foreground)]">
                 {" "}
-                {ui("via")} {pipeline(e.target.pipeline) ? ui("thePipeline", { value: pipeline(e.target.pipeline)! }) : ui("aPipeline")})
+                {ui("via", { source: pipeline(e.target.pipeline) ? ui("thePipeline", { value: pipeline(e.target.pipeline)! }) : ui("aPipeline") })}
               </span>
             )}{" "}
             {describe(e)}

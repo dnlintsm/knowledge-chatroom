@@ -783,7 +783,7 @@ function RulesEvidence({ experiment, onView }: { experiment: Experiment; onView:
       )}
       {record.atFinish !== undefined && (
         <span>
-          {ui("atFinish")} {record.atFinish ? version(record.atFinish.version, record.atFinish.sha256, ui("rulesAtFinish")) : "deleted"}
+          {ui("atFinish")} {record.atFinish ? version(record.atFinish.version, record.atFinish.sha256, ui("rulesAtFinish")) : ui("deletedBadge")}
         </span>
       )}
     </div>

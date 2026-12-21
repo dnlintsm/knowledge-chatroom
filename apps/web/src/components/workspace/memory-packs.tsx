@@ -295,7 +295,7 @@ function PackView({ name, onChanged }: { name: string; onChanged: () => void }) 
           {pack.versions.map((x) => (
             <option key={x.version} value={x.version}>
               {ui("v")}{x.version}
-              {x.yanked ? " (yanked)" : ""}
+              {x.yanked ? ui("yankedSuffix") : ""}
             </option>
           ))}
         </select>
@@ -313,7 +313,7 @@ function PackView({ name, onChanged }: { name: string; onChanged: () => void }) 
       </p>
       {v.flags.length > 0 && (
         <div role="note" className="rounded bg-amber-50 px-2 py-1 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-          <p className="font-medium">{ui("checkBeforeInstallingTheScanFlagged")} {v.flags.length} {v.flags.length === 1 ? "thing" : "things"}</p>
+          <p className="font-medium">{ui("scanFlags", { count: v.flags.length })}</p>
           {v.flags.slice(0, 5).map((f, i) => (
             <p key={i}>
               {f.path}

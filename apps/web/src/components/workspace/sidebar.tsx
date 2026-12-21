@@ -892,7 +892,8 @@ function useExplorer() {
       setRefreshing(true);
       try {
         await refresh();
-      } catch {
+      } catch (error) {
+        console.error("[workspace] file refresh failed", error);
         notify(ui("refreshFailed"), "error");
       } finally {
         setRefreshing(false);

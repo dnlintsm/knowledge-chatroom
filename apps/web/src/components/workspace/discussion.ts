@@ -1,3 +1,4 @@
+import type { ActivityTranslator } from "../../i18n/messages";
 /**
  * Discussion on an Experiment (docs/discussion.md): threads of comments on it
  * and its Runs, and conclusions proposed from them to its node. The API's
@@ -254,25 +255,25 @@ export function opensOnDiscussion(experimentId: string, search: string): boolean
  * action. `experiment` names the Experiment when you can see it.
  */
 export function discussionActivity(
+  t: ActivityTranslator,
   action: string,
   target: Record<string, unknown>,
   experiment: (id: unknown) => string | undefined,
   person: (id: unknown) => string,
 ): string | null {
-  const title = experiment(target.experiment);
-  const on = title ? `on ${title}` : "on an experiment";
+  const title = experiment(target.experiment) || t("anExperiment");
   switch (action) {
     case "comment.remove": {
-      const whose = target.author ? `${person(target.author)}'s comment` : "a comment";
-      if (target.redacted === true) return `removed ${whose} ${on} (its text shows only to people who can see that experiment)`;
+      const comment = target.author ? t("authorComment", { name: person(target.author) }) : t("aComment");
+      if (target.redacted === true) return t("commentRedacted", { comment, experiment: title });
       const text = typeof target.text === "string" ? target.text.replace(/\s+/g, " ").trim() : "";
       const quoted = text.length > 120 ? `${text.slice(0, 119)}…` : text;
-      return `removed ${whose} ${on}${quoted ? `: “${quoted}”` : ""}`;
+      return quoted ? t("commentQuoted", { comment, experiment: title, text: quoted }) : t("commentRemoved", { comment, experiment: title });
     }
     case "comment.resolve":
-      return `resolved a thread ${on}`;
+      return t("threadResolved", { experiment: title });
     case "comment.reopen":
-      return `reopened a thread ${on}`;
+      return t("threadReopened", { experiment: title });
     default:
       return null;
   }

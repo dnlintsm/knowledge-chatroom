@@ -2,6 +2,7 @@ import type { Locale } from "./locale";
 import type english from "./en.json";
 
 export type Messages = typeof english;
+export type ActivityTranslator = (key: keyof Messages["access"], values?: Record<string, string | number>) => string;
 export type FileTranslator = (key: keyof Messages["files"], values?: Record<string, string | number>) => string;
 
 // Each namespace contains flat ICU messages. An untranslated key keeps its English text.

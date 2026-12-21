@@ -327,10 +327,7 @@ export function KnowledgeTree() {
       {!ws.nodes.length && editing === null && (
         <p className="px-3 py-2 text-[var(--muted-foreground)]">
           {atLeast(ws.rootRole, "editor") ? (
-            <>
-              {ui("no")} {top ?? "nodes"} {ui("yetUseToAddOneThen")}{" "}
-              {ws.nodeTypes.slice(1).map((t) => t.name).join(", ")} {ui("levelsUnderIt")}
-            </>
+            ui("emptyTree", { top: top ?? ui("nodes"), levels: ws.nodeTypes.slice(1).map((t) => t.name).join(", ") })
           ) : (
             ui("nothingInTheKnowledgeTreeIs")
           )}

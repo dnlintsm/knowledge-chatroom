@@ -39,6 +39,12 @@ export const generateRules: ActionDef = {
   run: generateOrOpenRules,
 };
 
+export class RulesApiError extends Error {
+  constructor(readonly status: number) {
+    super(`The rules API answered ${status}`);
+  }
+}
+
 async function generateOrOpenRules({ run, workbench, workspace, ui }: ActionContext) {
   const path = RULES_FILE;
   if (workspace.getFile(path)) {
@@ -53,7 +59,7 @@ async function generateOrOpenRules({ run, workbench, workspace, ui }: ActionCont
     const json: unknown = await res.json().catch(() => null);
     if (!res.ok) {
       const message = (json as { error?: unknown } | null)?.error;
-      throw new Error(typeof message === "string" ? message : ui("rulesError", { status: res.status }));
+      throw typeof message === "string" ? new Error(message) : new RulesApiError(res.status);
     }
     const markdown = rulesToMarkdown(parseRulesResponse(json));
     try {

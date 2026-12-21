@@ -42,7 +42,7 @@ export function ExperimentPeople({ experiment: exp, nodeName }: { experiment: Ex
     }
   };
 
-  const maintainer = exp.mine ? "you" : (exp.maintainerName ?? "someone");
+  const maintainer = exp.mine ? ui("youInline") : (exp.maintainerName ?? ui("someoneInline"));
   return (
     <div data-testid="experiment-people" className="flex flex-col gap-1 text-xs text-[var(--muted-foreground)]">
       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
@@ -55,13 +55,13 @@ export function ExperimentPeople({ experiment: exp, nodeName }: { experiment: Ex
             {ui("noLongerAMember")}
           </span>
         )}
-        {exp.authorId !== exp.maintainerId && <span>{ui("startedBy")} {exp.authorName ?? "someone"}</span>}
+        {exp.authorId !== exp.maintainerId && <span>{ui("startedBy")} {exp.authorName ?? ui("someoneInline")}</span>}
         {exp.collaborators.length > 0 && (
           <>
             <span>{ui("with")}</span>
             <ul aria-label={ui("collaborators")} className="flex flex-wrap items-center gap-1">
               {exp.collaborators.map((c) => {
-                const name = c.id === me ? "you" : (c.name ?? "someone");
+                const name = c.id === me ? ui("youInline") : (c.name ?? ui("someoneInline"));
                 return (
                   <li
                     key={c.id}
@@ -71,7 +71,7 @@ export function ExperimentPeople({ experiment: exp, nodeName }: { experiment: Ex
                     {may.collaborators && (
                       <button
                         type="button"
-                        aria-label={ui("removeAsACollaborator", { value: c.name ?? "them" })}
+                        aria-label={c.name ? ui("removeAsACollaborator", { value: c.name }) : ui("removeUnnamed")}
                         onClick={() => void removeCollaborator(c.id)}
                         className="flex size-3.5 items-center justify-center rounded-full hover:bg-[var(--secondary)] cursor-pointer"
                       >
@@ -179,7 +179,6 @@ function useMembers(workspaceId: string, leaveOut: string[]) {
   return { members: members?.filter((m) => !leaveOut.includes(m.id)) ?? null, error };
 }
 
-const memberLabel = (m: Member) => m.name ?? "Unnamed member";
 
 function MemberSelect({
   id,
@@ -205,7 +204,7 @@ function MemberSelect({
       </option>
       {members.map((m) => (
         <option key={m.id} value={m.id}>
-          {memberLabel(m)}
+          {m.name ?? ui("unnamedMember")}
         </option>
       ))}
     </select>
@@ -309,7 +308,7 @@ function HandOverDialog({
     () => ws.changeExperimentPeople(exp.id, { handOver: pick, keepAsCollaborator: exp.mine && keep }),
     onClose,
   );
-  const previous = exp.mine ? "you" : (exp.maintainerName ?? ui("itsMaintainer"));
+  const previous = exp.mine ? ui("youInline") : (exp.maintainerName ?? ui("itsMaintainer"));
   return (
     <Dialog label={ui("handOverTheExperiment")} onClose={() => !busy && onClose()}>
       <form onSubmit={submit} className="text-sm">
