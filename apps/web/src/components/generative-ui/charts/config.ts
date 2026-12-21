@@ -11,6 +11,13 @@ export const CHART_COLORS = [
   "#FA5F67", // red-400
 ] as const;
 
+/** Keeps small values readable (0.00002, not 0) without long tails on large ones. */
+export const VALUE_FORMAT = {
+  maximumFractionDigits: 3,
+  maximumSignificantDigits: 3,
+  roundingPriority: "morePrecision",
+} as const;
+
 export const CHART_CONFIG = {
   tooltipStyle: {
     backgroundColor: "var(--card)",

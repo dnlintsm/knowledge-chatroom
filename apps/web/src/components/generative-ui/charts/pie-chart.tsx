@@ -1,6 +1,6 @@
 import { useFormatter, useTranslations } from "next-intl";
 import { z } from "zod";
-import { CHART_COLORS } from "./config";
+import { CHART_COLORS, VALUE_FORMAT } from "./config";
 import {
   Card,
   CardHeader,
@@ -144,7 +144,7 @@ export function PieChart({ title, description, data }: PieChartProps) {
                   {item.label}
                 </span>
                 <span className="text-[var(--muted-foreground)] tabular-nums">
-                  {format.number(val)}
+                  {format.number(val, VALUE_FORMAT)}
                 </span>
                 <span className="text-[var(--muted-foreground)] text-sm w-10 text-right tabular-nums">
                   {share}

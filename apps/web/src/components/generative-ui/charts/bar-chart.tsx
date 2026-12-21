@@ -13,7 +13,7 @@ import {
 } from "recharts";
 import type { BarShapeProps } from "recharts";
 import { z } from "zod";
-import { CHART_COLORS, CHART_CONFIG } from "./config";
+import { CHART_COLORS, CHART_CONFIG, VALUE_FORMAT } from "./config";
 import {
   Card,
   CardHeader,
@@ -69,7 +69,7 @@ export function BarChart({ title, description, data }: BarChartProps) {
   const { isNew } = useSeenIndices();
   const t = useTranslations("chat");
   const format = useFormatter();
-  const number = (value: unknown) => format.number(Number(value) || 0);
+  const number = (value: unknown) => format.number(Number(value) || 0, VALUE_FORMAT);
 
   if (!data || !Array.isArray(data) || data.length === 0) {
     return (

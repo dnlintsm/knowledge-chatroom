@@ -100,6 +100,11 @@ test("charts translate their own text and format numbers in the interface langua
   expect(chinese).toContain("Lot A");
   expect(chinese).toContain("25%");
 
+  // Small values keep their digits instead of rounding to 0.
+  const tiny = inLocale("en", <PieChart title="Leak rate" description="" data={[{ label: "A", value: 0.00002 }, { label: "B", value: 0.00004 }]} />);
+  expect(tiny).toContain("0.00002");
+  expect(tiny).toContain("0.00004");
+
   for (const Chart of [PieChart, BarChart]) {
     expect(inLocale("en", <Chart title="Yield" description="" data={[]} />)).toContain(en.chat.chartNoData);
     expect(inLocale("zh-TW", <Chart title="良率" description="" data={[]} />)).toContain(zh.chat.chartNoData);
