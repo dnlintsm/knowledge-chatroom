@@ -6,6 +6,7 @@ import { Streamdown } from "streamdown";
 import { cn } from "@/lib/utils";
 import { useWorkbench } from "./workbench";
 import { useAssistantName } from "./assistant-name";
+import { withDownloadParam } from "./download";
 import { codeLanguage, fileName, type PreviewKind, type WorkspaceFile } from "./types";
 
 /**
@@ -230,7 +231,7 @@ function OpenLink({ file, url }: { file: WorkspaceFile; url: string }) {
 
 function DownloadLink({ file, url }: { file: WorkspaceFile; url: string }) {
   return (
-    <a href={url} download={fileName(file.path)} className={linkClass}>
+    <a href={withDownloadParam(url)} download={fileName(file.path)} className={linkClass}>
       <Download className="size-3" /> Download
     </a>
   );

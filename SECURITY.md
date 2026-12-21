@@ -127,8 +127,11 @@ statements is a vulnerability; a consequence of one is not.
   output can contain instructions. Once a chat has read outside content, changes to memory go to
   the user's inbox for approval instead of being saved.
 - **Files are untrusted too.** Stored HTML and SVG are served sandboxed, HTML previews in
-  the editor run in an opaque-origin iframe (`sandbox="allow-scripts"`, without
-  `allow-same-origin`) so they cannot reach the app's session or storage, other non-media
+  the editor run scripts automatically when opened (including files the assistant writes and
+  tabs restored on reload) inside an opaque-origin iframe (`sandbox="allow-scripts"`, without
+  `allow-same-origin`). The frame cannot read the app's DOM, cookies, storage or API
+  responses; with login on, the `SameSite=Lax` session cookie is not sent, and the proxy
+  refuses state-changing requests from opaque origins (`Origin: null`). Other non-media
   files download, and markdown does not load images from other servers.
 - **An outside embedding API** (`EMBEDDING_BASE_URL`) receives passages of workspace files
   and, with memory on, the text of users' personal notes when Claude searches them. The

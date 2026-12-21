@@ -191,3 +191,38 @@ test("accepting a proposal that was revised after its diff loaded is refused unt
     await request.delete(file);
   }
 });
+
+test("downloading a binary media file saves it without leaving the workspace", async ({ page, request }) => {
+  await expect.poll(async () => (await request.get("/api/nodes")).status(), { timeout: 60_000 }).toBe(200);
+  // 1x1 transparent PNG: an inline media type that redirects to S3_PUBLIC_URL when configured.
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const imagePath = "uploads/storage-download-test.png";
+  expect((await request.put(`/api/files/${imagePath}`, { data: png, headers: { "Content-Type": "image/png" } })).ok()).toBe(true);
+  try {
+    await page.goto("/");
+    await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+    await showFiles(page);
+    await page.getByRole("treeitem", { name: /storage-download-test\.png/ }).click();
+    await expect(page.getByTestId("image-preview")).toBeVisible();
+    const before = page.url();
+
+    const [toolbarDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByTestId("download-active-file").click(),
+    ]);
+    expect(toolbarDownload.suggestedFilename()).toBe("storage-download-test.png");
+    expect(page.url()).toBe(before);
+
+    const [treeDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByTestId("side-panel").getByRole("button", { name: `Download ${imagePath}` }).click(),
+    ]);
+    expect(treeDownload.suggestedFilename()).toBe("storage-download-test.png");
+    expect(page.url()).toBe(before);
+  } finally {
+    await request.delete(`/api/files/${imagePath}`);
+  }
+});

@@ -406,7 +406,9 @@ function FileRow({
   muted?: boolean;
   onRenamed?: (from: string, to: string) => void;
 }) {
-  const { active, loadFile, remove, rename, canEdit } = useWorkspace();
+  const { active, loadFile, remove, rename, canEdit, node, experiment } = useWorkspace();
+  const placeRef = useRef<PlaceId>(experiment ? experimentPlace(experiment.id) : node);
+  placeRef.current = experiment ? experimentPlace(experiment.id) : node;
   const assistantName = useAssistantName();
   const { editor, notify } = useWorkbench();
   const { open } = editor;
@@ -496,7 +498,7 @@ function FileRow({
         title="Download"
         onClick={(e) => {
           e.stopPropagation();
-          void downloadWorkspaceFile(file, loadFile).catch((err) =>
+          void downloadWorkspaceFile(file, loadFile, () => placeRef.current).catch((err) =>
             notify(err instanceof Error ? err.message : String(err), "error"),
           );
         }}

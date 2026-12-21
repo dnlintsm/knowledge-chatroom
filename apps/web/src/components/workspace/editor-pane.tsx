@@ -23,6 +23,7 @@ import { hasRole } from "./roles";
 import { ALL_EXPERIMENTS } from "./runs";
 import { blocksForLines, lineOffsets, localImagesOnly, remarkSoftBreaks, sourceLines, type LineRange } from "./file-refs";
 import { SkillStudio } from "./skill-studio";
+import { experimentPlace, type PlaceId } from "./server-files";
 import { useWorkspace } from "./store";
 import { useWorkbench } from "./workbench";
 import {
@@ -97,11 +98,14 @@ export function EditorPane() {
       ? (modes[activeFile.path] ?? (activeFile.content || activeFile.unloaded || !canEdit ? "preview" : "edit"))
       : null;
 
+  const placeRef = useRef<PlaceId>(experiment ? experimentPlace(experiment.id) : node);
+  placeRef.current = experiment ? experimentPlace(experiment.id) : node;
+
   const downloadActive = async () => {
     if (!activeFile || downloading) return;
     setDownloading(true);
     try {
-      await downloadWorkspaceFile(activeFile, loadFile);
+      await downloadWorkspaceFile(activeFile, loadFile, () => placeRef.current);
     } catch (err) {
       notify(err instanceof Error ? err.message : String(err), "error");
     } finally {
