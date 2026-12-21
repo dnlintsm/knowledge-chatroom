@@ -11,6 +11,7 @@
  * in `src/app/globals.css`.
  */
 
+import { useTranslations } from "next-intl";
 import { useState, useId } from "react";
 import { Wrench, Check, ChevronRight } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
@@ -28,15 +29,16 @@ interface ToolReasoningProps {
 /** Results longer than this are cut in the details. */
 const RESULT_CHARS = 2000;
 
-function formatValue(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.length} items]`;
+function formatValue(t: ReturnType<typeof useTranslations<"chat">>, value: unknown): string {
+  if (Array.isArray(value)) return t("items", { count: value.length });
   if (typeof value === "object" && value !== null)
-    return `{${Object.keys(value).length} keys}`;
+    return `{${t("keys", { count: Object.keys(value).length })}}`;
   if (typeof value === "string") return `"${value}"`;
   return String(value);
 }
 
 export function ToolReasoning({ name, args, status, result }: ToolReasoningProps) {
+  const t = useTranslations("chat");
   const hidden = useStepHidden();
   const { detailed } = useStepsView();
   const [open, setOpen] = useState<boolean | null>(null);
@@ -46,7 +48,7 @@ export function ToolReasoning({ name, args, status, result }: ToolReasoningProps
   const isRunning = status === "executing" || status === "inProgress";
   const parsed = parseArgs(args);
   const entries = Object.entries(parsed);
-  const label = stepLabel(name, parsed, isRunning ? "running" : "done");
+  const label = stepLabel(t, name, parsed, isRunning ? "running" : "done");
   const shown = open ?? detailed;
   const shownResult = result && result.length > RESULT_CHARS ? `${result.slice(0, RESULT_CHARS)}…` : result;
 
@@ -77,7 +79,7 @@ export function ToolReasoning({ name, args, status, result }: ToolReasoningProps
           {entries.map(([key, value]) => (
             <div key={key} className="flex min-w-0 gap-2">
               <span className="shrink-0 text-[var(--muted-foreground)]">{key}:</span>
-              <span className="truncate text-[var(--foreground)]">{formatValue(value)}</span>
+              <span className="truncate text-[var(--foreground)]">{formatValue(t, value)}</span>
             </div>
           ))}
           {shownResult && (

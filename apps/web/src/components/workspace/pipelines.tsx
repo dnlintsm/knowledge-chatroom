@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
+import { useFormatter, useTranslations } from "next-intl";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, Copy, KeyRound, Plus, Trash2, UserRoundCog } from "lucide-react";
 
@@ -14,14 +16,10 @@ import {
   KEY_LIFETIMES,
   keyLifetime,
   OPERATIONS,
-  STATUS_LABEL,
   keyName,
   newPipelineBody,
-  operationsText,
   pipelineActions,
-  placesText,
   shownKeys,
-  statusNote,
   type NewPipelineKey,
   type Pipeline,
   type PipelineKey,
@@ -29,7 +27,7 @@ import {
   type PipelinePlace,
   type PlaceNames,
 } from "@/lib/pipelines";
-import { ago, cn } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import type { WorkspaceInfo } from "@/lib/workspace-request";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
 import { workspacesApi } from "./add-member";
@@ -106,6 +104,7 @@ type Confirm =
  * made.
  */
 export function PipelinesDialog({ workspace, onClose }: { workspace: WorkspaceInfo; onClose: () => void }) {
+  const ui = useTranslations("review");
   const manages = workspace.role === "owner" || workspace.role === "admin";
   const [everyone, setEveryone] = useState(false);
   const [pipelines, setPipelines] = useState<Pipeline[] | null>(null);
@@ -172,7 +171,7 @@ export function PipelinesDialog({ workspace, onClose }: { workspace: WorkspaceIn
     });
 
   return (
-    <Dialog label="Pipelines" wide onClose={() => !busy && onClose()}>
+    <Dialog label={ui("pipelines")} wide onClose={() => !busy && onClose()}>
       <div ref={content} className="flex flex-col gap-3 text-sm">
         {revealed ? (
           <KeyReveal name={revealed.name} pipelineKey={revealed.key} onDone={() => setRevealed(null)} />
@@ -189,31 +188,30 @@ export function PipelinesDialog({ workspace, onClose }: { workspace: WorkspaceIn
           <>
             <div className="flex items-center gap-2">
               <p className="min-w-0 flex-1 text-xs text-[var(--muted-foreground)]">
-                A pipeline lets a script or a scheduled job use this workspace with a key of its own. It acts for its owner, with
-                only the places and operations chosen for it.
+                {ui("aPipelineLetsAScriptOr")}
               </p>
               <Button size="sm" onClick={() => setCreating(true)}>
-                <Plus className="size-3.5" /> New pipeline
+                <Plus className="size-3.5" /> {ui("newPipeline")}
               </Button>
             </div>
             {manages && (
-              <SegmentedControl aria-label="Whose pipelines">
+              <SegmentedControl aria-label={ui("whosePipelines")}>
                 <SegmentedControlItem selected={!everyone} onClick={() => setEveryone(false)}>
-                  Yours
+                  {ui("yours")}
                 </SegmentedControlItem>
                 <SegmentedControlItem selected={everyone} onClick={() => setEveryone(true)}>
-                  Everyone&apos;s
+                  {ui("everyoneS")}
                 </SegmentedControlItem>
               </SegmentedControl>
             )}
-            {!pipelines && !error && <p className="text-[var(--muted-foreground)]">Loading…</p>}
+            {!pipelines && !error && <p className="text-[var(--muted-foreground)]">{ui("loading")}</p>}
             {pipelines?.length === 0 && (
               <p className="text-xs text-[var(--muted-foreground)]">
-                {everyone ? "Nobody in this workspace has made a pipeline yet." : "You haven't made a pipeline yet."}
+                {everyone ? ui("nobodyInThisWorkspaceHasMade") : ui("youHavenTMadeAPipeline")}
               </p>
             )}
             {pipelines && pipelines.length > 0 && (
-              <ul aria-label="Pipelines" className="flex flex-col gap-2">
+              <ul aria-label={ui("pipelines")} className="flex flex-col gap-2">
                 {pipelines.map((p) => (
                   <PipelineCard
                     key={p.id}
@@ -289,7 +287,16 @@ function PipelineCard({
   onHandOver: (userId: string) => void;
   workspace: WorkspaceInfo;
 }) {
-  const note = statusNote(pipeline);
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("review");
+  const format = useFormatter();
+  const note = pipeline.status === "active" ? null : ui(`${pipeline.status}Hint`);
+  const visible = (pipeline.places ?? []).flatMap((place) => {
+    const name = "node" in place ? names.node(place.node) : names.experiment(place.experiment);
+    return name ? [name] : [];
+  });
+  const hidden = (pipeline.places?.length ?? 0) - visible.length;
+  if (hidden) visible.push(ui("hiddenPlaces", { count: hidden }));
   const keys = shownKeys(pipeline);
   return (
     <li
@@ -301,35 +308,35 @@ function PipelineCard({
     >
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate font-medium">{pipeline.name}</span>
-        <Badge variant={pipeline.status === "active" ? "secondary" : "outline"}>{STATUS_LABEL[pipeline.status]}</Badge>
+        <Badge variant={pipeline.status === "active" ? "secondary" : "outline"}>{ui(pipeline.status)}</Badge>
       </div>
       {note && <p className="mt-1 text-xs text-[var(--muted-foreground)]">{note}</p>}
       <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
         {showOwner && (
           <>
-            <dt className="text-[var(--muted-foreground)]">For</dt>
-            <dd>{pipeline.owner?.name ?? "a former member"}</dd>
+            <dt className="text-[var(--muted-foreground)]">{ui("for")}</dt>
+            <dd>{pipeline.owner?.name ?? ui("aFormerMember")}</dd>
           </>
         )}
-        <dt className="text-[var(--muted-foreground)]">Reaches</dt>
-        <dd className="min-w-0 break-words">{placesText(pipeline.places, names)}</dd>
-        <dt className="text-[var(--muted-foreground)]">May</dt>
-        <dd>{operationsText(pipeline.operations)}</dd>
-        <dt className="text-[var(--muted-foreground)]">Keys</dt>
+        <dt className="text-[var(--muted-foreground)]">{ui("reaches")}</dt>
+        <dd className="min-w-0 break-words">{pipeline.places == null ? ui("whole") : format.list(visible) || ui("noPlaces")}</dd>
+        <dt className="text-[var(--muted-foreground)]">{ui("may")}</dt>
+        <dd>{OPERATIONS.filter((op) => pipeline.operations?.includes(op.id)).map((op) => ui(`operation_${op.id}`).toLowerCase()).join(", ")}</dd>
+        <dt className="text-[var(--muted-foreground)]">{ui("keys")}</dt>
         <dd>
           {keys.length === 0 ? (
-            <span className="text-[var(--muted-foreground)]">No key</span>
+            <span className="text-[var(--muted-foreground)]">{ui("noKey")}</span>
           ) : (
-            <ul aria-label={`Keys of ${pipeline.name}`} className="flex flex-col gap-0.5">
+            <ul aria-label={ui("keysOf", { name: pipeline.name })} className="flex flex-col gap-0.5">
               {keys.map((k) => (
                 <li key={k.id} className="flex items-center gap-2">
                   <span className="font-mono">{keyName(k)}</span>
-                  <span className="min-w-0 flex-1 truncate text-[var(--muted-foreground)]">{keyLine(k)}</span>
+                  <span className="min-w-0 flex-1 truncate text-[var(--muted-foreground)]">{keyLine(k, ui, fmt.since)}</span>
                   {may.revokeKey && k.status === "active" && (
                     <button
                       type="button"
-                      aria-label={`Revoke key ${keyName(k)}`}
-                      title="Revoke this key"
+                      aria-label={ui("revokeKey", { value: keyName(k) })}
+                      title={ui("revokeThisKey")}
                       disabled={busy}
                       onClick={() => onConfirm({ kind: "revokeKey", pipeline, key: k })}
                       className="flex size-5 items-center justify-center rounded text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--destructive)] cursor-pointer"
@@ -351,17 +358,17 @@ function PipelineCard({
           <div className="mt-2 flex flex-wrap gap-1">
             {may.addKey && (
               <Button variant="quiet" size="xs" disabled={busy} onClick={onAddKey}>
-                <KeyRound /> New key
+                <KeyRound /> {ui("newKey")}
               </Button>
             )}
             {may.handOver && (
               <Button variant="quiet" size="xs" disabled={busy} onClick={() => onConfirm({ kind: "handOver", pipeline })}>
-                <UserRoundCog /> Hand over
+                <UserRoundCog /> {ui("handOver")}
               </Button>
             )}
             {may.revoke && (
               <Button variant="quiet" size="xs" disabled={busy} onClick={() => onConfirm({ kind: "revoke", pipeline })}>
-                <Trash2 /> Revoke
+                <Trash2 /> {ui("revoke")}
               </Button>
             )}
           </div>
@@ -371,11 +378,11 @@ function PipelineCard({
   );
 }
 
-function keyLine(k: PipelineKey): string {
-  if (k.status === "revoked") return "revoked";
-  if (k.status === "expired") return `expired ${ago(k.expiresAt)}`;
-  const used = k.lastUsedAt ? `last used ${ago(k.lastUsedAt)}` : "not used yet";
-  return `expires ${ago(k.expiresAt)} · ${used}`;
+function keyLine(k: PipelineKey, ui: ReturnType<typeof useTranslations<"review">>, since: (iso: string) => string): string {
+  if (k.status === "revoked") return ui("revokedKey");
+  if (k.status === "expired") return ui("expiredKey", { time: since(k.expiresAt) });
+  const used = k.lastUsedAt ? ui("lastUsed", { time: since(k.lastUsedAt) }) : ui("never");
+  return ui("expires", { time: since(k.expiresAt), used });
 }
 
 function ConfirmBox({
@@ -395,6 +402,7 @@ function ConfirmBox({
   onRevokeKey: (key: PipelineKey) => void;
   onHandOver: (userId: string) => void;
 }) {
+  const ui = useTranslations("review");
   const [members, setMembers] = useState<Member[] | null>(null);
   const [to, setTo] = useState("");
   const ownerId = confirm.pipeline.owner?.id;
@@ -408,30 +416,29 @@ function ConfirmBox({
   const box = "mt-2 rounded-md border border-[var(--border)] bg-surface-raised p-2 text-xs";
   if (confirm.kind === "handOver") {
     return (
-      <div role="group" aria-label="Hand over" className={box}>
+      <div role="group" aria-label={ui("handOver")} className={box}>
         <p className="mb-2">
-          It will act for the new owner, with their access. Its keys stop working now: the new owner adds a key for the pipeline
-          to use.
+          {ui("itWillActForTheNew")}
         </p>
         <div className="flex gap-2">
           <select
-            aria-label="New owner"
+            aria-label={ui("newOwner")}
             value={to}
             onChange={(e) => setTo(e.target.value)}
             className="h-8 min-w-0 flex-1 rounded-md border border-[var(--border)] bg-[var(--background)] px-2"
           >
-            <option value="">{members ? "Choose a member" : "Loading members…"}</option>
+            <option value="">{members ? ui("chooseAMember") : ui("loadingMembers")}</option>
             {(members ?? []).map((m) => (
               <option key={m.id} value={m.id}>
-                {m.name ?? m.email ?? "Unnamed member"}
+                {m.name ?? m.email ?? ui("unnamedMember")}
               </option>
             ))}
           </select>
           <Button size="sm" disabled={busy || !to} onClick={() => onHandOver(to)}>
-            Hand over
+            {ui("handOver")}
           </Button>
           <Button size="sm" variant="ghost" disabled={busy} onClick={onCancel}>
-            Cancel
+            {ui("cancel")}
           </Button>
         </div>
       </div>
@@ -439,17 +446,17 @@ function ConfirmBox({
   }
   const key = confirm.kind === "revokeKey" ? confirm.key : null;
   return (
-    <div role="group" aria-label={key ? `Revoke key ${keyName(key)}` : `Revoke ${confirm.pipeline.name}`} className={box}>
+    <div role="group" aria-label={key ? ui("revokeKey", { value: keyName(key) }) : ui("revokeNamedKey", { name: confirm.pipeline.name })} className={box}>
       <p className="mb-2">
-        {key ? `Requests with the key ${keyName(key)} stop at once.` : "Requests with any of its keys stop at once, and it can't be turned back on."}{" "}
-        A request already running ends as it would have, and its result is kept.
+        {key ? ui("requestsWithTheKeyStopAt", { value: keyName(key) }) : ui("requestsWithAnyOfItsKeys")}{" "}
+        {ui("aRequestAlreadyRunningEndsAs")}
       </p>
       <div className="flex gap-2">
         <Button size="sm" variant="destructive" disabled={busy} onClick={() => (key ? onRevokeKey(key) : onRevoke())}>
-          {key ? "Revoke key" : "Revoke pipeline"}
+          {key ? ui("revokeKeyAction") : ui("revokePipeline")}
         </Button>
         <Button size="sm" variant="ghost" disabled={busy} onClick={onCancel}>
-          Cancel
+          {ui("cancel")}
         </Button>
       </div>
     </div>
@@ -463,6 +470,7 @@ function NewPipeline({
   onCancel: () => void;
   onMade: (made: { pipeline: Pipeline; key: NewPipelineKey }) => Promise<void>;
 }) {
+  const ui = useTranslations("review");
   const { nodes, experiments } = useWorkspace();
   const assistantName = useAssistantName();
   const ids = useId();
@@ -484,11 +492,12 @@ function NewPipeline({
   const wanted = filter.trim().toLowerCase();
   const shownNodes = nodes.filter((n) => n.role !== null && (!wanted || n.name.toLowerCase().includes(wanted)));
   const shownExperiments = experiments.filter((e) => !wanted || e.title.toLowerCase().includes(wanted));
+  const problem = !name.trim() ? ui("missingName") : !whole && !places.length ? ui("missingPlace") : ui("missingOperation");
   const ready = newPipelineBody({ name, whole, places, operations, days });
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if ("problem" in ready) return setError(ready.problem);
+    if ("problem" in ready) return setError(problem);
     setBusy(true);
     setError(null);
     try {
@@ -500,47 +509,46 @@ function NewPipeline({
   };
 
   return (
-    <form aria-label="New pipeline" onSubmit={submit} className="flex flex-col gap-3 text-xs">
+    <form aria-label={ui("newPipeline")} onSubmit={submit} className="flex flex-col gap-3 text-xs">
       <div>
         <label htmlFor={`${ids}-name`} className="mb-1 block font-medium">
-          Name
+          {ui("name")}
         </label>
-        <Input id={`${ids}-name`} value={name} maxLength={200} placeholder="Nightly etch import" onChange={(e) => setName(e.target.value)} className="h-8" />
+        <Input id={`${ids}-name`} value={name} maxLength={200} placeholder={ui("nightlyEtchImport")} onChange={(e) => setName(e.target.value)} className="h-8" />
       </div>
       <fieldset>
-        <legend className="mb-1 font-medium">Places it reaches</legend>
+        <legend className="mb-1 font-medium">{ui("placesItReaches")}</legend>
         <label className="flex items-center gap-2 py-0.5">
-          <input type="radio" name={`${ids}-where`} checked={whole} onChange={() => setWhole(true)} /> The whole workspace
+          <input type="radio" name={`${ids}-where`} checked={whole} onChange={() => setWhole(true)} /> {ui("theWholeWorkspace")}
         </label>
         <label className="flex items-center gap-2 py-0.5">
-          <input type="radio" name={`${ids}-where`} checked={!whole} onChange={() => setWhole(false)} /> Only the nodes and
-          Experiments I choose
+          <input type="radio" name={`${ids}-where`} checked={!whole} onChange={() => setWhole(false)} /> {ui("onlyTheNodesAndExperimentsI")}
         </label>
         {!whole && (
           <div className="mt-1 rounded-md border border-[var(--border)] p-2">
-            <Input aria-label="Find a place" placeholder="Find a node or Experiment" value={filter} onChange={(e) => setFilter(e.target.value)} className="mb-2 h-7" />
+            <Input aria-label={ui("findAPlace")} placeholder={ui("findANodeOrExperiment")} value={filter} onChange={(e) => setFilter(e.target.value)} className="mb-2 h-7" />
             <div className="max-h-48 overflow-y-auto">
-              {shownNodes.length > 0 && <p className="pb-1 text-[11px] font-medium text-[var(--muted-foreground)]">Knowledge (each with everything below it)</p>}
+              {shownNodes.length > 0 && <p className="pb-1 text-[11px] font-medium text-[var(--muted-foreground)]">{ui("knowledgeEachWithEverythingBelowIt")}</p>}
               {shownNodes.map((n) => (
                 <label key={n.id} className="flex items-center gap-2 py-0.5" style={{ paddingLeft: wanted ? 0 : (n.depth - 1) * 12 }}>
                   <Checkbox checked={checked.has(`n:${n.id}`)} onCheckedChange={(on) => toggle({ node: n.id }, on === true)} className="size-4" />
                   <span className="truncate">{n.name}</span>
                 </label>
               ))}
-              {shownExperiments.length > 0 && <p className="pb-1 pt-2 text-[11px] font-medium text-[var(--muted-foreground)]">Experiments (each with its Runs)</p>}
+              {shownExperiments.length > 0 && <p className="pb-1 pt-2 text-[11px] font-medium text-[var(--muted-foreground)]">{ui("experimentsEachWithItsRuns")}</p>}
               {shownExperiments.map((x) => (
                 <label key={x.id} className="flex items-center gap-2 py-0.5">
                   <Checkbox checked={checked.has(`x:${x.id}`)} onCheckedChange={(on) => toggle({ experiment: x.id }, on === true)} className="size-4" />
                   <span className="truncate">{x.title}</span>
                 </label>
               ))}
-              {shownNodes.length === 0 && shownExperiments.length === 0 && <p className="text-[var(--muted-foreground)]">Nothing matches.</p>}
+              {shownNodes.length === 0 && shownExperiments.length === 0 && <p className="text-[var(--muted-foreground)]">{ui("nothingMatches")}</p>}
             </div>
           </div>
         )}
       </fieldset>
       <fieldset>
-        <legend className="mb-1 font-medium">What it may do</legend>
+        <legend className="mb-1 font-medium">{ui("whatItMayDo")}</legend>
         {OPERATIONS.map((op) => (
           <label key={op.id} className="flex items-start gap-2 py-0.5">
             <Checkbox
@@ -549,18 +557,18 @@ function NewPipeline({
               className="mt-0.5 size-4"
             />
             <span>
-              <span className="font-medium">{op.label}</span>
-              <span className="text-[var(--muted-foreground)]"> · {op.allows}</span>
+              <span className="font-medium">{ui(`operation_${op.id}`)}</span>
+              <span className="text-[var(--muted-foreground)]"> · {ui(`allows_${op.id}`)}</span>
             </span>
           </label>
         ))}
         <p className="mt-1 text-[var(--muted-foreground)]">
-          Never more than you can do yourself. Like {assistantName}, it can&apos;t share, delete, accept proposals or manage people.
+          {ui("neverMoreThanYouCanDo")} {assistantName}{ui("itCanTShareDeleteAccept")}
         </p>
       </fieldset>
       <div>
         <label htmlFor={`${ids}-days`} className="mb-1 block font-medium">
-          Its key lasts
+          {ui("itsKeyLasts")}
         </label>
         <select
           id={`${ids}-days`}
@@ -570,7 +578,7 @@ function NewPipeline({
         >
           {KEY_LIFETIMES.map((d) => (
             <option key={d} value={d}>
-              {d} days
+              {d} {ui("days")}
             </option>
           ))}
         </select>
@@ -582,10 +590,10 @@ function NewPipeline({
       )}
       <div className="flex justify-end gap-2">
         <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onCancel}>
-          Cancel
+          {ui("cancel")}
         </Button>
-        <Button type="submit" size="sm" disabled={busy || "problem" in ready} title={"problem" in ready ? ready.problem : undefined}>
-          {busy ? "Making it…" : "Make pipeline"}
+        <Button type="submit" size="sm" disabled={busy || "problem" in ready} title={"problem" in ready ? problem : undefined}>
+          {busy ? ui("makingIt") : ui("makePipeline")}
         </Button>
       </div>
     </form>
@@ -593,6 +601,8 @@ function NewPipeline({
 }
 
 function KeyReveal({ name, pipelineKey, onDone }: { name: string; pipelineKey: NewPipelineKey; onDone: () => void }) {
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("review");
   const [copied, setCopied] = useState(false);
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const copy = async () => {
@@ -604,30 +614,29 @@ function KeyReveal({ name, pipelineKey, onDone }: { name: string; pipelineKey: N
     }
   };
   return (
-    <section aria-label={`The key for ${name}`} className="flex flex-col gap-2 text-xs">
-      <h3 className="text-sm font-medium">The key for {name}</h3>
+    <section aria-label={ui("theKeyFor", { name })} className="flex flex-col gap-2 text-xs">
+      <h3 className="text-sm font-medium">{ui("keyOwner")} {name}</h3>
       <p role="status" className="font-medium">
-        You won&apos;t see this key again. Copy it now, and keep it where the pipeline runs, like any password.
+        {ui("youWonTSeeThisKey")}
       </p>
       <div className="flex items-center gap-2 rounded-md border border-[var(--border)] bg-surface-raised p-2">
         <code data-testid="pipeline-secret" className="min-w-0 flex-1 break-all font-mono">
           {pipelineKey.secret}
         </code>
         <Button size="sm" variant="outline" onClick={() => void copy()}>
-          {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} {copied ? "Copied" : "Copy"}
+          {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} {copied ? ui("copied") : ui("copy")}
         </Button>
       </div>
       <p className="text-[var(--muted-foreground)]">
-        It lasts until {new Date(pipelineKey.expiresAt).toLocaleDateString(undefined, { dateStyle: "medium" })}. Send it as{" "}
-        <code className="font-mono">Authorization: Bearer …</code> to the files, nodes, Experiments, runs, search and proposals
-        routes, for example:
+        {ui("itLastsUntil")} {fmt.date(pipelineKey.expiresAt)}{ui("sendItAs")}{" "}
+        <code className="font-mono">{ui("authorizationBearer")}</code> {ui("toTheFilesNodesExperimentsRuns")}
       </p>
       <pre className="overflow-x-auto rounded-md bg-surface-raised p-2 font-mono text-[11px]">
         {`curl -H "Authorization: Bearer $KEY" ${origin}/api/experiments`}
       </pre>
       <div className="flex justify-end">
         <Button size="sm" onClick={onDone}>
-          Done
+          {ui("done")}
         </Button>
       </div>
     </section>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
 import { useTranslations } from "next-intl";
 
 import { useEffect, useRef, useState } from "react";
@@ -11,12 +12,13 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { useAssistantName } from "./assistant-name";
 import { parseCsv } from "./csv";
-import { ExperimentPanel, placeName, RunsPanel } from "./experiment-panel";
+import { ExperimentPanel, usePlaceName, RunsPanel } from "./experiment-panel";
 import { FileIcon } from "./file-icon";
 import { leaveUnopenedLink, noAccessText, useUnopenedLink, type UnopenedLink } from "./link-access";
 import { useListScope } from "./list-scope";
 import { Centered, CodePreview, HtmlPreview, MediaPreview, NoPreview, PreviewWidthButton } from "./file-previews";
 import { MemoryEditor } from "./memory";
+import { fileError } from "./file-error";
 import { readOnlyReason } from "./read-only";
 import { Diff, ReviewPanel } from "./review-panel";
 import { hasRole } from "./roles";
@@ -42,12 +44,12 @@ import {
 } from "./types";
 
 const BUILT_IN_TABS = {
-  [TASKS_TAB]: { label: "Task board", icon: ListTodo },
-  [EXPERIMENT_TAB]: { label: "Experiment", icon: FlaskConical },
-  [REVIEW_TAB]: { label: "Proposed changes", icon: FileDiff },
-  [RUNS_TAB]: { label: "Experiments", icon: Table2 },
-  [MEMORY_TAB]: { label: "Memory", icon: Brain },
-};
+  [TASKS_TAB]: { label: "taskBoard", icon: ListTodo },
+  [EXPERIMENT_TAB]: { label: "experiment", icon: FlaskConical },
+  [REVIEW_TAB]: { label: "proposedChanges", icon: FileDiff },
+  [RUNS_TAB]: { label: "experiments", icon: Table2 },
+  [MEMORY_TAB]: { label: "memory", icon: Brain },
+} as const;
 
 type Mode = "preview" | "edit";
 
@@ -65,6 +67,9 @@ function canPreview(file: WorkspaceFile) {
 }
 
 export function EditorPane() {
+  const fmt = useWorkspaceFormat();
+  const placeName = usePlaceName();
+  const ui = useTranslations("files");
   const plugins = useTranslations("plugins");
   const studio = useTranslations("studio");
   const ws = useWorkspace();
@@ -74,7 +79,7 @@ export function EditorPane() {
   // Why this place's files can't change, when they can't.
   const reason = canEdit
     ? null
-    : readOnlyReason({
+    : readOnlyReason(ui, {
         experiment,
         placeRole: ws.placeRole,
         placeName: placeName(ws.nodes, node),
@@ -98,7 +103,7 @@ export function EditorPane() {
       : null;
 
   return (
-    <section aria-label="Editor" className="flex h-full min-h-0 min-w-0 flex-col bg-[var(--background)]">
+    <section aria-label={ui("editor")} className="flex h-full min-h-0 min-w-0 flex-col bg-[var(--background)]">
       <div className="flex h-10 shrink-0 items-stretch border-b border-[var(--border)] bg-[var(--secondary)]">
         <div ref={tabsRef} role="tablist" className="flex min-w-0 flex-1 overflow-x-auto">
           {tabs.map((tab) => {
@@ -107,7 +112,7 @@ export function EditorPane() {
               skillTabName !== null
                 ? { label: skillTabName ? `/${skillTabName}` : plugins("new"), icon: Sparkles }
                 : isBuiltInTab(tab)
-                  ? BUILT_IN_TABS[tab]
+                  ? { ...BUILT_IN_TABS[tab], label: ui(BUILT_IN_TABS[tab].label) }
                   : null;
             const file = builtIn ? null : getFile(tab);
             const selected = tab === active;
@@ -159,7 +164,7 @@ export function EditorPane() {
           <span className="truncate font-[family-name:var(--font-code)]">{activeFile.path}</span>
           {activeFile.author === "agent" && (
             <span className="flex items-center gap-1 rounded-full bg-[var(--accent)] px-2 py-0.5 text-[var(--accent-foreground)]">
-              <Bot className="size-3" /> Written by {assistantName}
+              <Bot className="size-3" /> {ui("writtenBy", { assistantName })}
             </span>
           )}
           {!canEdit && (
@@ -168,7 +173,7 @@ export function EditorPane() {
               title={reason?.detail}
               className="flex min-w-0 items-center gap-1 rounded-full border border-[var(--border)] px-2 py-0.5"
             >
-              <Lock className="size-3 shrink-0" /> <span className="truncate">{reason?.label ?? "Read only"}</span>
+              <Lock className="size-3 shrink-0" /> <span className="truncate">{reason?.label ?? ui("readOnly")}</span>
             </span>
           )}
           {pending.length > 0 && (
@@ -178,19 +183,19 @@ export function EditorPane() {
               className="flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-amber-800 hover:bg-amber-500/25 cursor-pointer dark:text-amber-300"
             >
               <FileDiff className="size-3" />
-              {pending.length === 1
-                ? `${pending[0].author === "agent" ? `${assistantName} proposed a change` : "1 proposed change"} · Review`
-                : `${pending.length} proposed changes · Review`}
+              {pending.length === 1 && pending[0].author === "agent"
+                ? ui("agentReview", { assistantName })
+                : ui("proposedChangesReview", { count: pending.length })}
             </button>
           )}
           <span className="ml-auto shrink-0 max-sm:hidden">
-            {new Date(activeFile.updatedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+            {fmt.when(activeFile.updatedAt)}
           </span>
           {mode === "preview" && previewKind(activeFile) !== "html" && (
             <PreviewWidthButton />
           )}
           {mode && (
-            <div role="group" aria-label="View mode" className="flex shrink-0 rounded-md border border-[var(--border)] p-0.5">
+            <div role="group" aria-label={ui("viewMode")} className="flex shrink-0 rounded-md border border-[var(--border)] p-0.5">
               {(["preview", "edit"] as const).map((m) => (
                 <button
                   key={m}
@@ -209,7 +214,7 @@ export function EditorPane() {
                   ) : (
                     <Code className="size-3" />
                   )}
-                  {m === "edit" && !canEdit ? "source" : m}
+                  {ui(m === "edit" && !canEdit ? "source" : m === "edit" ? "editMode" : "preview")}
                 </button>
               ))}
             </div>
@@ -237,7 +242,7 @@ export function EditorPane() {
         ) : skillNameFromTab(active) !== null ? (
           <SkillStudio key={active!} skillName={skillNameFromTab(active)!} />
         ) : storageMode === "loading" ? (
-          <FileLoading label={ws.storageDown ? "Waiting for the storage server…" : undefined} />
+          <FileLoading label={ws.storageDown ? ui("waitingForTheStorageServer") : undefined} />
         ) : activeFile?.unloaded ? (
           <UnloadedFile key={activeFile.path} path={activeFile.path} />
         ) : activeFile ? (
@@ -256,6 +261,7 @@ export function EditorPane() {
  * is sent for the file until the user picks a version; both stay in its history.
  */
 function SaveConflict({ file }: { file: WorkspaceFile }) {
+  const ui = useTranslations("files");
   const { resolveConflict, theirVersion } = useWorkspace();
   // undefined: not asked for (or still loading); null: the file was deleted there.
   const [theirs, setTheirs] = useState<string | null | undefined>(undefined);
@@ -269,7 +275,7 @@ function SaveConflict({ file }: { file: WorkspaceFile }) {
     try {
       await work();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(fileError(ui, err));
     } finally {
       setBusy(false);
     }
@@ -292,8 +298,7 @@ function SaveConflict({ file }: { file: WorkspaceFile }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2">
         <TriangleAlert className="size-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
         <span className="min-w-0 flex-1 basis-64">
-          Someone else changed this file while you were editing it. Your edits aren&apos;t saved yet: choose which
-          version to keep. The other one stays in the file&apos;s history.
+          {ui("someoneElseChangedThisFileWhile")}
         </span>
         <span className="flex shrink-0 items-center gap-1.5">
           <button
@@ -302,7 +307,7 @@ function SaveConflict({ file }: { file: WorkspaceFile }) {
             onClick={compare}
             className={cn(button, "border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]")}
           >
-            {comparing ? "Hide comparison" : "Compare"}
+            {comparing ? ui("hideComparison") : ui("compare")}
           </button>
           <button
             type="button"
@@ -310,7 +315,7 @@ function SaveConflict({ file }: { file: WorkspaceFile }) {
             onClick={() => void attempt(() => resolveConflict(file.path, "theirs"))}
             className={cn(button, "border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]")}
           >
-            Use theirs
+            {ui("useTheirs")}
           </button>
           <button
             type="button"
@@ -318,7 +323,7 @@ function SaveConflict({ file }: { file: WorkspaceFile }) {
             onClick={() => void attempt(() => resolveConflict(file.path, "mine"))}
             className={cn(button, "border-transparent bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90")}
           >
-            Keep mine
+            {ui("keepMine")}
           </button>
         </span>
       </div>
@@ -326,15 +331,15 @@ function SaveConflict({ file }: { file: WorkspaceFile }) {
       {comparing && !error && (
         <div data-testid="save-conflict-diff" className="max-h-64 overflow-auto border-t border-amber-500/40 bg-[var(--background)]">
           {theirs === undefined ? (
-            <p className="px-4 py-2 text-[var(--muted-foreground)]">Loading their version…</p>
+            <p className="px-4 py-2 text-[var(--muted-foreground)]">{ui("loadingTheirVersion")}</p>
           ) : theirs === null ? (
             <p className="px-4 py-2 text-[var(--muted-foreground)]">
-              The file was deleted. &ldquo;Keep mine&rdquo; saves yours as a new file; &ldquo;Use theirs&rdquo; removes it here too.
+              {ui("theFileWasDeletedKeepMine")}
             </p>
           ) : (
             <>
               <p className="px-4 pt-2 text-[var(--muted-foreground)]">
-                From their version to yours: red lines are only in theirs, green lines only in yours.
+                {ui("fromTheirVersionToYoursRed")}
               </p>
               <Diff before={theirs} after={file.content} />
             </>
@@ -346,6 +351,7 @@ function SaveConflict({ file }: { file: WorkspaceFile }) {
 }
 
 function FileView({ file, mode }: { file: WorkspaceFile; mode: Mode | null }) {
+  const ui = useTranslations("files");
   const { write, setSelection, reveal, canEdit } = useWorkspace();
   const { layout } = useWorkbench();
   const previewRef = useRef<HTMLElement>(null);
@@ -398,12 +404,12 @@ function FileView({ file, mode }: { file: WorkspaceFile; mode: Mode | null }) {
     <textarea
       ref={editorRef}
       data-testid="file-editor"
-      aria-label={`Edit ${file.path}`}
+      aria-label={ui("edit", { path: file.path })}
       value={file.content}
       readOnly={file.moving || !canEdit}
       spellCheck={isMarkdown(file)}
       autoFocus={!file.content && canEdit}
-      placeholder={canEdit ? "Start typing…" : ""}
+      placeholder={canEdit ? ui("startTyping") : ""}
       onChange={(e) => {
         if (!file.moving && canEdit) write(file.path, e.target.value);
       }}
@@ -547,12 +553,13 @@ function lineTop(textarea: HTMLTextAreaElement, index: number) {
 }
 
 /** Shown instead of this browser's copy of a file until storage has answered. */
-function FileLoading({ label = "Loading files…" }: { label?: string }) {
+function FileLoading({ label }: { label?: string }) {
+  const ui = useTranslations("files");
   return (
     <Centered>
       <div role="status" data-testid="file-loading" className="flex items-center gap-2">
         <Spinner size="sm" />
-        {label}
+        {label ?? ui("loadingFiles")}
       </div>
     </Centered>
   );
@@ -560,6 +567,7 @@ function FileLoading({ label = "Loading files…" }: { label?: string }) {
 
 /** A file only listed so far: fetches its content, which then replaces this. */
 function UnloadedFile({ path }: { path: string }) {
+  const ui = useTranslations("files");
   const { loadFile } = useWorkspace();
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -567,16 +575,16 @@ function UnloadedFile({ path }: { path: string }) {
     let live = true;
     loadFile(path).catch((err: unknown) => {
       console.error("[workspace] file failed to load:", err);
-      if (live) setError(`Couldn't load ${fileName(path)}.`);
+      if (live) setError(path);
     });
     return () => {
       live = false;
     };
   }, [loadFile, path, attempt]);
-  if (!error) return <FileLoading label={`Loading ${fileName(path)}…`} />;
+  if (!error) return <FileLoading label={ui("loading", { value: fileName(path) })} />;
   return (
     <Centered>
-      <p className="mb-2">{error}</p>
+      <p className="mb-2">{ui("couldnTLoad", { value: fileName(error) })}</p>
       <button
         type="button"
         onClick={() => {
@@ -585,7 +593,7 @@ function UnloadedFile({ path }: { path: string }) {
         }}
         className="rounded-md border border-[var(--border)] px-3 py-1 text-[var(--foreground)] hover:bg-[var(--secondary)] cursor-pointer"
       >
-        Try again
+        {ui("tryAgain")}
       </button>
     </Centered>
   );
@@ -598,6 +606,7 @@ function UnloadedFile({ path }: { path: string }) {
  * root with every experiment listed.
  */
 function LinkNoAccess({ link }: { link: UnopenedLink }) {
+  const ui = useTranslations("files");
   const { enterNode } = useWorkspace();
   const { sidebar } = useWorkbench();
   const [, setListScope] = useListScope();
@@ -619,7 +628,7 @@ function LinkNoAccess({ link }: { link: UnopenedLink }) {
             sidebar.show("runs");
           }}
         >
-          Go to the workspace home
+          {ui("goToTheWorkspaceHome")}
         </Button>
       </div>
     </Centered>
@@ -627,11 +636,12 @@ function LinkNoAccess({ link }: { link: UnopenedLink }) {
 }
 
 function EmptyState() {
+  const ui = useTranslations("files");
   const assistantName = useAssistantName();
   return (
     <Centered>
-      <p className="mb-1 text-base font-semibold text-[var(--foreground)]">No file open</p>
-      Pick a file on the left, drop one in to upload, or ask {assistantName} to write something.
+      <p className="mb-1 text-base font-semibold text-[var(--foreground)]">{ui("noFileOpen")}</p>
+      {ui("emptyEditor", { assistantName })}
     </Centered>
   );
 }

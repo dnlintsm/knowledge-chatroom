@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { TodoCard } from "./todo-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -40,8 +41,9 @@ export function TodoColumn({
   onUpdateEmoji,
   isAgentRunning,
 }: TodoColumnProps) {
+  const ui = useTranslations("files");
   return (
-    <section aria-label={`${title} column`} className="flex-1 min-w-0">
+    <section aria-label={ui("todoColumn", { title })} className="flex-1 min-w-0">
       {/* Header */}
       <div className="flex items-center justify-between mb-5">
         <div className="flex items-center gap-3">
@@ -56,7 +58,7 @@ export function TodoColumn({
             size="icon"
             onClick={onAddTodo}
             disabled={isAgentRunning}
-            aria-label="Add new todo"
+            aria-label={ui("addTodo")}
           >
             <Plus className="h-4 w-4" />
           </Button>

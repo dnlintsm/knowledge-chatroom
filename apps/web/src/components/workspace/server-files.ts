@@ -3,7 +3,7 @@ import type { FileInfo as ServerFile } from "@knowledge-chatroom/contracts/stora
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
 export type { FileInfo as ServerFile, WorkspaceEvent as ServerEvent } from "@knowledge-chatroom/contracts/storage-contract";
 import { WORKSPACE_HEADER, workspaceFetch, workspaceUrl } from "@/lib/workspace-request";
-import { FileChangedError, FileExistsError, isTextFile, type WorkspaceFile } from "./types";
+import { FileAccessDeniedError, FileChangedError, FileExistsError, isTextFile, type WorkspaceFile } from "./types";
 
 /**
  * Client for the server file API (/api/files, forwarded to the agent's
@@ -182,7 +182,7 @@ export async function putServerFile(
     if (refused.changed) throw new FileChangedError(file.path, refused.sha256 ?? null);
     throw new FileExistsError(file.path);
   }
-  if (res.status === 403) throw new Error(`You can't change files here (${file.path})`);
+  if (res.status === 403) throw new FileAccessDeniedError(file.path);
   if (!res.ok) throw new Error(`PUT ${file.path}: ${res.status}`);
   return parseFileInfo(await res.json());
 }
@@ -221,7 +221,7 @@ export async function renameServerFile(from: string, to: string, place: PlaceId 
     body: JSON.stringify({ path: to }),
   });
   if (res.status === 412) throw new FileExistsError(to);
-  if (res.status === 403) throw new Error(`You can't change files here (${from})`);
+  if (res.status === 403) throw new FileAccessDeniedError(from);
   if (!res.ok) throw new Error(`Couldn't rename ${from}: ${res.status}`);
   return parseFileInfo(await res.json());
 }

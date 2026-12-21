@@ -1,3 +1,4 @@
+import { english, chinese } from "./chat-translator";
 import { test, expect } from "@playwright/test";
 import type { Message } from "@ag-ui/client";
 import {
@@ -98,37 +99,37 @@ test("counts steps and lists the ids that time them", () => {
 });
 
 test("the live status line names the step under way", () => {
-  expect(currentActivity([thought("r1")])).toBe("Thinking…");
+  expect(currentActivity(english, [thought("r1")])).toBe("Thinking…");
   const reading = [calls("a1", [["c1", "mcp__copilotkit__read_file", { path: "notes/x.md" }]])];
-  expect(currentActivity(reading)).toBe("Reading notes/x.md…");
+  expect(currentActivity(english, reading)).toBe("Reading notes/x.md…");
   // Its result is in: Claude is thinking about the next step.
-  expect(currentActivity([...reading, result("t1", "c1")])).toBe("Thinking…");
-  expect(currentActivity([calls("a1", [["c1", "mcp__papers__search_papers", { query: "retrieval augmented generation" }]])])).toBe(
+  expect(currentActivity(english, [...reading, result("t1", "c1")])).toBe("Thinking…");
+  expect(currentActivity(english, [calls("a1", [["c1", "mcp__papers__search_papers", { query: "retrieval augmented generation" }]])])).toBe(
     "Searching papers for “retrieval augmented generation”…",
   );
 });
 
 test("step labels in plain words, from any server", () => {
-  expect(stepLabel("mcp__copilotkit__edit_file", { path: "a.md" }, "done")).toBe("Edited a.md");
-  expect(stepLabel("mcp__lab__search_papers", { query: "x" }, "running")).toBe("Searching papers for “x”");
-  expect(stepLabel("Skill", { skill: "analysis" }, "done")).toBe("Used the analysis skill");
-  expect(stepLabel("writeWorkspaceFile", { path: "artifacts/s.md" }, "running")).toBe("Writing artifacts/s.md");
-  expect(stepLabel("mcp__lab__fit_model", {}, "running")).toBe("Using fit model");
-  expect(stepLabel("listThings", {}, "done")).toBe("Used list things");
-  expect(stepLabel("read_file", { path: "x".repeat(80) }, "done")).toMatch(/^Read x+…$/);
+  expect(stepLabel(english, "mcp__copilotkit__edit_file", { path: "a.md" }, "done")).toBe("Edited a.md");
+  expect(stepLabel(english, "mcp__lab__search_papers", { query: "x" }, "running")).toBe("Searching papers for “x”");
+  expect(stepLabel(english, "Skill", { skill: "analysis" }, "done")).toBe("Used the analysis skill");
+  expect(stepLabel(english, "writeWorkspaceFile", { path: "artifacts/s.md" }, "running")).toBe("Writing artifacts/s.md");
+  expect(stepLabel(english, "mcp__lab__fit_model", {}, "running")).toBe("Using fit model");
+  expect(stepLabel(english, "listThings", {}, "done")).toBe("Used list things");
+  expect(stepLabel(english, "read_file", { path: "x".repeat(80) }, "done")).toMatch(/^Read x+…$/);
   expect(humanize("search_papers")).toBe("search papers");
   expect(humanize("listWorkspaceFiles")).toBe("list workspace files");
 });
 
 test("the block's summary", () => {
   const block = [thought("r1"), calls("a1", [["c1", "x"], ["c2", "y"]])];
-  expect(stepsSummary(block, 14_200)).toBe("Worked for 14s · 3 steps");
-  expect(stepsSummary(block, null)).toBe("3 steps");
-  expect(stepsSummary([calls("a1", [["c1", "x"]])], 900)).toBe("Worked for 1s · 1 step");
-  expect(stepsSummary([thought("r1")], 4_000)).toBe("Thought for 4s");
-  expect(stepsSummary([thought("r1")], null)).toBe("Thought it through");
-  expect(formatDuration(125_000)).toBe("2m 5s");
-  expect(formatDuration(120_000)).toBe("2m");
+  expect(stepsSummary(english, block, 14_200)).toBe("Worked for 14s · 3 steps");
+  expect(stepsSummary(english, block, null)).toBe("3 steps");
+  expect(stepsSummary(english, [calls("a1", [["c1", "x"]])], 900)).toBe("Worked for 1s · 1 step");
+  expect(stepsSummary(english, [thought("r1")], 4_000)).toBe("Thought for 4s");
+  expect(stepsSummary(english, [thought("r1")], null)).toBe("Thought it through");
+  expect(formatDuration(english, 125_000)).toBe("2m 5s");
+  expect(formatDuration(english, 120_000)).toBe("2m");
 });
 
 test("step times: from the run's start to the block's last event, by the events' own clock", () => {
@@ -216,4 +217,14 @@ test("only the latest turn's steps block opens by default in detailed mode, and 
   const withPlainFollowUp = [...chat, user("u3"), text("a4", "Thanks")];
   expect(isLatestTurnBlock(withPlainFollowUp, secondBlock)).toBe(false);
   expect(resolveStepsOpen({ mode: "detailed", latest: isLatestTurnBlock(withPlainFollowUp, secondBlock) })).toBe(false);
+});
+
+test("the same activity renders in either language without changing tool arguments", () => {
+  const turn = [calls("a1", [["c1", "mcp__papers__search_papers", { query: "AI {A}" }]])];
+  expect(currentActivity(chinese, turn)).toBe("正在搜尋論文「AI {A}」…");
+  expect(currentActivity(english, turn)).toBe("Searching papers for “AI {A}”…");
+  expect(stepsSummary(chinese, turn, 125_000)).toBe("耗時 2 分 5 秒 · 1 個步驟");
+  expect(stepLabel(chinese, "Read", { file_path: "notes/a.md" }, "done")).toBe("已讀取 notes/a.md");
+  expect(stepLabel(chinese, "read_file", {}, "running")).toBe("正在讀取檔案");
+  expect(stepLabel(chinese, "constructor", {}, "done")).toBe("已使用 constructor");
 });

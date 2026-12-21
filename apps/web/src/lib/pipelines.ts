@@ -1,3 +1,4 @@
+import type { ActivityTranslator } from "../i18n/messages";
 /**
  * What the Pipelines screen and the Run view say about pipelines
  * (docs/pipeline-identities.md): their places, operations, keys and status,
@@ -212,29 +213,29 @@ function list(items: string[]): string {
  * by id when the reader can see it, `person` a user by id.
  */
 export function pipelineActivity(
+  t: ActivityTranslator,
   action: string,
   target: Record<string, unknown>,
   pipeline: (id: unknown) => string | undefined,
   person: (id: unknown) => string,
 ): string | null {
   const name = typeof target.name === "string" ? target.name : pipeline(target.pipeline);
-  const which = name ? `the pipeline ${name}` : "a pipeline";
+  const which = name ? t("thePipeline", { value: name }) : t("aPipeline");
   switch (action) {
     case "pipeline.create":
-      return `made ${which}`;
+      return t("pipelineCreated", { pipeline: which });
     case "pipeline.update":
-      return `changed ${which}`;
+      return t("pipelineUpdated", { pipeline: which });
     case "pipeline.handover": {
       const revoked = Number(target.keysRevoked ?? 0);
-      const keys = revoked ? `, revoking ${revoked === 1 ? "its key" : `its ${revoked} keys`}` : "";
-      return `handed ${which} over to ${person(target.toUser)}${keys}`;
+      return t("pipelineTransferred", { pipeline: which, person: person(target.toUser), count: revoked });
     }
     case "pipeline.revoke":
-      return `revoked ${which}`;
+      return t("pipelineRevoked", { pipeline: which });
     case "pipeline.key.create":
-      return `made a key for ${which}`;
+      return t("keyCreated", { pipeline: which });
     case "pipeline.key.revoke":
-      return `revoked a key of ${which}`;
+      return t("keyRevoked", { pipeline: which });
     default:
       return null;
   }

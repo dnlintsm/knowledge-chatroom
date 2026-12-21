@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
@@ -53,6 +54,7 @@ function modelLabel(id: string) {
 }
 
 export function ChatModelPicker({ disabled }: { disabled: boolean }) {
+  const t = useTranslations("chat");
   const { available, model, choose } = useContext(ModelContext);
   if (!available || available.models.length < 2) return null;
   const selected = model ?? available.default;
@@ -64,11 +66,11 @@ export function ChatModelPicker({ disabled }: { disabled: boolean }) {
     <label title={selected}
       className="relative inline-flex min-w-0 items-center gap-0.75 rounded p-1 text-label text-brand-text focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-brand has-disabled:opacity-55 [&_svg]:size-3.5 [&_svg]:shrink-0">
       <span aria-hidden="true" className="min-w-0 truncate">{modelLabel(selected)}</span><ChevronDown aria-hidden="true" />
-      <select aria-label="Chat model" data-testid="chat-model" value={selected} disabled={disabled}
+      <select aria-label={t("model")} data-testid="chat-model" value={selected} disabled={disabled}
         className="absolute inset-0 size-full cursor-pointer opacity-0"
         onChange={(event) => choose(event.target.value)}>
         {available.models.map((id, i) => (
-          <option key={id} value={id}>{optionLabel(id, i)}{id === available.default ? " (default)" : ""}</option>
+          <option key={id} value={id}>{id === available.default ? t("defaultModel", { model: optionLabel(id, i) }) : optionLabel(id, i)}</option>
         ))}
       </select>
     </label>

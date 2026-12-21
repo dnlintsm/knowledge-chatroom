@@ -1,3 +1,4 @@
+import type { FileTranslator } from "../../i18n/messages";
 import { extension, normalizePath } from "@knowledge-chatroom/contracts/files";
 import type { WorkspaceFile } from "./types";
 
@@ -293,22 +294,23 @@ export function filterWithHidden<T extends Pick<WorkspaceFile, "path">>(
  * what's wrong with it. A name without an extension becomes a .md note.
  */
 export function newFilePath(
+  t: FileTranslator,
   input: string,
   taken: ReadonlySet<string>,
 ): { path: string } | { error: string } {
-  if (!input.trim()) return { error: "Type a file name" };
-  if (input.trim().endsWith("/")) return { error: "Add a file name after the folder" };
+  if (!input.trim()) return { error: t("emptyPath") };
+  if (input.trim().endsWith("/")) return { error: t("missingFilename") };
   let path: string;
   try {
     path = normalizePath(input);
   } catch {
-    return { error: "That isn't a valid file name" };
+    return { error: t("invalidFilename") };
   }
   const name = path.slice(path.lastIndexOf("/") + 1);
   if (!name.includes(".")) path += ".md";
-  if (taken.has(path)) return { error: `${path} already exists` };
+  if (taken.has(path)) return { error: t("alreadyExists", { path }) };
   // A file can't sit where a file already is, e.g. notes.md/x.md.
   const clash = ancestorFolders(path).find((folder) => taken.has(folder));
-  if (clash) return { error: `${clash} is a file, not a folder` };
+  if (clash) return { error: t("fileAncestor", { path: clash }) };
   return { path };
 }

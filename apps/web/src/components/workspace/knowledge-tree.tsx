@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, FlaskConical, House, Pencil, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -29,6 +30,7 @@ type Editing =
  * their node with their status; anyone who can view a node can start one.
  */
 export function KnowledgeTree() {
+  const ui = useTranslations("files");
   const ws = useWorkspace();
   const workspace = useCurrentWorkspace();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -54,8 +56,7 @@ export function KnowledgeTree() {
   if (ws.storageMode !== "server") {
     return (
       <p className="px-3 py-2 text-[var(--muted-foreground)]">
-        The knowledge tree needs server storage. Set DATABASE_URL for the agent (see the
-        README) to organize files by tech, module, loop and process.
+        {ui("theKnowledgeTreeNeedsServerStorage")}
       </p>
     );
   }
@@ -88,7 +89,7 @@ export function KnowledgeTree() {
     editing?.mode === "add" && editing.parentId === parentId ? (
       <NameInput
         depth={depth}
-        placeholder={`New ${typeAt(depth + 1) ?? "node"} name`}
+        placeholder={ui("newName", { value: typeAt(depth + 1) ?? ui("node") })}
         onCancel={() => setEditing(null)}
         onSubmit={(name) => run(() => ws.createNode(parentId, name))}
       />
@@ -111,7 +112,7 @@ export function KnowledgeTree() {
               aria-selected={current}
               tabIndex={0}
               data-testid="experiment-node"
-              title={e.mine ? undefined : `Maintained by ${e.maintainerName ?? "someone else"}`}
+              title={e.mine ? undefined : ui("maintainedBy", { value: e.maintainerName ?? ui("other") })}
               onClick={go}
               onKeyDown={(ev) => ev.key === "Enter" && go()}
               style={{ paddingLeft: 4 + depth * 12 }}
@@ -136,7 +137,7 @@ export function KnowledgeTree() {
       {editing?.mode === "experiment" && editing.nodeId === nodeId && (
         <NameInput
           depth={depth}
-          placeholder="New experiment title"
+          placeholder={ui("newExperimentTitle")}
           onCancel={() => setEditing(null)}
           onSubmit={(title) => run(() => ws.createExperiment(nodeId, title))}
         />
@@ -177,8 +178,8 @@ export function KnowledgeTree() {
                 open
                   ? undefined
                   : managed
-                    ? "Restricted. You can see who has access but not its content."
-                    : "You can't open this; it leads to something shared with you"
+                    ? ui("restrictedYouCanSeeWhoHas")
+                    : ui("youCanTOpenThisIt")
               }
               onClick={go}
               // Only the row itself: Enter on one of its buttons is that button's.
@@ -193,7 +194,7 @@ export function KnowledgeTree() {
             >
               <button
                 type="button"
-                aria-label={isOpen ? `Collapse ${n.name}` : `Expand ${n.name}`}
+                aria-label={isOpen ? ui("collapse", { name: n.name }) : ui("expand", { name: n.name })}
                 onClick={(e) => {
                   e.stopPropagation();
                   toggle(n.id);
@@ -228,7 +229,7 @@ export function KnowledgeTree() {
               >
                 {canAdd && (
                   <RowAction
-                    label={`Add ${typeAt(n.depth + 1)} under ${n.name}`}
+                    label={ui("addUnder", { value: typeAt(n.depth + 1) ?? ui("node"), name: n.name })}
                     onClick={() => {
                       setCollapsed((s) => {
                         const next = new Set(s);
@@ -243,7 +244,7 @@ export function KnowledgeTree() {
                 )}
                 {open && (
                   <RowAction
-                    label={`New experiment on ${n.name}`}
+                    label={ui("newExperimentOn", { name: n.name })}
                     onClick={() => {
                       setCollapsed((s) => {
                         const next = new Set(s);
@@ -257,16 +258,16 @@ export function KnowledgeTree() {
                   </RowAction>
                 )}
                 {atLeast(n.role, "editor") && (
-                  <RowAction label={`Rename ${n.name}`} onClick={() => setEditing({ mode: "rename", id: n.id })}>
+                  <RowAction label={ui("renameItem", { name: n.name })} onClick={() => setEditing({ mode: "rename", id: n.id })}>
                     <Pencil className="size-3.5" />
                   </RowAction>
                 )}
                 {atLeast(n.role, "owner") && (
                   <RowAction
-                    label={`Delete ${n.name}`}
+                    label={ui("deleteItem", { name: n.name })}
                     destructive
                     onClick={() => {
-                      if (window.confirm(`Delete ${n.name} and everything under it, including files?`)) {
+                      if (window.confirm(ui("deleteAndEverythingUnderItIncluding", { name: n.name }))) {
                         void run(() => ws.deleteNode(n.id));
                       }
                     }}
@@ -292,7 +293,7 @@ export function KnowledgeTree() {
   const top = typeAt(1);
   const atRoot = ws.node === null && !ws.experiment;
   return (
-    <div role="tree" aria-label="Knowledge tree">
+    <div role="tree" aria-label={ui("knowledgeTree")}>
       <div
         role="treeitem"
         aria-selected={atRoot}
@@ -307,14 +308,14 @@ export function KnowledgeTree() {
         )}
       >
         <House className="size-4 text-[var(--muted-foreground)]" />
-        <span className="min-w-0 flex-1 truncate font-medium">{workspace?.name ?? "Workspace"}</span>
+        <span className="min-w-0 flex-1 truncate font-medium">{workspace?.name ?? ui("workspace")}</span>
         {ws.rootRole && (
-          <RowAction label="Start an experiment in the workspace" onClick={() => setEditing({ mode: "experiment", nodeId: null })}>
+          <RowAction label={ui("startAnExperimentInTheWorkspace")} onClick={() => setEditing({ mode: "experiment", nodeId: null })}>
             <FlaskConical className="size-3.5" />
           </RowAction>
         )}
         {top && atLeast(ws.rootRole, "editor") && (
-          <RowAction label={`New ${top}`} onClick={() => setEditing({ mode: "add", parentId: null })}>
+          <RowAction label={ui("new", { top })} onClick={() => setEditing({ mode: "add", parentId: null })}>
             <Plus className="size-3.5" />
           </RowAction>
         )}
@@ -326,12 +327,9 @@ export function KnowledgeTree() {
       {!ws.nodes.length && editing === null && (
         <p className="px-3 py-2 text-[var(--muted-foreground)]">
           {atLeast(ws.rootRole, "editor") ? (
-            <>
-              No {top ?? "nodes"} yet. Use + to add one, then add{" "}
-              {ws.nodeTypes.slice(1).map((t) => t.name).join(", ")} levels under it.
-            </>
+            ui("emptyTree", { top: top ?? ui("nodes"), levels: ws.nodeTypes.slice(1).map((t) => t.name).join(", ") })
           ) : (
-            "Nothing in the knowledge tree is shared with you yet."
+            ui("nothingInTheKnowledgeTreeIs")
           )}
         </p>
       )}
@@ -398,12 +396,13 @@ function NameInput({
   onSubmit: (name: string) => void;
   onCancel: () => void;
 }) {
+  const ui = useTranslations("files");
   const [value, setValue] = useState(initial);
   return (
     <div style={{ paddingLeft: 24 + depth * 12 }} className="flex h-7 items-center pr-2">
       <input
         autoFocus
-        aria-label={placeholder ?? "Name"}
+        aria-label={placeholder ?? ui("name")}
         placeholder={placeholder}
         value={value}
         onChange={(e) => setValue(e.target.value)}

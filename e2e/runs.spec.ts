@@ -724,6 +724,37 @@ test("Generate Rules writes the run's rules once and opens them; its author can 
   await expect(page.getByTestId("actions").getByRole("button", { name: "Generate Rules" })).toBeVisible();
 });
 
+test("action tool results stay in English with a Traditional Chinese interface", async ({ page, request }) => {
+  const run = await makeRun(request, "etch", { "report.md": "# Etch report\n" });
+  await gotoRun(page, run, "Etch report");
+  await showFiles(page);
+  await page.getByTestId("settings-button").click();
+  const settings = page.getByTestId("settings-dialog");
+  await settings.getByRole("button", { name: "Appearance" }).click();
+  await settings.getByRole("combobox", { name: "Language" }).selectOption("zh-TW");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("actions").getByRole("button", { name: "產生規則" })).toBeEnabled();
+
+  // Read the exact frontend tool result sent back to the agent.
+  const nextResult = async () => {
+    const posted = await page.waitForRequest((req) =>
+      req.method() === "POST" && new URL(req.url()).pathname === "/api/copilotkit/agent/default/run" &&
+      req.postDataJSON().messages?.at(-1)?.role === "tool",
+    );
+    return JSON.parse(posted.postDataJSON().messages.at(-1).content);
+  };
+  const listed = nextResult();
+  await send(page, "List the available actions");
+  expect(await listed).toContainEqual(expect.objectContaining({ id: "generate-rules", label: "Generate Rules" }));
+  await expect(page.getByText("Listed the available actions.")).toBeVisible(reply);
+
+  await page.route("**/api/rules?*", (route) => route.fulfill({ status: 503, json: {} }));
+  const failed = nextResult();
+  await send(page, "Please generate the rules");
+  await expect(page.getByTestId("notices")).toContainText("產生規則 失敗：規則 API 回傳 503");
+  expect(await failed).toEqual({ error: "The rules API answered 503" });
+});
+
 test("Claude runs actions and switches runs through the workbench", async ({ page, request }) => {
   const run = await makeRun(request, "etch-2026-10-01", { "report.md": "# Etch report\n" });
   const other = await makeRun(request, "litho-2026-10-03", { "report.md": "# xDOE report: CD vs. dose\n" });

@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import {
   createContext,
   useCallback,
@@ -323,6 +324,7 @@ export function useWorkbench() {
 const NOTICE_ICONS = { info: Info, success: CircleCheck, warning: CircleAlert, error: CircleAlert };
 
 function Notices({ notices, onDismiss }: { notices: Notice[]; onDismiss: (id: number) => void }) {
+  const ui = useTranslations("files");
   return (
     <div
       role="status"
@@ -362,7 +364,7 @@ function Notices({ notices, onDismiss }: { notices: Notice[]; onDismiss: (id: nu
             )}
             <button
               type="button"
-              aria-label="Dismiss"
+              aria-label={ui("dismiss")}
               onClick={() => onDismiss(id)}
               className="flex size-5 shrink-0 items-center justify-center rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
             >

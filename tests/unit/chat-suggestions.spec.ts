@@ -1,3 +1,4 @@
+import { english, chinese } from "./chat-translator";
 import { test, expect } from "@playwright/test";
 import {
   FOLLOW_UP_INSTRUCTIONS,
@@ -12,10 +13,10 @@ const nowhere: SuggestionPlace = {
   nodeName: null,
   serverStorage: false,
 };
-const titles = (place: Partial<SuggestionPlace>) => firstRoundSuggestions({ ...nowhere, ...place }).map((s) => s.title);
+const titles = (place: Partial<SuggestionPlace>) => firstRoundSuggestions(english, { ...nowhere, ...place }).map((s) => s.title);
 
 test("with nothing open only drafting a note applies", () => {
-  const chips = firstRoundSuggestions(nowhere);
+  const chips = firstRoundSuggestions(english, nowhere);
   expect(chips).toHaveLength(1);
   expect(chips[0]).toEqual({
     title: "Draft a note",
@@ -24,7 +25,7 @@ test("with nothing open only drafting a note applies", () => {
 });
 
 test("when only an open file is present, adds summarize chip using base file name", () => {
-  const chips = firstRoundSuggestions({
+  const chips = firstRoundSuggestions(english, {
     ...nowhere,
     openFile: "nested/path/to/results.json",
   });
@@ -40,7 +41,7 @@ test("when only an open file is present, adds summarize chip using base file nam
 });
 
 test("a run with a report offers all of its chips, named after the file and run", () => {
-  const chips = firstRoundSuggestions({
+  const chips = firstRoundSuggestions(english, {
     ...nowhere,
     openFile: "data/effects.csv",
     runTitle: "Etch, higher RF",
@@ -70,7 +71,7 @@ test("a report without a runTitle has no analyze chip", () => {
 test("similar experiments needs server storage and names what to compare against", () => {
   expect(titles({ runTitle: "Higher RF power" })).not.toContain("Search similar experiments");
   const like = (place: Partial<SuggestionPlace>) =>
-    firstRoundSuggestions({ ...nowhere, serverStorage: true, ...place }).find(
+    firstRoundSuggestions(english, { ...nowhere, serverStorage: true, ...place }).find(
       (s) => s.title === "Search similar experiments",
     )!.message;
   expect(like({ runTitle: "Higher RF power", nodeName: "Main etch" })).toContain('the experiment "Higher RF power"');
@@ -81,7 +82,7 @@ test("similar experiments needs server storage and names what to compare against
 });
 
 test("all conditions met produces full ordered list of chips", () => {
-  const chips = firstRoundSuggestions({
+  const chips = firstRoundSuggestions(english, {
     openFile: "src/main.py",
     runTitle: "Run 1",
     report: "results/report.html",
@@ -103,7 +104,7 @@ test("all conditions met produces full ordered list of chips", () => {
 });
 
 test("serverStorage with nodeName alone compares against the work on that node", () => {
-  const chips = firstRoundSuggestions({
+  const chips = firstRoundSuggestions(english, {
     ...nowhere,
     nodeName: "Plasma Etch V2",
     serverStorage: true,
@@ -114,7 +115,7 @@ test("serverStorage with nodeName alone compares against the work on that node",
 });
 
 test("serverStorage with neither runTitle nor nodeName compares against what I'm working on", () => {
-  const chips = firstRoundSuggestions({
+  const chips = firstRoundSuggestions(english, {
     ...nowhere,
     serverStorage: true,
   });
@@ -127,4 +128,11 @@ test("exports FOLLOW_UP_INSTRUCTIONS with expected guidance text", () => {
   expect(typeof FOLLOW_UP_INSTRUCTIONS).toBe("string");
   expect(FOLLOW_UP_INSTRUCTIONS.length).toBeGreaterThan(0);
   expect(FOLLOW_UP_INSTRUCTIONS).toContain("Suggest the next steps");
+});
+
+test("only suggestion titles follow the interface language", () => {
+  const place = { ...nowhere, openFile: "notes/分析.md", runTitle: "A", report: "report.md", serverStorage: true };
+  const chips = firstRoundSuggestions(chinese, place);
+  expect(chips.map((chip) => chip.title)).toEqual(["摘要整理 分析.md", "草擬筆記", "分析報告", "搜尋相似實驗"]);
+  expect(chips.map((chip) => chip.message)).toEqual(firstRoundSuggestions(english, place).map((chip) => chip.message));
 });

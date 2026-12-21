@@ -1,10 +1,12 @@
 "use client";
 
+import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
+import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { ChevronRight, RotateCcw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ago, cn } from "@/lib/utils";
-import { placeName } from "./experiment-panel";
+import { cn } from "@/lib/utils";
+import { usePlaceName } from "./experiment-panel";
 import { deletedDetail } from "./runs";
 import { listDeletedExperiments, type DeletedExperiment } from "./server-files";
 import { useWorkspace } from "./store";
@@ -16,6 +18,9 @@ import { useWorkbench } from "./workbench";
  * "Recently deleted" link that shows only when there are some.
  */
 export function RecentlyDeleted() {
+  const fmt = useWorkspaceFormat();
+  const placeName = usePlaceName();
+  const ui = useTranslations("files");
   const ws = useWorkspace();
   const { notify } = useWorkbench();
   const [deleted, setDeleted] = useState<DeletedExperiment[]>([]);
@@ -38,7 +43,7 @@ export function RecentlyDeleted() {
     setRestoring(e.id);
     try {
       await ws.restoreExperiment(e.id);
-      notify(`Restored ${e.title}`, "success", { label: "Open", run: () => void ws.enterExperiment(e.id) });
+      notify(ui("restored", { title: e.title }), "success", { label: ui("openAction"), run: () => void ws.enterExperiment(e.id) });
     } catch (err) {
       notify(err instanceof Error ? err.message : String(err), "error");
     } finally {
@@ -46,7 +51,7 @@ export function RecentlyDeleted() {
     }
   };
   return (
-    <section aria-label="Recently deleted" className="mt-2 border-t border-[var(--border)] pt-1">
+    <section aria-label={ui("recentlyDeleted")} className="mt-2 border-t border-[var(--border)] pt-1">
       <button
         type="button"
         aria-expanded={open}
@@ -54,14 +59,14 @@ export function RecentlyDeleted() {
         className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
       >
         <Trash2 className="size-3.5 shrink-0" />
-        <span className="flex-1">Recently deleted</span>
+        <span className="flex-1">{ui("recentlyDeleted")}</span>
         <span className="tabular-nums">{deleted.length}</span>
         <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
       </button>
       {open && (
         <ul data-testid="deleted-experiments" className="pb-1">
           {deleted.map((e) => {
-            const { detail, note } = deletedDetail(e, placeName(ws.nodes, e.nodeId));
+            const { detail, note } = deletedDetail(ui, e, placeName(ws.nodes, e.nodeId));
             return (
               <li key={e.id} data-testid="deleted-experiment" className="px-3 py-1.5">
                 <span className="flex items-center gap-2">
@@ -72,18 +77,18 @@ export function RecentlyDeleted() {
                     <Button
                       variant="quiet"
                       size="xs"
-                      aria-label={`Restore ${e.title}`}
+                      aria-label={ui("restore", { title: e.title })}
                       disabled={restoring !== null}
                       onClick={() => void restore(e)}
                       className="shrink-0"
                     >
-                      <RotateCcw /> Restore
+                      <RotateCcw /> {ui("restoreAction")}
                     </Button>
                   )}
                 </span>
                 <span className="block text-xs text-[var(--muted-foreground)]">
-                  <time dateTime={e.deletedAt} title={new Date(e.deletedAt).toLocaleString()}>
-                    {ago(e.deletedAt)}
+                  <time dateTime={e.deletedAt} title={fmt.when(e.deletedAt)}>
+                    {fmt.since(e.deletedAt)}
                   </time>
                   {" · "}
                   {detail}

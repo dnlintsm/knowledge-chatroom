@@ -1,3 +1,4 @@
+import { english, chinese } from "./activity-translator";
 import { test, expect } from "@playwright/test";
 
 import {
@@ -155,14 +156,17 @@ test("who finished a Run shows only when it wasn't who started it, the same way"
 test("the Activity tab names the pipeline and says what a handover revoked", () => {
   const pipelineName = (id: unknown) => (id === "p1" ? "Nightly import" : undefined);
   const person = (id: unknown) => (id === "u2" ? "Bob" : "a former member");
-  expect(pipelineActivity("pipeline.create", { pipeline: "p1", name: "Nightly import" }, pipelineName, person)).toBe(
+  expect(pipelineActivity(english, "pipeline.create", { pipeline: "p1", name: "Nightly import" }, pipelineName, person)).toBe(
     "made the pipeline Nightly import",
   );
-  expect(pipelineActivity("pipeline.handover", { pipeline: "p1", toUser: "u2", keysRevoked: 2 }, pipelineName, person)).toBe(
+  expect(pipelineActivity(english, "pipeline.handover", { pipeline: "p1", toUser: "u2", keysRevoked: 2 }, pipelineName, person)).toBe(
     "handed the pipeline Nightly import over to Bob, revoking its 2 keys",
   );
-  expect(pipelineActivity("pipeline.key.revoke", { pipeline: "gone" }, pipelineName, person)).toBe(
+  expect(pipelineActivity(english, "pipeline.key.revoke", { pipeline: "gone" }, pipelineName, person)).toBe(
     "revoked a key of a pipeline",
   );
-  expect(pipelineActivity("grant.set", {}, pipelineName, person)).toBeNull();
+  expect(pipelineActivity(chinese, "pipeline.handover", { pipeline: "p1", toUser: "u2", keysRevoked: 2 }, pipelineName, person)).toBe(
+    "將管線 Nightly import 移交給 Bob，並撤銷了 2 把金鑰",
+  );
+  expect(pipelineActivity(english, "grant.set", {}, pipelineName, person)).toBeNull();
 });

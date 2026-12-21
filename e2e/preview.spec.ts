@@ -68,6 +68,15 @@ async function expectCopyBesideBubble(page: Page) {
   await expect(answerTools).toHaveCSS("opacity", "1");
 }
 
+async function switchLanguage(page: Page, locale: "en" | "zh-TW") {
+  await page.getByTestId("settings-button").click();
+  const dialog = page.getByTestId("settings-dialog");
+  await dialog.getByRole("button", { name: /^(Appearance|外觀)$/ }).click();
+  await dialog.getByRole("combobox", { name: /^(Language|語言)$/ }).selectOption(locale);
+  await expect(page.locator("html")).toHaveAttribute("lang", locale);
+  await page.keyboard.press("Escape");
+}
+
 async function send(page: Page, text: string) {
   await page.getByTestId("copilot-chat-textarea").fill(text);
   await page.getByTestId("copilot-send-button").click();
@@ -229,7 +238,7 @@ test("change language without replacing the workspace or its drafts", async ({ p
   await dialog.getByRole("radio", { name: "深色" }).click();
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "Files" }).last().click();
+  await page.getByRole("button", { name: "檔案", exact: true }).last().click();
   await page.getByTestId("settings-button").click();
   await dialog.getByRole("button", { name: "外觀" }).click();
   const appearance = dialog.getByTestId("settings-appearance");
@@ -425,19 +434,10 @@ test("Skill Studio translates open notices but keeps SOP content and composer pr
   await page.getByRole("button", { name: "New skill" }).click();
   const studio = page.getByTestId("skill-studio");
   const composer = page.getByTestId("copilot-chat-textarea");
-  const switchTo = async (locale: "en" | "zh-TW") => {
-    await page.getByTestId("settings-button").click();
-    const settings = page.getByTestId("settings-dialog");
-    await settings.getByRole("button", { name: /^(Appearance|外觀)$/ }).click();
-    await settings.getByRole("combobox", { name: /^(Language|語言)$/ }).selectOption(locale);
-    await expect(page.locator("html")).toHaveAttribute("lang", locale);
-    await page.keyboard.press("Escape");
-  };
-
   await studio.getByTestId("skill-start-from-chat").click();
   await expect(composer).toHaveValue(/^\/write-skill Turn our conversation/);
   const english = await composer.inputValue();
-  await switchTo("zh-TW");
+  await switchLanguage(page, "zh-TW");
   await expect(composer).toHaveValue(english);
   await studio.getByTestId("skill-start-interview").click();
   await expect(composer).toHaveValue(/^\/write-skill 我想新增/);
@@ -459,7 +459,7 @@ test("Skill Studio translates open notices but keeps SOP content and composer pr
   await expect(notice).toContainText("技能名稱需使用小寫英數字");
   await shot(page, "05g-studio-zh-TW");
 
-  await switchTo("en");
+  await switchLanguage(page, "en");
   await expect(notice).toContainText("Use lowercase letters");
   await expect(studio.getByLabel("Skill name")).toHaveValue("!!!");
   await expect(studio.getByLabel("Section 1 heading")).toHaveValue("執行步驟");
@@ -712,6 +712,35 @@ test("selection is dropped when its file closes", async ({ page }) => {
   await page.getByRole("tab", { name: /report\.md/ }).getByRole("button", { name: "Close tab" }).click();
   await expect(preview).toContainText("Welcome to Knowledge Chatroom");
   await expect(context).not.toContainText("selected chars");
+});
+
+test("files keep the open editor, filter and paths when switching languages", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("console", (entry) => {
+    if (/MISSING_MESSAGE|FORMATTING_ERROR|INVALID_MESSAGE|hydration failed/i.test(entry.text())) errors.push(entry.text());
+  });
+  await openHome(page);
+  await page.getByRole("group", { name: "View mode" }).getByRole("button", { name: /edit/i }).click();
+  const editor = page.getByTestId("file-editor");
+  const text = "# 實驗 {A} / draft";
+  await editor.fill(text);
+  await page.getByRole("button", { name: "Filter files" }).click();
+  await page.getByRole("searchbox", { name: "Filter files by name" }).fill("report.md");
+  await switchLanguage(page, "zh-TW");
+  await expect(page.getByRole("searchbox", { name: "依名稱篩選檔案" })).toHaveValue("report.md");
+  await expect(page.getByRole("textbox", { name: `編輯 ${REPORT}` })).toHaveValue(text);
+  await expect(page.getByRole("button", { name: "收合所有資料夾" })).toBeVisible();
+  await expect(page.locator(`[role="treeitem"][title="${REPORT}"]`)).toBeVisible();
+  await shot(page, "35-files-zh-TW");
+  await page.getByRole("button", { name: "關閉篩選" }).click();
+  const rail = page.getByRole("navigation", { name: "側欄檢視" });
+  await rail.getByRole("button", { name: "記憶" }).click();
+  await expect(page.getByRole("button", { name: "新增記憶" })).toBeVisible();
+  await rail.getByRole("button", { name: "檔案" }).click();
+  await switchLanguage(page, "en");
+  await expect(editor).toHaveValue(text);
+  await expect(page.getByRole("button", { name: "New file", exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 test("files and layout survive a reload", async ({ page }) => {
@@ -1441,6 +1470,11 @@ test("Claude asks questions in a card, and the turn goes on with the answers", a
   await card.getByRole("checkbox", { name: "Next steps" }).check();
   await card.getByRole("textbox", { name: "Your own answer to: Which sections should it cover?" }).fill("Open questions");
   await shot(page, "37-question-card");
+  await switchLanguage(page, "zh-TW");
+  await expect(card.getByRole("button", { name: "送出答案" })).toBeEnabled();
+  await expect(card.getByRole("checkbox", { name: "Findings" })).toBeChecked();
+  await expect(card.getByPlaceholder("自行輸入答案").last()).toHaveValue("Open questions");
+  await switchLanguage(page, "en");
 
   // Sent: the card folds into the answers and Claude's turn goes on with them.
   await submit.click();
@@ -1514,6 +1548,40 @@ test("an unanswered question card can still be answered after a reload", async (
   await card.getByRole("checkbox", { name: "Method" }).check();
   await card.getByRole("button", { name: "Send answers" }).click();
   await expect(page.getByTestId("copilot-assistant-message").last()).toContainText("Going with Plain text, covering Method.", reply);
+});
+
+test("chat language follows Settings without replacing the thread or changing a prompt", async ({ page }) => {
+  await openHome(page);
+  const composer = page.getByTestId("copilot-chat-textarea");
+  const prompt = await page.getByRole("button", { name: "Draft a note" }).getAttribute("title");
+  expect(prompt).toBeTruthy();
+  await switchLanguage(page, "zh-TW");
+  await expect(composer).toHaveAttribute("placeholder", "輸入訊息…");
+  await expect(page.getByRole("button", { name: "傳送訊息" })).toBeVisible();
+  await page.getByRole("button", { name: "草擬筆記" }).click();
+  await expect(composer).toHaveValue(prompt!);
+  await composer.fill("/paper");
+  await expect(page.getByRole("listbox", { name: "技能" })).toContainText("/paper-search");
+  await composer.fill("");
+  await switchLanguage(page, "en");
+
+  await send(page, `Think it through: what should I read next? ${Date.now()}`);
+  const summary = page.getByTestId("agent-steps-summary");
+  await expect(summary).toContainText("4 steps", reply);
+  await summary.click();
+  await composer.fill("保留 draft {A}");
+  await switchLanguage(page, "zh-TW");
+  await expect(summary).toContainText("4 個步驟");
+  await expect(page.getByTestId("agent-steps")).toContainText("已讀取 notes/reading-list.md");
+  await expect(page.getByTestId("copilot-assistant-message").last()).toContainText("none of your notes cover it yet");
+  await expect(composer).toHaveValue("保留 draft {A}");
+  await shot(page, "34-chat-zh-TW");
+  await page.getByRole("button", { name: "對話紀錄" }).click();
+  await expect(page.getByRole("listbox", { name: "你的對話" })).toBeVisible();
+  await page.getByRole("button", { name: "對話紀錄" }).click();
+  await switchLanguage(page, "en");
+  await expect(summary).toContainText("4 steps");
+  await expect(composer).toHaveValue("保留 draft {A}");
 });
 
 test("thinking and tool steps fold into one block per turn", async ({ page }) => {

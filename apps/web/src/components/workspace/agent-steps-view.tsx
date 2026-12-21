@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import {
   createContext,
   useCallback,
@@ -152,15 +153,16 @@ export function useChatSteps() {
 
 /** The chat header's switch between Compact and Detailed steps. */
 export function StepsModeButton() {
+  const t = useTranslations("chat");
   const { mode, setMode } = useChatSteps();
   const detailed = mode === "detailed";
-  const title = detailed ? "Detailed steps: showing every step. Switch to compact" : "Compact steps: showing results. Switch to detailed";
+  const title = detailed ? t("detailed") : t("compact");
   const Icon = detailed ? ListTree : ListCollapse;
   return (
     <IconButton
       data-testid="steps-mode"
       title={title}
-      aria-label="Show every step"
+      aria-label={t("showSteps")}
       aria-pressed={detailed}
       onClick={() => setMode(detailed ? "compact" : "detailed")}
     >
@@ -194,6 +196,7 @@ function useTicker(on: boolean) {
 }
 
 function StepsBlock({ messages, children, state, setState }: MessageGroupWrapperProps<BlockState>) {
+  const t = useTranslations("chat");
   const { mode, times, running } = useChatSteps();
   useSyncExternalStore(times.subscribe, times.snapshot, times.snapshot);
   const { agent } = useAgent({ updates: [] });
@@ -207,7 +210,7 @@ function StepsBlock({ messages, children, state, setState }: MessageGroupWrapper
   const ids = stepIds(messages);
   const id = useId();
   const liveStart = live ? times.liveStart(ids) : null;
-  const summary = stepsSummary(messages, times.duration(ids));
+  const summary = stepsSummary(t, messages, times.duration(ids));
 
   return (
     <div data-testid="agent-steps" data-open={open} data-live={live} className="my-1.5">
@@ -224,10 +227,10 @@ function StepsBlock({ messages, children, state, setState }: MessageGroupWrapper
           <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
         )}
         <span data-testid="agent-steps-summary" aria-live="polite" className="min-w-0 truncate">
-          {live ? currentActivity(messages) : summary}
+          {live ? currentActivity(t, messages) : summary}
         </span>
         {live && liveStart !== null && (
-          <span className="ml-auto shrink-0 tabular-nums text-xs">{formatDuration(Date.now() - liveStart)}</span>
+          <span className="ml-auto shrink-0 tabular-nums text-xs">{formatDuration(t, Date.now() - liveStart)}</span>
         )}
         {live && <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", liveStart === null && "ml-auto", open && "rotate-90")} />}
       </button>
@@ -240,11 +243,12 @@ function StepsBlock({ messages, children, state, setState }: MessageGroupWrapper
 }
 
 function ChatTurnActivity() {
+  const t = useTranslations("chat");
   const { turn } = useSkills();
   return (
     <>
       {turn.used.map((use) => (
-        <p key={use.skill} className="my-1 text-xs text-muted-foreground">Used skill <code>/{use.skill}</code></p>
+        <p key={use.skill} className="my-1 text-xs text-muted-foreground">{t.rich("usedSkill", { skill: use.skill, code: (text) => <code>{text}</code> })}</p>
       ))}
       <ChatMemoryActivity reads />
     </>
@@ -260,6 +264,7 @@ function ChatTurnActivity() {
  * it is an answer, laid out as CopilotKit's own.
  */
 export function StepAssistantMessage(props: CopilotChatAssistantMessageProps) {
+  const t = useTranslations("chat");
   const view = useStepsView();
   const { turn: memory } = useMemory();
   const { turn: skills } = useSkills();
@@ -306,7 +311,7 @@ export function StepAssistantMessage(props: CopilotChatAssistantMessageProps) {
             )}
             {toolCallsView}
             {current && !hasSteps && (skills.used.length > 0 || memory.events.some((event) => event.kind === "read")) && (
-              <details className="mt-1.5 text-label text-[var(--muted-foreground)]"><summary className="cursor-pointer">Activity</summary><ChatTurnActivity /></details>
+              <details className="mt-1.5 text-label text-[var(--muted-foreground)]"><summary className="cursor-pointer">{t("activity")}</summary><ChatTurnActivity /></details>
             )}
             {current && <ChatMemoryActivity />}
             {!text && toolbarVisible && toolbar}
@@ -319,6 +324,7 @@ export function StepAssistantMessage(props: CopilotChatAssistantMessageProps) {
 
 /** A thinking block, as one step: "Thought for 3s", opening into what Claude thought. */
 export function ReasoningStep({ message, isRunning, isLatest }: CopilotChatReasoningMessageProps) {
+  const t = useTranslations("chat");
   const view = useStepsView();
   const { times } = useChatSteps();
   useSyncExternalStore(times.subscribe, times.snapshot, times.snapshot);
@@ -328,7 +334,7 @@ export function ReasoningStep({ message, isRunning, isLatest }: CopilotChatReaso
   const streaming = Boolean(isRunning && isLatest);
   // Its own time, not since the run started: thinking after a tool call says how long it thought.
   const ms = times.span([message.id]);
-  const label = streaming ? "Thinking…" : ms !== null && ms > 0 ? `Thought for ${formatDuration(ms)}` : "Thought";
+  const label = streaming ? t("thinking") : ms !== null && ms > 0 ? t("thoughtTime", { time: formatDuration(t, ms) }) : t("thought");
   const content = typeof message.content === "string" ? message.content.trim() : "";
   const shown = (open ?? view.detailed) && content.length > 0;
   return (

@@ -196,6 +196,7 @@ function answeredReply(content) {
 
 const TOOL_REPLIES = {
   writeWorkspaceFile: `Saved the summary to ${ARTIFACT_PATH} and opened it.`,
+  listActions: "Listed the available actions.",
   runAction: "Generated the run's general rules and opened them.",
   openRun: "Switched to the other run.",
 };
@@ -684,6 +685,8 @@ const server = http.createServer(async (req, res) => {
     ? { name: "askUser", args: QUESTIONS }
     : asked.includes("artifacts/")
     ? { name: "writeWorkspaceFile", args: { path: ARTIFACT_PATH, content: ARTIFACT } }
+    : asked === "List the available actions"
+    ? { name: "listActions", args: {} }
     : asked.includes("rules")
       ? { name: "runAction", args: { id: "generate-rules" } }
       : /open the run [0-9a-f-]{36}/.test(asked)

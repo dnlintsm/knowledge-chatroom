@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useRef } from "react";
 import {
   ChevronRight,
@@ -76,6 +77,8 @@ export function Workspace() {
 }
 
 function WorkspaceLayout() {
+  const ui = useTranslations("files");
+  const t = useTranslations("chat");
   useWorkspaceAgent();
   useChatSuggestions();
   const { layout, panes, sidebar } = useWorkbench();
@@ -104,7 +107,7 @@ function WorkspaceLayout() {
         </div>
         {layout.sideOpen && (
           <Splitter
-            label="Resize sidebar"
+            label={ui("resizeSidebar")}
             onDragStart={() => (dragStart.current = layout.sideWidth)}
             onDrag={(dx) => panes.resize("explorer", dragStart.current + dx)}
             onReset={() => panes.resetSize("explorer")}
@@ -116,7 +119,7 @@ function WorkspaceLayout() {
         </div>
 
         <Splitter
-          label="Resize chat"
+          label={t("resize")}
           onDragStart={() => (dragStart.current = layout.chatWidth)}
           onDrag={(dx) => panes.resize("chat", dragStart.current - dx)}
           onReset={() => panes.resetSize("chat")}
@@ -160,12 +163,13 @@ function TitleBar() {
 
 /** Shown in the title bar only when login is off and AccountMenu isn't rendered. */
 function ThemeToggle() {
+  const ui = useTranslations("files");
   const { setTheme } = useTheme();
   return (
     <button
       type="button"
-      aria-label="Toggle theme"
-      title="Toggle theme"
+      aria-label={ui("toggleTheme")}
+      title={ui("toggleTheme")}
       onClick={() =>
         setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark")
       }
@@ -184,6 +188,7 @@ function ThemeToggle() {
  * page (/w/<slug>), so a middle-click or Ctrl-click opens a new tab.
  */
 function HomeLink() {
+  const ui = useTranslations("files");
   const workspace = useCurrentWorkspace();
   const { sidebar } = useWorkbench();
   const { enterNode } = useWorkspace();
@@ -191,7 +196,7 @@ function HomeLink() {
   return (
     <a
       href={`/w/${encodeURIComponent(workspace?.slug ?? DEFAULT_SLUG)}`}
-      title="Home: all experiments"
+      title={ui("homeAllExperiments")}
       onClick={(e) => {
         if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
@@ -202,23 +207,24 @@ function HomeLink() {
       className="-ml-1.5 flex shrink-0 items-center gap-2 rounded px-1.5 py-0.5 hover:bg-[var(--secondary)]"
     >
       <span className="size-2.5 rounded-full bg-[image:var(--cpk-ambient-gradient)]" />
-      <span className="text-sm font-bold tracking-tight">Knowledge Chatroom</span>
+      <span className="text-sm font-bold tracking-tight">{ui("knowledgeChatroom")}</span>
     </a>
   );
 }
 
 /** Where files are saved, and whether the last save failed. */
 function StorageStatus() {
+  const ui = useTranslations("files");
   const { storageMode, syncError, storageDown } = useWorkspace();
   if (storageMode === "loading" && storageDown) {
     return (
       <span
         role="status"
-        title="The storage server isn't answering. This workspace's files load as soon as it does; nothing is kept in this browser meanwhile."
+        title={ui("theStorageServerIsnTAnswering")}
         className="ml-2 flex items-center gap-1 text-xs text-red-500"
       >
         <CloudAlert className="size-3.5" />
-        <span className="max-sm:hidden">Storage unreachable</span>
+        <span className="max-sm:hidden">{ui("storageUnreachable")}</span>
       </span>
     );
   }
@@ -226,15 +232,15 @@ function StorageStatus() {
     return (
       <span role="status" className="ml-2 flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
         <Spinner size="sm" />
-        <span className="max-sm:hidden">Loading files</span>
+        <span className="max-sm:hidden">{ui("loadingFileList")}</span>
       </span>
     );
   }
   const [Icon, label, title] = syncError
-    ? [CloudAlert, "Not saved", syncError]
+    ? [CloudAlert, ui("notSaved"), syncError]
     : storageMode === "server"
-      ? [CloudCheck, "Saved", "Files are saved on the server, with every version kept."]
-      : [HardDrive, "This browser", "No storage server, so files are kept in this browser only."];
+      ? [CloudCheck, ui("saved"), ui("filesAreSavedOnTheServer")]
+      : [HardDrive, ui("thisBrowser"), ui("noStorageServerSoFilesAre")];
   return (
     <span
       title={title}
@@ -255,6 +261,7 @@ function StorageStatus() {
  * Its root is the workspace switcher when the server has workspaces.
  */
 function PlaceBreadcrumb() {
+  const ui = useTranslations("files");
   const { storageMode, lineage, experiment, enterNode, proposals, node } = useWorkspace();
   const workspace = useCurrentWorkspace();
   const { editor } = useWorkbench();
@@ -269,14 +276,14 @@ function PlaceBreadcrumb() {
   // With workspaces, the root is the switcher, named after the workspace.
   const switcher = workspace !== null;
   const steps = [
-    ...(switcher ? [] : [{ id: null as string | null, name: "Workspace", restricted: false, go: () => goTo(null) }]),
+    ...(switcher ? [] : [{ id: null as string | null, name: ui("workspace"), restricted: false, go: () => goTo(null) }]),
     ...lineage.map((n) => ({ id: n.id, name: n.name, restricted: n.restricted, go: () => goTo(n.id) })),
     ...(experiment
       ? [{ id: `x:${experiment.id}`, name: experiment.title, restricted: false, go: () => editor.open(EXPERIMENT_TAB) }]
       : []),
   ];
   return (
-    <nav aria-label="Location" className="ml-3 flex min-w-0 items-center gap-1 text-xs text-[var(--muted-foreground)]">
+    <nav aria-label={ui("location")} className="ml-3 flex min-w-0 items-center gap-1 text-xs text-[var(--muted-foreground)]">
       {switcher && (
         <span className={cn("flex min-w-0 items-center gap-1", steps.length > 0 && "max-sm:hidden")}>
           <WorkspaceSwitcher onRoot={() => goTo(null)} current={steps.length === 0} />
@@ -311,7 +318,7 @@ function PlaceBreadcrumb() {
           className="ml-2 flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-amber-800 hover:bg-amber-500/25 cursor-pointer dark:text-amber-300"
         >
           <FileDiff className="size-3" />
-          {toReview} to review
+          {toReview} {ui("toReview")}
         </button>
       )}
     </nav>
@@ -319,15 +326,17 @@ function PlaceBreadcrumb() {
 }
 
 function MobileSwitcher() {
+  const ui = useTranslations("files");
+  const t = useTranslations("chat");
   const { layout, panes } = useWorkbench();
   const pane = layout.mobilePane;
   const items = [
-    { id: "explorer" as const, label: "Files", icon: FolderTree },
-    { id: "editor" as const, label: "Editor", icon: PanelsTopLeft },
-    { id: "chat" as const, label: "Chat", icon: MessagesSquare },
+    { id: "explorer" as const, label: ui("files"), icon: FolderTree },
+    { id: "editor" as const, label: ui("editor"), icon: PanelsTopLeft },
+    { id: "chat" as const, label: t("chat"), icon: MessagesSquare },
   ];
   return (
-    <nav aria-label="Panes" className="flex shrink-0 border-t border-[var(--border)] bg-[var(--secondary)] lg:hidden">
+    <nav aria-label={ui("panes")} className="flex shrink-0 border-t border-[var(--border)] bg-[var(--secondary)] lg:hidden">
       {items.map(({ id, label, icon: Icon }) => (
         <button
           key={id}

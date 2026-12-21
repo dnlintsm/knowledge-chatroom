@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
+import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Archive, ChevronRight, MessageSquare, Play, Repeat, RotateCcw, Trash2, X } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
@@ -29,7 +31,6 @@ import { isTextFile } from "./types";
 import { useRuns } from "./use-runs";
 import { useWorkbench } from "./workbench";
 
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 /** A few results, for a Run's row. */
 function keyResults(results: Record<string, unknown>) {
@@ -70,6 +71,8 @@ export function RunsSection({
   /** The Run to open first, as a link names it. */
   initialRun?: string | null;
 }) {
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("experiments");
   const [showArchived, setShowArchived] = useState(false);
   const [opened, setOpened] = useState<string | null>(initialRun);
   const [starting, setStarting] = useState(false);
@@ -78,20 +81,20 @@ export function RunsSection({
   const archivedCount = runs?.filter((r) => r.archived).length ?? 0;
 
   return (
-    <Section title="Runs">
+    <Section title={ui("runs")}>
       <div className="flex flex-wrap items-center gap-2">
         {canChange && (
           <ActionButton
             onClick={() => setStarting(true)}
             disabled={starting || !!running}
-            title={running ? `${runName(running)} is running. Finish it first: runs share the working files.` : "Start a run with the planned parameters"}
+            title={running ? ui("isRunningFinishItFirstRuns", { value: runName(ui, running) }) : ui("startARunWithThePlanned")}
           >
-            <Play className="size-3.5" /> New run
+            <Play className="size-3.5" /> {ui("newRun")}
           </ActionButton>
         )}
         <label className="ml-auto flex cursor-pointer items-center gap-1 text-xs text-[var(--muted-foreground)]">
           <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
-          Show archived{showArchived && archivedCount ? ` (${archivedCount})` : ""}
+          {ui("showArchived")}{showArchived && archivedCount ? ` (${archivedCount})` : ""}
         </label>
       </div>
       {starting && (
@@ -111,13 +114,13 @@ export function RunsSection({
         </p>
       )}
       {runs === null ? (
-        <p className="text-xs text-[var(--muted-foreground)]">Loading runs…</p>
+        <p className="text-xs text-[var(--muted-foreground)]">{ui("loadingRuns")}</p>
       ) : runs.length === 0 ? (
         <p className="px-2 text-xs text-[var(--muted-foreground)]">
-          {canChange ? "No runs yet. A run records what it ran with, its results, and its files as they were when it finished." : "No runs yet."}
+          {canChange ? ui("noRunsYetARunRecords") : ui("noRunsYet")}
         </p>
       ) : (
-        <ul aria-label="Runs" className="flex flex-col rounded-md border border-[var(--border)]">
+        <ul aria-label={ui("runs")} className="flex flex-col rounded-md border border-[var(--border)]">
           {runs.map((run) => (
             <li key={run.id} data-testid="run" data-state={run.state} className="border-b border-[var(--border)] last:border-b-0">
               <button
@@ -127,11 +130,11 @@ export function RunsSection({
                 className="flex w-full min-w-0 cursor-pointer items-center gap-2 px-2 py-1.5 text-left text-xs hover:bg-[var(--secondary)]"
               >
                 <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", opened === run.id && "rotate-90")} />
-                <span className="shrink-0 font-medium">{runName(run)}</span>
+                <span className="shrink-0 font-medium">{runName(ui, run)}</span>
                 <StateBadge state={run.state} />
                 {run.archived && (
                   <span className="shrink-0 rounded-full border border-[var(--border)] px-1.5 text-[10px] uppercase tracking-wide text-[var(--muted-foreground)]">
-                    Archived
+                    {ui("archivedBadge")}
                   </span>
                 )}
                 <span className="min-w-0 truncate font-[family-name:var(--font-code)] text-[var(--muted-foreground)]">
@@ -147,7 +150,7 @@ export function RunsSection({
                   </span>
                 )}
                 <span className="ml-auto shrink-0 text-[var(--muted-foreground)] max-sm:hidden">
-                  {run.startedBy?.name ?? "Someone"}, {when(run.startedAt)}
+                  {run.startedBy?.name ?? ui("someone")}, {fmt.when(run.startedAt)}
                 </span>
               </button>
               {opened === run.id && (
@@ -182,6 +185,7 @@ function NewRun({
   onCancel: () => void;
   onStarted: (run: Run) => void;
 }) {
+  const ui = useTranslations("experiments");
   const ws = useWorkspace();
   const [label, setLabel] = useState("");
   const [params, setParams] = useState<Record<string, unknown>>(experiment.params);
@@ -206,7 +210,7 @@ function NewRun({
   };
   return (
     <form
-      aria-label="New run"
+      aria-label={ui("newRun")}
       className="flex flex-col gap-2 rounded-md border border-[var(--border)] bg-surface-raised p-2 text-xs"
       onSubmit={(e) => {
         e.preventDefault();
@@ -214,14 +218,14 @@ function NewRun({
       }}
     >
       <input
-        aria-label="Run label"
+        aria-label={ui("runLabel")}
         value={label}
         maxLength={200}
-        placeholder="Label (optional), e.g. hotter chamber"
+        placeholder={ui("labelOptionalEGHotterChamber")}
         onChange={(e) => setLabel(e.target.value)}
         className="rounded-md border border-[var(--border)] bg-transparent px-2 py-1 outline-none focus:border-[var(--ring)]"
       />
-      <KeyValues label="Parameters" values={params} readOnly={false} onSave={keepParams} />
+      <KeyValues label={ui("parameters")} singular="parameter" values={params} readOnly={false} onSave={keepParams} />
       {error && <p role="alert" className="text-red-500">{error}</p>}
       <div className="flex gap-2">
         <button
@@ -229,9 +233,9 @@ function NewRun({
           disabled={busy}
           className="h-7 cursor-pointer rounded-md bg-brand px-2 text-brand-foreground disabled:cursor-default disabled:opacity-50"
         >
-          Start run
+          {ui("startRun")}
         </button>
-        <ActionButton onClick={onCancel}>Cancel</ActionButton>
+        <ActionButton onClick={onCancel}>{ui("cancel")}</ActionButton>
       </div>
     </form>
   );
@@ -259,6 +263,8 @@ function RunView({
   onOpen: (id: string) => void;
   onChanged: () => void;
 }) {
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("experiments");
   const ws = useWorkspace();
   const { notify } = useWorkbench();
   const [full, setFull] = useState<Run | null>(null);
@@ -331,8 +337,8 @@ function RunView({
   const remove = () =>
     act(async () => {
       await deleteRun(id);
-      notify(`Deleted ${runName(run)}`, "info", {
-        label: "Undo",
+      notify(ui("deletionTime", { value: runName(ui, run) }), "info", {
+        label: ui("undo"),
         run: () =>
           void restoreRun(id)
             .then(onChanged)
@@ -349,20 +355,20 @@ function RunView({
     experiment: (x: string) => ws.experiments.find((e) => e.id === x)?.title,
   };
   const rows: [string, ReactNode][] = [
-    ["Started", [run.startedBy?.name, when(run.startedAt)].filter(Boolean).join(", ")],
-    ["Ran as", ranAsText(execution, assistantName) ?? <span className="text-[var(--muted-foreground)]">Not recorded</span>],
-    ["Authorized by", authorizedByText(execution, placeNames, assistantName)],
-    ["Finished", run.finishedAt && when(run.finishedAt)],
-    ["Finished by", finishedByText(execution, assistantName)],
-    ["Model", p.model],
-    ["Skill", p.skill && [p.skill.name, p.skill.version && `v${p.skill.version}`].filter(Boolean).join(" · ")],
-    ["Chat", p.chat],
+    [ui("startedLabel"), [run.startedBy?.name, fmt.when(run.startedAt)].filter(Boolean).join(", ")],
+    [ui("ranAs"), ranAsText(execution, assistantName) ?? <span className="text-[var(--muted-foreground)]">{ui("notRecorded")}</span>],
+    [ui("authorizedBy"), authorizedByText(execution, placeNames, assistantName)],
+    [ui("finished"), run.finishedAt && fmt.when(run.finishedAt)],
+    [ui("finishedBy"), finishedByText(execution, assistantName)],
+    [ui("model"), p.model],
+    [ui("skill"), p.skill && [p.skill.name, p.skill.version && `v${p.skill.version}`].filter(Boolean).join(" · ")],
+    [ui("chat"), p.chat],
     [
-      "Rerun of",
+      ui("rerunOf"),
       p.rerunOf &&
         (source ? (
           <button type="button" className="cursor-pointer underline-offset-2 hover:underline" onClick={() => onOpen(source.id)}>
-            {runName(source)}
+            {runName(ui, source)}
           </button>
         ) : sourceExperiment ? (
           <button
@@ -373,9 +379,9 @@ function RunView({
             {sourceExperiment.title}
           </button>
         ) : p.rerunOf.id === experiment.id ? (
-          "a deleted run"
+          ui("aDeletedRun")
         ) : (
-          "an experiment you can't open"
+          ui("anExperimentYouCanTOpen")
         )),
     ],
   ];
@@ -386,7 +392,7 @@ function RunView({
     <div data-testid="run-view" className="flex flex-col gap-3 border-t border-[var(--border)] bg-surface-raised px-3 py-2 text-xs">
       {pipelineRevoked && (
         <p role="status" className="text-[var(--muted-foreground)]">
-          Its pipeline was revoked while it ran, so its key can&apos;t finish it. Its owner or the Experiment&apos;s maintainer can.
+          {ui("itsPipelineWasRevokedWhileIt")}
         </p>
       )}
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
@@ -400,36 +406,36 @@ function RunView({
           ))}
       </dl>
       <div className="flex flex-col gap-1">
-        <h4 className="font-medium text-[var(--muted-foreground)]">Parameters it ran with</h4>
-        <KeyValues key={`params-${id}`} label="Run parameters" singular="parameter" values={run.params} readOnly onSave={() => {}} />
+        <h4 className="font-medium text-[var(--muted-foreground)]">{ui("parametersItRanWith")}</h4>
+        <KeyValues key={`params-${id}`} label={ui("runParameters")} singular="parameter" values={run.params} readOnly onSave={() => {}} />
       </div>
       <div className="flex flex-col gap-1">
-        <h4 className="font-medium text-[var(--muted-foreground)]">Results</h4>
-        <KeyValues key={`results-${id}-${state}`} label="Results" values={editable ? results : run.results} readOnly={!editable} onSave={keepResults} />
+        <h4 className="font-medium text-[var(--muted-foreground)]">{ui("results")}</h4>
+        <KeyValues key={`results-${id}-${state}`} label={ui("results")} values={editable ? results : run.results} readOnly={!editable} onSave={keepResults} />
         {editable && (
           <div className="flex gap-2">
-            <ActionButton onClick={() => void finish("done")} disabled={busy} title="Record these results and the files as they are now">
-              Finish run
+            <ActionButton onClick={() => void finish("done")} disabled={busy} title={ui("recordTheseResultsAndTheFiles")}>
+              {ui("finishRun")}
             </ActionButton>
             <ActionButton onClick={() => void finish("failed")} disabled={busy}>
-              Mark as failed
+              {ui("markAsFailed")}
             </ActionButton>
           </div>
         )}
       </div>
       <div className="flex flex-col gap-1">
-        <h4 className="font-medium text-[var(--muted-foreground)]">Files as recorded</h4>
+        <h4 className="font-medium text-[var(--muted-foreground)]">{ui("filesAsRecorded")}</h4>
         {state === "running" ? (
-          <p className="text-[var(--muted-foreground)]">Recorded when the run finishes.</p>
+          <p className="text-[var(--muted-foreground)]">{ui("recordedWhenTheRunFinishes")}</p>
         ) : record === undefined ? (
           <p className="text-[var(--muted-foreground)]">…</p>
         ) : (
           <>
             {run.recordTaken === "migration" && (
-              <p className="text-[var(--muted-foreground)]">Recorded when runs were split, not at finish: later changes may be in it.</p>
+              <p className="text-[var(--muted-foreground)]">{ui("recordedWhenRunsWereSplitNot")}</p>
             )}
             {record && record.length > 0 ? (
-              <ul aria-label="Recorded files" className="flex flex-col gap-0.5">
+              <ul aria-label={ui("recordedFiles")} className="flex flex-col gap-0.5">
                 {record.map((f) => {
                   const now = ws.serverHash(f.path);
                   return (
@@ -437,7 +443,7 @@ function RunView({
                       <button
                         type="button"
                         className="cursor-pointer truncate text-left underline-offset-2 hover:underline"
-                        title={`View ${f.path} as the run recorded it`}
+                        title={ui("viewAsTheRunRecordedIt", { path: f.path })}
                         onClick={() => setViewing(f)}
                       >
                         {f.path}
@@ -446,14 +452,14 @@ function RunView({
                         {f.sha256.slice(0, 8)}
                       </span>
                       {now !== undefined && now !== f.sha256 && (
-                        <span className="text-amber-700 dark:text-amber-400">differs from the working copy</span>
+                        <span className="text-amber-700 dark:text-amber-400">{ui("differsFromTheWorkingCopy")}</span>
                       )}
                     </li>
                   );
                 })}
               </ul>
             ) : (
-              <p className="text-[var(--muted-foreground)]">No files.</p>
+              <p className="text-[var(--muted-foreground)]">{ui("noFiles")}</p>
             )}
           </>
         )}
@@ -466,12 +472,12 @@ function RunView({
       )}
       <div className="flex flex-wrap gap-2">
         {talk?.canComment && (
-          <ActionButton onClick={() => talk.discuss(run)} title="Start a thread about this run. Comments never change its record.">
-            <MessageSquare className="size-3.5" /> Discuss this Run
+          <ActionButton onClick={() => talk.discuss(run)} title={ui("startAThreadAboutThisRun")}>
+            <MessageSquare className="size-3.5" /> {ui("discussThisRun")}
           </ActionButton>
         )}
         {talk && talk.threads(id) > 0 && (
-          <ActionButton onClick={() => talk.show(run)} title={`The discussion's threads on ${runName(run)}`}>
+          <ActionButton onClick={() => talk.show(run)} title={ui("theDiscussionSThreadsOn", { value: runName(ui, run) })}>
             {threadsText(talk.threads(id))}
           </ActionButton>
         )}
@@ -479,29 +485,29 @@ function RunView({
           <ActionButton
             onClick={() => void again()}
             disabled={busy || anotherRunning}
-            title={anotherRunning ? "Another run is running. Finish it first." : "Another run of this experiment, with these parameters"}
+            title={anotherRunning ? ui("anotherRunIsRunningFinishIt") : ui("anotherRunOfThisExperimentWith")}
           >
-            <Repeat className="size-3.5" /> Run again
+            <Repeat className="size-3.5" /> {ui("runAgain")}
           </ActionButton>
         )}
         {canRerun && state !== "running" && (
-          <ActionButton onClick={() => void asYourOwn()} disabled={busy} title="A new draft experiment of yours, starting from this run">
-            <Repeat className="size-3.5" /> Rerun as your own
+          <ActionButton onClick={() => void asYourOwn()} disabled={busy} title={ui("aNewDraftExperimentOfYours")}>
+            <Repeat className="size-3.5" /> {ui("rerunAsYourOwn")}
           </ActionButton>
         )}
         {canChange && (
           <ActionButton
             onClick={() => void act(() => changeRun(id, { archived: !run.archived }))}
             disabled={busy}
-            title={run.archived ? undefined : "Hidden from Compare unless archived runs are shown; still readable"}
+            title={run.archived ? undefined : ui("hiddenFromCompareUnlessArchivedRuns")}
           >
             {run.archived ? <RotateCcw className="size-3.5" /> : <Archive className="size-3.5" />}
-            {run.archived ? "Unarchive" : "Archive"}
+            {run.archived ? ui("unarchive") : ui("archive")}
           </ActionButton>
         )}
         {canChange && state !== "running" && (
           <ActionButton onClick={() => void remove()} disabled={busy} destructive>
-            <Trash2 className="size-3.5" /> Delete
+            <Trash2 className="size-3.5" /> {ui("delete")}
           </ActionButton>
         )}
       </div>
@@ -511,6 +517,7 @@ function RunView({
 
 /** A file's bytes as the Run recorded them, read only. */
 function RecordedFile({ run, file, onClose }: { run: Run; file: RunFile; onClose: () => void }) {
+  const ui = useTranslations("experiments");
   const url = runFileUrl(run.id, file.path);
   const text = isTextFile({ path: file.path, mime: "" });
   const [content, setContent] = useState<{ url: string; text: string | null } | null>(null);
@@ -529,22 +536,22 @@ function RecordedFile({ run, file, onClose }: { run: Run; file: RunFile; onClose
   }, [text, url]);
   const shown = content?.url === url ? content.text : undefined;
   return (
-    <section aria-label={`${file.path} as recorded`} data-testid="run-file-view" className="flex flex-col gap-1 rounded-md border border-[var(--border)] p-2">
+    <section aria-label={ui("asRecorded", { path: file.path })} data-testid="run-file-view" className="flex flex-col gap-1 rounded-md border border-[var(--border)] p-2">
       <div className="flex items-center gap-2">
-        <span className="font-medium">{file.path} as recorded</span>
-        <span className="text-[var(--muted-foreground)]">read only</span>
-        <IconButton aria-label="Close" className="ml-auto" onClick={onClose}>
+        <span className="font-medium">{file.path} {ui("recordedBadge")}</span>
+        <span className="text-[var(--muted-foreground)]">{ui("readOnlyBadge")}</span>
+        <IconButton aria-label={ui("close")} className="ml-auto" onClick={onClose}>
           <X />
         </IconButton>
       </div>
       {!text ? (
         <a className="text-brand-text underline-offset-2 hover:underline" href={workspaceUrl(url)} target="_blank" rel="noreferrer">
-          Open this version
+          {ui("openThisVersion")}
         </a>
       ) : shown === undefined ? (
-        <p className="text-[var(--muted-foreground)]">Loading…</p>
+        <p className="text-[var(--muted-foreground)]">{ui("loading")}</p>
       ) : shown === null ? (
-        <p role="alert">This version can&apos;t be read now.</p>
+        <p role="alert">{ui("thisVersionCanTBeRead")}</p>
       ) : (
         <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono">{shown}</pre>
       )}
@@ -554,19 +561,21 @@ function RecordedFile({ run, file, onClose }: { run: Run; file: RunFile; onClose
 
 /** The Experiment's deleted Runs, to bring back. */
 function DeletedRuns({ deleted, onChanged }: { deleted: Run[]; onChanged: () => void }) {
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("experiments");
   const { notify } = useWorkbench();
   return (
     <details className="text-xs">
-      <summary className="cursor-pointer text-[var(--muted-foreground)]">Recently deleted ({deleted.length})</summary>
-      <ul aria-label="Deleted runs" className="mt-1 flex flex-col gap-1">
+      <summary className="cursor-pointer text-[var(--muted-foreground)]">{ui("recentlyDeleted", { count: deleted.length })}</summary>
+      <ul aria-label={ui("deletedRuns")} className="mt-1 flex flex-col gap-1">
         {deleted.map((run) => (
           <li key={run.id} className="flex items-center gap-2">
-            <span className="font-medium">{runName(run)}</span>
+            <span className="font-medium">{runName(ui, run)}</span>
             <StateBadge state={run.state} />
             {run.deletedAt && (
               <span className="text-[var(--muted-foreground)]">
-                deleted {run.deletedBy?.name ? `by ${run.deletedBy.name} ` : ""}
-                {when(run.deletedAt)}
+                {run.deletedBy?.name ? ui("deletedBy", { name: run.deletedBy.name }) : ui("deletedBadge")}{" "}
+                {fmt.when(run.deletedAt)}
               </span>
             )}
             <ActionButton
@@ -576,7 +585,7 @@ function DeletedRuns({ deleted, onChanged }: { deleted: Run[]; onChanged: () => 
                   .catch((err: unknown) => notify(err instanceof Error ? err.message : String(err), "error"))
               }
             >
-              <RotateCcw className="size-3.5" /> Restore
+              <RotateCcw className="size-3.5" /> {ui("restore")}
             </ActionButton>
           </li>
         ))}

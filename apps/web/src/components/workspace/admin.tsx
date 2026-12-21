@@ -1,8 +1,10 @@
 "use client";
 
+import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
+import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pencil, Plus, Trash2, UserCog, X } from "lucide-react";
-import { ago, cn } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { useAssistantName } from "./assistant-name";
 import type { Role } from "./server-files";
 import { access, personLabel, ROLES, type Group } from "./sharing";
@@ -37,8 +39,6 @@ type AuditEntry = Schema["AuditEntry"];
 type Tab = "people" | "groups" | "activity";
 
 const RANK: Record<Role, number> = { viewer: 1, editor: 2, owner: 3 };
-const roleLabel = (r: Role) => ROLES.find((x) => x.role === r)!.label;
-const ACCESS: Record<Role, string> = { viewer: "view", editor: "edit", owner: "full" };
 
 /** Whether someone in `workspace` with `rootRole` there can open the admin panel. */
 export function managesWorkspace(workspace: WorkspaceInfo | null, rootRole: Role | null): boolean {
@@ -47,6 +47,7 @@ export function managesWorkspace(workspace: WorkspaceInfo | null, rootRole: Role
 
 /** Opens the admin panel; only the workspace's Owners and Admins (with login on) see it. */
 export function AdminButton() {
+  const ui = useTranslations("access");
   const { account, rootRole, storageMode } = useWorkspace();
   const workspace = useCurrentWorkspace();
   const [open, setOpen] = useState(false);
@@ -58,7 +59,7 @@ export function AdminButton() {
         onClick={() => setOpen(true)}
         className="flex h-7 items-center gap-1 rounded px-2 text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
       >
-        <UserCog className="size-3.5" /> Admin
+        <UserCog className="size-3.5" /> {ui("admin")}
       </button>
       {open && <AdminDialog onClose={() => setOpen(false)} />}
     </>
@@ -66,6 +67,7 @@ export function AdminButton() {
 }
 
 export function AdminDialog({ onClose }: { onClose: () => void }) {
+  const ui = useTranslations("access");
   const workspace = useCurrentWorkspace();
   const { rootRole: currentRootRole, refresh: refreshContent } = useWorkspace();
   const [tab, setTab] = useState<Tab>("people");
@@ -131,9 +133,9 @@ export function AdminDialog({ onClose }: { onClose: () => void }) {
   };
 
   const tabs: { id: Tab; label: string }[] = [
-    { id: "people", label: people ? `People (${people.length})` : "People" },
-    { id: "groups", label: `Groups (${groups.length})` },
-    { id: "activity", label: "Activity" },
+    { id: "people", label: people ? ui("people", { count: people.length }) : ui("peopleTable") },
+    { id: "groups", label: ui("groups", { count: groups.length }) },
+    { id: "activity", label: ui("activity") },
   ];
 
   return (
@@ -145,13 +147,13 @@ export function AdminDialog({ onClose }: { onClose: () => void }) {
         ref={dialog}
         role="dialog"
         aria-modal="true"
-        aria-label="Admin"
+        aria-label={ui("admin")}
         tabIndex={-1}
         onKeyDown={(e) => e.key === "Escape" && onClose()}
         className="flex max-h-[84vh] w-full max-w-3xl flex-col rounded-lg border border-[var(--border)] bg-[var(--background)] text-sm shadow-xl outline-none"
       >
         <header className="flex items-center justify-between border-b border-[var(--border)] px-4 pt-3">
-          <div role="tablist" aria-label="Admin sections" className="flex gap-1">
+          <div role="tablist" aria-label={ui("adminSections")} className="flex gap-1">
             {tabs.map((t) => (
               <button
                 key={t.id}
@@ -172,7 +174,7 @@ export function AdminDialog({ onClose }: { onClose: () => void }) {
           </div>
           <button
             type="button"
-            aria-label="Close"
+            aria-label={ui("close")}
             onClick={onClose}
             className="mb-2 flex size-6 items-center justify-center rounded text-[var(--muted-foreground)] hover:bg-[var(--secondary)] cursor-pointer"
           >
@@ -234,22 +236,24 @@ function PeopleTab({
   /** Closes the Admin panel. */
   onClose: () => void;
 }) {
-  if (!people) return <p className="text-[var(--muted-foreground)]">Loading…</p>;
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("access");
+  if (!people) return <p className="text-[var(--muted-foreground)]">{ui("loading")}</p>;
   // Your own role, as the server lists it now (the page's may be older).
   const viewer = me ? memberRoles?.get(me) : undefined;
   const target = (p: PersonRow): MemberTarget | null => {
     const role = memberRoles?.get(p.id);
     return role ? { id: p.id, label: personLabel(p), role, fullAccess: p.effectiveRole === "owner" } : null;
   };
-  const groupName = (id: string) => groups.find((g) => g.id === id)?.name ?? "Unknown group";
+  const groupName = (id: string) => groups.find((g) => g.id === id)?.name ?? ui("unknownGroup");
   const setRole = (p: PersonRow, role: Role | "") => {
     if (
       p.id === me &&
       role !== "owner" &&
       !window.confirm(
         memberRoles
-          ? "Give up Full access to everything in the workspace? You keep your workspace role."
-          : "Give up owning the workspace? You will lose this panel unless a group makes you an owner.",
+          ? ui("giveUpFullAccessToEverything")
+          : ui("giveUpOwningTheWorkspaceYou"),
       )
     ) {
       return;
@@ -267,20 +271,20 @@ function PeopleTab({
     <>
       <p className="mb-3 text-xs text-[var(--muted-foreground)]">
         {memberRoles
-          ? "The workspace's members. Its Owners and Admins can open this panel. The access here covers everything in the workspace; people get access to single places through Share, and through their groups."
-          : "Everyone who has signed in. A workspace role covers everything in the workspace; owners can open this panel. People get access to single places through Share, and through their groups."}
+          ? ui("theWorkspaceSMembersItsOwners")
+          : ui("everyoneWhoHasSignedInA")}
       </p>
-      <table aria-label="People" className="w-full text-left">
+      <table aria-label={ui("peopleTable")} className="w-full text-left">
         <thead className="text-xs text-[var(--muted-foreground)]">
           <tr>
-            <th className="py-1 font-normal">Person</th>
-            {memberRoles && <th className="py-1 font-normal">Role</th>}
+            <th className="py-1 font-normal">{ui("person")}</th>
+            {memberRoles && <th className="py-1 font-normal">{ui("role")}</th>}
             {/* With workspaces, the role is the badge by the name; this is their access. */}
-            <th className="py-1 font-normal">{memberRoles ? "Access to the workspace" : "Workspace role"}</th>
-            <th className="py-1 font-normal">Groups</th>
-            <th className="py-1 font-normal">Last active</th>
-            <th className="py-1 font-normal">Joined</th>
-            {memberRoles && <th className="py-1 font-normal"><span className="sr-only">Remove</span></th>}
+            <th className="py-1 font-normal">{memberRoles ? ui("accessToTheWorkspace") : ui("workspaceRole")}</th>
+            <th className="py-1 font-normal">{ui("groupsColumn")}</th>
+            <th className="py-1 font-normal">{ui("lastActive")}</th>
+            <th className="py-1 font-normal">{ui("joined")}</th>
+            {memberRoles && <th className="py-1 font-normal"><span className="sr-only">{ui("remove")}</span></th>}
           </tr>
         </thead>
         <tbody className="divide-y divide-[var(--border)]">
@@ -294,7 +298,7 @@ function PeopleTab({
                 <td className="py-2 pr-2">
                   <div className="truncate font-medium">
                     {label}
-                    {p.id === me && <span className="ml-1 text-xs text-[var(--muted-foreground)]">(you)</span>}
+                    {p.id === me && <span className="ml-1 text-xs text-[var(--muted-foreground)]">{ui("you")}</span>}
                   </div>
                   {p.email && p.email !== label && (
                     <div className="truncate text-xs text-[var(--muted-foreground)]">{p.email}</div>
@@ -312,27 +316,27 @@ function PeopleTab({
                         onError={onError}
                       />
                     ) : (
-                      <span className="text-sm">{member ? MEMBER_ROLE_LABEL[member.role] : "—"}</span>
+                      <span className="text-sm">{member ? ui(member.role) : "—"}</span>
                     )}
                   </td>
                 )}
                 <td className="py-2 pr-2">
                   <select
-                    aria-label={`${memberRoles ? "Access to the workspace" : "Workspace role"} for ${label}`}
+                    aria-label={ui("for", { value: memberRoles ? ui("accessToTheWorkspace") : ui("workspaceRole"), label })}
                     value={p.role ?? ""}
                     onChange={(e) => void setRole(p, e.target.value as Role | "")}
                     className="h-8 rounded border border-[var(--border)] bg-[var(--background)] px-1.5 text-sm"
                   >
-                    <option value="">{memberRoles ? "No access" : "No workspace role"}</option>
+                    <option value="">{memberRoles ? ui("noAccess") : ui("noWorkspaceRole")}</option>
                     {ROLES.map((r) => (
                       <option key={r.role} value={r.role}>
-                        {r.label}
+                        {ui(r.role === "owner" ? "full" : r.role)}
                       </option>
                     ))}
                   </select>
                   {viaGroup && (
                     <div className="mt-0.5 text-xs text-[var(--muted-foreground)]">
-                      {roleLabel(viaGroup)} through a group
+                      {ui(viaGroup === "owner" ? "full" : viaGroup)} {ui("throughAGroup")}
                     </div>
                   )}
                 </td>
@@ -350,10 +354,10 @@ function PeopleTab({
                   )}
                 </td>
                 <td className="py-2 pr-2 text-xs whitespace-nowrap" title={p.lastSeenAt ?? undefined}>
-                  {ago(p.lastSeenAt)}
+                  {fmt.since(p.lastSeenAt)}
                 </td>
                 <td className="py-2 pr-2 text-xs whitespace-nowrap" title={p.createdAt}>
-                  {ago(p.createdAt)}
+                  {fmt.since(p.createdAt)}
                 </td>
                 {memberRoles && (
                   <td className="py-2 text-right">
@@ -379,6 +383,7 @@ function PeopleTab({
 }
 
 function GroupsTab({ people, groups, run }: { people: PersonRow[]; groups: Group[]; run: Run }) {
+  const ui = useTranslations("access");
   const [name, setName] = useState("");
   const [parent, setParent] = useState("");
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
@@ -400,7 +405,7 @@ function GroupsTab({ people, groups, run }: { people: PersonRow[]; groups: Group
 
   const personName = (id: string) => {
     const p = people.find((x) => x.id === id);
-    return p ? personLabel(p) : "Unknown user";
+    return p ? personLabel(p) : ui("unknownUser");
   };
 
   return (
@@ -417,19 +422,19 @@ function GroupsTab({ people, groups, run }: { people: PersonRow[]; groups: Group
         }}
       >
         <input
-          aria-label="New group name"
-          placeholder="New group name"
+          aria-label={ui("newGroupName")}
+          placeholder={ui("newGroupName")}
           value={name}
           onChange={(e) => setName(e.target.value)}
           className="h-8 min-w-0 flex-1 rounded border border-[var(--border)] bg-[var(--background)] px-2 text-sm"
         />
         <select
-          aria-label="Inside"
+          aria-label={ui("inside")}
           value={parent}
           onChange={(e) => setParent(e.target.value)}
           className="h-8 max-w-[40%] rounded border border-[var(--border)] bg-[var(--background)] px-1.5 text-sm"
         >
-          <option value="">Top level</option>
+          <option value="">{ui("topLevel")}</option>
           {ordered.map(({ group, depth }) => (
             <option key={group.id} value={group.id}>
               {"  ".repeat(depth)}
@@ -445,17 +450,16 @@ function GroupsTab({ people, groups, run }: { people: PersonRow[]; groups: Group
             !name.trim() && "cursor-not-allowed opacity-50",
           )}
         >
-          <Plus className="size-3.5" /> Create group
+          <Plus className="size-3.5" /> {ui("createGroup")}
         </button>
       </form>
 
       {ordered.length === 0 && (
         <p className="text-[var(--muted-foreground)]">
-          No groups yet. Groups can nest (company › department › team); sharing with a group covers its members and
-          the members of every group inside it.
+          {ui("noGroupsYetGroupsCanNest")}
         </p>
       )}
-      <ul aria-label="Groups" className="divide-y divide-[var(--border)]">
+      <ul aria-label={ui("groupsColumn")} className="divide-y divide-[var(--border)]">
         {ordered.map(({ group, depth }) => {
           const outside = people.filter((p) => !group.memberIds.includes(p.id));
           return (
@@ -482,7 +486,7 @@ function GroupsTab({ people, groups, run }: { people: PersonRow[]; groups: Group
                   >
                     <input
                       autoFocus
-                      aria-label={`New name for ${group.name}`}
+                      aria-label={ui("newNameFor", { name: group.name })}
                       value={renaming.name}
                       onChange={(e) => setRenaming({ id: group.id, name: e.target.value })}
                       onKeyDown={(e) => {
@@ -494,25 +498,25 @@ function GroupsTab({ people, groups, run }: { people: PersonRow[]; groups: Group
                       className="h-7 min-w-0 flex-1 rounded border border-[var(--border)] bg-[var(--background)] px-2 text-sm"
                     />
                     <button type="submit" className="h-7 rounded px-2 text-xs hover:bg-[var(--secondary)] cursor-pointer">
-                      Save
+                      {ui("save")}
                     </button>
                   </form>
                 ) : (
                   <span className="min-w-0 flex-1 truncate font-medium">
                     {group.name}
                     <span className="ml-2 text-xs font-normal text-[var(--muted-foreground)]">
-                      {group.memberIds.length === 1 ? "1 member" : `${group.memberIds.length} members`}
+                      {group.memberIds.length === 1 ? ui("1Member") : ui("members", { count: group.memberIds.length })}
                     </span>
                   </span>
                 )}
-                <IconButton label={`Rename ${group.name}`} onClick={() => setRenaming({ id: group.id, name: group.name })}>
+                <IconButton label={ui("rename", { name: group.name })} onClick={() => setRenaming({ id: group.id, name: group.name })}>
                   <Pencil className="size-3.5" />
                 </IconButton>
                 <IconButton
-                  label={`Delete ${group.name}`}
+                  label={ui("delete", { name: group.name })}
                   danger
                   onClick={() => {
-                    if (window.confirm(`Delete the group ${group.name}, its sub-groups and what was shared with them?`)) {
+                    if (window.confirm(ui("deleteTheGroupItsSubGroups", { name: group.name }))) {
                       void run(() => access(`/groups/${group.id}`, { method: "DELETE" }));
                     }
                   }}
@@ -526,7 +530,7 @@ function GroupsTab({ people, groups, run }: { people: PersonRow[]; groups: Group
                     {personName(id)}
                     <button
                       type="button"
-                      aria-label={`Remove ${personName(id)} from ${group.name}`}
+                      aria-label={ui("removeFrom", { value: personName(id), name: group.name })}
                       onClick={() =>
                         void run(() => access(`/groups/${group.id}/members/${id}`, { method: "DELETE" }))
                       }
@@ -538,7 +542,7 @@ function GroupsTab({ people, groups, run }: { people: PersonRow[]; groups: Group
                 ))}
                 {outside.length > 0 && (
                   <select
-                    aria-label={`Add a member to ${group.name}`}
+                    aria-label={ui("addAMemberTo", { name: group.name })}
                     value=""
                     onChange={(e) =>
                       e.target.value &&
@@ -546,7 +550,7 @@ function GroupsTab({ people, groups, run }: { people: PersonRow[]; groups: Group
                     }
                     className="h-6 rounded border border-[var(--border)] bg-[var(--background)] px-1 text-xs"
                   >
-                    <option value="">Add member…</option>
+                    <option value="">{ui("addMember")}</option>
                     {outside.map((p) => (
                       <option key={p.id} value={p.id}>
                         {personLabel(p)}
@@ -574,81 +578,83 @@ function ActivityTab({
   groups: Group[];
   pipelines: Pipeline[];
 }) {
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("access");
   const { nodes, experiments } = useWorkspace();
   const assistantName = useAssistantName();
-  if (!entries) return <p className="text-[var(--muted-foreground)]">Loading…</p>;
-  if (entries.length === 0) return <p className="text-[var(--muted-foreground)]">No activity yet.</p>;
+  if (!entries) return <p className="text-[var(--muted-foreground)]">{ui("loading")}</p>;
+  if (entries.length === 0) return <p className="text-[var(--muted-foreground)]">{ui("noActivityYet")}</p>;
 
   const person = (id: unknown) => {
     const p = people.find((x) => x.id === id);
-    return p ? personLabel(p) : "a former member";
+    return p ? personLabel(p) : ui("aFormerMember");
   };
   const memberRole = (role: unknown) =>
-    typeof role === "string" && role in MEMBER_ROLE_LABEL ? MEMBER_ROLE_LABEL[role as WorkspaceInfo["role"]] : String(role);
-  const group = (id: unknown) => groups.find((g) => g.id === id)?.name ?? "a group";
+    typeof role === "string" && role in MEMBER_ROLE_LABEL ? ui(role as WorkspaceInfo["role"]) : String(role);
+  const group = (id: unknown) => groups.find((g) => g.id === id)?.name ?? ui("aGroup");
   const principal = (t: Record<string, unknown>) =>
-    t.principalType === "group" ? `the group ${group(t.principalId)}` : person(t.principalId);
+    t.principalType === "group" ? ui("theGroup", { value: group(t.principalId) }) : person(t.principalId);
   const pipeline = (id: unknown) => pipelines.find((x) => x.id === id)?.name;
   const experiment = (id: unknown) => experiments.find((x) => x.id === id)?.title;
   const place = (node: unknown) =>
-    node ? (nodes.find((n) => n.id === node)?.name ?? "a knowledge node") : "the workspace";
+    node ? (nodes.find((n) => n.id === node)?.name ?? ui("aKnowledgeNode")) : ui("theWorkspace");
 
   const describe = (e: AuditEntry) => {
     const t = e.target;
     switch (e.action) {
       case "group.create":
-        return `created the group ${String(t.name)}`;
+        return ui("createdTheGroup", { value: String(t.name) });
       case "group.rename":
-        return `renamed a group to ${String(t.name)}`;
+        return ui("renamedAGroupTo", { value: String(t.name) });
       case "group.delete":
-        return "deleted a group";
+        return ui("deletedAGroup");
       case "group.add_member":
-        return `added ${person(t.user)} to ${group(t.group)}`;
+        return ui("groupAdded", { person: person(t.user), group: group(t.group) });
       case "group.remove_member":
-        return `removed ${person(t.user)} from ${group(t.group)}`;
+        return ui("groupRemoved", { person: person(t.user), group: group(t.group) });
       case "grant.set":
-        return `gave ${principal(t)} ${ACCESS[t.role as Role] ?? String(t.role)} access to ${place(t.node)}`;
+        return ui("gaveAccessTo", { principal: principal(t), role: String(t.role), place: place(t.node) });
       case "grant.revoke":
-        return `removed ${principal(t)}'s access to ${place(t.node)}`;
+        return ui("removedSAccessTo", { value: principal(t), value1: place(t.node) });
       case "member.add":
-        return `added ${person(t.user)} as ${memberRole(t.role)}`;
+        return ui("memberAdded", { person: person(t.user), role: memberRole(t.role) });
       case "member.role":
-        return `made ${person(t.user)} ${memberRole(t.role)} (was ${memberRole(t.previous)})`;
+        return ui("memberChanged", { person: person(t.user), role: memberRole(t.role), previous: memberRole(t.previous) });
       case "member.remove":
-        return `removed ${person(t.user)} from the workspace`;
+        return ui("removedFromTheWorkspace", { value: person(t.user) });
       case "member.leave":
-        return "left the workspace";
+        return ui("leftTheWorkspace");
       case "workspace.create":
-        return `created the workspace ${String(t.name)}`;
+        return ui("createdTheWorkspace", { value: String(t.name) });
       case "workspace.rename":
-        return `renamed the workspace from ${String(t.previous)} to ${String(t.name)}`;
+        return ui("renamedTheWorkspaceFromTo", { value: String(t.previous), value1: String(t.name) });
       case "workspace.archive":
-        return "archived the workspace";
+        return ui("archivedTheWorkspace");
       case "workspace.restore":
-        return "restored the workspace";
+        return ui("restoredTheWorkspace");
       case "platform.owner":
-        return `made ${person(t.user)} Owner`;
+        return ui("madeOwner", { value: person(t.user) });
       default:
-        return pipelineActivity(e.action, t, pipeline, person) ?? discussionActivity(e.action, t, experiment, person) ?? e.action;
+        return pipelineActivity(ui, e.action, t, pipeline, person) ?? discussionActivity(ui, e.action, t, experiment, person) ?? e.action;
     }
   };
 
   return (
-    <ul aria-label="Activity" className="divide-y divide-[var(--border)]">
+    <ul aria-label={ui("activity")} className="divide-y divide-[var(--border)]">
       {entries.map((e) => (
         <li key={e.id} className="flex items-baseline gap-3 py-1.5">
           <span className="w-24 shrink-0 text-xs text-[var(--muted-foreground)]" title={e.at}>
-            {ago(e.at)}
+            {fmt.since(e.at)}
           </span>
           <span className="min-w-0 flex-1">
             <span className="font-medium">
-              {e.action === "platform.owner" || e.target.recovery === true ? "A deployment admin" : person(e.actorId)}
+              {e.action === "platform.owner" || e.target.recovery === true ? ui("aDeploymentAdmin") : person(e.actorId)}
             </span>
-            {e.actorType === "agent" && <span className="text-[var(--muted-foreground)]"> (via {assistantName})</span>}
+            {e.actorType === "agent" && <span className="text-[var(--muted-foreground)]"> {ui("via", { source: assistantName })}</span>}
             {e.actorType === "pipeline" && (
               <span className="text-[var(--muted-foreground)]">
                 {" "}
-                (via {pipeline(e.target.pipeline) ? `the pipeline ${pipeline(e.target.pipeline)}` : "a pipeline"})
+                {ui("via", { source: pipeline(e.target.pipeline) ? ui("thePipeline", { value: pipeline(e.target.pipeline)! }) : ui("aPipeline") })}
               </span>
             )}{" "}
             {describe(e)}
