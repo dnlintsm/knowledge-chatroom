@@ -944,7 +944,11 @@
     "placeDeleted": "原位置已刪除",
     "formerMaintainer": "原維護者",
     "maintainerLeft": "{name} 已離開，還原後你將成為維護者",
-    "deletedIn": "位於 {place}"
+    "deletedIn": "位於 {place}",
+    "fileMoving": "正在重新命名 {path}，請稍後再試。",
+    "fileChanged": "伺服器上的 {path} 已變更。請先查看最新版本再試一次。",
+    "fileOperationFailed": "檔案操作失敗。請檢查檔案後再試一次。",
+    "refreshFailed": "無法連線至儲存空間以重新整理檔案。"
   },
   "access": {
     "couldnTLookUpThatEmail": "無法查詢該電子郵件地址（{status}）。",

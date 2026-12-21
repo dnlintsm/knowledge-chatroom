@@ -18,6 +18,7 @@ import { leaveUnopenedLink, noAccessText, useUnopenedLink, type UnopenedLink } f
 import { useListScope } from "./list-scope";
 import { Centered, CodePreview, HtmlPreview, MediaPreview, NoPreview, PreviewWidthButton } from "./file-previews";
 import { MemoryEditor } from "./memory";
+import { fileError } from "./file-error";
 import { readOnlyReason } from "./read-only";
 import { Diff, ReviewPanel } from "./review-panel";
 import { hasRole } from "./roles";
@@ -274,7 +275,7 @@ function SaveConflict({ file }: { file: WorkspaceFile }) {
     try {
       await work();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(fileError(ui, err));
     } finally {
       setBusy(false);
     }

@@ -66,13 +66,13 @@ import { MemoryPanel, useMemory } from "./memory";
 import { SettingsButton } from "./settings";
 import { SkillsPanel } from "./skills";
 import { useWorkspace } from "./store";
+import { fileError } from "./file-error";
 import { uploadFiles } from "./upload";
 import { useWorkbench } from "./workbench";
 import {
   EXPERIMENT_TAB,
   fileName,
   FileExistsError,
-  FileMovingError,
   isBuiltInTab,
   NEW_SKILL_TAB,
   RUNS_TAB,
@@ -443,9 +443,7 @@ function FileRow({
       setError(
         err instanceof FileExistsError
           ? ui("alreadyExistsHere", { trimmed })
-          : err instanceof Error
-            ? err.message
-            : String(err),
+          : fileError(ui, err),
       );
     }
   };
@@ -635,6 +633,7 @@ type CollapsedFolders = ReturnType<typeof useCollapsedFolders>;
  * the name filter, the new-file box, and requests to reveal a file.
  */
 function useExplorer() {
+  const ui = useTranslations("files");
   const { files, active, openCount, reveal: focusReveal, node, experiment, refresh, storageMode } = useWorkspace();
   const { notify } = useWorkbench();
   const folders = useCollapsedFolders();
@@ -893,8 +892,8 @@ function useExplorer() {
       setRefreshing(true);
       try {
         await refresh();
-      } catch (err) {
-        notify(err instanceof Error ? err.message : String(err), "error");
+      } catch {
+        notify(ui("refreshFailed"), "error");
       } finally {
         setRefreshing(false);
       }
@@ -1134,15 +1133,7 @@ function NewFileInput({
       onDone(file.path);
       open(file.path);
     } catch (err) {
-      setError(
-        err instanceof FileExistsError
-          ? ui("alreadyExists", { path: checked.path })
-          : err instanceof FileMovingError
-            ? err.message
-            : err instanceof Error
-              ? err.message
-              : String(err),
-      );
+      setError(fileError(ui, err));
     } finally {
       busy.current = false;
     }

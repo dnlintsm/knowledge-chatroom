@@ -944,7 +944,11 @@
     "placeDeleted": "Its place was deleted",
     "formerMaintainer": "Its maintainer",
     "maintainerLeft": "{name} left; restoring makes it yours",
-    "deletedIn": "in {place}"
+    "deletedIn": "in {place}",
+    "fileMoving": "{path} is being renamed. Try again in a moment.",
+    "fileChanged": "{path} changed on the server. Review the latest version before trying again.",
+    "fileOperationFailed": "Couldn’t complete the file operation. Check the file and try again.",
+    "refreshFailed": "Couldn't reach storage to refresh the files."
   },
   "access": {
     "couldnTLookUpThatEmail": "Couldn't look up that email ({status}).",
