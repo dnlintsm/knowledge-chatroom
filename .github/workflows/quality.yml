@@ -109,12 +109,15 @@ jobs:
           docker compose up -d --wait postgres s3
           docker compose exec -T postgres createdb -U knowledge knowledge_test
       # What Claude Code's sandbox runs skills' scripts with (services/agent/tests/test_sandbox.py).
-      # Runners stop programs without an AppArmor profile from using user namespaces.
+      # The host settings are the ones docs/deployment.md#skill-scripts asks for on Ubuntu.
       - name: Install the script sandbox's tools
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends bubblewrap socat
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          if [ -f /etc/apparmor.d/bwrap-userns-restrict ]; then
+            sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+          fi
       - name: Python tests
         id: python_tests
         env:

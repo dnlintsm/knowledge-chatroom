@@ -74,8 +74,11 @@ jobs:
         env:
           COMPOSE_PROJECT_NAME: sandbox
         run: |
-          # Runners stop programs without an AppArmor profile from using user namespaces.
+          # The host settings docs/deployment.md#skill-scripts asks of an operator on Ubuntu.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          if [ -f /etc/apparmor.d/bwrap-userns-restrict ]; then
+            sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+          fi
           docker build -t sandbox-agent-py -f - . <<'EOF'
           FROM knowledge-chatroom-agent
           USER root

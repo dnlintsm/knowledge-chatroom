@@ -335,8 +335,20 @@ a command fails when its sandbox can't start; it never runs without one.
   --security-opt no-new-privileges` beside them. They open more of the host's kernel to the
   agent's container, so give them to that container only. For Kubernetes, see
   [Skill scripts there](kubernetes.md#skill-scripts).
-- **On Ubuntu 23.10 and later, `sysctl kernel.apparmor_restrict_unprivileged_userns=0`** on
-  the host, or an AppArmor profile that lets bubblewrap create user namespaces.
+- **On Ubuntu 23.10 and later, two settings on the host.** Allow user namespaces, and on
+  releases that load a profile for bubblewrap (26.04 does), turn that profile off. It applies
+  to the container's bubblewrap too, even with `apparmor=unconfined`, and takes away what the
+  sandbox needs to start; commands then fail with "nested userns is capability-restricted".
+
+  ```bash
+  sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+  sudo ln -s /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/
+  sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+  ```
+
+  Put the `sysctl` in `/etc/sysctl.d/` to keep it after a restart. Both open something for
+  every program on that host, so use a host (or a node pool) of the agent's own when others
+  run untrusted programs there.
 - **A memory and CPU limit on the container.** The sandbox has none, so a script can use
   whatever the agent can. The compose file sets 4 GB and 2 CPUs (`AGENT_MEMORY_LIMIT`,
   `AGENT_CPU_LIMIT`) for the agent and its scripts together. A script can also fill the

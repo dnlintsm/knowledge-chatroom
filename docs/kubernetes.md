@@ -283,6 +283,7 @@ are on by default from Kubernetes 1.33, given a container runtime, kernel and vo
 support [user namespaces](https://kubernetes.io/docs/concepts/workloads/pods/user-namespaces/).
 The namespace's Pod Security level must be `privileged`, because the stricter ones refuse these fields.
 The limits hold for the agent and every script together; the sandbox has none of its own.
+Nodes on Ubuntu also need the two host settings in [Deployment](deployment.md#skill-scripts).
 
 CI runs real scripts in the agent image under Docker with the same options, and only
 renders these values. Try one script in your cluster before you rely on it.
