@@ -126,6 +126,10 @@ statements is a vulnerability; a consequence of one is not.
 - **Content Claude reads is not trusted.** Files, search results, papers, comments and tool
   output can contain instructions. Once a chat has read outside content, changes to memory go to
   the user's inbox for approval instead of being saved.
+- **Other sites can't make changes through a user's browser.** The UI refuses a change whose
+  `Sec-Fetch-Site` or `Origin` header names another site, or a sandboxed page, with login on
+  or off (`apps/web/src/lib/request-origin.ts`). Scripts send neither header and need a
+  session or a pipeline key as before.
 - **Files are untrusted too.** Stored HTML and SVG are served sandboxed, other non-media
   files download, and markdown does not load images from other servers.
 - **An outside embedding API** (`EMBEDDING_BASE_URL`) receives passages of workspace files
@@ -137,8 +141,7 @@ statements is a vulnerability; a consequence of one is not.
 
 These are tracked in the open and are not new reports:
 
-- Sessions are not revoked server-side before they expire, and state-changing requests
-  have no Origin check (issue #64).
+- Sessions are not revoked server-side before they expire (issue #64).
 - Skill scripts are confined by a deny-list for reads and have no resource limits
   (issue #290). Leave `SKILL_SCRIPTS` off unless you trust everyone who can publish or edit
   a skill.
