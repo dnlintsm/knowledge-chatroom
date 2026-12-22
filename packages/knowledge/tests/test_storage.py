@@ -90,6 +90,30 @@ def test_the_token_is_never_sent_on_to_where_the_api_redirects(serve, status):
     assert store.seen == []
 
 
+def test_a_read_names_its_version_and_a_write_sends_it_back(serve):
+    sha = '"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"'
+    api = serve(lambda path: (200, {"Content-Type": "text/markdown", "ETag": sha}, b"# Notes"))
+    found = storage.read(api.url, "notes/a.md", "tok")
+    assert (found.text, found.etag) == ("# Notes", sha)
+    storage.write(api.url, "notes/a.md", b"x", "text/markdown", "tok", if_match=found.etag)
+    storage.write(api.url, "notes/b.md", b"x", "text/markdown", "tok", create_only=True)
+    storage.write(api.url, "notes/c.md", b"x", "text/markdown", "tok")
+    (_, replace, create, blind) = api.seen
+    assert replace[2]["if-match"] == sha and "if-none-match" not in replace[2]
+    assert create[2]["if-none-match"] == "*" and "if-match" not in create[2]
+    assert "if-match" not in blind[2] and "if-none-match" not in blind[2]
+    with pytest.raises(ValueError):
+        storage.write(api.url, "a.md", b"x", "text/markdown", "tok", if_match=sha, create_only=True)
+
+
+def test_a_write_over_another_version_is_a_conflict(serve):
+    api = serve(lambda path: (412, {"Content-Type": "application/json"}, b'{"changed": true}'))
+    with pytest.raises(storage.Conflict, match="changed or was removed since it was read"):
+        storage.write(api.url, "a.md", b"x", "text/markdown", "tok", if_match='"abc"')
+    with pytest.raises(storage.Conflict, match="already exists"):
+        storage.write(api.url, "a.md", b"x", "text/markdown", "tok", create_only=True)
+
+
 def test_refusals_carry_the_apis_reason(serve):
     api = serve(
         lambda path: (

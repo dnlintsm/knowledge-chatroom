@@ -19,6 +19,7 @@ export const PROCESSES = [
   { heading: "agent", kind: "py", sources: ["services/agent/agent"] },
   { heading: "papers-mcp", kind: "py", sources: ["services/papers-mcp/papers_mcp"] },
   { heading: "lab-tools", kind: "py", sources: ["services/lab-tools/lab_tools"] },
+  { heading: "mcp-template", kind: "py", sources: ["services/mcp-template/mcp_template"] },
 ];
 // Read on behalf of whichever Python process imports it: each of its settings
 // must be in at least one Python process's table.

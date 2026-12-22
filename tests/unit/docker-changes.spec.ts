@@ -8,6 +8,7 @@ test("application source builds the image that packages it", () => {
   expect(affectedImages(["services/api/api/app.py"])).toEqual(build("api"));
   expect(affectedImages(["services/agent/agent/app.py"])).toEqual(build("agent"));
   expect(affectedImages(["services/lab-tools/lab_tools/server.py"])).toEqual(build("lab-tools"));
+  expect(affectedImages(["services/mcp-template/mcp_template/server.py"])).toEqual(build("mcp-template"));
   expect(affectedImages(["services/papers-mcp/papers_mcp/server.py"])).toEqual(build("papers-mcp"));
 });
 
@@ -21,7 +22,7 @@ test("shared inputs build every image that uses them", () => {
     expect(affectedImages([path]), path).toEqual(build("app"));
   }
   for (const path of ["uv.lock", "pyproject.toml", "packages/knowledge/src/knowledge_chatroom/api.py"]) {
-    expect(affectedImages([path]), path).toEqual(build("api", "agent", "lab-tools", "papers-mcp"));
+    expect(affectedImages([path]), path).toEqual(build("api", "agent", "lab-tools", "mcp-template", "papers-mcp"));
   }
   expect(affectedImages([".dockerignore"])).toEqual(allImages());
   expect(affectedImages([".github/workflows/docker.yml"])).toEqual(allImages());

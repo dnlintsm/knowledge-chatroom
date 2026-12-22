@@ -118,7 +118,7 @@ jobs:
           S3_SECRET_ACCESS_KEY: ${{ needs.changes.outputs.storage == 'true' && 'knowledge-secret' || '' }}
         run: |
           status=0
-          coverage_sources="$GITHUB_WORKSPACE/packages/knowledge/src/knowledge_chatroom,$GITHUB_WORKSPACE/services/agent/agent,$GITHUB_WORKSPACE/services/api/api,$GITHUB_WORKSPACE/services/lab-tools/lab_tools,$GITHUB_WORKSPACE/services/papers-mcp/papers_mcp"
+          coverage_sources="$GITHUB_WORKSPACE/packages/knowledge/src/knowledge_chatroom,$GITHUB_WORKSPACE/services/agent/agent,$GITHUB_WORKSPACE/services/api/api,$GITHUB_WORKSPACE/services/lab-tools/lab_tools,$GITHUB_WORKSPACE/services/mcp-template/mcp_template,$GITHUB_WORKSPACE/services/papers-mcp/papers_mcp"
           for project in packages/knowledge services/*/; do
             echo "::group::$project"
             (cd "$project" && uv run --locked --no-sync coverage run \

@@ -1,0 +1,185 @@
+# MCP servers
+
+How to bring a tool to Claude as an MCP server, and the rules a server meets before it
+joins a deployment. [services/mcp-template](../services/mcp-template/README.md) follows
+every rule here and has a test for each. Start a new server by copying it
+([below](#starting-from-the-template)).
+
+How servers are connected (`MCP_SERVERS`, the "+" menu, tokens) is in
+[Development](development.md#outside-mcp-servers). What each server is trusted with is
+in [SECURITY.md](../SECURITY.md#claude-and-outside-tools).
+
+## Which way in
+
+A server reaches chat runs in one of two ways. What decides is what the tool touches and
+whose credential it uses, not who wrote it.
+
+| | First-party server | Hub plugin server |
+| --- | --- | --- |
+| Where it lives | `services/<name>/` in this repository, reviewed like any code | Anywhere: a plugin's `.mcp.json` names its URL |
+| Who connects it | The operator, in `MCP_SERVERS` | A hub admin approves that server at that exact URL |
+| Transport | http, sse or stdio | http or sse with a literal URL and headers |
+| Secrets | `${VAR}`, filled from the agent's environment | None beyond the literal headers |
+| Chatroom tokens | The ones its `MCP_SERVERS` entry asks for | At most the ones the admin grants |
+| Examples | `services/papers-mcp`, `services/lab-tools` | A vendor's own remote MCP server |
+
+Make it a **first-party server** when it:
+
+- reads or writes workspace files, memory, or needs to know who the user is;
+- has a contract with the chat UI (the paper cards look for `mcp__papers__` tools);
+- needs stdio, an internal host, or data that must not leave the deployment;
+- calls another service with a key the deployment holds (a `${VAR}`).
+
+Use a **vendor's server** through a hub plugin when the vendor already runs one and the
+tool needs nothing from the chatroom. Don't rewrite it.
+
+Two designs to turn down in review:
+
+- **An outside server that asks for chatroom tokens.** A server that needs the user's files
+  or memory is first-party, or is approved for exactly the tokens it needs. Never forward
+  `X-Knowledge-*` headers to a host the deployment doesn't run.
+- **A first-party server that stores each user's credentials for another service.** This
+  app has no per-user credential store for outside services. Building one inside a tool
+  server spreads secrets across processes nobody audits together. Ask for that feature
+  instead.
+
+When a feature needs both, split it: one server for the chatroom side, one for the other
+service. A skill can use both. Don't build one server that holds every token.
+
+## Rules for every server
+
+These hold for first-party servers, and are what a hub admin checks before approving an
+outside one.
+
+### Who is calling
+
+- Serve streamable HTTP. Only first-party servers may use stdio.
+- Check every call. Accept only a token issued for this server: a chatroom token's `aud`
+  must be `mcp:<name>`, and an OAuth access token's audience must be this server. Refuse
+  anything else; a missing or bad token is a refusal, not an anonymous call.
+- Never pass the token you received on to another service. When a server calls another
+  API, it uses a credential issued for that API. The MCP specification forbids token
+  passthrough.
+
+### Tools
+
+- Shape tools around tasks, not around another API's endpoints. Fewer tools with clear
+  jobs beat one tool per route.
+- The name, description and input schema are what Claude reads. Say when to use the
+  tool, what it returns, and its limits. Write them for Claude, in plain sentences.
+- Type every argument and bound it: lengths, ranges, enums (`pydantic.Field`). A tool
+  without arguments takes `{"type": "object", "additionalProperties": false}`.
+- Return a model: the SDK sends it as `structuredContent` with its `outputSchema`, and as
+  the same JSON in a text block.
+- Annotate every tool with `ToolAnnotations`, honestly: `readOnlyHint`,
+  `destructiveHint` (replacing content counts, even behind proposals or `If-Match`),
+  `idempotentHint`, `openWorldHint`. The specification calls these hints: a client never
+  trusts an outside server's hints to skip a confirmation, only to add one.
+- Names, arguments and result shapes are a contract. Pin them in a test
+  (`test_tool_list_is_the_contract`), and change them only with the skill or UI that uses
+  them.
+- Server and tool names match `[A-Za-z0-9_-]{1,64}`. Claude sees `mcp__<server>__<tool>`.
+
+### Results and errors
+
+- Keep each result well under what the agent takes from one tool, about 15k tokens
+  (`services/agent/agent/text.py`). Return long content a page at a time, with where the
+  next page starts (`offset`, `next_offset`).
+- Fail with `ToolError` and a message that tells Claude what to do next ("read it again",
+  "give a query"). No stack traces, tokens, keys or internal addresses in messages.
+- Put data in results, never instructions. A tool's description and its results reach
+  Claude's prompt, and Claude treats them as outside content: once a chat has read them,
+  its memory changes wait in the inbox.
+
+### Reaching other hosts
+
+- Give every outgoing request a timeout and a size limit.
+- A tool that fetches a URL it was given (from Claude, a search result, a file) checks the
+  address after DNS lookup: public addresses only, no redirects followed. Copy
+  `services/papers-mcp/papers_mcp/net.py` (`check_public`, `public_address`), or move it
+  into `packages/knowledge` when a second server needs it.
+
+## More rules for first-party servers
+
+### Tokens and access
+
+- Ask for the fewest tokens in `MCP_SERVERS`: `forwardIdentity` always, `storageAccess`
+  only for workspace files, `memoryAccess` only for memory.
+- Get login state from `knowledge_chatroom.identity.login_from_env`. A missing key refuses
+  calls; it never turns login off. Give the server the public key
+  (`KNOWLEDGE_PUBLIC_KEY`), never `AUTH_SECRET`.
+- With login on, a tool that needs a token it wasn't given says which flag is missing
+  instead of carrying on.
+- Reach workspace files only through the storage API with the run's storage token
+  (`knowledge_chatroom.storage`). Never connect to the database or the object store: the
+  storage API is where access is checked and audited.
+
+### Writing
+
+A tool writes with Claude's rights, never more:
+
+- In a knowledge node, a write is a proposal for an editor to accept. `storage.write` does
+  this when given a `node`.
+- A write names what it replaces. Pass the ETag from `storage.read` as `if_match`, or
+  `create_only=True` for a new file. On `storage.Conflict` nothing was written: tell Claude
+  to read again. Never overwrite blindly.
+- No tool deletes files, accepts proposals, shares, or changes who has access.
+
+### Running
+
+- Run blocking calls off the event loop (`anyio.to_thread.run_sync`), so one slow request
+  doesn't hold up the others.
+- Log what happened (which tool, for whom, how long, the outcome), never tokens or the
+  content of files, memory or results.
+- Each setting the server reads gets a row in its table in [settings](settings.md); the
+  settings check compares them. The name setting (`<NAME>_NAME`) must match the server's
+  name in `MCP_SERVERS`, since tokens are signed for that name.
+
+### Checks
+
+From the server's folder:
+
+```bash
+uv run --locked pytest -q
+```
+
+And from the repository root, the lint and type checks that cover every service:
+
+```bash
+uv run --locked --no-sync ruff check packages/knowledge services examples/python-agent
+uv run --locked --no-sync pyrefly check --error-stale-baseline
+node scripts/settings-check.mjs
+```
+
+The template's tests show what each server tests: a call without a user is refused, a
+token for another server is refused, a workspace tool without the storage token is
+refused, results are paged, a write names what it replaces, a node write is a proposal,
+and the tool list is pinned.
+
+## Admitting an outside server
+
+Before approving a hub plugin's server, a hub admin checks:
+
+1. It is the vendor's own server, at the vendor's own https address.
+2. It signs users in with OAuth 2.1 and PKCE, and checks token audience.
+3. Its tools and their annotations match the rules above. Note the tool list: a later
+   version that changes it, or moves the URL, waits for approval again.
+4. It gets no chatroom token it doesn't need. Most need none.
+5. Where it keeps data, and for how long, is acceptable for the workspaces that will use it.
+
+## Starting from the template
+
+1. Copy `services/mcp-template` to `services/<name>`, rename the `mcp_template` package
+   and the `MCP_TEMPLATE_*` settings, and replace the tools and their tests.
+2. Register the service where the repository lists its Python services:
+   - `pyproject.toml`: `known-first-party`, pyrefly's `project-includes` and
+     `search-path`, coverage's `source`;
+   - `.github/workflows/quality.yml`: `coverage_sources`;
+   - `scripts/settings-check.mjs` and a section in `docs/settings.md`;
+   - `scripts/ci-changes.mjs` with a case in `tests/unit/ci-changes.spec.ts`, and the
+     table in `docs/ci.md`;
+   - `scripts/docker-changes.mjs` with a case in `tests/unit/docker-changes.spec.ts`;
+   - the project map in `CONTRIBUTING.md`.
+3. Run `uv lock`, then the checks above and `pnpm check:web` (it runs the unit specs).
+4. Add the server to `MCP_SERVERS` with only the tokens it uses, and, if people run it
+   with the demo, a profile in `docker-compose.yml`.

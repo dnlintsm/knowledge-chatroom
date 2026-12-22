@@ -201,21 +201,10 @@ the forwarded user, workspace files and memory instead of copying that code.
 [services/papers-mcp](../services/papers-mcp/README.md) is another one: paper
 search, with workspace writes through `storageAccess`.
 
-A minimal Python server (`pip install mcp`; with mcp 1.x import `FastMCP` from
-`mcp.server.fastmcp` instead):
-
-```python
-from mcp.server.mcpserver import MCPServer, Context
-
-mcp = MCPServer("lab")
-
-@mcp.tool()
-def whoami(ctx: Context) -> str:
-    """Says which signed-in user called."""
-    return (ctx.headers or {}).get("x-knowledge-user", "local")
-
-mcp.run(transport="streamable-http", host="127.0.0.1", port=9100)
-```
+To write a new server, copy [services/mcp-template](../services/mcp-template/README.md):
+it checks the forwarded user, pages its results and names what each write replaces.
+[MCP servers](mcp-servers.md) has the rules every server meets, and when a tool belongs
+in a server of this repository rather than a vendor's.
 
 ## Remote agent backend
 

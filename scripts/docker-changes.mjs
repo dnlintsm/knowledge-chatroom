@@ -12,7 +12,7 @@
 // - app (Dockerfile): the pnpm manifests, packages/contracts, apps/web.
 // - api: the uv workspace, packages/knowledge, services/api (with its
 //   migrations and built-in plugins).
-// - agent, lab-tools, papers-mcp: the uv workspace, packages/knowledge, their service.
+// - agent, lab-tools, mcp-template, papers-mcp: the uv workspace, packages/knowledge, their service.
 // `compose` is the `docker compose config` check of docker-compose.yml.
 //
 // The no-rule fallback only covers paths no rule matches. A file under a directory
@@ -23,11 +23,11 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { matches } from "./ci-changes.mjs";
 
-export const IMAGES = ["app", "api", "agent", "lab-tools", "papers-mcp"];
+export const IMAGES = ["app", "api", "agent", "lab-tools", "mcp-template", "papers-mcp"];
 export const TARGETS = [...IMAGES, "compose"];
 
 const NODE = ["app"];
-const PYTHON = ["api", "agent", "lab-tools", "papers-mcp"];
+const PYTHON = ["api", "agent", "lab-tools", "mcp-template", "papers-mcp"];
 
 // [path pattern, targets]. Patterns: `dir/**` (anything below), or an exact path.
 export const RULES = [
@@ -66,6 +66,7 @@ export const RULES = [
   ["services/api/**", ["api"]],
   ["services/agent/**", ["agent"]],
   ["services/lab-tools/**", ["lab-tools"]],
+  ["services/mcp-template/**", ["mcp-template"]],
   ["services/papers-mcp/**", ["papers-mcp"]],
 ];
 

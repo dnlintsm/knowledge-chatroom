@@ -74,6 +74,13 @@ default workspace.
 
 ### Added
 
+- **MCP server rules and template**: [docs/mcp-servers.md](docs/mcp-servers.md) says when
+  a tool belongs in a first-party server or a vendor's, and the rules every server meets
+  (who is calling, tool schemas and annotations, paged results, writes that name what they
+  replace). `services/mcp-template` is a server that follows them, with a test for each:
+  copy it to start a new one. `knowledge_chatroom.storage` gains `read()`, which returns a
+  file's ETag, and `write(if_match=..., create_only=...)`, which raises `Conflict` instead
+  of overwriting a newer version.
 - **Questions in the chat** (#397): Claude can ask you before it goes on. When a choice
   changes the result and the workspace doesn't settle it, Claude opens a card in the chat
   with up to four questions, each with a few choices and a box for your own answer. Its turn
