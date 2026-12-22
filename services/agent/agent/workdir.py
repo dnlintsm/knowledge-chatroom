@@ -129,6 +129,17 @@ def idle_seconds_from_env(env: Mapping[str, str]) -> float | None:
     return max(hours, MIN_IDLE_HOURS) * 3600
 
 
+def run_tmp(cwd: Path) -> Path:
+    """
+    The temp folder of runs with scripts in this run folder (TMPDIR for their commands).
+    Claude Code's default, /tmp/claude-<uid>, is one folder for every user's runs, and it
+    goes back to that for a path over about 30 characters (sockets go in there). So this
+    is right under /tmp, not in the run folder.
+    """
+    name = hashlib.sha256(str(cwd).encode()).hexdigest()[:16]
+    return Path("/tmp") / f"agent-{name}"
+
+
 def mark_used(cwd: Path) -> None:
     """Notes that a run is starting in this run folder (see remove_idle)."""
     mark = cwd / LAST_USED
@@ -179,7 +190,7 @@ async def remove_idle(
             logger.warning("[workdir] couldn't remove the idle run folder %s: %s", child.name, err)
             continue
         _locks.pop(child.resolve(), None)
-        doomed.append(gone)
+        doomed += [gone, run_tmp(child)]
         removed += 1
     for folder in doomed:
         await asyncio.to_thread(shutil.rmtree, folder, True)

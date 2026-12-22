@@ -44,6 +44,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check the compose file
         run: docker compose --profile demo --profile python-agent --profile python-sample --profile papers config --quiet
+      - name: Check it with skill scripts on
+        run: docker compose -f docker-compose.yml -f docker-compose.scripts.yml --profile demo config --quiet
 
   build:
     needs: changes
@@ -65,3 +67,22 @@ jobs:
             app) docker build --target "$IMAGE" -t "knowledge-chatroom-$IMAGE" . ;;
             *) docker build -f "services/$IMAGE/Dockerfile" -t "knowledge-chatroom-$IMAGE" . ;;
           esac
+      # Skills' scripts in the image itself, with the container options an operator
+      # copies: docker-compose.scripts.yml runs the image plus its tests.
+      - name: Run real sandboxed scripts in the agent image
+        if: matrix.image == 'agent'
+        env:
+          COMPOSE_PROJECT_NAME: sandbox
+        run: |
+          # Runners stop programs without an AppArmor profile from using user namespaces.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          docker build -t sandbox-agent-py -f - . <<'EOF'
+          FROM knowledge-chatroom-agent
+          USER root
+          RUN uv sync --frozen --package agent
+          COPY services/agent/tests ./tests
+          USER agent
+          EOF
+          docker compose -f docker-compose.yml -f docker-compose.scripts.yml --profile demo \
+            run --rm --no-deps -e SANDBOX_TESTS=required agent-py \
+            python -m pytest -q -p no:cacheprovider tests/test_sandbox.py

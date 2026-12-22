@@ -89,11 +89,18 @@ host must have; the run fails rather than run a command unsandboxed):
 - **No network**: commands can't reach the internet, other hosts or the agent's own ports.
 - **Files**: writes only in the user's run folder, and not to its skills, its workspace copy
   (below) or the files the SDK reads as instructions there (`CLAUDE.md`, `CLAUDE.local.md`,
-  `.mcp.json`). The agent's own
-  folder (code, `.env`), its home (including the SDK's chat history), other users' run folders
-  and the usual secret mounts (`/run/secrets`, `/var/run/secrets`, `/etc/secrets`) can't be
-  read; `SKILL_SCRIPTS_DENY_READ` (comma-separated absolute paths) adds more. Other processes,
-  the agent's included, aren't visible.
+  `.mcp.json`), and in a temp folder that only runs in that folder share. Reads are limited to
+  those, the system's programs and libraries (`/usr`, `/bin`, `/lib` and a few files in `/etc`)
+  and what `SKILL_SCRIPTS_ALLOW_READ` names (comma-separated absolute paths). The agent's own
+  folder (code, `.env`), its home (including the SDK's chat history), other users' run folders,
+  the usual secret mounts (`/run/secrets`, `/var/run/secrets`, `/etc/secrets`) and
+  `SKILL_SCRIPTS_DENY_READ` stay closed even inside those. Other processes,
+  the agent's included, aren't visible. On macOS, which is for development, only this last
+  list is closed and the rest of the disk can be read.
+- **No instructions**: a `CLAUDE.md` or rules file a script leaves in a subfolder is not read
+  (`claudeMdExcludes`).
+- **No limits of its own**: CPU, memory and disk are the container's
+  ([Deployment](deployment.md#skill-scripts)).
 - **No secrets**: the run's environment keeps only basics such as `PATH`, `HOME`, the locale and
   the model, so no `DATABASE_URL`, `AUTH_SECRET`, S3 or proxy settings. The SDK itself needs an
   API key, and its commands would inherit it, so the run gets a stand-in key that only a proxy

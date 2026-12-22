@@ -139,6 +139,8 @@ These are tracked in the open and are not new reports:
 
 - Sessions are not revoked server-side before they expire, and state-changing requests
   have no Origin check (issue #64).
-- Skill scripts are confined by a deny-list for reads and have no resource limits
-  (issue #290). Leave `SKILL_SCRIPTS` off unless you trust everyone who can publish or edit
-  a skill.
+- Skill scripts (`SKILL_SCRIPTS=on`) run sandboxed, with no network and only their run folder
+  and the system's programs to read. CPU, memory and disk limits are the agent container's,
+  shared by every user's scripts. Their sandbox needs a container without Docker's seccomp,
+  AppArmor and `/proc` restrictions, so a kernel flaw is easier to reach from there. Leave
+  scripts off unless you trust everyone who can publish or edit a skill.

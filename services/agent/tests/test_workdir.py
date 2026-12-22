@@ -416,7 +416,7 @@ def test_run_folders_nobody_used_for_a_while_are_removed(tmp_path):
     import os
 
     from agent.skills import run_folder
-    from agent.workdir import LAST_USED, mark_used, remove_idle
+    from agent.workdir import LAST_USED, mark_used, remove_idle, run_tmp
 
     day = 24 * 3600.0
     now = 1_800_000_000.0
@@ -438,11 +438,14 @@ def test_run_folders_nobody_used_for_a_while_are_removed(tmp_path):
     unmarked = folder("dave", None)  # from before folders were marked
     (tmp_path / "notes.txt").write_text("not a run folder")
     (tmp_path / "other").mkdir()
+    temp = run_tmp(idle)  # what its scripts left in their temp folder goes too
+    temp.mkdir()
+    (temp / "part.csv").write_text("what they could read")
     leftover = tmp_path / ".removing-abc"
     (leftover / "workspace").mkdir(parents=True)
 
     assert asyncio.run(remove_idle(tmp_path, day, {busy}, now=now)) == 1
-    assert not idle.exists() and not leftover.exists()
+    assert not idle.exists() and not leftover.exists() and not temp.exists()
     assert (recent / "workspace" / "notes.md").exists()
     assert (busy / "workspace" / "notes.md").exists()
     # Kept this time and marked: it goes after the same wait as any other.

@@ -311,11 +311,37 @@ Run one `agent`, or give every replica the same two volumes and route a chat to 
 them at a time: a run only waits for another run of the same user when both are in the
 same process.
 
+### Skill scripts
+
 Skill scripts are off unless the chat agent has `SKILL_SCRIPTS=on`: `agent` runs them
 (`agent/scripts.py`), and `api` needs the same setting so the skill pages say they
-run. Turning them on needs bubblewrap and socat on `agent`'s host (and, in a container,
-permission to create user namespaces; the `agent` image and the compose demo have
-neither) plus whatever interpreters the skills use, such as Node.js for the built-in
-`analysis` skill; a run with scripts fails when the sandbox can't start. Scripts can read the rest of the host's filesystem,
-so list any credential files outside the usual secret mounts in
-`SKILL_SCRIPTS_DENY_READ`. See [Skill scripts](architecture.md#skill-scripts).
+run. A script can do only what [Skill scripts](architecture.md#skill-scripts) lists, and
+a command fails when its sandbox can't start; it never runs without one.
+
+`agent` needs:
+
+- **bubblewrap and socat.** The `agent` image has them; on a host, install both packages.
+- **The interpreters the skills use.** The image has Python, which the built-in `analysis`
+  skill needs, and the usual shell tools. Build your own image on it for others.
+- **In a container, permission to create namespaces.** Container runtimes refuse it by
+  default. `docker-compose.scripts.yml` turns scripts on for the demo with the options it takes:
+
+  ```bash
+  docker compose -f docker-compose.yml -f docker-compose.scripts.yml --profile demo up --build
+  ```
+
+  With `docker run`, they are `--security-opt seccomp=unconfined --security-opt
+  apparmor=unconfined --security-opt systempaths=unconfined`, and keep `--cap-drop ALL
+  --security-opt no-new-privileges` beside them. They open more of the host's kernel to the
+  agent's container, so give them to that container only. For Kubernetes, see
+  [Skill scripts there](kubernetes.md#skill-scripts).
+- **On Ubuntu 23.10 and later, `sysctl kernel.apparmor_restrict_unprivileged_userns=0`** on
+  the host, or an AppArmor profile that lets bubblewrap create user namespaces.
+- **A memory and CPU limit on the container.** The sandbox has none, so a script can use
+  whatever the agent can. The compose file sets 4 GB and 2 CPUs (`AGENT_MEMORY_LIMIT`,
+  `AGENT_CPU_LIMIT`) for the agent and its scripts together. A script can also fill the
+  disk under `AGENT_PY_WORKDIR` and `/tmp`: put a size on those volumes.
+
+Scripts read their run folder and the system's programs, nothing else. Name an interpreter
+or data folder outside `/usr` (such as `/opt/node`) in `SKILL_SCRIPTS_ALLOW_READ`. Paths in
+`SKILL_SCRIPTS_DENY_READ` stay closed inside what is open.
