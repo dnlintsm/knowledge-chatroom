@@ -208,6 +208,30 @@ export function matchesFolderRule(path: string, rule: string): boolean {
   return rule.includes("/") ? path.startsWith(`${rule}/`) : path.split("/").slice(0, -1).includes(rule);
 }
 
+/**
+ * Takes back a folder rule that turned `before` into `after`. While the rules
+ * are still `after`, all of it goes, and the switches it turned on can go back
+ * too (`untouched`). Once they changed, only the rule goes: what was hidden
+ * since needs those switches on.
+ */
+export function undoFolderRule(
+  now: HideRules,
+  rule: string,
+  before: HideRules,
+  after: HideRules,
+): { rules: HideRules; untouched: boolean } {
+  const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((item, i) => item === b[i]);
+  const untouched =
+    now.hideDotfiles === after.hideDotfiles &&
+    now.hideExtensions === after.hideExtensions &&
+    now.hideFolders === after.hideFolders &&
+    sameList(now.extensions, after.extensions) &&
+    sameList(now.folders, after.folders);
+  if (untouched) return { rules: before, untouched };
+  if (before.folders.includes(rule)) return { rules: now, untouched };
+  return { rules: { ...now, folders: now.folders.filter((item) => item !== rule) }, untouched };
+}
+
 /** Default technical-file rule check (`.jsonl`, `.log`, internal dotfiles). */
 export function isTechnicalFile(path: string): boolean {
   return isHiddenByRules(path, DEFAULT_HIDE_RULES);

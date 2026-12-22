@@ -12,6 +12,7 @@ import {
   MAX_HIDE_FOLDER_LENGTH,
   MAX_HIDE_RULE_ENTRIES,
   normalizeHideFolder,
+  undoFolderRule,
   type HideRules,
 } from "./file-tree";
 import { useHideFiles } from "./hide-rules-settings";
@@ -61,19 +62,20 @@ export function HideFolderDialog({ folder, onClose }: { folder: string; onClose:
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (problem) return;
-    const before = { hideTechnical, hideFolders: rules.hideFolders, listed: rules.folders.includes(rule) };
+    const before = { hideTechnical, rules };
     setRules(next);
     if (!hideTechnical) setHideTechnical(true);
     notify({ ns: "hidden", key: "folderHidden", values: { name: rule } }, "info", {
       label: { ns: "hidden", key: "undo" },
       run() {
-        // Later rule changes stay: only this one is taken back.
-        setRules((now) => ({
-          ...now,
-          hideFolders: before.hideFolders && now.hideFolders,
-          folders: before.listed ? now.folders : now.folders.filter((item) => item !== rule),
-        }));
-        if (!before.hideTechnical) setHideTechnical(false);
+        // Later rule changes stay, and so does the hiding they rely on.
+        let untouched = false;
+        setRules((now) => {
+          const undone = undoFolderRule(now, rule, before.rules, next);
+          untouched = undone.untouched;
+          return undone.rules;
+        });
+        if (untouched && !before.hideTechnical) setHideTechnical(false);
       },
     });
     onClose(true);

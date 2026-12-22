@@ -24,6 +24,7 @@ import {
   matchesFolderRule,
   partitionTechnicalFiles,
   sanitizeHideRules,
+  undoFolderRule,
 } from "../../apps/web/src/components/workspace/file-tree";
 import type { WorkspaceFile } from "../../apps/web/src/components/workspace/types";
 
@@ -272,6 +273,29 @@ test("a folder's rules are its own path when nested, and its name at any depth",
   expect(matchesFolderRule("old/runs/cache/a.bin", "runs/cache")).toBe(false);
   expect(matchesFolderRule("old/runs/cache/a.bin", "cache")).toBe(true);
   expect(matchesFolderRule("runs/cache", "cache")).toBe(false);
+});
+
+test("undoing a folder rule restores the switches only while no rule changed since", () => {
+  const before = { ...DEFAULT_HIDE_RULES, hideFolders: false };
+  const after = { ...before, hideFolders: true, folders: ["raw"] };
+  expect(undoFolderRule({ ...after, folders: ["raw"] }, "raw", before, after)).toEqual({
+    rules: before,
+    untouched: true,
+  });
+
+  // A folder hidden since keeps folder rules on.
+  const later = { ...after, folders: ["raw", "cache"] };
+  expect(undoFolderRule(later, "raw", before, after)).toEqual({
+    rules: { ...later, folders: ["cache"] },
+    untouched: false,
+  });
+  // So does a file type.
+  const typed = { ...after, extensions: [...after.extensions, "tmp"] };
+  expect(undoFolderRule(typed, "raw", before, after)).toEqual({ rules: { ...typed, folders: [] }, untouched: false });
+
+  // A rule that was listed before, with folder rules off, stays listed.
+  const listed = { ...before, folders: ["raw"] };
+  expect(undoFolderRule(later, "raw", listed, after).rules).toEqual(later);
 });
 
 test("sanitizeHideRules falls back per field, deduplicates, caps lengths, and detects defaults", () => {

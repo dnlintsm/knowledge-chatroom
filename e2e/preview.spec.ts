@@ -1217,6 +1217,20 @@ test("hide a folder from its row", async ({ page }) => {
   await expect(row("trial/cache/a.csv")).toBeVisible();
   await expect(toggle).not.toBeChecked();
 
+  // Undoing the first of two leaves the second hidden, though the first had turned hiding on.
+  for (const folder of ["trial/cache", "old/trial/cache"]) {
+    dialog = await hide(folder);
+    await dialog.getByRole("button", { name: "Hide", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(2);
+  await page.getByRole("button", { name: "Undo" }).first().click();
+  await expect(row("trial/cache/a.csv")).toBeVisible();
+  await expect(row("old/trial/cache/b.csv")).toHaveCount(0);
+  await expect(toggle).toBeChecked();
+  await removeRule("old/trial/cache");
+  await toggle.uncheck();
+
   // By name it reaches every depth, and lasts across a reload.
   dialog = await hide("trial/cache");
   await dialog.getByRole("radio", { name: /^Every folder named cache/ }).check();
