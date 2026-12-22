@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "catalog": {
+      "type": "http",
+      "url": "https://gateway.example.com/mcp",
+      "headers": {
+        "x-litellm-api-key": "Bearer ${CATALOG_GATEWAY_KEY}",
+        "x-mcp-servers": "catalog"
+      },
+      "ui": {
+        "label": "查詢產品目錄",
+        "chip": "產品目錄",
+        "icon": "database",
+        "mode": "manual",
+        "tools": []
+      }
+    }
+  }
+}
