@@ -12,6 +12,9 @@ export interface PluginGroup {
 
 const SOURCE_ORDER: Record<PluginInfo["source"], number> = { builtin: 0, deployment: 1, hub: 2, workspace: 3 };
 
+/** The workspace's skills/ folder. It is listed as a plugin, but isn't one people install or switch as a whole. */
+export const WORKSPACE_SKILLS = "workspace:skills";
+
 /** A plugin the list doesn't have (not loaded yet, or older than the skills), from a skill's `plugin` id. */
 function namedOnly(id: string): PluginInfo {
   const colon = id.indexOf(":");
@@ -21,7 +24,7 @@ function namedOnly(id: string): PluginInfo {
   return {
     id,
     name,
-    title: id === "workspace:skills" ? "Workspace skills" : name,
+    title: id === WORKSPACE_SKILLS ? "Workspace skills" : name,
     description: "",
     version: null,
     source,
@@ -132,4 +135,102 @@ export function filterPlugins(groups: PluginGroup[], filter: PluginFilter, query
       ? [{ plugin, skills, visibleSkills, visibleServers }]
       : [];
   });
+}
+
+export type PluginResult = ReturnType<typeof filterPlugins>[number];
+
+/** With this many skills, before filtering, the panel's groups fold. */
+export const FOLD_AT = 8;
+
+/**
+ * A plugin that is one skill of the same name with no servers (each built-in
+ * skill, each hub skill) is just that skill. A workspace plugin folder is
+ * always a plugin: its header holds its Export and Publish.
+ */
+export function isOneSkill({ plugin, skills }: PluginGroup): boolean {
+  return (
+    plugin.source !== "workspace" && skills.length === 1 && skills[0].name === plugin.name && !plugin.servers.length
+  );
+}
+
+export interface PanelSection {
+  /** Its name in the folded groups kept for the workspace. */
+  id: "packages" | "workflows" | "workspace" | "other";
+  /** Plugins with a header of their own: with servers, several skills, or a workspace folder. */
+  packages: PluginResult[];
+  /** Skills shown as rows straight in the section. */
+  skills: SkillInfo[];
+  /** The workspace's skills/ folder, in the section that lists its skills. */
+  folder: PluginInfo | null;
+}
+
+/**
+ * The panel's sections for what the filters left. A workspace with few skills
+ * has two, tools and workflows. From FOLD_AT skills on, packages come first
+ * and the other skills go by where they come from. `groups` is everything, so
+ * a search doesn't change the layout; a section with nothing to show is left out.
+ */
+export function panelSections(groups: PluginGroup[], results: PluginResult[]): { folds: boolean; sections: PanelSection[] } {
+  const folds = groups.reduce((n, g) => n + g.skills.length, 0) >= FOLD_AT;
+  const packages = results.filter((g) => g.plugin.id !== WORKSPACE_SKILLS && !isOneSkill(g));
+  const workspace = results.filter((g) => g.plugin.id === WORKSPACE_SKILLS);
+  const single = results.filter(isOneSkill);
+  const section = (id: PanelSection["id"], from: PluginResult[]): PanelSection => ({
+    id,
+    packages: id === "packages" ? from : [],
+    skills: id === "packages" ? [] : from.flatMap((g) => g.visibleSkills),
+    folder: from.find((g) => g.plugin.id === WORKSPACE_SKILLS)?.plugin ?? null,
+  });
+  const sections = folds
+    ? [section("packages", packages), section("workspace", workspace), section("other", single)]
+    : [section("packages", packages), section("workflows", [...single, ...workspace])];
+  return { folds, sections: sections.filter((s) => s.packages.length || s.skills.length) };
+}
+
+export type ServerProblem = "awaiting" | "declared" | "unconfigured";
+
+/** Why a plugin's server gives no tools yet; null when it can. */
+export function serverProblem(server: PluginInfo["servers"][number]): ServerProblem | null {
+  if (server.approval === "awaiting") return "awaiting";
+  if (server.approval === "workspace") return "declared";
+  return server.configured ? null : "unconfigured";
+}
+
+/** The levels where a plugin has a choice of its own, the most specific first. */
+export function chosenLevels(plugin: PluginModes): { scope: ModeScope; mode: SkillMode }[] {
+  return (["chat", "user", "workspace"] as const).flatMap((scope) => {
+    const mode = plugin[SCOPE_FIELD[scope]];
+    return mode ? [{ scope, mode }] : [];
+  });
+}
+
+export interface PendingSkill {
+  /** The skill's folder, "skills/<name>/" or "plugins/<plugin>/skills/<name>/". */
+  folder: string;
+  name: string;
+  /** Skill Studio edits skills/ only; a plugin folder's drafts are reviewed with the other changes. */
+  inStudio: boolean;
+  count: number;
+  mine: boolean;
+  authorName: string | null;
+}
+
+/** The skills with proposed changes at the workspace root, by name. */
+export function pendingSkills(
+  proposals: { node: string | null; path: string; mine: boolean; authorName: string | null }[],
+): PendingSkill[] {
+  const byFolder = new Map<string, PendingSkill>();
+  for (const { node, path, mine, authorName } of proposals) {
+    const match = node === null ? /^(skills|plugins\/[^/]+\/skills)\/([^/]+)\//.exec(path) : null;
+    if (!match) continue;
+    const [folder, parent, name] = match;
+    const found = byFolder.get(folder);
+    if (found) {
+      found.count += 1;
+      found.mine ||= mine;
+    } else {
+      byFolder.set(folder, { folder, name, inStudio: parent === "skills", count: 1, mine, authorName });
+    }
+  }
+  return [...byFolder.values()].sort((a, b) => a.name.localeCompare(b.name) || a.folder.localeCompare(b.folder));
 }

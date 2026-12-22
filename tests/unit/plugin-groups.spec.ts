@@ -1,12 +1,16 @@
 import { test, expect } from "@playwright/test";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
 import {
+  chosenLevels,
   filterPlugins,
+  panelSections,
+  pendingSkills,
   pluginGroups,
-  showPluginSearch,
+  type PluginInfo,
   resolveMode,
   serverMode,
-  type PluginInfo,
+  serverProblem,
+  showPluginSearch,
 } from "../../apps/web/src/components/workspace/plugin-groups";
 
 type SkillInfo = components["schemas"]["SkillInfo"];
@@ -164,4 +168,73 @@ test("Auto uses personal modes before chat overrides, respecting skill and serve
   expect(result.visibleServers).toEqual([papersServer]);
   expect(filterPlugins(groups, "All", "LOT ID")[0].visibleSkills).toEqual(result.visibleSkills);
   expect(groups[0].skills).toHaveLength(3);
+});
+
+const sectionsOf = (skills: Parameters<typeof pluginGroups>[0], plugins: Parameters<typeof pluginGroups>[1], filter: Parameters<typeof filterPlugins>[1] = "All", query = "") => {
+  const groups = pluginGroups(skills, plugins);
+  const { folds, sections } = panelSections(groups, filterPlugins(groups, filter, query));
+  return { folds, sections: sections.map((s) => [s.id, s.packages.map((g) => g.plugin.id), s.skills.map((k) => k.name), s.folder?.id ?? null]) };
+};
+
+test("few skills: tools and packages, then workflows", () => {
+  const lab = plugin("deployment:lab", [], [{ ...papersServer, name: "lab" }]);
+  const papers = plugin("builtin:papers", ["paper-search"], [papersServer]);
+  expect(sectionsOf([...SKILLS, skill("sweep", "workspace:sweep")], [lab, papers])).toEqual({
+    folds: false,
+    sections: [
+      // Servers without skills, a mixed plugin, and a workspace folder with one skill keep their headers.
+      ["packages", ["deployment:lab", "builtin:papers", "workspace:sweep"], [], null],
+      ["workflows", [], ["tldr", "report", "tidy"], "workspace:skills"],
+    ],
+  });
+  // Nothing to show leaves the section out.
+  expect(sectionsOf([skill("tldr", "builtin:tldr")], []).sections).toEqual([["workflows", [], ["tldr"], null]]);
+});
+
+test("from eight skills on the groups fold, whatever the filters leave", () => {
+  const seven = [...SKILLS, ...["a", "b", "c"].map((n) => skill(n, "workspace:skills"))];
+  expect(sectionsOf(seven, []).folds).toBe(false);
+  const eight = [...seven, skill("d", "workspace:skills")];
+  expect(sectionsOf(eight, [plugin("builtin:papers", ["paper-search"], [papersServer])])).toEqual({
+    folds: true,
+    sections: [
+      ["packages", ["builtin:papers"], [], null],
+      ["workspace", [], ["tidy", "a", "b", "c", "d"], "workspace:skills"],
+      ["other", [], ["tldr", "report"], null],
+    ],
+  });
+  expect(sectionsOf(eight, [], "All", "/tldr")).toEqual({ folds: true, sections: [["other", [], ["tldr"], null]] });
+});
+
+test("why a server gives no tools yet", () => {
+  expect(serverProblem(papersServer)).toBeNull();
+  expect(serverProblem({ ...papersServer, configured: false })).toBe("unconfigured");
+  expect(serverProblem({ ...papersServer, configured: false, approval: "awaiting" })).toBe("awaiting");
+  expect(serverProblem({ ...papersServer, configured: false, approval: "workspace" })).toBe("declared");
+  expect(serverProblem({ ...papersServer, approval: "approved" })).toBeNull();
+});
+
+test("the levels where a plugin has a choice, the most specific first", () => {
+  expect(chosenLevels({ workspaceMode: null, userMode: null, chatMode: null })).toEqual([]);
+  expect(chosenLevels({ workspaceMode: "manual", userMode: "off", chatMode: null })).toEqual([
+    { scope: "user", mode: "off" },
+    { scope: "workspace", mode: "manual" },
+  ]);
+});
+
+test("proposed skill changes count by folder, plugin folders too", () => {
+  const change = (path: string, more = {}) => ({ node: null, path, mine: false, authorName: "Alice", ...more });
+  expect(
+    pendingSkills([
+      change("skills/tidy/SKILL.md"),
+      change("skills/tidy/notes.md", { mine: true }),
+      change("plugins/lab/skills/tidy/SKILL.md"),
+      change("plugins/lab/README.md"),
+      change("notes/skills/x/SKILL.md"),
+      change("skills/elsewhere/SKILL.md", { node: "n1" }),
+    ]),
+  ).toEqual([
+    { folder: "plugins/lab/skills/tidy/", name: "tidy", inStudio: false, count: 1, mine: false, authorName: "Alice" },
+    { folder: "skills/tidy/", name: "tidy", inStudio: true, count: 2, mine: true, authorName: "Alice" },
+  ]);
 });

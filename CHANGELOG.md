@@ -141,6 +141,14 @@ default workspace.
   approval, or (in a workspace plugin) runs only once published and approved; `PluginServer`
   adds `approval` and `url`.
 
+### Changed
+
+- **A calmer Plugins panel** (#384): each skill takes two lines, with one switch for your own
+  mode. The default for everyone, Export, Publish, Fork and Delete moved behind "⋯". Tools and
+  packages come first, then workflows, and from eight skills on the groups fold. The switch for
+  all workspace skills at once is gone. One that was set still applies, and is shown with a way
+  to clear it. Drafts of skills in `plugins/` folders are listed with the other pending ones.
+
 ## 0.4.0
 
 Experiments grow up: an Experiment is the question and each Run one execution of it, with

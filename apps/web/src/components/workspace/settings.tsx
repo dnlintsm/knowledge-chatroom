@@ -33,8 +33,8 @@ import { useAssistantName } from "./assistant-name";
 import { useCurrentWorkspace } from "./current-workspace";
 import { HideFilesSettings } from "./hide-rules-settings";
 import { useMemory, type MemoryMode } from "./memory";
-import { pluginGroups, resolveMode } from "./plugin-groups";
-import { ModeSelect, PluginServerLine, useSkills } from "./skills";
+import { pluginGroups, resolveMode, WORKSPACE_SKILLS } from "./plugin-groups";
+import { GroupSetting, ModeSelect, PluginServerLine, useSkills } from "./skills";
 import { useWorkspace } from "./store";
 import { useWorkbench } from "./workbench";
 import type { SidebarView } from "./layout";
@@ -420,7 +420,7 @@ function SkillsSection({ onOpenPlugins }: { onOpenPlugins: () => void }) {
                     <Puzzle aria-hidden="true" className="size-3.5 shrink-0 text-[var(--muted-foreground)]" />
                     <span className="truncate">{plugin.title}</span>
                   </span>
-                  {pluginModes && <ModeSelect
+                  {pluginModes && plugin.id !== WORKSPACE_SKILLS && <ModeSelect
                     value={plugin.userMode}
                     inherit={plugin.workspaceMode ? p("defaultMode", { mode: p(plugin.workspaceMode) }) : p("own")}
                     onChange={(mode) => void setPluginMode(plugin.id, mode, "user")}
@@ -428,6 +428,7 @@ function SkillsSection({ onOpenPlugins }: { onOpenPlugins: () => void }) {
                     testId="settings-plugin-mode"
                   />}
                 </div>
+                {plugin.id === WORKSPACE_SKILLS && <GroupSetting plugin={plugin} scopes={["user"]} clear={pluginModes} />}
                 {plugin.servers.map((server) => (
                   <PluginServerLine key={server.name} server={server} plugin={plugin} />
                 ))}
