@@ -576,6 +576,26 @@ test("an open notice and its Undo button follow a language switch", async ({ pag
   expect(await (await request.get(`/api/files/report.md?experiment=${run.id}`)).text()).toContain("Keep me.");
 });
 
+test("the upload message beside a run follows a language switch", async ({ page, request }) => {
+  const run = await makeRun(request, "Wafer notice", { "report.md": "# Wafer notice\n" });
+  await gotoRun(page, run, "Wafer notice");
+  await showView(page, "Experiments");
+  await page.getByRole("button", { name: `Add files to ${run.title}` }).click();
+  await page.getByTestId("add-files-input").setInputFiles([
+    { name: "lot-8.csv", mimeType: "text/csv", buffer: Buffer.from("wafer,dose\n8,29\n") },
+  ]);
+  const status = page.getByTestId("experiment-panel").getByRole("status");
+  await expect(status).toContainText("added it as inputs under inputs/");
+
+  await page.getByTestId("settings-button").click();
+  const settings = page.getByTestId("settings-dialog");
+  await settings.getByRole("button", { name: "Appearance" }).click();
+  await settings.getByRole("combobox", { name: "Language" }).selectOption("zh-TW");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
+  await page.keyboard.press("Escape");
+  await expect(status).toContainText("已上傳 1 個檔案至 uploads/");
+});
+
 test("files can be uploaded into an existing run and added as its inputs", async ({ page, request }) => {
   const run = await makeRun(request, "Wafer data", { "report.md": "# Wafer data\n" });
   await gotoRun(page, run, "Wafer data");

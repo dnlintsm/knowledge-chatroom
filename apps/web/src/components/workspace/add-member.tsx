@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { useShowText, type ShownText } from "@/i18n/message-ref";
 import { useId, useState } from "react";
 import { UserPlus } from "lucide-react";
 
@@ -34,11 +35,12 @@ export async function workspacesApi<T>(path: string, init?: RequestInit): Promis
  */
 export function AddMember({ workspace, onAdded }: { workspace: WorkspaceInfo; onAdded: () => Promise<void> | void }) {
   const ui = useTranslations("access");
+  const show = useShowText();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"member" | "admin">("member");
   const [startAccess, setStartAccess] = useState<StartingAccess>("viewer");
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; text: ShownText } | null>(null);
   const ids = useId();
   const base = `/${encodeURIComponent(workspace.id)}`;
 
@@ -54,7 +56,7 @@ export function AddMember({ workspace, onAdded }: { workspace: WorkspaceInfo; on
       );
       const person = found.body.user;
       if (found.status !== 200 || !person) {
-        setNotice({ ok: false, text: found.body.error ?? ui("couldnTLookUpThatEmail", { status: found.status }) });
+        setNotice({ ok: false, text: found.body.error ?? { ns: "access", key: "couldnTLookUpThatEmail", values: { status: found.status } } });
         return;
       }
       const who = person.name ?? address;
@@ -63,16 +65,19 @@ export function AddMember({ workspace, onAdded }: { workspace: WorkspaceInfo; on
         body: JSON.stringify({ userId: person.id, role, access: startAccess }),
       });
       if (added.status === 409) {
-        const current = added.body.role ? ui(added.body.role) : ui("aMember");
-        setNotice({ ok: false, text: ui("isAlreadyInThisWorkspaceAs", { who, current }) });
+        const current = added.body.role;
+        setNotice({
+          ok: false,
+          text: { ns: "access", render: (t) => t("isAlreadyInThisWorkspaceAs", { who, current: current ? t(current) : t("aMember") }) },
+        });
         return;
       }
       if (added.status !== 201) {
-        setNotice({ ok: false, text: added.body.error ?? ui("couldnTAdd", { who, status: added.status }) });
+        setNotice({ ok: false, text: added.body.error ?? { ns: "access", key: "couldnTAdd", values: { who, status: added.status } } });
         return;
       }
       setEmail("");
-      setNotice({ ok: true, text: ui("addedAs", { who, value: ui(role) }) });
+      setNotice({ ok: true, text: { ns: "access", render: (t) => t("addedAs", { who, value: t(role) }) } });
       await onAdded();
     } catch (err) {
       setNotice({ ok: false, text: err instanceof Error ? err.message : String(err) });
@@ -129,7 +134,7 @@ export function AddMember({ workspace, onAdded }: { workspace: WorkspaceInfo; on
       </p>
       {notice && (
         <p role={notice.ok ? "status" : "alert"} className={notice.ok ? "mt-1.5 text-xs text-green-600" : "mt-1.5 text-xs text-red-500"}>
-          {notice.text}
+          {show(notice.text)}
         </p>
       )}
     </form>
