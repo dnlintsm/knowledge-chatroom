@@ -98,6 +98,7 @@
     "pending": "草稿與待簽核（{count, number}）",
     "mine": "你的草稿",
     "proposal": "提案",
+    "severalPeople": "多位成員",
     "pendingFiles": "{author} · {count, number} 個檔案",
     "search": "搜尋外掛程式與技能",
     "filter": "篩選外掛程式",

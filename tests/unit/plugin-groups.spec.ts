@@ -12,6 +12,9 @@ import {
   serverProblem,
   showPluginSearch,
 } from "../../apps/web/src/components/workspace/plugin-groups";
+import { proposalsAuthor } from "../../apps/web/src/components/workspace/fallback-labels";
+import en from "../../apps/web/src/i18n/en.json";
+import zh from "../../apps/web/src/i18n/zh-TW.json";
 
 type SkillInfo = components["schemas"]["SkillInfo"];
 
@@ -222,19 +225,31 @@ test("the levels where a plugin has a choice, the most specific first", () => {
   ]);
 });
 
-test("proposed skill changes count by folder, plugin folders too", () => {
-  const change = (path: string, more = {}) => ({ node: null, path, mine: false, authorName: "Alice", ...more });
-  expect(
-    pendingSkills([
-      change("skills/tidy/SKILL.md"),
-      change("skills/tidy/notes.md", { mine: true }),
-      change("plugins/lab/skills/tidy/SKILL.md"),
-      change("plugins/lab/README.md"),
-      change("notes/skills/x/SKILL.md"),
-      change("skills/elsewhere/SKILL.md", { node: "n1" }),
-    ]),
-  ).toEqual([
-    { folder: "plugins/lab/skills/tidy/", name: "tidy", inStudio: false, count: 1, mine: false, authorName: "Alice" },
-    { folder: "skills/tidy/", name: "tidy", inStudio: true, count: 2, mine: true, authorName: "Alice" },
+test("proposed skill changes count by folder, plugin folders too, and name one person only when all are theirs", () => {
+  const alice = { mine: false, authorId: "a", authorName: "Alice" };
+  const me = { mine: true, authorId: "me", authorName: "Me" };
+  const change = (path: string, more = {}) => ({ node: null, path, ...alice, ...more });
+  const pending = pendingSkills([
+    change("skills/tidy/SKILL.md", me),
+    change("skills/tidy/notes.md", me),
+    change("plugins/lab/skills/tidy/SKILL.md"),
+    change("plugins/lab/skills/tidy/notes.md", me),
+    change("plugins/lab/README.md"),
+    change("skills/weigh/SKILL.md"),
+    change("skills/weigh/a.md", { authorId: "b", authorName: "Bob" }),
+    change("skills/weigh/b.md"),
+    change("skills/zip/SKILL.md"),
+    change("notes/skills/x/SKILL.md"),
+    change("skills/elsewhere/SKILL.md", { node: "n1" }),
   ]);
+  expect(pending).toEqual([
+    { folder: "plugins/lab/skills/tidy/", name: "tidy", inStudio: false, count: 2, author: null },
+    { folder: "skills/tidy/", name: "tidy", inStudio: true, count: 2, author: { mine: true, name: "Me" } },
+    { folder: "skills/weigh/", name: "weigh", inStudio: true, count: 3, author: null },
+    { folder: "skills/zip/", name: "zip", inStudio: true, count: 1, author: { mine: false, name: "Alice" } },
+  ]);
+
+  const labels = (texts: typeof en.plugins) => pending.map((p) => proposalsAuthor((key) => texts[key], p.author));
+  expect(labels(en.plugins)).toEqual(["Several people", "Your draft", "Several people", "Alice"]);
+  expect(labels({ ...en.plugins, ...zh.plugins })).toEqual(["多位成員", "你的草稿", "多位成員", "Alice"]);
 });

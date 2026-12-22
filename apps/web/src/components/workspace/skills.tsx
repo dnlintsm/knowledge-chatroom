@@ -28,6 +28,7 @@ import {
   serverMode, serverProblem, showPluginSearch, SCOPE_FIELD, WORKSPACE_SKILLS,
   type ModeScope, type PanelSection, type PluginFilter, type PluginModes, type PluginResult,
 } from "./plugin-groups";
+import { proposalsAuthor } from "./fallback-labels";
 import { HubBrowser, HubEntryActions, PluginPublish, SkillActions, SkillsToolbar, TrustBadges, type Notice } from "./skill-hub";
 import { persistFoldedPlugins, readFoldedPlugins, savedState } from "./local-persistence";
 import { useWorkspace } from "./store";
@@ -890,7 +891,7 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
                 <span className="min-w-0 truncate font-medium">/{item.name}</span>
                 <span className="shrink-0 text-[10px] text-[var(--muted-foreground)]">
                   {t("pendingFiles", {
-                    author: item.mine ? t("mine") : item.authorName ?? t("proposal"),
+                    author: proposalsAuthor(t, item.author),
                     count: item.count,
                   })}
                 </span>

@@ -98,6 +98,7 @@
     "pending": "Drafts and pending reviews ({count, number})",
     "mine": "Your draft",
     "proposal": "Proposal",
+    "severalPeople": "Several people",
     "pendingFiles": "{author} · {count, plural, one {# file} other {# files}}",
     "search": "Search plugins and skills",
     "filter": "Filter plugins",

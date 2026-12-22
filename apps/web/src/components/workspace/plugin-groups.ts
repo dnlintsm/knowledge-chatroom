@@ -211,25 +211,27 @@ export interface PendingSkill {
   /** Skill Studio edits skills/ only; a plugin folder's drafts are reviewed with the other changes. */
   inStudio: boolean;
   count: number;
-  mine: boolean;
-  authorName: string | null;
+  /** Whose changes these are; null when they are more than one person's. */
+  author: { mine: boolean; name: string | null } | null;
 }
 
 /** The skills with proposed changes at the workspace root, by name. */
 export function pendingSkills(
-  proposals: { node: string | null; path: string; mine: boolean; authorName: string | null }[],
+  proposals: { node: string | null; path: string; mine: boolean; authorId: string; authorName: string | null }[],
 ): PendingSkill[] {
   const byFolder = new Map<string, PendingSkill>();
-  for (const { node, path, mine, authorName } of proposals) {
+  const firstAuthor = new Map<string, string>();
+  for (const { node, path, mine, authorId, authorName } of proposals) {
     const match = node === null ? /^(skills|plugins\/[^/]+\/skills)\/([^/]+)\//.exec(path) : null;
     if (!match) continue;
     const [folder, parent, name] = match;
     const found = byFolder.get(folder);
     if (found) {
       found.count += 1;
-      found.mine ||= mine;
+      if (firstAuthor.get(folder) !== authorId) found.author = null;
     } else {
-      byFolder.set(folder, { folder, name, inStudio: parent === "skills", count: 1, mine, authorName });
+      firstAuthor.set(folder, authorId);
+      byFolder.set(folder, { folder, name, inStudio: parent === "skills", count: 1, author: { mine, name: authorName } });
     }
   }
   return [...byFolder.values()].sort((a, b) => a.name.localeCompare(b.name) || a.folder.localeCompare(b.folder));
