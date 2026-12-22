@@ -24,20 +24,26 @@ export const generateRules: ActionDef = {
   description:
     `Open the experiment's ${RULES_FILE}. If it doesn't exist yet (never generated, or deleted), first ` +
     "generate it from the rules API.",
-  view: ({ workspace }) => {
+  view: ({ workspace, ui }) => {
     if (workspace.getFile(RULES_FILE)) {
-      return { label: "Open Rules", icon: BookOpenCheck, enabled: true, hint: `Open ${RULES_FILE}` };
+      return { label: ui("openRules"), icon: BookOpenCheck, enabled: true, hint: ui("openRulesHint", { path: RULES_FILE }) };
     }
     const loading = workspace.storageMode === "loading";
     return {
-      label: "Generate Rules",
+      label: ui("generateRules"),
       icon: Wand2,
       enabled: !loading,
-      hint: loading ? "Waiting for the files to load" : `Generate ${RULES_FILE} for this experiment`,
+      hint: loading ? ui("waitForFiles") : ui("generateRulesHint", { path: RULES_FILE }),
     };
   },
   run: generateOrOpenRules,
 };
+
+export class RulesApiError extends Error {
+  constructor(readonly status: number) {
+    super(`The rules API answered ${status}`);
+  }
+}
 
 async function generateOrOpenRules({ run, workbench, workspace }: ActionContext) {
   const path = RULES_FILE;
@@ -53,7 +59,7 @@ async function generateOrOpenRules({ run, workbench, workspace }: ActionContext)
     const json: unknown = await res.json().catch(() => null);
     if (!res.ok) {
       const message = (json as { error?: unknown } | null)?.error;
-      throw new Error(typeof message === "string" ? message : `The rules API answered ${res.status}`);
+      throw typeof message === "string" ? new Error(message) : new RulesApiError(res.status);
     }
     const markdown = rulesToMarkdown(parseRulesResponse(json));
     try {
@@ -63,11 +69,11 @@ async function generateOrOpenRules({ run, workbench, workspace }: ActionContext)
       throw err;
     }
     workbench.editor.open(path);
-    workbench.notify(`Generated ${RULES_FILE} for this run.`, "success");
+    workbench.notify({ ns: "experiments", key: "rulesCreated", values: { path: RULES_FILE } }, "success");
   });
 
   function alreadyGenerated() {
-    workbench.notify(`${RULES_FILE} was already generated for this run.`, "info");
+    workbench.notify({ ns: "experiments", key: "rulesExist", values: { path: RULES_FILE } }, "info");
     workbench.editor.open(path);
   }
 }

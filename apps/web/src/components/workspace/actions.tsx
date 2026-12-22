@@ -1,5 +1,7 @@
 "use client";
 
+import { createTranslator, useTranslations } from "next-intl";
+import english from "@/i18n/en.json";
 import {
   createContext,
   useCallback,
@@ -14,7 +16,7 @@ import { ChevronDown, ChevronRight, MessageSquarePlus, type LucideIcon } from "l
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { useAssistantName } from "./assistant-name";
-import { generateRules } from "./rules-action";
+import { generateRules, RulesApiError } from "./rules-action";
 import { hasRole, roleName } from "./roles";
 import type { Experiment, Role } from "./server-files";
 import { useWorkspace } from "./store";
@@ -33,6 +35,7 @@ export type { Role };
 export { hasRole };
 
 export interface ActionContext {
+  ui: ReturnType<typeof useTranslations<"experiments">>;
   /** The run (experiment) the user is in; file paths are relative to it. */
   run: Experiment;
   workbench: Workbench;
@@ -72,7 +75,7 @@ const newChat: ActionDef = {
   // It would end the conversation Claude is running in.
   agentInvocable: false,
   description: "Start a new, empty chat about the current experiment.",
-  view: () => ({ label: "New Chat", icon: MessageSquarePlus, enabled: true, hint: "Start a new chat about this experiment" }),
+  view: ({ ui }) => ({ label: ui("newChat"), icon: MessageSquarePlus, enabled: true, hint: ui("newChatHint") }),
   run: ({ workbench }) => workbench.chat.newThread(),
 };
 
@@ -82,9 +85,14 @@ function roleFor(def: ActionDef, ctx: ActionContext): Role {
   return typeof def.requiredRole === "function" ? def.requiredRole(ctx) : def.requiredRole;
 }
 
+// Tool results are saved in the transcript. Keep their wording independent
+// of the display locale while sharing the registry and permission checks.
+const agentText = createTranslator({ locale: "en", messages: english, namespace: "experiments" });
+
 export interface ActionItem {
   def: ActionDef;
   view: ActionView;
+  agentView: ActionView;
 }
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
@@ -108,14 +116,15 @@ export function ActionsProvider({
   children: ReactNode;
   actions?: ActionDef[];
 }) {
+  const ui = useTranslations("experiments");
   const workbench = useWorkbench();
   const workspace = useWorkspace();
   const assistantName = useAssistantName();
   const role = workspace.placeRole;
   const experiment = workspace.experiment;
   const ctx = useMemo<ActionContext | null>(
-    () => (experiment ? { run: experiment, workbench, workspace, role } : null),
-    [experiment, workbench, workspace, role],
+    () => (experiment ? { run: experiment, workbench, workspace, role, ui } : null),
+    [experiment, workbench, workspace, role, ui],
   );
   const latest = useRef(ctx);
   latest.current = ctx;
@@ -138,14 +147,18 @@ export function ActionsProvider({
         ...view,
         busy: isBusy,
         enabled: view.enabled && allowed && !isBusy,
-        hint: allowed ? view.hint : `Needs the ${required} role here (you are ${roleName(c.role)})`,
+        hint: allowed ? view.hint : c.ui("needsTheRoleHereYouAre", { required, current: c.role ?? "none" }),
       };
     },
     [busy],
   );
 
   const items = useMemo(
-    () => (ctx ? actions.map((def) => ({ def, view: viewOf(def, ctx) })) : []),
+    () => {
+      if (!ctx) return [];
+      const agent = { ...ctx, ui: agentText };
+      return actions.map((def) => ({ def, view: viewOf(def, ctx), agentView: viewOf(def, agent) }));
+    },
     [ctx, actions, viewOf],
   );
 
@@ -166,7 +179,10 @@ export function ActionsProvider({
       const repeated = Date.now() - (lastStart.current.get(id) ?? -Infinity) < REPEAT_MS;
       if (running.current.has(id) || repeated) return { ok: false, error: `"${id}" is already running` };
       const view = viewOf(def, c);
-      if (!view.enabled) return { ok: false, error: view.hint ?? `"${id}" is not available` };
+      if (!view.enabled) {
+        const hint = by === "agent" ? viewOf(def, { ...c, ui: agentText }).hint : view.hint;
+        return { ok: false, error: hint ?? `"${id}" is not available` };
+      }
 
       running.current.add(id);
       lastStart.current.set(id, Date.now());
@@ -175,15 +191,22 @@ export function ActionsProvider({
         await def.run(c);
         return { ok: true };
       } catch (err) {
-        const error = err instanceof Error ? err.message : String(err);
-        c.workbench.notify(`${view.label} failed: ${error}`, "error");
-        return { ok: false, error };
+        const detail = err instanceof Error ? err.message : String(err);
+        const failure = (t: ActionContext["ui"]) =>
+          err instanceof RulesApiError ? t("rulesError", { status: err.status }) : detail;
+        const error = failure(ui);
+        // Rebuilt when shown, so an open notice follows a language change.
+        c.workbench.notify(
+          { ns: "experiments", render: (t) => t("failed", { label: def.view({ ...c, ui: t }).label, error: failure(t) }) },
+          "error",
+        );
+        return { ok: false, error: by === "agent" && err instanceof RulesApiError ? err.message : error };
       } finally {
         running.current.delete(id);
         setBusy(new Set(running.current));
       }
     },
-    [actions, assistantName, viewOf],
+    [actions, assistantName, viewOf, ui],
   );
 
   const value = useMemo(() => ({ items, run }), [items, run]);
@@ -200,6 +223,7 @@ const COLLAPSED_KEY = "knowledge-chatroom.actions-collapsed.v1";
 
 /** The foldable Actions block, like VS Code's Outline and Timeline sections. */
 export function ActionsBlock() {
+  const ui = useTranslations("experiments");
   const { items, run } = useActions();
   const [collapsed, setCollapsed] = useState(false);
   useEffect(() => {
@@ -222,7 +246,7 @@ export function ActionsBlock() {
   if (!items.length) return null;
   const Chevron = collapsed ? ChevronRight : ChevronDown;
   return (
-    <section aria-label="Actions" data-testid="actions" className="shrink-0 border-t border-[var(--border)]">
+    <section aria-label={ui("actions")} data-testid="actions" className="shrink-0 border-t border-[var(--border)]">
       <button
         type="button"
         aria-expanded={!collapsed}
@@ -230,7 +254,7 @@ export function ActionsBlock() {
         className="flex h-7 w-full items-center gap-1 px-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
       >
         <Chevron className="size-4" />
-        Actions
+        {ui("actions")}
       </button>
       {!collapsed && (
         <ul className="pb-1.5">

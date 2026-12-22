@@ -1,3 +1,4 @@
+import type { FileTranslator } from "../../i18n/messages";
 import { extension, normalizePath } from "@knowledge-chatroom/contracts/files";
 import type { WorkspaceFile } from "./types";
 
@@ -57,16 +58,26 @@ function hasControlChar(s: string): boolean {
   return false;
 }
 
+export type HideRuleError =
+  | "emptyExtension"
+  | "multipleExtensions"
+  | "invalidExtension"
+  | "longExtension"
+  | "emptyFolder"
+  | "longFolder"
+  | "controlCharacter"
+  | "relativeSegment";
+
 /** Normalizes a single-part extension rule, stripping leading dots and lowercasing. */
-export function normalizeHideExtension(raw: string): { value: string } | { error: string } {
+export function normalizeHideExtension(raw: string): { value: string } | { error: HideRuleError } {
   const stripped = raw.trim().replace(/^\.+/, "");
-  if (!stripped) return { error: "Enter a file extension (e.g. tmp)" };
-  if (stripped.includes(".")) return { error: "Use a single extension without dots (e.g. gz, not tar.gz)" };
+  if (!stripped) return { error: "emptyExtension" };
+  if (stripped.includes(".")) return { error: "multipleExtensions" };
   if (/\s|[\\/]/.test(stripped) || hasControlChar(stripped)) {
-    return { error: "Extensions can't contain spaces or slashes" };
+    return { error: "invalidExtension" };
   }
   if (stripped.length > MAX_HIDE_EXTENSION_LENGTH) {
-    return { error: `Extensions can be at most ${MAX_HIDE_EXTENSION_LENGTH} characters` };
+    return { error: "longExtension" };
   }
   return { value: stripped.toLowerCase() };
 }
@@ -75,18 +86,18 @@ export function normalizeHideExtension(raw: string): { value: string } | { error
  * Normalizes a folder rule (name or root-relative prefix), preserving case and
  * rejecting empty strings, `.` / `..` segments, and control characters.
  */
-export function normalizeHideFolder(raw: string): { value: string } | { error: string } {
+export function normalizeHideFolder(raw: string): { value: string } | { error: HideRuleError } {
   const cleaned = raw.trim().replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/+|\/+$/g, "");
-  if (!cleaned) return { error: "Enter a folder name or path (e.g. raw or runs/cache)" };
+  if (!cleaned) return { error: "emptyFolder" };
   if (cleaned.length > MAX_HIDE_FOLDER_LENGTH) {
-    return { error: `Folder rules can be at most ${MAX_HIDE_FOLDER_LENGTH} characters` };
+    return { error: "longFolder" };
   }
   if (hasControlChar(cleaned)) {
-    return { error: "Folder rules can't contain control characters" };
+    return { error: "controlCharacter" };
   }
   const segments = cleaned.split("/");
   if (segments.some((s) => !s || s === "." || s === "..")) {
-    return { error: "Folder rules can't contain '.' or '..' segments" };
+    return { error: "relativeSegment" };
   }
   return { value: cleaned };
 }
@@ -282,23 +293,24 @@ export function filterWithHidden<T extends Pick<WorkspaceFile, "path">>(
  * The path typed into the new-file box, cleaned up, or a message saying
  * what's wrong with it. A name without an extension becomes a .md note.
  */
-export function newFilePath(
+export function newFilePath<R>(
+  t: FileTranslator<R>,
   input: string,
   taken: ReadonlySet<string>,
-): { path: string } | { error: string } {
-  if (!input.trim()) return { error: "Type a file name" };
-  if (input.trim().endsWith("/")) return { error: "Add a file name after the folder" };
+): { path: string } | { error: R } {
+  if (!input.trim()) return { error: t("emptyPath") };
+  if (input.trim().endsWith("/")) return { error: t("missingFilename") };
   let path: string;
   try {
     path = normalizePath(input);
   } catch {
-    return { error: "That isn't a valid file name" };
+    return { error: t("invalidFilename") };
   }
   const name = path.slice(path.lastIndexOf("/") + 1);
   if (!name.includes(".")) path += ".md";
-  if (taken.has(path)) return { error: `${path} already exists` };
+  if (taken.has(path)) return { error: t("alreadyExists", { path }) };
   // A file can't sit where a file already is, e.g. notes.md/x.md.
   const clash = ancestorFolders(path).find((folder) => taken.has(folder));
-  if (clash) return { error: `${clash} is a file, not a folder` };
+  if (clash) return { error: t("fileAncestor", { path: clash }) };
   return { path };
 }

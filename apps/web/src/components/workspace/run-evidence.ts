@@ -27,11 +27,12 @@ export function inputDrift(recorded: string | undefined, exists: boolean, now: s
   return now === recorded ? "same" : "differs";
 }
 
-export const DRIFT_LABEL: Partial<Record<InputDrift, string>> = {
-  differs: "Content differs from the recorded input",
-  missing: "No longer in inputs/",
-  unrecorded: "Not recorded",
-};
+export function driftLabel(
+  t: (key: "drift_differs" | "drift_missing" | "drift_unrecorded") => string,
+  drift: InputDrift,
+) {
+  return drift === "same" || drift === "unknown" ? undefined : t(`drift_${drift}`);
+}
 
 /**
  * The version with these bytes, the first one that had them (versions come

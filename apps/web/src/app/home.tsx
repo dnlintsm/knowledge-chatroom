@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useCallback, useLayoutEffect, useMemo, useState } from "react";
 
 import { Workspace, WorkspaceProvider } from "@/components/workspace";
@@ -54,6 +55,36 @@ export function Home({
       }
     }
   }, [id, userKey, isDefault]);
+  const t = useTranslations("chat");
+  const labels = useMemo(() => ({
+    chatInputPlaceholder: t("chatInputPlaceholder"),
+    chatInputToolbarStartTranscribeButtonLabel: t("chatInputToolbarStartTranscribeButtonLabel"),
+    chatInputToolbarCancelTranscribeButtonLabel: t("chatInputToolbarCancelTranscribeButtonLabel"),
+    chatInputToolbarFinishTranscribeButtonLabel: t("chatInputToolbarFinishTranscribeButtonLabel"),
+    chatInputToolbarAddButtonLabel: t("chatInputToolbarAddButtonLabel"),
+    chatInputToolbarToolsButtonLabel: t("chatInputToolbarToolsButtonLabel"),
+    assistantMessageToolbarCopyCodeLabel: t("assistantMessageToolbarCopyCodeLabel"),
+    assistantMessageToolbarCopyCodeCopiedLabel: t("assistantMessageToolbarCopyCodeCopiedLabel"),
+    assistantMessageToolbarCopyMessageLabel: t("assistantMessageToolbarCopyMessageLabel"),
+    assistantMessageToolbarInspectorLabel: t("assistantMessageToolbarInspectorLabel"),
+    assistantMessageToolbarInspectorDescription: t("assistantMessageToolbarInspectorDescription"),
+    assistantMessageToolbarInspectorLocalOnlyLabel: t("assistantMessageToolbarInspectorLocalOnlyLabel"),
+    assistantMessageToolbarInspectorLocalOnlyDescription: t("assistantMessageToolbarInspectorLocalOnlyDescription"),
+    assistantMessageToolbarInspectorTitle: t("assistantMessageToolbarInspectorTitle"),
+    assistantMessageToolbarInspectorHideLabel: t("assistantMessageToolbarInspectorHideLabel"),
+    assistantMessageToolbarInspectorHideDescription: t("assistantMessageToolbarInspectorHideDescription"),
+    assistantMessageToolbarThumbsUpLabel: t("assistantMessageToolbarThumbsUpLabel"),
+    assistantMessageToolbarThumbsDownLabel: t("assistantMessageToolbarThumbsDownLabel"),
+    assistantMessageToolbarReadAloudLabel: t("assistantMessageToolbarReadAloudLabel"),
+    assistantMessageToolbarRegenerateLabel: t("assistantMessageToolbarRegenerateLabel"),
+    userMessageToolbarCopyMessageLabel: t("userMessageToolbarCopyMessageLabel"),
+    userMessageToolbarEditMessageLabel: t("userMessageToolbarEditMessageLabel"),
+    chatDisclaimerText: t("chatDisclaimerText"),
+    chatToggleOpenLabel: t("chatToggleOpenLabel"),
+    chatToggleCloseLabel: t("chatToggleCloseLabel"),
+    modalHeaderTitle: t("modalHeaderTitle"),
+    welcomeMessageText: t("welcomeMessageText"),
+  }), [t]);
   const headers = useMemo(() => (id ? { [WORKSPACE_HEADER]: id } : undefined), [id]);
   // Its name as shown: a rename changes it in place.
   const [renamed, setRenamed] = useState<{ id: string; name: string } | null>(null);
@@ -85,7 +116,7 @@ export function Home({
           "New chat" button drive it directly; a *controlled* provider would
           block "New chat" from resetting the conversation.
         */}
-        <CopilotChatConfigurationProvider agentId="default">
+        <CopilotChatConfigurationProvider agentId="default" labels={labels}>
           <AssistantNameContext.Provider value={assistantName}>
             <StepsDefaultContext.Provider value={chatSteps}>
               <WorkspaceProvider>

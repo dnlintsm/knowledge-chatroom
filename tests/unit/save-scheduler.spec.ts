@@ -231,6 +231,7 @@ test("a save over someone else's version is a conflict: edits stay, nothing more
   state.files = [file("mine")];
   sync.schedule("notes/a.md");
   await expect(sync.settle(null)).rejects.toThrow("notes/a.md was changed by someone else");
+  await expect(sync.settleAll()).rejects.toMatchObject({ name: "FileChangedError", path: "notes/a.md", sha256: "bobs" });
   expect(sync.conflict("notes/a.md")).toEqual({ path: "notes/a.md", at: null, sha256: "bobs" });
   expect(conflicts.at(-1)).toEqual(["notes/a.md"]);
   expect(errors.at(-1)).toContain("choose which version to keep");

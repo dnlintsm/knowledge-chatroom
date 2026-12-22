@@ -354,7 +354,7 @@ export function useWorkspaceAgent() {
     handler: async () => {
       const { items } = latestActions.current;
       if (!items.length) return { error: "The user isn't in an experiment, so there are no actions." };
-      return items.map(({ def, view }) => ({
+      return items.map(({ def, agentView: view }) => ({
         id: def.id,
         label: view.label,
         description: def.description,

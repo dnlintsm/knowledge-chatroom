@@ -1,3 +1,4 @@
+import { files } from "./file-messages";
 import { test, expect } from "@playwright/test";
 import {
   ALL_EXPERIMENTS,
@@ -108,17 +109,17 @@ test("Recently deleted says where one was, who deleted it, and why it can't come
       deletedBy: { id: "u1", name: "Alice" },
       ...over,
     }) as DeletedExperiment;
-  expect(deletedDetail(gone({}), "Etch")).toEqual({ detail: "in Etch · deleted by you · 3 files", note: null });
-  expect(deletedDetail(gone({ mine: false, fileCount: 1 }), "the workspace").detail).toBe(
+  expect(deletedDetail(files, gone({}), "Etch")).toEqual({ detail: "in Etch · deleted by you · 3 files", note: null });
+  expect(deletedDetail(files, gone({ mine: false, fileCount: 1 }), "the workspace").detail).toBe(
     "in the workspace · deleted by Alice · 1 file",
   );
   // Deleted with its node: nobody is named, and it stays deleted.
-  expect(deletedDetail(gone({ deletedBy: null, restorable: false }), "its node")).toEqual({
+  expect(deletedDetail(files, gone({ deletedBy: null, restorable: false }), "its node")).toEqual({
     detail: "3 files",
     note: "Its place was deleted",
   });
   // An Owner or Admin restoring a departed maintainer's becomes its maintainer.
-  expect(deletedDetail(gone({ mine: false, maintainerIsMember: false }), "Etch").note).toBe(
+  expect(deletedDetail(files, gone({ mine: false, maintainerIsMember: false }), "Etch").note).toBe(
     "Bob left; restoring makes it yours",
   );
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import {
   createContext,
   useCallback,
@@ -13,6 +14,7 @@ import {
 import { CircleAlert, CircleCheck, Info, X } from "lucide-react";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { cn } from "@/lib/utils";
+import { sameText, useShowText, type ShownText } from "@/i18n/message-ref";
 import type { LineRange } from "./file-refs";
 import {
   DEFAULT_LAYOUT,
@@ -67,20 +69,22 @@ export interface Workbench {
     /** Shows the chat and puts the cursor in its input. */
     focus(): void;
   };
-  /** Shows a notice for a few seconds; `action` adds a button to it (Undo), which also dismisses it. */
-  notify(message: string, level?: NoticeLevel, action?: NoticeAction): void;
+  /** Shows a notice for a few seconds; `action` adds a button to it (Undo), which also dismisses it.
+   * Pass app text as a catalog message so an open notice follows a language change.
+   * A string is shown as received, for diagnostics such as API errors. */
+  notify(message: ShownText, level?: NoticeLevel, action?: NoticeAction): void;
 }
 
 export type NoticeLevel = "info" | "success" | "warning" | "error";
 
 export interface NoticeAction {
-  label: string;
+  label: ShownText;
   run(): void;
 }
 
 interface Notice {
   id: number;
-  message: string;
+  message: ShownText;
   level: NoticeLevel;
   action?: NoticeAction;
 }
@@ -134,9 +138,9 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   const nextNotice = useRef(0);
   const dismiss = useCallback((id: number) => setNotices((n) => n.filter((x) => x.id !== id)), []);
   const notify = useCallback(
-    (message: string, level: NoticeLevel = "info", action?: NoticeAction) => {
+    (message: ShownText, level: NoticeLevel = "info", action?: NoticeAction) => {
       const id = ++nextNotice.current;
-      setNotices((n) => [...n.filter((x) => x.message !== message), { id, message, level, action }]);
+      setNotices((n) => [...n.filter((x) => !sameText(x.message, message)), { id, message, level, action }]);
       setTimeout(() => dismiss(id), action ? ACTION_NOTICE_MS : NOTICE_MS);
     },
     [dismiss],
@@ -323,6 +327,8 @@ export function useWorkbench() {
 const NOTICE_ICONS = { info: Info, success: CircleCheck, warning: CircleAlert, error: CircleAlert };
 
 function Notices({ notices, onDismiss }: { notices: Notice[]; onDismiss: (id: number) => void }) {
+  const ui = useTranslations("files");
+  const show = useShowText();
   return (
     <div
       role="status"
@@ -347,7 +353,7 @@ function Notices({ notices, onDismiss }: { notices: Notice[]; onDismiss: (id: nu
                 level === "info" && "text-[var(--muted-foreground)]",
               )}
             />
-            <span className="min-w-0 flex-1">{message}</span>
+            <span className="min-w-0 flex-1">{show(message)}</span>
             {action && (
               <button
                 type="button"
@@ -357,12 +363,12 @@ function Notices({ notices, onDismiss }: { notices: Notice[]; onDismiss: (id: nu
                 }}
                 className="shrink-0 rounded px-1 font-medium text-brand-text hover:underline cursor-pointer"
               >
-                {action.label}
+                {show(action.label)}
               </button>
             )}
             <button
               type="button"
-              aria-label="Dismiss"
+              aria-label={ui("dismiss")}
               onClick={() => onDismiss(id)}
               className="flex size-5 shrink-0 items-center justify-center rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
             >

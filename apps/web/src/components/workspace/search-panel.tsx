@@ -1,7 +1,9 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { FlaskConical, Search } from "lucide-react";
+import { useShowText, type ShownText } from "@/i18n/message-ref";
 import { FileIcon } from "./file-icon";
 import { experimentPlace, searchFiles, type SearchHit } from "./server-files";
 import { useWorkspace } from "./store";
@@ -40,12 +42,15 @@ const plain = (snippet: string) => snippet.replace(/(^|\s)#{1,6}\s+/g, "$1");
  * user is come first; a click moves there and opens the file.
  */
 export function SearchPanel() {
+  const ui = useTranslations("files");
+  const show = useShowText();
   const ws = useWorkspace();
   const { open } = useWorkbench().editor;
   const [query, setQuery] = useState("");
   const [here, setHere] = useState(false);
   const [hits, setHits] = useState<SearchHit[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // Search failures are API diagnostics and stay as received.
+  const [error, setError] = useState<ShownText | null>(null);
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -88,8 +93,7 @@ export function SearchPanel() {
   if (!server) {
     return (
       <p className="px-3 py-2 text-[var(--muted-foreground)]">
-        Search needs server storage. Set DATABASE_URL for the agent (see the README) to search
-        every file in the workspace.
+        {ui("searchNeedsServerStorageSetDATABASE")}
       </p>
     );
   }
@@ -103,7 +107,7 @@ export function SearchPanel() {
         ? await ws.enterExperiment(hit.experiment)
         : await ws.enterNode(hit.node);
       if (!entered) {
-        setError("That file's place is no longer there.");
+        setError({ ns: "files", key: "thatFileSPlaceIsNo" });
         return;
       }
     }
@@ -117,8 +121,8 @@ export function SearchPanel() {
         <input
           ref={inputRef}
           type="search"
-          aria-label="Search files"
-          placeholder="Search files"
+          aria-label={ui("searchFiles")}
+          placeholder={ui("searchFiles")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           className="h-8 min-w-0 flex-1 bg-transparent text-[13px] outline-none"
@@ -127,28 +131,26 @@ export function SearchPanel() {
       {ws.node && (
         <label className="flex items-center gap-2 text-[12px] text-[var(--muted-foreground)]">
           <input type="checkbox" checked={here} onChange={(e) => setHere(e.target.checked)} />
-          Only in {scopeName ?? "this node"} and below
+          {ui("onlyIn")} {scopeName ?? ui("thisNode")} {ui("andBelow")}
         </label>
       )}
 
-      {error && <p className="text-[12px] text-red-600">{error}</p>}
+      {error && <p className="text-[12px] text-red-600">{show(error)}</p>}
       {hits && !error && (
         <p aria-live="polite" className="text-[12px] text-[var(--muted-foreground)]">
           {hits.length === 0
-            ? "No files match."
-            : `${hits.length}${hits.length >= 20 ? "+" : ""} ${hits.length === 1 ? "file" : "files"}`}
-          {busy && " · searching…"}
+            ? ui("noFilesMatch")
+            : ui("matchCount", { count: hits.length, suffix: hits.length >= 20 ? "+" : "" })}
+          {busy && ui("searching")}
         </p>
       )}
       {!query.trim() && (
         <p className="text-[12px] text-[var(--muted-foreground)]">
-          Finds words, and passages that mean the same, in every file you can read, including
-          other nodes and shared experiments. Use &quot;quotes&quot; for an exact phrase and
-          -word to leave a word out.
+          {ui("findsWordsAndPassagesThatMean")}
         </p>
       )}
 
-      <ul aria-label="Search results" className="-mx-3 flex flex-col">
+      <ul aria-label={ui("searchResults")} className="-mx-3 flex flex-col">
         {hits?.map((hit) => (
           <li key={`${hit.experiment ?? hit.node ?? ""}/${hit.path}`}>
             <button
@@ -168,18 +170,18 @@ export function SearchPanel() {
                 )}
               </span>
               <span className="flex items-center gap-1 truncate text-[11px] text-[var(--muted-foreground)]">
-                {hit.where.length ? hit.where.join(" › ") : "Workspace"}
+                {hit.where.length ? hit.where.join(" › ") : ui("workspace")}
                 {hit.experimentTitle && (
                   <>
                     <span aria-hidden>›</span>
-                    <FlaskConical className="size-3 shrink-0" aria-label="Experiment" />
+                    <FlaskConical className="size-3 shrink-0" aria-label={ui("experiment")} />
                     <span className="truncate">{hit.experimentTitle}</span>
                   </>
                 )}
               </span>
               {hit.match === "meaning" && (
                 <span className="w-fit rounded bg-[var(--secondary)] px-1 text-[10px] uppercase tracking-wide text-[var(--muted-foreground)]">
-                  Similar meaning
+                  {ui("similarMeaning")}
                 </span>
               )}
               {hit.snippet && (

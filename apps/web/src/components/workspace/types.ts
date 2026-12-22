@@ -29,6 +29,14 @@ export class FileMovingError extends Error {
   }
 }
 
+/** A write or rename refused after access changed. */
+export class FileAccessDeniedError extends Error {
+  constructor(readonly path: string) {
+    super(`You can't change files here (${path})`);
+    this.name = "FileAccessDeniedError";
+  }
+}
+
 /** A create-only write to a path that already has a file. */
 export class FileExistsError extends Error {
   constructor(readonly path: string) {
@@ -43,8 +51,12 @@ export class FileExistsError extends Error {
  */
 export class FileChangedError extends Error {
   /** `sha256`: the server's version now; null when the file is gone there. */
-  constructor(readonly path: string, readonly sha256: string | null) {
-    super(`${path} changed on the server since it was opened here`);
+  constructor(
+    readonly path: string,
+    readonly sha256: string | null,
+    message = `${path} changed on the server since it was opened here`,
+  ) {
+    super(message);
     this.name = "FileChangedError";
   }
 }

@@ -1,3 +1,4 @@
+import type { FileTranslator } from "../../i18n/messages";
 import { hasRole } from "./roles";
 import type { Experiment, Role } from "./server-files";
 
@@ -24,33 +25,35 @@ interface Place {
   canRerun?: boolean;
 }
 
-export function readOnlyReason({ experiment, placeRole, placeName, canRerun = true }: Place): ReadOnlyReason | null {
+export function readOnlyReason(
+  t: FileTranslator,
+  { experiment, placeRole, placeName, canRerun = true }: Place): ReadOnlyReason | null {
   if (experiment) {
     if (experiment.access === "writer") return null;
     // Its maintainer (its author until handed over) and collaborators edit it.
-    const maintainer = experiment.maintainerName ?? "its maintainer";
-    const rerun = canRerun ? " Rerun it to work on your own copy." : "";
+    const maintainer = experiment.maintainerName ?? t("maintainerFallback");
+    const rerun = canRerun ? t("rerunHint") : "";
     if (experiment.status === "archived") {
       return {
         kind: "archived",
-        label: "Read only · archived",
+        label: t("archivedLabel"),
         detail: experiment.mine
-          ? "Archived, so it's read only. Restore it to change it."
-          : `Archived, so it's read only. Only ${maintainer} can restore it.${rerun}`,
+          ? t("restoreOwn")
+          : t("restoreOther", { maintainer, rerun }),
       };
     }
-    const who = experiment.collaborators.length > 0 ? `${maintainer} and the collaborators` : maintainer;
+    const who = experiment.collaborators.length > 0 ? t("editors", { maintainer }) : maintainer;
     return {
       kind: "not-maintainer",
-      label: `Read only · only ${who} can edit`,
-      detail: `Only ${who} can edit this experiment.${rerun}`,
+      label: t("editorsLabel", { who }),
+      detail: t("editorsDetail", { who, rerun }),
     };
   }
   if (hasRole(placeRole, "editor")) return null;
   // Who could grant more isn't named: a viewer may not be allowed to see grants.
   return {
     kind: "view-only",
-    label: "Read only · view access",
-    detail: `You can view ${placeName} but not edit it.`,
+    label: t("viewLabel"),
+    detail: t("viewDetail", { placeName }),
   };
 }

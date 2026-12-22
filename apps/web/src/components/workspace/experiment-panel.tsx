@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
+import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Archive, FileDiff, FlaskConical, Lock, Repeat, RotateCcw, Send, Share2, Trash2, Upload, X } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
@@ -7,6 +9,8 @@ import { cn } from "@/lib/utils";
 import { workspaceUrl } from "@/lib/workspace-request";
 import { useAssistantName } from "./assistant-name";
 import { ExperimentPeople } from "./experiment-people";
+import { useShowText, type ShownText } from "@/i18n/message-ref";
+import { versionWriter } from "./fallback-labels";
 import { ActionButton, KeyValues, Section, show } from "./panel-parts";
 import { RunsAndDiscussion } from "./discussion-section";
 import { compareRuns, onRunEvent, runName, type ComparedRun } from "./run-records";
@@ -15,7 +19,7 @@ import { readOnlyReason } from "./read-only";
 import { hasRole } from "./roles";
 import { RULES_FILE } from "./rules";
 import {
-  DRIFT_LABEL,
+  driftLabel,
   listRunReads,
   listVersions,
   reader,
@@ -42,13 +46,8 @@ import { isTextFile, REVIEW_TAB } from "./types";
 import { uploadFiles } from "./upload";
 import { useWorkbench } from "./workbench";
 
-const STATUS_LABEL: Record<ExperimentStatus, string> = {
-  draft: "Draft",
-  shared: "Shared",
-  archived: "Archived",
-};
-
 export function StatusBadge({ status, className }: { status: ExperimentStatus; className?: string }) {
+  const ui = useTranslations("experiments");
   return (
     <span
       className={cn(
@@ -59,20 +58,14 @@ export function StatusBadge({ status, className }: { status: ExperimentStatus; c
         className,
       )}
     >
-      {STATUS_LABEL[status]}
+      {ui(`badge_${status}`)}
     </span>
   );
 }
 
-const STATE_LABEL: Record<ExperimentState, string> = {
-  ready: "Ready",
-  running: "Running",
-  done: "Done",
-  failed: "Failed",
-};
-
 /** How far a run got. Ready, the usual state of a hand-made experiment, shows nothing. */
 export function StateBadge({ state, className }: { state: ExperimentState; className?: string }) {
+  const ui = useTranslations("experiments");
   if (state === "ready") return null;
   return (
     <span
@@ -85,14 +78,16 @@ export function StateBadge({ state, className }: { state: ExperimentState; class
         className,
       )}
     >
-      {STATE_LABEL[state]}
+      {ui(`badge_${state}`)}
     </span>
   );
 }
 
 /** Where an experiment lives, by name: its node, or the workspace root. */
-export function placeName(nodes: KnowledgeNode[], nodeId: string | null) {
-  return nodeId === null ? "the workspace" : (nodes.find((n) => n.id === nodeId)?.name ?? "its node");
+export function usePlaceName() {
+  const t = useTranslations("files");
+  return (nodes: KnowledgeNode[], nodeId: string | null) =>
+    nodeId === null ? t("rootPlace") : (nodes.find((n) => n.id === nodeId)?.name ?? t("unknownNode"));
 }
 
 /**
@@ -101,20 +96,24 @@ export function placeName(nodes: KnowledgeNode[], nodeId: string | null) {
  * it. Below, the other experiments on the same node side by side.
  */
 export function ExperimentPanel() {
+  const files = useTranslations("files");
+  const fmt = useWorkspaceFormat();
+  const placeName = usePlaceName();
+  const ui = useTranslations("experiments");
   const ws = useWorkspace();
   const { notify } = useWorkbench();
   const exp = ws.experiment;
   const [error, setError] = useState<string | null>(null);
   const [rerunning, setRerunning] = useState(false);
   if (!exp) {
-    return <p className="p-8 text-sm text-[var(--muted-foreground)]">Loading the experiment…</p>;
+    return <p className="p-8 text-sm text-[var(--muted-foreground)]">{ui("loadingTheExperiment")}</p>;
   }
   const nodeName = placeName(ws.nodes, exp.nodeId);
   const canChange = exp.access === "writer";
   // Anyone who can see it may rerun it as their own, where they can see the node.
   const nodeRole = exp.nodeId === null ? ws.rootRole : (ws.nodes.find((n) => n.id === exp.nodeId)?.role ?? null);
   const canRerun = hasRole(nodeRole, "viewer");
-  const reason = readOnlyReason({ experiment: exp, placeRole: ws.placeRole, placeName: nodeName, canRerun });
+  const reason = readOnlyReason(files, { experiment: exp, placeRole: ws.placeRole, placeName: nodeName, canRerun });
 
   const save = async (change: ExperimentChange) => {
     try {
@@ -144,8 +143,8 @@ export function ExperimentPanel() {
       setError(err instanceof Error ? err.message : String(err));
       return;
     }
-    notify(`Deleted ${title}`, "info", {
-      label: "Undo",
+    notify({ ns: "experiments", key: "deleted", values: { title } }, "info", {
+      label: { ns: "experiments", key: "undo" },
       run: () =>
         void ws.restoreExperiment(id, true).catch((err: unknown) =>
           notify(err instanceof Error ? err.message : String(err), "error"),
@@ -159,8 +158,8 @@ export function ExperimentPanel() {
         <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
           <FlaskConical className="size-3.5" />
           <span>
-            {exp.nodeId === null ? "Experiment in" : "Experiment on"} {nodeName}, started{" "}
-            {new Date(exp.forkedAt).toLocaleDateString(undefined, { dateStyle: "medium" })}
+            {exp.nodeId === null ? ui("experimentIn") : ui("experimentOn")} {nodeName}{ui("started")}{" "}
+            {fmt.date(exp.forkedAt)}
           </span>
           <StatusBadge status={exp.status} />
           <StateBadge state={exp.state} />
@@ -172,7 +171,7 @@ export function ExperimentPanel() {
         </div>
         <EditableText
           key={`title-${exp.id}`}
-          label="Title"
+          label={ui("title")}
           value={exp.title}
           readOnly={!canChange}
           onSave={(title) => save({ title })}
@@ -191,37 +190,37 @@ export function ExperimentPanel() {
               <ActionButton
                 onClick={() => void rerun()}
                 disabled={rerunning}
-                title="A new experiment of yours with the same parameters and the inputs as its latest run recorded them"
+                title={ui("aNewExperimentOfYoursWith")}
               >
-                <Repeat className="size-3.5" /> {exp.mine ? "Rerun" : "Rerun as your own"}
+                <Repeat className="size-3.5" /> {exp.mine ? ui("rerun") : ui("rerunAsYourOwn")}
               </ActionButton>
             )}
             {exp.mine && (
               <>
                 {exp.status === "draft" && (
-                  <ActionButton onClick={() => save({ status: "shared" })} title={`Everyone who can view ${nodeName} will see it`}>
-                    <Share2 className="size-3.5" /> Share
+                  <ActionButton onClick={() => save({ status: "shared" })} title={ui("everyoneWhoCanViewWillSee", { nodeName })}>
+                    <Share2 className="size-3.5" /> {ui("share")}
                   </ActionButton>
                 )}
                 {exp.status === "shared" && (
                   <ActionButton onClick={() => save({ status: "draft" })}>
-                    <Lock className="size-3.5" /> Make private
+                    <Lock className="size-3.5" /> {ui("makePrivate")}
                   </ActionButton>
                 )}
                 {exp.status !== "archived" ? (
                   <ActionButton
                     onClick={() => save({ status: "archived" })}
-                    title={`Read only from then on, and visible to everyone who can view ${nodeName}`}
+                    title={ui("readOnlyFromThenOnAnd", { nodeName })}
                   >
-                    <Archive className="size-3.5" /> Archive
+                    <Archive className="size-3.5" /> {ui("archive")}
                   </ActionButton>
                 ) : (
                   <ActionButton onClick={() => save({ status: "shared" })}>
-                    <RotateCcw className="size-3.5" /> Restore
+                    <RotateCcw className="size-3.5" /> {ui("restore")}
                   </ActionButton>
                 )}
                 <ActionButton onClick={() => void remove()} destructive>
-                  <Trash2 className="size-3.5" /> Delete
+                  <Trash2 className="size-3.5" /> {ui("delete")}
                 </ActionButton>
               </>
             )}
@@ -229,15 +228,15 @@ export function ExperimentPanel() {
         )}
         <p className="text-xs text-[var(--muted-foreground)]">
           {exp.status !== "draft"
-            ? `Everyone who can view ${nodeName} can see this. `
+            ? ui("everyoneWhoCanViewCanSee", { nodeName })
             : exp.collaborators.length === 0 && exp.mine
-              ? "Only you can see this draft. "
+              ? ui("onlyYouCanSeeThisDraft")
               : exp.mine
-                ? "Only you and the collaborators can see this draft. "
-                : "Only its maintainer and the collaborators can see this draft. "}
+                ? ui("onlyYouAndTheCollaboratorsCan")
+                : ui("onlyItsMaintainerAndTheCollaborators")}
           {exp.nodeId === null
-            ? "It started empty; changes here don't touch the workspace's files."
-            : <>Its files started as a copy of {nodeName}&apos;s; changes here don&apos;t touch {nodeName}.</>}
+            ? ui("itStartedEmptyChangesHereDon")
+            : <>{ui("itsFilesStartedAsACopy")} {nodeName}{ui("sChangesHereDonTTouch")} {nodeName}.</>}
         </p>
         {error && (
           <p role="alert" className="text-xs text-red-500">
@@ -246,22 +245,22 @@ export function ExperimentPanel() {
         )}
       </header>
 
-      <Section title="Hypothesis">
+      <Section title={ui("hypothesis")}>
         <EditableText
           key={`hypothesis-${exp.id}`}
-          label="Hypothesis"
+          label={ui("hypothesis")}
           value={exp.hypothesis}
           readOnly={!canChange}
           multiline
-          placeholder={canChange ? "What do you expect, and why?" : "No hypothesis written."}
+          placeholder={canChange ? ui("whatDoYouExpectAndWhy") : ui("noHypothesisWritten")}
           onSave={(hypothesis) => save({ hypothesis })}
         />
       </Section>
-      <Section title="Parameters">
-        {canChange && <p className="px-2 text-xs text-[var(--muted-foreground)]">Planned: each new run starts with these.</p>}
+      <Section title={ui("parameters")}>
+        {canChange && <p className="px-2 text-xs text-[var(--muted-foreground)]">{ui("plannedEachNewRunStartsWith")}</p>}
         <KeyValues
           key={`params-${exp.id}`}
-          label="Parameters"
+          label={ui("parameters")} singular="parameter"
           values={exp.params}
           readOnly={!canChange}
           onSave={(params) => save({ params })}
@@ -269,15 +268,15 @@ export function ExperimentPanel() {
       </Section>
       {/* Before anything ran, results are typed in here; the first run keeps them as Run 1. */}
       {exp.state === "ready" && (canChange || Object.keys(exp.results).length > 0) && (
-        <Section title="Results">
+        <Section title={ui("results")}>
           {canChange && (
             <p className="px-2 text-xs text-[var(--muted-foreground)]">
-              Recorded by hand. When a run starts, these are kept as Run 1.
+              {ui("recordedByHandWhenARun")}
             </p>
           )}
           <KeyValues
             key={`results-${exp.id}`}
-            label="Results"
+            label={ui("results")}
             values={exp.results}
             readOnly={!canChange}
             onSave={(results) => save({ results })}
@@ -298,12 +297,14 @@ export function ExperimentPanel() {
  * propose to the node; someone who can edit there accepts or rejects them.
  */
 function Promote({ experiment, nodeName }: { experiment: Experiment; nodeName: string }) {
+  const ui = useTranslations("experiments");
+  const showText = useShowText();
   const ws = useWorkspace();
   const [files, setFiles] = useState<Promotable[] | null>(null);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const [message, setMessage] = useState<{ text: ShownText; error?: boolean } | null>(null);
   // Changes here, and decisions on the node, change what there is to propose.
   const filesKey = ws.files.map((f) => `${f.path}@${f.updatedAt}`).join("|");
   const proposalsKey = ws.proposals.map((p) => `${p.id}@${p.updatedAt}`).join("|");
@@ -332,7 +333,7 @@ function Promote({ experiment, nodeName }: { experiment: Experiment; nodeName: s
       const made = await ws.promote(experiment.id, [...chosen], note.trim() || undefined);
       setNote("");
       setMessage({
-        text: `Proposed ${made.length} ${made.length === 1 ? "file" : "files"} to ${nodeName}. Someone who can edit ${nodeName} accepts or rejects them.`,
+        text: { ns: "experiments", key: "proposedToSomeoneWhoCanEdit", values: { count: made.length, nodeName } },
       });
     } catch (err) {
       setMessage({ text: err instanceof Error ? err.message : String(err), error: true });
@@ -342,13 +343,12 @@ function Promote({ experiment, nodeName }: { experiment: Experiment; nodeName: s
   };
 
   return (
-    <Section title={`Propose to ${nodeName}`}>
+    <Section title={ui("proposeTo", { nodeName })}>
       {files === null ? (
-        <p className="text-xs text-[var(--muted-foreground)]">Looking for changes…</p>
+        <p className="text-xs text-[var(--muted-foreground)]">{ui("lookingForChanges")}</p>
       ) : files.length === 0 ? (
         <p className="text-xs text-[var(--muted-foreground)]">
-          No changes yet that {nodeName} doesn&apos;t have. Files you change or add here can be
-          proposed to it.
+          {ui("noChangesYetThat")} {nodeName} {ui("doesnTHaveFilesYouChange")}
         </p>
       ) : (
         <div data-testid="promote" className="flex flex-col gap-2">
@@ -357,7 +357,7 @@ function Promote({ experiment, nodeName }: { experiment: Experiment; nodeName: s
               <li key={f.path} className="flex items-center gap-2 border-b border-[var(--border)] px-3 py-1.5 last:border-b-0">
                 <input
                   type="checkbox"
-                  aria-label={`Propose ${f.path}`}
+                  aria-label={ui("propose", { path: f.path })}
                   checked={chosen.has(f.path)}
                   onChange={(e) =>
                     setChosen((s) => {
@@ -374,15 +374,15 @@ function Promote({ experiment, nodeName }: { experiment: Experiment; nodeName: s
                 </span>
                 {f.proposal && (
                   <span className="ml-auto rounded-full bg-[var(--accent)] px-1.5 text-[10px] font-medium uppercase tracking-wide text-[var(--accent-foreground)]">
-                    Proposed
+                    {ui("proposed")}
                   </span>
                 )}
               </li>
             ))}
           </ul>
           <input
-            aria-label="Why these changes"
-            placeholder={`Why these belong in ${nodeName} (optional)`}
+            aria-label={ui("whyTheseChanges")}
+            placeholder={ui("whyTheseBelongInOptional", { nodeName })}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             className="h-8 rounded-md border border-[var(--border)] bg-transparent px-2 text-[13px] outline-none focus:ring-2 focus:ring-[var(--ring)]"
@@ -395,7 +395,7 @@ function Promote({ experiment, nodeName }: { experiment: Experiment; nodeName: s
               className="flex h-7 items-center gap-1 rounded-md bg-[var(--primary)] px-2 text-xs text-[var(--primary-foreground)] cursor-pointer disabled:cursor-default disabled:opacity-50"
             >
               <Send className="size-3.5" />
-              Propose {chosen.size} {chosen.size === 1 ? "file" : "files"}
+              {ui("proposeFiles", { count: chosen.size })}
             </button>
             {files.some((f) => f.proposal) && (
               <button
@@ -403,7 +403,7 @@ function Promote({ experiment, nodeName }: { experiment: Experiment; nodeName: s
                 onClick={() => ws.open(REVIEW_TAB)}
                 className="flex h-7 items-center gap-1 rounded-md border border-[var(--border)] px-2 text-xs cursor-pointer hover:bg-[var(--secondary)]"
               >
-                <FileDiff className="size-3.5" /> See proposals
+                <FileDiff className="size-3.5" /> {ui("seeProposals")}
               </button>
             )}
           </div>
@@ -411,7 +411,7 @@ function Promote({ experiment, nodeName }: { experiment: Experiment; nodeName: s
       )}
       {message && (
         <p role={message.error ? "alert" : "status"} className={cn("text-xs", message.error ? "text-red-500" : "text-[var(--muted-foreground)]")}>
-          {message.text}
+          {showText(message.text)}
         </p>
       )}
     </Section>
@@ -424,13 +424,15 @@ function Promote({ experiment, nodeName }: { experiment: Experiment; nodeName: s
  * copies under inputs/ recorded in its provenance, so a rerun reads them too.
  */
 function AddFiles({ experiment }: { experiment: Experiment }) {
+  const ui = useTranslations("experiments");
+  const showText = useShowText();
   const ws = useWorkspace();
   const inputRef = useRef<HTMLInputElement>(null);
   const finished = experiment.state === "done" || experiment.state === "failed";
   const [asInputs, setAsInputs] = useState(true);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const [message, setMessage] = useState<{ text: ShownText; error?: boolean } | null>(null);
   const linking = asInputs && !finished;
   // Where uploads would land now; null once this panel is gone.
   const here = useRef<string | null>(null);
@@ -448,15 +450,13 @@ function AddFiles({ experiment }: { experiment: Experiment }) {
         () => here.current === experiment.id,
       );
       if (!written.length) {
-        if (skipped.length) setMessage({ text: `${skipped.join(", ")} is being renamed, so nothing was uploaded.`, error: true });
+        if (skipped.length) setMessage({ text: { ns: "experiments", key: "isBeingRenamedSoNothingWas", values: { value: skipped.join(", ") } }, error: true });
         return;
       }
-      const count = `${written.length} ${written.length === 1 ? "file" : "files"}`;
+      const count = written.length;
       if (linking) await ws.addRunInputs(experiment.id, written);
       setMessage({
-        text: linking
-          ? `Uploaded ${count} to uploads/ and added ${written.length === 1 ? "it" : "them"} as inputs under inputs/.`
-          : `Uploaded ${count} to uploads/.`,
+        text: { ns: "experiments", key: linking ? "uploadedToUploadsAndAddedAs" : "uploadedToUploads", values: { count } },
       });
     } catch (err) {
       setMessage({ text: err instanceof Error ? err.message : String(err), error: true });
@@ -466,7 +466,7 @@ function AddFiles({ experiment }: { experiment: Experiment }) {
   };
 
   return (
-    <Section title="Add files">
+    <Section title={ui("addFiles")}>
       <div
         data-testid="add-files"
         onDragOver={(e) => {
@@ -491,25 +491,25 @@ function AddFiles({ experiment }: { experiment: Experiment }) {
             onClick={() => inputRef.current?.click()}
             className="flex h-7 items-center gap-1 rounded-md bg-[var(--primary)] px-2 text-xs text-[var(--primary-foreground)] cursor-pointer disabled:cursor-default disabled:opacity-50"
           >
-            <Upload className="size-3.5" /> Upload to {experiment.title}
+            <Upload className="size-3.5" /> {ui("uploadTo")} {experiment.title}
           </button>
-          <span className="text-xs text-[var(--muted-foreground)]">or drop files here</span>
-          <label className="ml-auto flex items-center gap-1.5 text-xs" title={finished ? "A finished experiment keeps the inputs it ran with; rerun it to add more" : undefined}>
+          <span className="text-xs text-[var(--muted-foreground)]">{ui("orDropFilesHere")}</span>
+          <label className="ml-auto flex items-center gap-1.5 text-xs" title={finished ? ui("aFinishedExperimentKeepsTheInputs") : undefined}>
             <input
               type="checkbox"
               checked={linking}
               disabled={finished}
               onChange={(e) => setAsInputs(e.target.checked)}
             />
-            Add as inputs
+            {ui("addAsInputs")}
           </label>
         </div>
         <p className="text-xs text-[var(--muted-foreground)]">
           {finished
-            ? "Files go to uploads/. This experiment finished, so its inputs stay as they were."
+            ? ui("filesGoToUploadsThisExperiment")
             : linking
-              ? "Files go to uploads/, and a copy under inputs/ is recorded with the experiment, so a rerun reads it too."
-              : "Files go to uploads/ in this experiment."}
+              ? ui("filesGoToUploadsAndA")
+              : ui("filesGoToUploadsInThis")}
         </p>
         <input
           ref={inputRef}
@@ -525,7 +525,7 @@ function AddFiles({ experiment }: { experiment: Experiment }) {
       </div>
       {message && (
         <p role={message.error ? "alert" : "status"} className={cn("text-xs", message.error ? "text-red-500" : "text-[var(--muted-foreground)]")}>
-          {message.text}
+          {showText(message.text)}
         </p>
       )}
     </Section>
@@ -541,31 +541,32 @@ interface Viewing {
 
 /** Where a run came from: who started it, from which chat, with what, and the exact inputs. */
 function Provenance({ experiment }: { experiment: Experiment }) {
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("experiments");
   const ws = useWorkspace();
   const [viewing, setViewing] = useState<Viewing | null>(null);
   const inputs = useInputEvidence(experiment);
   const p = experiment.provenance;
   // Hand-made experiments have a record only once inputs are added to them.
   if (!p || !(p.startedAt || p.inputs?.length)) return null;
-  const when = (iso?: string) => (iso ? new Date(iso).toLocaleString() : null);
   // The record keeps only the old run's id; its title shows only to those who can see it.
   const source = p.rerunOf && ws.experiments.find((e) => e.id === p.rerunOf!.id);
   const rows: [string, ReactNode][] = [
-    ["Started", [p.startedBy?.name, when(p.startedAt)].filter(Boolean).join(", ")],
-    ["Finished", when(p.finishedAt)],
-    ["Model", p.model],
+    [ui("startedLabel"), [p.startedBy?.name, fmt.when(p.startedAt)].filter(Boolean).join(", ")],
+    [ui("finished"), fmt.when(p.finishedAt)],
+    [ui("model"), p.model],
     [
-      "Skill",
+      ui("skill"),
       p.skill &&
         [p.skill.name, p.skill.version && `v${p.skill.version}`, p.skill.sha256?.slice(0, 8)]
           .filter(Boolean)
           .join(" · "),
     ],
-    ["Tools", p.tools && Object.entries(p.tools).map(([k, v]) => `${k} ${v}`).join(", ")],
-    ["Rules", p.startedAt && <RulesEvidence experiment={experiment} onView={setViewing} />],
-    ["Chat", p.chat],
+    [ui("tools"), p.tools && Object.entries(p.tools).map(([k, v]) => `${k} ${v}`).join(", ")],
+    [ui("rules"), p.startedAt && <RulesEvidence experiment={experiment} onView={setViewing} />],
+    [ui("chat"), p.chat],
     [
-      "Rerun of",
+      ui("rerunOf"),
       p.rerunOf &&
         (source ? (
           <button
@@ -576,12 +577,12 @@ function Provenance({ experiment }: { experiment: Experiment }) {
             {source.title}
           </button>
         ) : (
-          "an experiment you can't open"
+          ui("anExperimentYouCanTOpen")
         )),
     ],
   ];
   return (
-    <Section title={experiment.state === "ready" ? "Provenance" : "Provenance of the latest run"}>
+    <Section title={experiment.state === "ready" ? ui("provenance") : ui("provenanceOfTheLatestRun")}>
       <dl data-testid="run-provenance" className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
         {rows
           .filter(([, value]) => value)
@@ -593,7 +594,7 @@ function Provenance({ experiment }: { experiment: Experiment }) {
           ))}
       </dl>
       {p.inputs && p.inputs.length > 0 && (
-        <ul aria-label="Inputs" className="flex flex-col gap-1 text-xs">
+        <ul aria-label={ui("inputs")} className="flex flex-col gap-1 text-xs">
           {inputs.map((evidence) => (
             <RecordedInputRow key={evidence.input.path} evidence={evidence} onView={setViewing} />
           ))}
@@ -610,9 +611,10 @@ function Provenance({ experiment }: { experiment: Experiment }) {
  * recorded content opens read only.
  */
 function RecordedInputRow({ evidence, onView }: { evidence: InputEvidence; onView: (v: Viewing) => void }) {
+  const ui = useTranslations("experiments");
   const ws = useWorkspace();
   const { input, drift, recorded } = evidence;
-  const label = DRIFT_LABEL[drift];
+  const label = driftLabel(ui, drift);
   return (
     <li className="flex min-w-0 flex-wrap items-center gap-x-2" data-testid="run-input" data-drift={drift}>
       {drift !== "missing" ? (
@@ -620,7 +622,7 @@ function RecordedInputRow({ evidence, onView }: { evidence: InputEvidence; onVie
           type="button"
           className="cursor-pointer truncate text-left underline-offset-2 hover:underline"
           onClick={() => ws.open(input.path)}
-          title={drift === "differs" ? `Open ${input.path} as it is now` : `Open ${input.path}`}
+          title={drift === "differs" ? ui("openAsItIsNow", { path: input.path }) : ui("open", { path: input.path })}
         >
           {input.path}
         </button>
@@ -628,7 +630,7 @@ function RecordedInputRow({ evidence, onView }: { evidence: InputEvidence; onVie
         <span className="truncate">{input.path}</span>
       )}
       <span className="truncate text-[var(--muted-foreground)]" title={input.sha256}>
-        from {input.from.path}
+        {ui("from")} {input.from.path}
         {input.sha256 && ` · ${input.sha256.slice(0, 8)}`}
       </span>
       {label && (
@@ -640,9 +642,9 @@ function RecordedInputRow({ evidence, onView }: { evidence: InputEvidence; onVie
         <button
           type="button"
           className="cursor-pointer text-brand-text underline-offset-2 hover:underline"
-          onClick={() => onView({ path: input.path, version: recorded, label: `${input.path} as recorded` })}
+          onClick={() => onView({ path: input.path, version: recorded, label: ui("asRecorded", { path: input.path }) })}
         >
-          View recorded
+          {ui("viewRecorded")}
         </button>
       )}
     </li>
@@ -651,6 +653,8 @@ function RecordedInputRow({ evidence, onView }: { evidence: InputEvidence; onVie
 
 /** A past version, read only, under the provenance it was opened from. */
 function VersionView({ experiment, viewing, onClose }: { experiment: Experiment; viewing: Viewing; onClose: () => void }) {
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("experiments");
   const url = versionUrl(viewing.path, experimentPlace(experiment.id), viewing.version.id);
   const text = isTextFile({ path: viewing.path, mime: viewing.version.mime });
   const [content, setContent] = useState<{ url: string; text: string | null } | null>(null);
@@ -677,20 +681,20 @@ function VersionView({ experiment, viewing, onClose }: { experiment: Experiment;
       <div className="flex items-center gap-2">
         <span className="font-medium">{viewing.label}</span>
         <span className="text-[var(--muted-foreground)]" title={viewing.version.sha256}>
-          {viewing.version.sha256.slice(0, 8)} · {when(viewing.version.createdAt)} · read only
+          {viewing.version.sha256.slice(0, 8)} · {fmt.when(viewing.version.createdAt)} {ui("readOnly")}
         </span>
-        <IconButton aria-label="Close" className="ml-auto" onClick={onClose}>
+        <IconButton aria-label={ui("close")} className="ml-auto" onClick={onClose}>
           <X />
         </IconButton>
       </div>
       {!text ? (
         <a className="text-brand-text underline-offset-2 hover:underline" href={workspaceUrl(url)} target="_blank" rel="noreferrer">
-          Open this version
+          {ui("openThisVersion")}
         </a>
       ) : shown === undefined ? (
-        <p className="text-[var(--muted-foreground)]">Loading…</p>
+        <p className="text-[var(--muted-foreground)]">{ui("loading")}</p>
       ) : shown === null ? (
-        <p role="alert">This version can&apos;t be read now.</p>
+        <p role="alert">{ui("thisVersionCanTBeRead")}</p>
       ) : (
         <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono">{shown}</pre>
       )}
@@ -698,7 +702,6 @@ function VersionView({ experiment, viewing, onClose }: { experiment: Experiment;
   );
 }
 
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
 
 /**
  * The run's Rules (models/general_rules.md) in its provenance: the versions
@@ -706,6 +709,8 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
  * it finished. It says "read" only for reads the server recorded.
  */
 function RulesEvidence({ experiment, onView }: { experiment: Experiment; onView: (v: Viewing) => void }) {
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("experiments");
   const ws = useWorkspace();
   const assistantName = useAssistantName();
   const place = experimentPlace(experiment.id);
@@ -731,8 +736,7 @@ function RulesEvidence({ experiment, onView }: { experiment: Experiment; onView:
     [experiment.maintainerId, experiment.maintainerName],
     ...experiment.collaborators.map((c) => [c.id, c.name] as [string, string | null]),
   ]);
-  const writer = (v: FileVersion) =>
-    v.author === "agent" ? assistantName : ((v.authorId && people.get(v.authorId)) ?? "someone");
+  const writer = (v: FileVersion) => versionWriter(ui, v, people, assistantName);
   const version = (id: string, sha256: string, label: string) => {
     const live = versions?.find((v) => v.id === id);
     const short = sha256.slice(0, 8);
@@ -741,7 +745,7 @@ function RulesEvidence({ experiment, onView }: { experiment: Experiment; onView:
         key={id}
         type="button"
         className="cursor-pointer font-mono underline-offset-2 hover:underline"
-        title={`View this version (${sha256})`}
+        title={ui("viewThisVersion", { sha256 })}
         onClick={() => onView({ path: RULES_FILE, version: live, label })}
       >
         {short}
@@ -756,31 +760,31 @@ function RulesEvidence({ experiment, onView }: { experiment: Experiment; onView:
     <div data-testid="run-rules" className="flex flex-col gap-0.5">
       {record.written.length > 0 && (
         <span>
-          Written:{" "}
+          {ui("written")}{" "}
           {record.written.map((v, i) => (
             <span key={v.id}>
               {i > 0 && "; "}
-              {version(v.id, v.sha256, "Rules as written")} by {writer(v)}, {when(v.createdAt)}
+              {version(v.id, v.sha256, ui("rulesAsWritten"))} {ui("by")} {writer(v)}, {fmt.when(v.createdAt)}
             </span>
           ))}
         </span>
       )}
       {record.read.length > 0 ? (
         <span data-testid="run-rules-read">
-          Read:{" "}
+          {ui("read")}{" "}
           {record.read.map((r, i) => (
             <span key={r.version}>
               {i > 0 && "; "}
-              {version(r.version, r.sha256, "Rules as read")} by {reader(r.via, assistantName)}, {when(r.readAt)}
+              {version(r.version, r.sha256, ui("rulesAsRead"))} {ui("by")} {reader(r.via, assistantName)}, {fmt.when(r.readAt)}
             </span>
           ))}
         </span>
       ) : (
-        <span className="text-[var(--muted-foreground)]">Not read during the run</span>
+        <span className="text-[var(--muted-foreground)]">{ui("notReadDuringTheRun")}</span>
       )}
       {record.atFinish !== undefined && (
         <span>
-          At finish: {record.atFinish ? version(record.atFinish.version, record.atFinish.sha256, "Rules at finish") : "deleted"}
+          {ui("atFinish")} {record.atFinish ? version(record.atFinish.version, record.atFinish.sha256, ui("rulesAtFinish")) : ui("deletedBadge")}
         </span>
       )}
     </div>
@@ -842,12 +846,13 @@ function EditableText({
 
 /** The experiments on the same node (or at the root), side by side. */
 function Compare({ current, nodeName }: { current: Experiment; nodeName: string }) {
+  const ui = useTranslations("experiments");
   const ws = useWorkspace();
   const siblings = ws.experiments.filter((e) => e.nodeId === current.nodeId);
   if (siblings.length < 2) return null;
   return (
-    <Section title={`Experiments on ${nodeName}`}>
-      <RunsTable runs={siblings} current={current.id} label={`Experiments on ${nodeName}`} />
+    <Section title={ui("experimentsOn", { nodeName })}>
+      <RunsTable runs={siblings} current={current.id} label={ui("experimentsOn", { nodeName })} />
     </Section>
   );
 }
@@ -858,6 +863,8 @@ function Compare({ current, nodeName }: { current: Experiment; nodeName: string 
  * and result as a column. An experiment that hasn't run shows as one row.
  */
 export function RunsPanel() {
+  const placeName = usePlaceName();
+  const ui = useTranslations("experiments");
   const ws = useWorkspace();
   const assistantName = useAssistantName();
   // The same scope as the sidebar's list.
@@ -868,30 +875,30 @@ export function RunsPanel() {
   const runs = useComparedRuns(scope, showArchived, ws.experiments);
   const here =
     scope.node === null
-      ? "the workspace"
-      : `${placeName(ws.nodes, scope.node)}${scope.descendants ? "" : " (not its sub-levels)"}`;
+      ? ui("theWorkspace")
+      : `${placeName(ws.nodes, scope.node)}${scope.descendants ? "" : ui("notItsSubLevels")}`;
   const runCount = runs ? experiments.reduce((n, e) => n + (runs.get(e.id)?.length ?? 0), 0) : 0;
   return (
     <div data-testid="runs-panel" className="mx-auto flex max-w-5xl flex-col gap-4 px-8 py-6 text-sm">
       <header className="flex flex-wrap items-center gap-2">
         <FlaskConical className="size-4 text-[var(--muted-foreground)]" />
-        <h2 className="text-base font-semibold">Runs in {here}</h2>
+        <h2 className="text-base font-semibold">{ui("runsIn")} {here}</h2>
         <span className="text-xs text-[var(--muted-foreground)]">
-          {runCount} {runCount === 1 ? "run" : "runs"} of {experiments.length} {experiments.length === 1 ? "experiment" : "experiments"}
+          {ui("runCount", { runs: runCount, count: experiments.length })}
         </span>
         <label className="ml-auto flex cursor-pointer items-center gap-1 text-xs text-[var(--muted-foreground)]">
           <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
-          Show archived runs
+          {ui("showArchivedRuns")}
         </label>
       </header>
       {!experiments.length ? (
         <p className="text-[var(--muted-foreground)]">
-          No experiments here yet. Start one from the Experiments view, or ask {assistantName} to run an analysis on your files.
+          {ui("noExperimentsHereYetStartOne")} {assistantName} {ui("toRunAnAnalysisOnYour")}
         </p>
       ) : runs === null ? (
-        <p className="text-xs text-[var(--muted-foreground)]">Loading runs…</p>
+        <p className="text-xs text-[var(--muted-foreground)]">{ui("loadingRuns")}</p>
       ) : (
-        <RunsByExperiment experiments={experiments} runs={runs} current={ws.experiment?.id ?? null} label={`Runs in ${here}`} />
+        <RunsByExperiment experiments={experiments} runs={runs} current={ws.experiment?.id ?? null} label={ui("runsAt", { here })} />
       )}
     </div>
   );
@@ -936,6 +943,8 @@ function RunsByExperiment({
   current: string | null;
   label: string;
 }) {
+  const placeName = usePlaceName();
+  const ui = useTranslations("experiments");
   const ws = useWorkspace();
   // Each experiment's runs, or the experiment itself when none is shown: one
   // that hasn't run (its planned parameters and any results typed by hand),
@@ -959,10 +968,10 @@ function RunsByExperiment({
       <table aria-label={label} className="w-full border-collapse text-xs">
         <thead className="text-[var(--muted-foreground)]">
           <tr>
-            <th className={cell}>Experiment</th>
-            <th className={cn(cell, "font-normal")}>Run</th>
-            <th className={cn(cell, "font-normal")}>Where</th>
-            <th className={cn(cell, "font-normal")}>By</th>
+            <th className={cell}>{ui("experiment")}</th>
+            <th className={cn(cell, "font-normal")}>{ui("run")}</th>
+            <th className={cn(cell, "font-normal")}>{ui("where")}</th>
+            <th className={cn(cell, "font-normal")}>{ui("authorLabel")}</th>
             {paramKeys.map((k) => (
               <th key={`p-${k}`} className={cn(cell, "font-[family-name:var(--font-code)] font-normal")}>
                 {k}
@@ -999,18 +1008,18 @@ function RunsByExperiment({
                 <td className={cell}>
                   {run ? (
                     <span className="flex items-center gap-1.5 whitespace-nowrap">
-                      {runName(run)}
+                      {runName(ui, run)}
                       <StateBadge state={run.state} />
-                      {run.archived && <span className="text-[var(--muted-foreground)]">archived</span>}
+                      {run.archived && <span className="text-[var(--muted-foreground)]">{ui("archived")}</span>}
                     </span>
                   ) : (
                     <span className="text-[var(--muted-foreground)]">
-                      {neverRan(e) ? "Not run" : "Runs archived"}
+                      {neverRan(e) ? ui("notRun") : ui("runsArchived")}
                     </span>
                   )}
                 </td>
                 <td className={cell}>{placeName(ws.nodes, e.nodeId)}</td>
-                <td className={cell}>{run ? (run.startedBy?.name ?? "Someone") : e.mine ? "You" : (e.maintainerName ?? "Someone")}</td>
+                <td className={cell}>{run ? (run.startedBy?.name ?? ui("someone")) : e.mine ? ui("you") : (e.maintainerName ?? ui("someone"))}</td>
                 {paramKeys.map((k) => (
                   <td key={`p-${k}`} className={cn(cell, "font-[family-name:var(--font-code)]")}>
                     {k in params ? show(params[k]) : ""}
@@ -1041,6 +1050,8 @@ function RunsTable({
   label: string;
   showPlace?: boolean;
 }) {
+  const placeName = usePlaceName();
+  const ui = useTranslations("experiments");
   const ws = useWorkspace();
   const paramKeys = [...new Set(runs.flatMap((e) => Object.keys(e.params)))];
   const resultKeys = [...new Set(runs.flatMap((e) => Object.keys(e.results)))];
@@ -1050,9 +1061,9 @@ function RunsTable({
       <table aria-label={label} className="w-full border-collapse text-xs">
         <thead className="text-[var(--muted-foreground)]">
           <tr>
-            <th className={cell}>Experiment</th>
-            {showPlace && <th className={cn(cell, "font-normal")}>Where</th>}
-            {showPlace && <th className={cn(cell, "font-normal")}>By</th>}
+            <th className={cell}>{ui("experiment")}</th>
+            {showPlace && <th className={cn(cell, "font-normal")}>{ui("where")}</th>}
+            {showPlace && <th className={cn(cell, "font-normal")}>{ui("authorLabel")}</th>}
             {paramKeys.map((k) => (
               <th key={`p-${k}`} className={cn(cell, "font-[family-name:var(--font-code)] font-normal")}>
                 {k}
@@ -1080,7 +1091,7 @@ function RunsTable({
                 </span>
               </td>
               {showPlace && <td className={cell}>{placeName(ws.nodes, e.nodeId)}</td>}
-              {showPlace && <td className={cell}>{e.mine ? "You" : (e.maintainerName ?? "Someone")}</td>}
+              {showPlace && <td className={cell}>{e.mine ? ui("you") : (e.maintainerName ?? ui("someone"))}</td>}
               {paramKeys.map((k) => (
                 <td key={`p-${k}`} className={cn(cell, "font-[family-name:var(--font-code)]")}>
                   {k in e.params ? show(e.params[k]) : ""}

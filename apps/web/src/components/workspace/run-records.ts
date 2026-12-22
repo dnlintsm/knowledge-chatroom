@@ -70,7 +70,13 @@ export async function compareRuns(scope: { node?: string | null; descendants?: b
 }
 
 /** "Run 2", or "Run 2 · hotter" with a label. */
-export const runName = (run: Pick<Run, "number" | "label">) => (run.label ? `Run ${run.number} · ${run.label}` : `Run ${run.number}`);
+export function runName(
+  t: (key: "numberedRun", values: { number: number }) => string,
+  run: Pick<Run, "number" | "label">,
+) {
+  const name = t("numberedRun", { number: run.number });
+  return run.label ? `${name} · ${run.label}` : name;
+}
 
 /**
  * Run changes from the workspace's event stream, for the views that show

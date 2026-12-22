@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
+import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import { BadgeCheck, Ban, GitFork, Package, RefreshCw, Search, Trash2, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -8,9 +10,7 @@ import {
   call,
   field,
   json,
-  typeLabel,
   useMemory,
-  when,
   type PackInstall,
   type SharedPlace,
 } from "./memory";
@@ -47,6 +47,7 @@ const button =
 
 /** Pastes or picks another assistant's memory; it all lands in the inbox. */
 export function ImportMemory() {
+  const ui = useTranslations("notes");
   const { reload } = useMemory();
   const assistantName = useAssistantName();
   const [open, setOpen] = useState(false);
@@ -70,8 +71,8 @@ export function ImportMemory() {
       }
       const result = await call<{ proposed: number; skipped: number }>("/api/memory/import", init);
       setDone(
-        `${result.proposed} ${result.proposed === 1 ? "note is" : "notes are"} waiting for your review above.` +
-          (result.skipped ? ` ${result.skipped} left out (invalid, or the inbox is full).` : ""),
+        ui("waitingForYourReviewAbove", { proposed: result.proposed }) +
+          (result.skipped ? ui("leftOutInvalidOrTheInbox", { skipped: result.skipped }) : ""),
       );
       setText("");
       setFile(null);
@@ -88,20 +89,19 @@ export function ImportMemory() {
     return (
       <div className="mt-2 px-3">
         <button type="button" onClick={() => { setDone(null); setOpen(true); }} className={button}>
-          <Upload className="size-3.5" /> Import memory…
+          <Upload className="size-3.5" /> {ui("importMemory")}
         </button>
         {done && <p role="status" className="mt-1 text-xs text-[var(--muted-foreground)]">{done}</p>}
       </div>
     );
   }
   return (
-    <section aria-label="Import memory" data-testid="memory-import" className="mx-3 mt-2 flex flex-col gap-2 rounded border border-violet-300 bg-violet-50/50 p-2 dark:border-violet-800 dark:bg-violet-950/30">
+    <section aria-label={ui("importSection")} data-testid="memory-import" className="mx-3 mt-2 flex flex-col gap-2 rounded border border-violet-300 bg-violet-50/50 p-2 dark:border-violet-800 dark:bg-violet-950/30">
       <p className="text-xs text-[var(--muted-foreground)]">
-        Paste what another assistant remembers about you (ask ChatGPT or Claude to list it), or pick a file: notes in
-        markdown, or a .zip exported here. {assistantName} sorts it into notes; each waits for you to accept.
+        {ui("pasteWhatAnotherAssistantRemembersAbout")} {assistantName} {ui("sortsItIntoNotesEachWaits")}
       </p>
       <textarea
-        aria-label="Memory to import"
+        aria-label={ui("memoryToImport")}
         rows={5}
         value={text}
         disabled={!!file}
@@ -109,7 +109,7 @@ export function ImportMemory() {
         className={cn(field, "text-xs")}
       />
       <input
-        aria-label="Import file"
+        aria-label={ui("importFile")}
         type="file"
         accept=".md,.markdown,.txt,.zip,.json"
         onChange={(e) => setFile(e.target.files?.[0] ?? null)}
@@ -123,10 +123,10 @@ export function ImportMemory() {
           onClick={() => void submit()}
           className="rounded bg-[var(--primary)] px-3 py-1 text-xs text-[var(--primary-foreground)] disabled:opacity-50 cursor-pointer"
         >
-          {busy ? "Importing…" : "Import"}
+          {busy ? ui("importing") : ui("import")}
         </button>
         <button type="button" onClick={() => setOpen(false)} className="rounded px-3 py-1 text-xs hover:bg-[var(--secondary)] cursor-pointer">
-          Cancel
+          {ui("cancel")}
         </button>
       </div>
     </section>
@@ -134,6 +134,7 @@ export function ImportMemory() {
 }
 
 function InstallRow({ install }: { install: PackInstall }) {
+  const ui = useTranslations("notes");
   const { reload } = useMemory();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -151,14 +152,14 @@ function InstallRow({ install }: { install: PackInstall }) {
       <div className="flex items-center gap-1.5 text-xs">
         <Package className="size-3.5 shrink-0 text-amber-600" />
         <span className="min-w-0 flex-1 truncate">
-          <span className="font-medium">{install.name}</span> v{install.version} · {install.notes} notes
+          <span className="font-medium">{install.name}</span> {ui("v")}{install.version} · {install.notes} {ui("notes")}
         </span>
         {install.canEdit && install.latest && (
           <button
             type="button"
             disabled={busy}
-            title={`Update to version ${install.latest}`}
-            aria-label={`Update ${install.name}`}
+            title={ui("updateToVersion", { latest: install.latest })}
+            aria-label={ui("update", { name: install.name })}
             onClick={() => run(() => call(packUrl(install.name, "install"), json("POST", { ...place, version: install.latest })))}
             className="rounded p-0.5 text-sky-700 hover:bg-[var(--secondary)] cursor-pointer"
           >
@@ -170,8 +171,8 @@ function InstallRow({ install }: { install: PackInstall }) {
             <button
               type="button"
               disabled={busy}
-              title="Fork: make its notes this place's own, to edit"
-              aria-label={`Fork ${install.name}`}
+              title={ui("forkMakeItsNotesThisPlace")}
+              aria-label={ui("fork", { name: install.name })}
               onClick={() => run(() => call(`/api/memory/installs/${install.id}/fork`, { method: "POST" }))}
               className="rounded p-0.5 hover:bg-[var(--secondary)] cursor-pointer"
             >
@@ -180,10 +181,10 @@ function InstallRow({ install }: { install: PackInstall }) {
             <button
               type="button"
               disabled={busy}
-              title="Uninstall, with its notes"
-              aria-label={`Uninstall ${install.name}`}
+              title={ui("uninstallWithItsNotes")}
+              aria-label={ui("uninstall", { name: install.name })}
               onClick={() => {
-                if (window.confirm(`Uninstall ${install.name} from ${install.place.label}? Its notes go with it.`)) {
+                if (window.confirm(ui("uninstallFromItsNotesGoWith", { name: install.name, label: install.place.label }))) {
                   run(() => call(`/api/memory/installs/${install.id}`, { method: "DELETE" }));
                 }
               }}
@@ -196,7 +197,7 @@ function InstallRow({ install }: { install: PackInstall }) {
       </div>
       <p className="flex items-center gap-1 pl-5 text-[11px] text-[var(--muted-foreground)]">
         <PlaceIcon place={install.place} className="size-3" /> {install.place.label}
-        {install.latest && ` · v${install.latest} is out`}
+        {install.latest && ui("vIsOut", { latest: install.latest })}
       </p>
       {error && <p role="alert" className="pl-5 text-xs text-red-600">{error}</p>}
     </div>
@@ -205,20 +206,21 @@ function InstallRow({ install }: { install: PackInstall }) {
 
 /** The Memory view's packs part: what's installed where, and the way to the hub. */
 export function InstalledPacks() {
+  const ui = useTranslations("notes");
   const { installs, openNote, targets } = useMemory();
   if (!installs.length && !targets.some((t) => t.canEdit)) return null;
   return (
-    <section aria-label="Memory packs" data-testid="installed-packs" className="mt-3 border-t border-[var(--border)]">
+    <section aria-label={ui("memoryPacks")} data-testid="installed-packs" className="mt-3 border-t border-[var(--border)]">
       <div className="flex items-center gap-1.5 px-3 pt-2">
         <h3 className="flex flex-1 items-center gap-1.5 text-xs font-semibold">
-          <Package className="size-3.5 text-amber-600" /> Memory packs ({installs.length})
+          <Package className="size-3.5 text-amber-600" /> {ui("packCount", { count: installs.length })}
         </h3>
         <button type="button" onClick={() => openNote(PACKS)} className={button}>
-          <Search className="size-3" /> Browse
+          <Search className="size-3" /> {ui("browse")}
         </button>
       </div>
       <p className="px-3 pb-1 text-xs text-[var(--muted-foreground)]">
-        Shared notes published on the hub. Installed ones start Manual for everyone.
+        {ui("sharedNotesPublishedOnTheHub")}
       </p>
       {installs.map((i) => (
         <InstallRow key={i.id} install={i} />
@@ -240,6 +242,8 @@ function PlacePicker({ places, value, onChange, label }: { places: SharedPlace[]
 }
 
 function PackView({ name, onChanged }: { name: string; onChanged: () => void }) {
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("notes");
   const { targets, installs, reload } = useMemory();
   const [pack, setPack] = useState<PackDetail | null>(null);
   const [version, setVersion] = useState<number | undefined>(undefined);
@@ -273,43 +277,43 @@ function PackView({ name, onChanged }: { name: string; onChanged: () => void }) 
     }
   };
 
-  if (!pack) return <p className="text-sm text-[var(--muted-foreground)]">{error ?? "Loading…"}</p>;
+  if (!pack) return <p className="text-sm text-[var(--muted-foreground)]">{error ?? ui("loading")}</p>;
   const v = pack.version;
   const target = editable[Math.min(place, editable.length - 1)];
   const installed = target && installs.find((i) => i.name === pack.name && placeKey(i.place) === placeKey(target));
   return (
-    <section aria-label={`Pack ${pack.name}`} data-testid="pack-detail" className="flex flex-col gap-2 rounded border border-[var(--border)] p-3">
+    <section aria-label={ui("pack", { name: pack.name })} data-testid="pack-detail" className="flex flex-col gap-2 rounded border border-[var(--border)] p-3">
       <div className="flex flex-wrap items-center gap-2">
         <Package className="size-4 text-amber-600" />
         <h3 className="font-semibold">{pack.name}</h3>
         <select
-          aria-label="Version"
+          aria-label={ui("version")}
           value={v.version}
           onChange={(e) => setVersion(Number(e.target.value))}
           className="rounded border border-[var(--border)] bg-[var(--background)] px-1 py-0.5 text-xs"
         >
           {pack.versions.map((x) => (
             <option key={x.version} value={x.version}>
-              v{x.version}
-              {x.yanked ? " (yanked)" : ""}
+              {ui("v")}{x.version}
+              {x.yanked ? ui("yankedSuffix") : ""}
             </option>
           ))}
         </select>
         {v.verified && (
           <span className="flex items-center gap-0.5 text-xs text-green-700">
-            <BadgeCheck className="size-3.5" /> Verified
+            <BadgeCheck className="size-3.5" /> {ui("verified")}
           </span>
         )}
-        {v.yanked && <span className="text-xs text-red-600">Yanked{v.yankReason ? `: ${v.yankReason}` : ""}</span>}
+        {v.yanked && <span className="text-xs text-red-600">{ui("yanked")}{v.yankReason ? `: ${v.yankReason}` : ""}</span>}
       </div>
       <p className="text-sm">{v.description}</p>
       <p className="text-xs text-[var(--muted-foreground)]">
-        By {pack.owner ?? "someone"} · v{v.version} published {when(v.publishedAt)}
-        {v.publishedBy ? ` by ${v.publishedBy}` : ""} · {v.notes} notes
+        {ui("packVersion", { owner: pack.owner ?? ui("someone"), version: v.version, date: fmt.when(v.publishedAt) })}
+        {v.publishedBy ? ui("publishedBy", { name: v.publishedBy }) : ""} · {v.notes} {ui("notes")}
       </p>
       {v.flags.length > 0 && (
         <div role="note" className="rounded bg-amber-50 px-2 py-1 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-          <p className="font-medium">Check before installing: the scan flagged {v.flags.length} {v.flags.length === 1 ? "thing" : "things"}</p>
+          <p className="font-medium">{ui("scanFlags", { count: v.flags.length })}</p>
           {v.flags.slice(0, 5).map((f, i) => (
             <p key={i}>
               {f.path}
@@ -322,7 +326,7 @@ function PackView({ name, onChanged }: { name: string; onChanged: () => void }) 
         {pack.notes.map((n) => (
           <details key={n.name} data-testid="pack-note" className="border-b border-[var(--border)] py-1 text-xs last:border-b-0">
             <summary className="cursor-pointer">
-              <span className="font-medium">{n.name}</span> · {typeLabel(n.type)} · {n.description}
+              <span className="font-medium">{n.name}</span> · {ui(n.type)} · {n.description}
             </summary>
             <pre className="mt-1 whitespace-pre-wrap rounded bg-[var(--secondary)] p-1.5">{n.body}</pre>
           </details>
@@ -330,19 +334,19 @@ function PackView({ name, onChanged }: { name: string; onChanged: () => void }) 
       </div>
       {editable.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
-          <PlacePicker places={editable} value={place} onChange={setPlace} label="Install to" />
+          <PlacePicker places={editable} value={place} onChange={setPlace} label={ui("installTo")} />
           <button
             type="button"
             disabled={busy || (v.yanked && installed?.version !== v.version)}
             onClick={() =>
               void run(
                 () => call(packUrl(pack.name, "install"), json("POST", { scope: target.scope, nodeId: target.nodeId, groupId: target.groupId, version: v.version })),
-                `Installed v${v.version} in ${target.label}. Its notes are Manual for everyone; turn them on in the Memory panel.`,
+                ui("installedVInItsNotesAre", { version: v.version, label: target.label }),
               )
             }
             className="rounded bg-[var(--primary)] px-3 py-1 text-xs text-[var(--primary-foreground)] disabled:opacity-50 cursor-pointer"
           >
-            {installed ? (installed.version === v.version ? "Installed" : `Move to v${v.version}`) : `Install v${v.version}`}
+            {installed ? (installed.version === v.version ? ui("installed") : ui("moveToV", { version: v.version })) : ui("installV", { version: v.version })}
           </button>
         </div>
       )}
@@ -355,20 +359,20 @@ function PackView({ name, onChanged }: { name: string; onChanged: () => void }) 
               onClick={() => void run(() => call(packUrl(pack.name, "verify"), json("POST", { version: v.version, verified: !v.verified })))}
               className={button}
             >
-              <BadgeCheck className="size-3.5" /> {v.verified ? "Unverify" : "Verify"}
+              <BadgeCheck className="size-3.5" /> {v.verified ? ui("unverify") : ui("verify")}
             </button>
           )}
           <button
             type="button"
             disabled={busy}
             onClick={() => {
-              const reason = v.yanked ? "" : window.prompt(`Why yank v${v.version}? Places that have it keep it; nobody can newly install it.`);
+              const reason = v.yanked ? "" : window.prompt(ui("whyYankVPlacesThatHave", { version: v.version }));
               if (reason === null) return;
               void run(() => call(packUrl(pack.name, "yank"), json("POST", { version: v.version, yanked: !v.yanked, reason })));
             }}
             className={button}
           >
-            <Ban className="size-3.5" /> {v.yanked ? "Unyank" : "Yank"}
+            <Ban className="size-3.5" /> {v.yanked ? ui("unyank") : ui("yank")}
           </button>
         </div>
       )}
@@ -380,6 +384,7 @@ function PackView({ name, onChanged }: { name: string; onChanged: () => void }) 
 
 /** Publishes a place's own shared notes as a pack (or its next version). */
 function PublishPack({ onPublished }: { onPublished: (name: string) => void }) {
+  const ui = useTranslations("notes");
   const { targets } = useMemory();
   const editable = targets.filter((t) => t.canEdit);
   const [open, setOpen] = useState(false);
@@ -391,7 +396,7 @@ function PublishPack({ onPublished }: { onPublished: (name: string) => void }) {
   if (!open) {
     return (
       <button type="button" onClick={() => setOpen(true)} className={cn(button, "self-start")}>
-        <Upload className="size-3.5" /> Publish a pack…
+        <Upload className="size-3.5" /> {ui("publishAPack")}
       </button>
     );
   }
@@ -413,22 +418,21 @@ function PublishPack({ onPublished }: { onPublished: (name: string) => void }) {
     }
   };
   return (
-    <section aria-label="Publish a pack" data-testid="publish-pack" className="flex flex-col gap-2 rounded border border-amber-300 bg-amber-50/50 p-3 dark:border-amber-800 dark:bg-amber-950/30">
+    <section aria-label={ui("publishAction")} data-testid="publish-pack" className="flex flex-col gap-2 rounded border border-amber-300 bg-amber-50/50 p-3 dark:border-amber-800 dark:bg-amber-950/30">
       <p className="text-xs text-[var(--muted-foreground)]">
-        Publishes the place&apos;s own shared notes (not ones from other packs) for anyone on this server to install. Each
-        publish is a new version; whoever publishes a name first owns it.
+        {ui("publishesThePlaceSOwnShared")}
       </p>
       <label className="flex flex-col gap-1 text-xs font-medium">
-        Notes from
-        <PlacePicker places={editable} value={place} onChange={setPlace} label="Publish from" />
+        {ui("notesFrom")}
+        <PlacePicker places={editable} value={place} onChange={setPlace} label={ui("publishFrom")} />
       </label>
       <label className="flex flex-col gap-1 text-xs font-medium">
-        Pack name
-        <input aria-label="Pack name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className={cn(field, "max-w-xs")} />
+        {ui("packName")}
+        <input aria-label={ui("packName")} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className={cn(field, "max-w-xs")} />
       </label>
       <label className="flex flex-col gap-1 text-xs font-medium">
-        Description
-        <input aria-label="Pack description" value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} className={field} />
+        {ui("description")}
+        <input aria-label={ui("packDescription")} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} className={field} />
       </label>
       {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
       <div className="flex gap-2">
@@ -438,10 +442,10 @@ function PublishPack({ onPublished }: { onPublished: (name: string) => void }) {
           onClick={() => void submit()}
           className="rounded bg-[var(--primary)] px-3 py-1 text-xs text-[var(--primary-foreground)] disabled:opacity-50 cursor-pointer"
         >
-          Publish
+          {ui("publish")}
         </button>
         <button type="button" onClick={() => setOpen(false)} className="rounded px-3 py-1 text-xs hover:bg-[var(--secondary)] cursor-pointer">
-          Cancel
+          {ui("cancel")}
         </button>
       </div>
     </section>
@@ -450,6 +454,7 @@ function PublishPack({ onPublished }: { onPublished: (name: string) => void }) {
 
 /** The middle pane's memory pack hub: find, read, install and publish packs. */
 export function PackBrowser() {
+  const ui = useTranslations("notes");
   const [query, setQuery] = useState("");
   const [packs, setPacks] = useState<PackListing[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -473,12 +478,10 @@ export function PackBrowser() {
     <div data-testid="pack-browser" className="mx-auto flex max-w-3xl flex-col gap-3 p-6">
       <div className="flex items-center gap-2">
         <Package className="size-5 text-amber-600" />
-        <h2 className="text-lg font-semibold">Memory packs</h2>
+        <h2 className="text-lg font-semibold">{ui("memoryPacks")}</h2>
       </div>
       <p className="text-xs text-[var(--muted-foreground)]">
-        Shared notes other places published: team conventions, project background, glossaries. Installing one adds its
-        notes to a place you edit, pinned to that version and Manual for everyone, so nobody&apos;s chats change until
-        someone turns them on.
+        {ui("sharedNotesOtherPlacesPublishedTeam")}
       </p>
       <PublishPack
         onPublished={(name) => {
@@ -486,9 +489,9 @@ export function PackBrowser() {
           setStamp((s) => s + 1);
         }}
       />
-      <input aria-label="Search packs" placeholder="Search packs" value={query} onChange={(e) => setQuery(e.target.value)} className={field} />
+      <input aria-label={ui("searchPacks")} placeholder={ui("searchPacks")} value={query} onChange={(e) => setQuery(e.target.value)} className={field} />
       {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
-      {packs && !packs.length && <p className="text-sm text-[var(--muted-foreground)]">No memory packs yet.</p>}
+      {packs && !packs.length && <p className="text-sm text-[var(--muted-foreground)]">{ui("noMemoryPacksYet")}</p>}
       {packs?.map((p) => (
         <div key={p.name} className="flex flex-col gap-2">
           <button
@@ -501,11 +504,11 @@ export function PackBrowser() {
           >
             <span className="flex items-center gap-1.5 text-sm font-medium">
               {p.name}
-              {p.latest && <span className="text-xs font-normal text-[var(--muted-foreground)]">v{p.latest.version} · {p.latest.notes} notes</span>}
-              {p.latest?.verified && <BadgeCheck className="size-3.5 text-green-700" aria-label="Verified" />}
+              {p.latest && <span className="text-xs font-normal text-[var(--muted-foreground)]">{ui("v")}{p.latest.version} · {p.latest.notes} {ui("notes")}</span>}
+              {p.latest?.verified && <BadgeCheck className="size-3.5 text-green-700" aria-label={ui("verified")} />}
             </span>
             <span className="text-xs text-[var(--muted-foreground)]">
-              {p.latest?.description ?? "Every version is yanked"} · by {p.mine ? "you" : (p.owner ?? "someone")}
+              {p.latest?.description ?? ui("everyVersionIsYanked")} {ui("packAuthor", { author: p.mine ? ui("you") : (p.owner ?? ui("someone")) })}
             </span>
           </button>
           {open === p.name && <PackView name={p.name} onChanged={() => setStamp((s) => s + 1)} />}

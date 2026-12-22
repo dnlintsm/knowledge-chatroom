@@ -1,3 +1,4 @@
+import type { FileTranslator } from "../../i18n/messages";
 /**
  * Runs: a run is an experiment with a report, the experiment's
  * `report.md`. The experiment the user is in lives in the URL as
@@ -120,15 +121,14 @@ export function shownScope(scope: ListScope, nodes: KnowledgeNode[]): ListScope 
  * deleted it and what comes back with it; `note` says why it can't be restored,
  * or that a restore makes it yours.
  */
-export function deletedDetail(e: DeletedExperiment, place: string): { detail: string; note: string | null } {
-  const by = e.deletedBy ? (e.mine ? "deleted by you" : `deleted by ${e.deletedBy.name ?? "a former member"}`) : null;
-  const files = e.fileCount === 1 ? "1 file" : `${e.fileCount} files`;
+export function deletedDetail(t: FileTranslator, e: DeletedExperiment, place: string): { detail: string; note: string | null } {
+  const by = e.deletedBy ? (e.mine ? t("deletedByYou") : t("deletedBy", { name: e.deletedBy.name ?? t("formerMember") })) : null;
+  const files = t("deletedFileCount", { count: e.fileCount });
   const note = !e.restorable
-    ? "Its place was deleted"
+    ? t("placeDeleted")
     : !e.maintainerIsMember
-      ? `${e.maintainerName ?? "Its maintainer"} left; restoring makes it yours`
+      ? t("maintainerLeft", { name: e.maintainerName ?? t("formerMaintainer") })
       : null;
-  // A deleted node isn't in the tree any more, so the note names it instead.
-  const where = e.restorable ? `in ${place}` : null;
+  const where = e.restorable ? t("deletedIn", { place }) : null;
   return { detail: [where, by, files].filter(Boolean).join(" · "), note };
 }

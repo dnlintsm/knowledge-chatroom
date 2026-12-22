@@ -1,10 +1,11 @@
 "use client";
 
+import { useTranslations } from "next-intl";
+import { useShowText, type ShownText } from "@/i18n/message-ref";
 import { useEffect, useId, useState } from "react";
 import { UserMinus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { MEMBER_ROLE_LABEL } from "@/lib/workspace-choice";
 import { assignableRoles, canRemove, transferSteps, type MemberRole } from "@/lib/workspace-admin";
 import type { WorkspaceInfo } from "@/lib/workspace-request";
 import { workspacesApi } from "./add-member";
@@ -74,11 +75,12 @@ export function MemberRoleMenu({
   onChanged: () => Promise<void> | void;
   onError: (message: string | null) => void;
 }) {
+  const ui = useTranslations("access");
   const self = target.id === me;
   const roles = assignableRoles(viewer, target.role, self);
   const [stepDown, setStepDown] = useState<MemberRole | null>(null);
   const [transfer, setTransfer] = useState(false);
-  if (roles.length === 0) return <span className="text-sm">{MEMBER_ROLE_LABEL[target.role]}</span>;
+  if (roles.length === 0) return <span className="text-sm">{ui(target.role)}</span>;
 
   const change = async (role: MemberRole) => {
     try {
@@ -94,7 +96,7 @@ export function MemberRoleMenu({
   return (
     <>
       <select
-        aria-label={`Role of ${target.label}`}
+        aria-label={ui("roleOf", { label: target.label })}
         value={target.role}
         onChange={(e) => {
           const role = e.target.value as MemberRole;
@@ -107,21 +109,21 @@ export function MemberRoleMenu({
       >
         {roles.map((r) => (
           <option key={r} value={r}>
-            {MEMBER_ROLE_LABEL[r]}
+            {ui(r)}
           </option>
         ))}
       </select>
       {stepDown && (
         <Nested>
-          <Dialog label={`Become ${MEMBER_ROLE_LABEL[stepDown]}?`} onClose={() => setStepDown(null)}>
+          <Dialog label={ui("become", { value: ui(stepDown) })} onClose={() => setStepDown(null)}>
             <p className="mb-4 text-sm text-[var(--muted-foreground)]">
               {stepDown === "member"
-                ? "You won't manage people or the workspace any more, and this panel closes. Your access to its content stays as it is."
-                : "You won't change Owners' roles or archive the workspace any more. Your access to its content stays as it is."}
+                ? ui("youWonTManagePeopleOr")
+                : ui("youWonTChangeOwnersRoles")}
             </p>
             <div className="flex justify-end gap-2">
               <Button type="button" variant="ghost" size="sm" onClick={() => setStepDown(null)}>
-                Cancel
+                {ui("cancel")}
               </Button>
               <Button
                 type="button"
@@ -132,7 +134,7 @@ export function MemberRoleMenu({
                   void change(role);
                 }}
               >
-                Become {MEMBER_ROLE_LABEL[stepDown]}
+                {ui("becomeRole")} {ui(stepDown)}
               </Button>
             </div>
           </Dialog>
@@ -174,6 +176,7 @@ function TransferDialog({
   onClose: () => void;
   onDone: (keptOwner: boolean) => Promise<void> | void;
 }) {
+  const ui = useTranslations("access");
   const [myRole, setMyRole] = useState<MemberRole>("owner");
   const [fullAccess, setFullAccess] = useState(!target.fullAccess);
   const [busy, setBusy] = useState(false);
@@ -199,20 +202,19 @@ function TransferDialog({
   };
 
   const choices: { role: MemberRole; label: string }[] = [
-    { role: "owner", label: "Stay an Owner too" },
-    { role: "admin", label: "Become an Admin" },
-    { role: "member", label: "Become a Member" },
+    { role: "owner", label: ui("stayAnOwnerToo") },
+    { role: "admin", label: ui("becomeAnAdmin") },
+    { role: "member", label: ui("becomeAMember") },
   ];
   return (
     <Nested>
-      <Dialog label={`Make ${target.label} an Owner`} onClose={() => !busy && onClose()}>
+      <Dialog label={ui("makeAnOwner", { label: target.label })} onClose={() => !busy && onClose()}>
         <form onSubmit={submit} className="text-sm">
           <p className="mb-3 text-[var(--muted-foreground)]">
-            Owners manage people, roles and the workspace itself. There can be several, and any of them can change
-            another&apos;s role.
+            {ui("ownersManagePeopleRolesAndThe")}
           </p>
           <fieldset className="mb-3">
-            <legend className="mb-1 text-xs font-medium">And you?</legend>
+            <legend className="mb-1 text-xs font-medium">{ui("andYou")}</legend>
             {choices.map((c) => (
               <label key={c.role} className="flex items-center gap-2 py-0.5">
                 <input
@@ -235,9 +237,9 @@ function TransferDialog({
                 onChange={(e) => setFullAccess(e.target.checked)}
               />
               <span>
-                Give them Full access to everything in the workspace
+                {ui("giveThemFullAccessToEverything")}
                 <span className="block text-xs text-[var(--muted-foreground)]">
-                  Owners need it to share content; without it they manage people but not what is shared.
+                  {ui("ownersNeedItToShareContent")}
                 </span>
               </span>
             </label>
@@ -249,10 +251,10 @@ function TransferDialog({
           )}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={busy}>
-              Cancel
+              {ui("cancel")}
             </Button>
             <Button type="submit" size="sm" disabled={busy}>
-              {busy ? "Saving…" : "Make Owner"}
+              {busy ? ui("saving") : ui("makeOwner")}
             </Button>
           </div>
         </form>
@@ -285,6 +287,7 @@ export function RemoveMember({
   /** After opening one of the Experiments they maintain: closes the Admin panel, so it shows. */
   onOpened: () => void;
 }) {
+  const ui = useTranslations("access");
   const [open, setOpen] = useState(false);
   const ws = useWorkspace();
   if (!canRemove(viewer, target.role, target.id === me)) return null;
@@ -292,8 +295,8 @@ export function RemoveMember({
     <>
       <button
         type="button"
-        aria-label={`Remove ${target.label}`}
-        title={`Remove ${target.label} from the workspace`}
+        aria-label={ui("removeLabel", { label: target.label })}
+        title={ui("removeFromTheWorkspace", { label: target.label })}
         onClick={() => setOpen(true)}
         className="flex size-6 items-center justify-center rounded text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--destructive)] cursor-pointer"
       >
@@ -332,10 +335,12 @@ function RemoveDialog({
   onOpened: () => void;
   onRemoved: () => Promise<void>;
 }) {
+  const ui = useTranslations("access");
+  const show = useShowText();
   const { enterExperiment } = useWorkspace();
   const [preview, setPreview] = useState<Removal | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ShownText | null>(null);
   const base = `/${encodeURIComponent(workspace.id)}/members/${encodeURIComponent(target.id)}`;
 
   useEffect(() => {
@@ -344,20 +349,20 @@ function RemoveDialog({
       .then(({ status, body }) => {
         if (!live) return;
         if (status === 200) setPreview(body);
-        else setError(body.error ?? `Couldn't see what would go (${status}).`);
+        else setError(body.error ?? { ns: "access", key: "couldnTSeeWhatWouldGo", values: { status } });
       })
       .catch((err) => live && setError(err instanceof Error ? err.message : String(err)));
     return () => {
       live = false;
     };
-  }, [base]);
+  }, [base, ui]);
 
   const remove = async () => {
     setBusy(true);
     setError(null);
     try {
       const { status, body } = await workspacesApi(base, { method: "DELETE" });
-      if (status !== 200) throw new Error(body.error ?? `Couldn't remove ${target.label} (${status}).`);
+      if (status !== 200) throw new Error(body.error ?? ui("couldnTRemove", { label: target.label, status }));
       await onRemoved();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -368,37 +373,36 @@ function RemoveDialog({
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   return (
     <Nested>
-      <Dialog label={`Remove ${target.label}?`} onClose={() => !busy && onClose()}>
+      <Dialog label={ui("confirmRemoveLabel", { label: target.label })} onClose={() => !busy && onClose()}>
         <div className="text-sm">
           <p className="mb-2 text-[var(--muted-foreground)]">
-            They lose access to this workspace at once, and a chat of theirs running here stops at its next step.
+            {ui("theyLoseAccessToThisWorkspace")}
           </p>
-          {!preview && !error && <p className="mb-3 text-[var(--muted-foreground)]">Checking what would go…</p>}
+          {!preview && !error && <p className="mb-3 text-[var(--muted-foreground)]">{ui("checkingWhatWouldGo")}</p>}
           {preview && (
-            <div aria-label="What goes" className="mb-3">
-              <p className="mb-1 font-medium">What goes</p>
+            <div aria-label={ui("whatGoes")} className="mb-3">
+              <p className="mb-1 font-medium">{ui("whatGoes")}</p>
               <ul className="mb-2 list-disc pl-5">
-                <li>{count(preview.grants, "direct access they were given", "direct accesses they were given")}</li>
+                <li>{count(preview.grants, ui("directAccessTheyWereGiven"), ui("directAccessesTheyWereGiven"))}</li>
                 <li>
                   {preview.groups.length === 0
-                    ? "No groups"
-                    : `Their place in ${preview.groups.map((g) => g.name).join(", ")}`}
+                    ? ui("noGroups")
+                    : ui("theirPlaceIn", { value: preview.groups.map((g) => g.name).join(", ") })}
                 </li>
                 {preview.collaborations > 0 && (
                   <li>
-                    {count(preview.collaborations, "Experiment they collaborate on", "Experiments they collaborate on")}
+                    {count(preview.collaborations, ui("experimentTheyCollaborateOn"), ui("experimentsTheyCollaborateOn"))}
                   </li>
                 )}
               </ul>
-              <p className="mb-1 font-medium">What stays</p>
+              <p className="mb-1 font-medium">{ui("whatStays")}</p>
               <p className="text-[var(--muted-foreground)]">
-                Their files, proposals and Experiments stay. Their drafts, chats and memory stay private, and come back
-                if they are added again; what was given to them doesn&apos;t.
+                {ui("theirFilesProposalsAndExperimentsStay")}
               </p>
               {preview.experiments.length > 0 && (
                 <>
-                  <p className="mt-2 mb-1">They maintain these, which you can hand over to someone else:</p>
-                  <ul aria-label="Experiments they maintain" className="pl-1">
+                  <p className="mt-2 mb-1">{ui("theyMaintainTheseWhichYouCan")}</p>
+                  <ul aria-label={ui("experimentsTheyMaintain")} className="pl-1">
                     {preview.experiments.map((x) => (
                       <li key={x.id}>
                         <button
@@ -420,12 +424,12 @@ function RemoveDialog({
           )}
           {error && (
             <p role="alert" className="mb-3 text-xs text-red-500">
-              {error}
+              {show(error)}
             </p>
           )}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={busy}>
-              Cancel
+              {ui("cancel")}
             </Button>
             <Button
               type="button"
@@ -434,7 +438,7 @@ function RemoveDialog({
               onClick={() => void remove()}
               disabled={busy || !preview}
             >
-              {busy ? "Removing…" : "Remove"}
+              {busy ? ui("removing") : ui("remove")}
             </Button>
           </div>
         </div>

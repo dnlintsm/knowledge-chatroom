@@ -1,5 +1,7 @@
 "use client";
 
+import { useTranslations } from "next-intl";
+
 import { useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
 
@@ -20,12 +22,17 @@ export function CreateWorkspaceForm({
   onCreated: (workspace: WorkspaceInfo) => void;
   onCancel?: () => void;
 }) {
+  const t = useTranslations("entry");
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [slugEdited, setSlugEdited] = useState(false);
   const [levels, setLevels] = useState<StartingLevels>("standard");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ field: "name" | "slug" | null; message: string } | null>(null);
+  const [error, setError] = useState<{
+    field: "name" | "slug" | null;
+    key: "missingName" | "taken" | "createFailed" | "offline";
+    detail?: string;
+  } | null>(null);
   const ids = useId();
   const nameInput = useRef<HTMLInputElement>(null);
 
@@ -34,14 +41,14 @@ export function CreateWorkspaceForm({
   const address = slugEdited ? slug : slugify(name);
   const slugProblem =
     address && !isSlug(address)
-      ? `Use lower-case letters, digits and single dashes, at most ${SLUG_MAX} characters.`
+      ? t("slugRule", { max: SLUG_MAX })
       : null;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = name.replace(/\s+/g, " ").trim();
     if (!trimmed) {
-      setError({ field: "name", message: "Give the workspace a name." });
+      setError({ field: "name", key: "missingName" });
       return;
     }
     if (slugProblem) return;
@@ -61,40 +68,38 @@ export function CreateWorkspaceForm({
       }
       setError({
         field: res.status === 409 ? "slug" : null,
-        message:
-          res.status === 409
-            ? "Another workspace already has this address. Choose another."
-            : (body?.error ?? `Couldn't create the workspace (${res.status}).`),
+        key: res.status === 409 ? "taken" : "createFailed",
+        detail: res.status === 409 ? undefined : body?.error,
       });
     } catch {
-      setError({ field: null, message: "Couldn't reach the server. Try again." });
+      setError({ field: null, key: "offline" });
     }
     setBusy(false);
   };
 
   return (
-    <form onSubmit={submit} aria-label="Create a workspace" className="flex flex-col gap-4 text-sm" noValidate>
+    <form onSubmit={submit} aria-label={t("form")} className="flex flex-col gap-4 text-sm" noValidate>
       <div className="flex flex-col gap-1.5">
         <label htmlFor={`${ids}-name`} className="font-medium">
-          Name
+          {t("name")}
         </label>
         <Input
           ref={nameInput}
           id={`${ids}-name`}
           value={name}
           maxLength={200}
-          placeholder="e.g. Etch research"
+          placeholder={t("example")}
           aria-invalid={error?.field === "name" || undefined}
           onChange={(e) => setName(e.target.value)}
         />
-        {error?.field === "name" && <p className="text-xs text-red-500">{error.message}</p>}
+        {error?.field === "name" && <p className="text-xs text-red-500">{t(error.key)}</p>}
       </div>
       <div className="flex flex-col gap-1.5">
         <label htmlFor={`${ids}-slug`} className="font-medium">
-          Address
+          {t("address")}
         </label>
         <div className="flex items-center gap-1">
-          <span className="text-[var(--muted-foreground)]">/w/</span>
+          <span className="text-[var(--muted-foreground)]">{"/w/"}</span>
           <Input
             id={`${ids}-slug`}
             value={address}
@@ -110,11 +115,11 @@ export function CreateWorkspaceForm({
           />
         </div>
         <p id={`${ids}-slug-hint`} className={slugProblem || error?.field === "slug" ? "text-xs text-red-500" : "text-xs text-[var(--muted-foreground)]"}>
-          {slugProblem ?? (error?.field === "slug" ? error.message : "Made from the name; you can change it.")}
+          {slugProblem ?? (error?.field === "slug" ? t(error.key) : t("slugHint"))}
         </p>
       </div>
       <fieldset className="flex flex-col gap-1.5">
-        <legend className="mb-1.5 font-medium">Starting levels</legend>
+        <legend className="mb-1.5 font-medium">{t("levels")}</legend>
         <label className="flex items-start gap-2">
           <input
             type="radio"
@@ -124,8 +129,8 @@ export function CreateWorkspaceForm({
             className="mt-1"
           />
           <span>
-            Tech, module, loop, process
-            <span className="block text-xs text-[var(--muted-foreground)]">The knowledge levels this app is built around.</span>
+            {t("standard")}
+            <span className="block text-xs text-[var(--muted-foreground)]">{t("standardHint")}</span>
           </span>
         </label>
         <label className="flex items-start gap-2">
@@ -137,24 +142,24 @@ export function CreateWorkspaceForm({
             className="mt-1"
           />
           <span>
-            Empty
-            <span className="block text-xs text-[var(--muted-foreground)]">No levels: files and experiments at the workspace root only.</span>
+            {t("empty")}
+            <span className="block text-xs text-[var(--muted-foreground)]">{t("emptyHint")}</span>
           </span>
         </label>
       </fieldset>
       {error && error.field === null && (
         <p role="alert" className="text-xs text-red-500">
-          {error.message}
+          {error.detail || t(error.key)}
         </p>
       )}
       <div className="flex justify-end gap-2">
         {onCancel && (
           <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={busy}>
-            Cancel
+            {t("cancel")}
           </Button>
         )}
         <Button type="submit" size="sm" disabled={busy || Boolean(slugProblem)}>
-          {busy ? "Creating…" : "Create workspace"}
+          {busy ? t("creating") : t("create")}
         </Button>
       </div>
     </form>
@@ -169,8 +174,9 @@ export function CreateWorkspaceDialog({
   onCreated: (workspace: WorkspaceInfo) => void;
   onClose: () => void;
 }) {
+  const t = useTranslations("entry");
   return (
-    <Dialog label="Create a workspace" onClose={onClose}>
+    <Dialog label={t("form")} onClose={onClose}>
       <CreateWorkspaceForm onCreated={onCreated} onCancel={onClose} />
     </Dialog>
   );
@@ -189,6 +195,7 @@ export function Dialog({
   wide?: boolean;
   children: React.ReactNode;
 }) {
+  const t = useTranslations("entry");
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const focused = document.activeElement as HTMLElement | null;
@@ -213,7 +220,7 @@ export function Dialog({
           <h2 className="text-sm font-semibold">{label}</h2>
           <button
             type="button"
-            aria-label="Close"
+            aria-label={t("close")}
             onClick={onClose}
             className="flex size-6 items-center justify-center rounded text-[var(--muted-foreground)] hover:bg-[var(--secondary)] cursor-pointer"
           >

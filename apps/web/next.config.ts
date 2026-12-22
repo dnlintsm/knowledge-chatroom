@@ -1,5 +1,6 @@
 import path from "node:path";
 import dotenv from "dotenv";
+import createNextIntlPlugin from "next-intl/plugin";
 import type { NextConfig } from "next";
 
 // The repository root: one .env for the UI and the agent, and the folder the
@@ -42,4 +43,5 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+const withNextIntl = createNextIntlPlugin();
+export default withNextIntl(nextConfig);

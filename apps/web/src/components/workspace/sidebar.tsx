@@ -1,5 +1,7 @@
 "use client";
 
+import { useTranslations } from "next-intl";
+
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import {
   Bot,
@@ -57,7 +59,7 @@ import {
 } from "./local-persistence";
 import { experimentPlace, type PlaceId } from "./server-files";
 import type { SidebarView } from "./layout";
-import { placeName, StateBadge, StatusBadge } from "./experiment-panel";
+import { usePlaceName, StateBadge, StatusBadge } from "./experiment-panel";
 import { useListScope } from "./list-scope";
 import { ALL_EXPERIMENTS, experimentsIn, shownScope, type ListScope } from "./runs";
 import { RecentlyDeleted } from "./recently-deleted";
@@ -66,13 +68,14 @@ import { MemoryPanel, useMemory } from "./memory";
 import { SettingsButton } from "./settings";
 import { SkillsPanel } from "./skills";
 import { useWorkspace } from "./store";
+import { fileError } from "./file-error";
+import { fileMessage, type FileMessage } from "@/i18n/message-ref";
 import { uploadFiles } from "./upload";
 import { useWorkbench } from "./workbench";
 import {
   EXPERIMENT_TAB,
   fileName,
   FileExistsError,
-  FileMovingError,
   isBuiltInTab,
   NEW_SKILL_TAB,
   RUNS_TAB,
@@ -82,20 +85,20 @@ import {
 
 export type { SidebarView };
 
-const VIEWS: { id: SidebarView; label: string; icon: typeof Files }[] = [
-  { id: "files", label: "Files", icon: Files },
-  { id: "search", label: "Search", icon: Search },
-  { id: "skills", label: "Plugins", icon: Puzzle },
-  { id: "memory", label: "Memory", icon: Brain },
+const VIEWS: { id: SidebarView; label: "files" | "search" | "plugins" | "memory"; icon: typeof Files }[] = [
+  { id: "files", label: "files", icon: Files },
+  { id: "search", label: "search", icon: Search },
+  { id: "skills", label: "plugins", icon: Puzzle },
+  { id: "memory", label: "memory", icon: Brain },
 ];
 
 /**
  * Where you are in the workspace: the knowledge tree and its experiments.
  * They open from the place switcher at the top of the Files view, not the rail.
  */
-const PLACE_VIEWS: { id: SidebarView; label: string }[] = [
-  { id: "knowledge", label: "Knowledge" },
-  { id: "runs", label: "Experiments" },
+const PLACE_VIEWS: { id: SidebarView; label: "knowledge" | "experiments" }[] = [
+  { id: "knowledge", label: "knowledge" },
+  { id: "runs", label: "experiments" },
 ];
 const isPlaceView = (view: SidebarView) => PLACE_VIEWS.some((v) => v.id === view);
 
@@ -109,21 +112,24 @@ export function ActivityBar({
   panelOpen: boolean;
   onSelect: (view: SidebarView) => void;
 }) {
+  const ui = useTranslations("files");
+  const t = useTranslations("plugins");
   // Memory shows only where the server has it (MEMORY=on with storage).
   const memory = useMemory().status !== "unavailable";
   return (
     <nav
-      aria-label="Sidebar views"
+      aria-label={ui("sidebarViews")}
       className="flex flex-col items-center gap-1 py-2 border-r border-[var(--border)] bg-[var(--secondary)]"
     >
       {VIEWS.filter(({ id }) => id !== "memory" || memory).map(({ id, label, icon: Icon }) => {
+        const title = id === "skills" ? t("title") : ui(label);
         const active = panelOpen && view === id;
         return (
           <button
             key={id}
             type="button"
-            title={label}
-            aria-label={label}
+            title={title}
+            aria-label={title}
             aria-pressed={active}
             onClick={() => onSelect(id)}
             className={cn(
@@ -145,6 +151,8 @@ export function ActivityBar({
 }
 
 export function SidePanel({ view }: { view: SidebarView }) {
+  const ui = useTranslations("files");
+  const t = useTranslations("plugins");
   const { files, write, canEdit: mayEdit, rootRole, storageMode } = useWorkspace();
   const assistantName = useAssistantName();
   const { editor, notify } = useWorkbench();
@@ -160,7 +168,7 @@ export function SidePanel({ view }: { view: SidebarView }) {
 
   const upload = async (list: FileList | null) => {
     const written = await uploadFiles(list, write, (path) =>
-      notify(`${path} is being renamed, so the upload was skipped.`, "warning"),
+      notify({ ns: "files", key: "isBeingRenamedSoTheUpload", values: { path } }, "warning"),
     );
     if (written.length) {
       open(written[written.length - 1]);
@@ -178,25 +186,25 @@ export function SidePanel({ view }: { view: SidebarView }) {
     void upload(e.dataTransfer.files);
   };
 
-  const label = [...VIEWS, ...PLACE_VIEWS].find((v) => v.id === view)?.label ?? "";
-  const title = label;
+  const label = [...VIEWS, ...PLACE_VIEWS].find((v) => v.id === view)!.label;
+  const title = view === "skills" ? t("title") : ui(label);
   const placeView = isPlaceView(view);
   const fileTools = view === "files" && !loading;
   // Viewers see the files but get no controls that change them.
   const actions: ReactNode = (
     <>
       {canEdit && view === "files" && (
-        <IconButton label="New file" onClick={() => explorer.startNewFile()}>
+        <IconButton label={ui("newFile")} onClick={() => explorer.startNewFile()}>
           <FilePlus className="size-4" />
         </IconButton>
       )}
       {canEdit && view === "files" && (
-        <IconButton label="Upload files" onClick={() => inputRef.current?.click()}>
+        <IconButton label={ui("uploadFiles")} onClick={() => inputRef.current?.click()}>
           <Upload className="size-4" />
         </IconButton>
       )}
       {canDraftSkill && view === "skills" && (
-        <IconButton label="New skill" onClick={newSkill}>
+        <IconButton label={t("new")} onClick={newSkill}>
           <FilePlus className="size-4" />
         </IconButton>
       )}
@@ -225,7 +233,7 @@ export function SidePanel({ view }: { view: SidebarView }) {
       ) : (
         <header className="flex h-10 shrink-0 items-center justify-between gap-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
           <span className="min-w-0 truncate">{title}</span>
-          <div role="toolbar" aria-label={`${title} actions`} className="flex shrink-0 items-center normal-case">
+          <div role="toolbar" aria-label={view === "skills" ? t("actions") : ui("actions", { title })} className="flex shrink-0 items-center normal-case">
             {actions}
           </div>
         </header>
@@ -257,7 +265,7 @@ export function SidePanel({ view }: { view: SidebarView }) {
                   <FlatList
                     files={files.filter((f) => f.kind === "skill")}
                     label={(f) => f.path.split("/")[1] ?? fileName(f.path)}
-                    empty={`No skills yet. Skills are SKILL.md files that teach ${assistantName} a workflow.`}
+                    empty={t("empty", { assistantName })}
                   />
                 }
               />
@@ -273,7 +281,7 @@ export function SidePanel({ view }: { view: SidebarView }) {
           onClick={() => open(TASKS_TAB)}
           className="flex shrink-0 items-center gap-2 border-t border-[var(--border)] px-3 py-2 text-[13px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
         >
-          <ListTodo className="size-4" /> Task board
+          <ListTodo className="size-4" /> {t("tasks")}
         </button>
       )}
     </section>
@@ -286,18 +294,19 @@ export function SidePanel({ view }: { view: SidebarView }) {
  * which replace the file tree until you go back. Needs server storage.
  */
 function PlaceSwitcher() {
+  const ui = useTranslations("files");
   const { storageMode, lineage } = useWorkspace();
   const workspace = useCurrentWorkspace();
   const { sidebar } = useWorkbench();
   if (storageMode !== "server") return null;
-  const steps = lineage.length ? lineage.map((n) => n.name) : [workspace?.name ?? "Workspace"];
+  const steps = lineage.length ? lineage.map((n) => n.name) : [workspace?.name ?? ui("workspace")];
   return (
     <div className="shrink-0 px-2 pb-1.5">
       <button
         type="button"
         data-testid="place-switcher"
-        aria-label={`Place: ${steps.join(" › ")}`}
-        title="Knowledge tree and experiments"
+        aria-label={ui("place", { value: steps.join(" › ") })}
+        title={ui("knowledgeTreeAndExperiments")}
         onClick={() => sidebar.show("knowledge")}
         className="flex h-7.5 w-full cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 text-start text-label text-[var(--muted-foreground)] hover:border-brand pointer-coarse:h-10"
       >
@@ -318,6 +327,7 @@ function PlaceSwitcher() {
 
 /** The knowledge tree and experiments: a way back to Files and a switch between the two. */
 function PlaceViewsHeader({ view }: { view: SidebarView }) {
+  const ui = useTranslations("files");
   const { sidebar } = useWorkbench();
   return (
     <header className="shrink-0 px-2 pt-1.5">
@@ -326,13 +336,13 @@ function PlaceViewsHeader({ view }: { view: SidebarView }) {
         onClick={() => sidebar.show("files")}
         className="flex h-7 cursor-pointer items-center gap-1 rounded px-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
       >
-        <ChevronLeft aria-hidden="true" className="size-3.5" /> Back to files
+        <ChevronLeft aria-hidden="true" className="size-3.5" /> {ui("backToFiles")}
       </button>
-      <SegmentedControl aria-label="Place views" className="mt-1 mb-2">
+      <SegmentedControl aria-label={ui("placeViews")} className="mt-1 mb-2">
         {PLACE_VIEWS.map(({ id, label }) => (
           <SegmentedControlItem key={id} selected={view === id} onClick={() => sidebar.show(id)}>
             {id === "knowledge" ? <Network /> : <FlaskConical />}
-            {label}
+            {ui(label)}
           </SegmentedControlItem>
         ))}
       </SegmentedControl>
@@ -342,11 +352,12 @@ function PlaceViewsHeader({ view }: { view: SidebarView }) {
 
 /** Placeholder rows while the workspace asks storage for its files. */
 function FilesLoading() {
+  const ui = useTranslations("files");
   return (
     <div role="status" aria-live="polite" data-testid="files-loading" className="px-3 py-2">
       <div className="flex items-center gap-2 text-[var(--muted-foreground)]">
         <Spinner size="sm" />
-        Loading files…
+        {ui("loadingFiles")}
       </div>
       <div aria-hidden className="mt-3 space-y-2.5">
         {[70, 55, 80, 45, 65].map((width, i) => (
@@ -406,6 +417,7 @@ function FileRow({
   muted?: boolean;
   onRenamed?: (from: string, to: string) => void;
 }) {
+  const ui = useTranslations("files");
   const { active, loadFile, remove, rename, canEdit, node, experiment } = useWorkspace();
   const placeRef = useRef<PlaceId>(experiment ? experimentPlace(experiment.id) : node);
   placeRef.current = experiment ? experimentPlace(experiment.id) : node;
@@ -413,7 +425,7 @@ function FileRow({
   const { editor, notify } = useWorkbench();
   const { open } = editor;
   const [renaming, setRenaming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<FileMessage | null>(null);
   const selected = active === file.path;
   const name = fileName(file.path);
   const submit = async (next: string) => {
@@ -424,7 +436,7 @@ function FileRow({
       return;
     }
     if (trimmed.includes("/")) {
-      setError("A name can't contain /");
+      setError(fileMessage("aNameCanTContain"));
       return;
     }
     const folder = file.path.slice(0, file.path.length - name.length);
@@ -436,10 +448,8 @@ function FileRow({
     } catch (err) {
       setError(
         err instanceof FileExistsError
-          ? `${trimmed} already exists here`
-          : err instanceof Error
-            ? err.message
-            : String(err),
+          ? fileMessage("alreadyExistsHere", { trimmed })
+          : fileError(fileMessage, err),
       );
     }
   };
@@ -455,7 +465,7 @@ function FileRow({
           <FileIcon file={file} />
           <RenameInput
             initial={name}
-            label={`New name for ${file.path}`}
+            label={ui("newNameFor", { path: file.path })}
             onSubmit={(value) => void submit(value)}
             onCancel={() => {
               setRenaming(false);
@@ -465,7 +475,7 @@ function FileRow({
         </div>
         {error && (
           <p role="alert" className="pb-1 text-[12px] text-[var(--destructive)]">
-            {error}
+            {ui(error.key, error.values)}
           </p>
         )}
       </div>
@@ -490,12 +500,12 @@ function FileRow({
         {label ?? name}
       </span>
       {file.author === "agent" && (
-        <Bot className="size-3.5 shrink-0 text-[var(--muted-foreground)]" aria-label={`Written by ${assistantName}`} />
+        <Bot className="size-3.5 shrink-0 text-[var(--muted-foreground)]" aria-label={ui("writtenBy", { assistantName })} />
       )}
       <button
         type="button"
-        aria-label={`Download ${file.path}`}
-        title="Download"
+        aria-label={ui("downloadPath", { path: file.path })}
+        title={ui("download")}
         onClick={(e) => {
           e.stopPropagation();
           void downloadWorkspaceFile(file, loadFile, () => placeRef.current).catch((err) =>
@@ -509,8 +519,8 @@ function FileRow({
       {canEdit && (
         <button
           type="button"
-          aria-label={`Rename ${file.path}`}
-          title="Rename"
+          aria-label={ui("rename", { path: file.path })}
+          title={ui("renameAction")}
           onClick={(e) => {
             e.stopPropagation();
             setRenaming(true);
@@ -523,11 +533,11 @@ function FileRow({
       {canEdit && (
         <button
           type="button"
-          aria-label={`Delete ${file.path}`}
-          title="Delete"
+          aria-label={ui("delete", { path: file.path })}
+          title={ui("deleteAction")}
           onClick={(e) => {
             e.stopPropagation();
-            if (window.confirm(`Delete ${file.path}?`)) remove(file.path);
+            if (window.confirm(ui("confirmDeletePath", { path: file.path }))) remove(file.path);
           }}
           className={cn(actionClass, "hover:text-[var(--destructive)]")}
         >
@@ -562,6 +572,7 @@ function RenameInput({
         e.currentTarget.setSelectionRange(0, dot > 0 ? dot : initial.length);
       }}
       onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
         if (e.key === "Enter") onSubmit(value);
         if (e.key === "Escape") onCancel();
       }}
@@ -900,8 +911,9 @@ function useExplorer() {
       setRefreshing(true);
       try {
         await refresh();
-      } catch (err) {
-        notify(err instanceof Error ? err.message : String(err), "error");
+      } catch (error) {
+        console.error("[workspace] file refresh failed", error);
+        notify({ ns: "files", key: "refreshFailed" }, "error");
       } finally {
         setRefreshing(false);
       }
@@ -913,10 +925,11 @@ type Explorer = ReturnType<typeof useExplorer>;
 
 /** The Files view's toolbar buttons that don't change files (viewers get them too). */
 function ExplorerTools({ explorer }: { explorer: Explorer }) {
+  const ui = useTranslations("files");
   return (
     <>
       <IconButton
-        label={explorer.filterOpen ? "Close filter" : "Filter files"}
+        label={explorer.filterOpen ? ui("closeFilter") : ui("filterFiles")}
         pressed={explorer.filterOpen}
         onClick={explorer.toggleFilter}
       >
@@ -924,7 +937,7 @@ function ExplorerTools({ explorer }: { explorer: Explorer }) {
       </IconButton>
       {explorer.canRefresh && (
         <IconButton
-          label={explorer.refreshing ? "Refreshing files" : "Refresh files"}
+          label={explorer.refreshing ? ui("refreshingFiles") : ui("refreshFiles")}
           disabled={explorer.refreshing}
           onClick={() => void explorer.refresh()}
         >
@@ -932,7 +945,7 @@ function ExplorerTools({ explorer }: { explorer: Explorer }) {
         </IconButton>
       )}
       <IconButton
-        label={explorer.allCollapsed ? "Expand all folders" : "Collapse all folders"}
+        label={explorer.allCollapsed ? ui("expandAllFolders") : ui("collapseAllFolders")}
         disabled={!explorer.hasFolders}
         onClick={explorer.toggleAll}
       >
@@ -944,6 +957,7 @@ function ExplorerTools({ explorer }: { explorer: Explorer }) {
 
 /** The Files view: the hide toggle, filter and new-file boxes, then the tree. */
 function FilesView({ explorer, canEdit }: { explorer: Explorer; canEdit: boolean }) {
+  const ui = useTranslations("files");
   const { storageMode, experiment, node, placeRole } = useWorkspace();
   // A folder of a node, or of the root, becomes an Experiment; one inside an Experiment doesn't.
   const canImport = storageMode === "server" && !experiment && placeRole !== null;
@@ -961,7 +975,7 @@ function FilesView({ explorer, canEdit }: { explorer: Explorer; canEdit: boolean
       className="flex flex-wrap items-center gap-x-1 px-3 py-2 text-[12px] leading-snug text-[var(--muted-foreground)]"
     >
       <span>
-        {hiddenMatches} {hiddenMatches === 1 ? "matching file is" : "matching files are"} hidden
+        {ui("matchesHidden", { count: hiddenMatches })}
       </span>
       <span aria-hidden="true">·</span>
       <button
@@ -969,7 +983,7 @@ function FilesView({ explorer, canEdit }: { explorer: Explorer; canEdit: boolean
         onClick={explorer.revealFilterMatches}
         className="cursor-pointer rounded font-medium text-brand-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] pointer-coarse:py-1"
       >
-        Show matches
+        {ui("showMatches")}
       </button>
     </p>
   );
@@ -987,14 +1001,14 @@ function FilesView({ explorer, canEdit }: { explorer: Explorer; canEdit: boolean
             htmlFor="hide-technical-files"
             className="min-w-0 flex-1 cursor-pointer select-none text-[12px] leading-snug text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
           >
-            Hide technical files
+            {ui("hideTechnicalFiles")}
           </label>
         </div>
         <div aria-live="polite" className="text-[12px] text-[var(--muted-foreground)]">
           {explorer.hideTechnical && explorer.hiddenCount > 0 && (
             <p data-testid="hidden-files-notice" className="mt-0.5 flex flex-wrap items-center gap-x-1 leading-snug">
               <span>
-                {explorer.hiddenCount} {explorer.hiddenCount === 1 ? "file" : "files"} hidden
+                {ui("filesHidden", { count: explorer.hiddenCount })}
               </span>
               <span aria-hidden="true">·</span>
               <button
@@ -1002,7 +1016,7 @@ function FilesView({ explorer, canEdit }: { explorer: Explorer; canEdit: boolean
                 onClick={() => explorer.setHideTechnical(false)}
                 className="cursor-pointer rounded font-medium text-brand-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] pointer-coarse:py-1"
               >
-                Show all
+                {ui("showAll")}
               </button>
             </p>
           )}
@@ -1013,8 +1027,7 @@ function FilesView({ explorer, canEdit }: { explorer: Explorer; canEdit: boolean
             className="mt-1 flex flex-wrap items-center gap-x-1 text-[12px] leading-snug text-[var(--muted-foreground)]"
           >
             <span>
-              {explorer.hiddenUploaded.length}{" "}
-              {explorer.hiddenUploaded.length === 1 ? "uploaded file is" : "uploaded files are"} hidden
+              {ui("uploadsHidden", { count: explorer.hiddenUploaded.length })}
             </span>
             <span aria-hidden="true">·</span>
             <button
@@ -1022,7 +1035,7 @@ function FilesView({ explorer, canEdit }: { explorer: Explorer; canEdit: boolean
               onClick={explorer.showUploadedFiles}
               className="cursor-pointer rounded font-medium text-brand-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] pointer-coarse:py-1"
             >
-              Show uploaded files
+              {ui("showUploadedFiles")}
             </button>
           </p>
         )}
@@ -1033,8 +1046,8 @@ function FilesView({ explorer, canEdit }: { explorer: Explorer; canEdit: boolean
             autoFocus
             // A plain box (not type=search) so browsers don't add a second clear button.
             role="searchbox"
-            aria-label="Filter files by name"
-            placeholder="Filter by name"
+            aria-label={ui("filterFilesByName")}
+            placeholder={ui("filterByName")}
             value={explorer.query}
             onChange={(e) => explorer.setQuery(e.target.value)}
             onKeyDown={(e) => e.key === "Escape" && explorer.closeFilter()}
@@ -1043,8 +1056,8 @@ function FilesView({ explorer, canEdit }: { explorer: Explorer; canEdit: boolean
           {explorer.query && (
             <button
               type="button"
-              aria-label="Clear filter"
-              title="Clear filter"
+              aria-label={ui("clearFilter")}
+              title={ui("clearFilter")}
               onClick={() => explorer.setQuery("")}
               className="flex size-5 items-center justify-center rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
             >
@@ -1054,11 +1067,11 @@ function FilesView({ explorer, canEdit }: { explorer: Explorer; canEdit: boolean
         </div>
       )}
       {explorer.filtering && totalMatches === 0 ? (
-        <p className="px-3 py-2 text-[var(--muted-foreground)]">No file names match “{explorer.query.trim()}”.</p>
+        <p className="px-3 py-2 text-[var(--muted-foreground)]">{ui("noFileNamesMatch", { query: explorer.query.trim() })}</p>
       ) : explorer.filtering && !shown.length ? (
         hiddenMatchesNotice
       ) : !explorer.filtering && !shown.length && explorer.hiddenCount > 0 && explorer.newFile === null ? (
-        <p className="px-3 py-2 text-[var(--muted-foreground)]">Only hidden files are here.</p>
+        <p className="px-3 py-2 text-[var(--muted-foreground)]">{ui("onlyHiddenFilesAreHere")}</p>
       ) : (
         <>
           <FileTreeView
@@ -1111,18 +1124,19 @@ function NewFileInput({
   onDone: (path: string) => void;
   onCancel: () => void;
 }) {
+  const ui = useTranslations("files");
   const { files, create, node, experiment } = useWorkspace();
   const { open } = useWorkbench().editor;
   // Where the user is now, read after the save, which may outlast a move.
   const place = useRef<PlaceId>(null);
   place.current = experiment ? experimentPlace(experiment.id) : node;
   const [value, setValue] = useState(initial);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<FileMessage | null>(null);
   // Leaving the box cancels it, except while it creates the file.
   const busy = useRef(false);
   const submit = async () => {
     if (busy.current) return;
-    const checked = newFilePath(value, new Set(files.map((f) => f.path)));
+    const checked = newFilePath(fileMessage, value, new Set(files.map((f) => f.path)));
     if ("error" in checked) {
       setError(checked.error);
       return;
@@ -1139,15 +1153,7 @@ function NewFileInput({
       onDone(file.path);
       open(file.path);
     } catch (err) {
-      setError(
-        err instanceof FileExistsError
-          ? `${checked.path} already exists`
-          : err instanceof FileMovingError
-            ? err.message
-            : err instanceof Error
-              ? err.message
-              : String(err),
-      );
+      setError(fileError(fileMessage, err));
     } finally {
       busy.current = false;
     }
@@ -1158,8 +1164,8 @@ function NewFileInput({
         <FilePlus className="size-4 shrink-0 text-[var(--muted-foreground)]" />
         <input
           autoFocus
-          aria-label="New file path"
-          title="Type a path; folders in it are created too"
+          aria-label={ui("newFilePath")}
+          title={ui("typeAPathFoldersInIt")}
           value={value}
           onChange={(e) => {
             setValue(e.target.value);
@@ -1172,6 +1178,7 @@ function NewFileInput({
             e.currentTarget.setSelectionRange(start, dot > start ? dot : initial.length);
           }}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "Enter") void submit();
             if (e.key === "Escape") onCancel();
           }}
@@ -1181,7 +1188,7 @@ function NewFileInput({
       </div>
       {error && (
         <p role="alert" className="pb-1 pl-5 text-[12px] text-[var(--destructive)]">
-          {error}
+          {ui(error.key, error.values)}
         </p>
       )}
     </div>
@@ -1224,6 +1231,7 @@ function FileTreeView({
   /** The new-file box, shown first in its folder (at the top when that isn't here yet). */
   newFile?: { folder: string; input: (depth: number) => ReactNode } | null;
 }) {
+  const ui = useTranslations("files");
   const tree = useMemo(() => buildTree(files), [files]);
   const newFileAt = useMemo(
     () => (newFile && folderPaths(tree).includes(newFile.folder) ? newFile.folder : ""),
@@ -1267,8 +1275,8 @@ function FileTreeView({
               {onNewFileIn && (
                 <button
                   type="button"
-                  aria-label={`New file in ${sub.path}`}
-                  title="New file in this folder"
+                  aria-label={ui("newFileIn", { path: sub.path })}
+                  title={ui("newFileInThisFolder")}
                   onClick={() => onNewFileIn(sub.path)}
                   className="hidden size-5 shrink-0 items-center justify-center rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)] group-hover:flex group-focus-within:flex cursor-pointer"
                 >
@@ -1278,8 +1286,8 @@ function FileTreeView({
               {onImportFolder && (
                 <button
                   type="button"
-                  aria-label={`Import ${sub.path} as Experiment`}
-                  title="Import as Experiment"
+                  aria-label={ui("importAsExperiment", { path: sub.path })}
+                  title={ui("importExperimentAction")}
                   onClick={() => onImportFolder(sub.path)}
                   className="hidden size-5 shrink-0 items-center justify-center rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)] group-hover:flex group-focus-within:flex cursor-pointer"
                 >
@@ -1310,6 +1318,8 @@ function FileTreeView({
  * workspace root), newest first; picking one moves into it and opens its report.
  */
 function RunList() {
+  const placeName = usePlaceName();
+  const ui = useTranslations("files");
   const ws = useWorkspace();
   const assistantName = useAssistantName();
   const { editor, notify } = useWorkbench();
@@ -1318,8 +1328,7 @@ function RunList() {
   if (ws.storageMode !== "server") {
     return (
       <p className="px-3 py-2 text-[var(--muted-foreground)]">
-        Experiments need server storage. Set DATABASE_URL for the agent (see the README) to keep
-        experiments with their reports, parameters and results.
+        {ui("experimentsNeedServerStorageSetDATABASE")}
       </p>
     );
   }
@@ -1343,17 +1352,17 @@ function RunList() {
       <div className="flex items-center gap-1 px-3 pb-1 text-xs text-[var(--muted-foreground)]">
         <ScopeChip scope={scope} onChange={setListScope} />
         {ws.experiment?.access === "writer" && (
-          <IconButton label={`Add files to ${ws.experiment.title}`} onClick={() => editor.open(EXPERIMENT_TAB)}>
+          <IconButton label={ui("addFilesTo", { title: ws.experiment.title })} onClick={() => editor.open(EXPERIMENT_TAB)}>
             <Upload className="size-4" />
           </IconButton>
         )}
         {runs.length > 0 && (
-          <IconButton label="Compare experiments" onClick={() => editor.open(RUNS_TAB)}>
+          <IconButton label={ui("compareExperiments")} onClick={() => editor.open(RUNS_TAB)}>
             <Table2 className="size-4" />
           </IconButton>
         )}
         {role && (
-          <IconButton label={`New experiment in ${here}`} onClick={() => setAdding(true)}>
+          <IconButton label={ui("newExperimentIn", { here })} onClick={() => setAdding(true)}>
             <Plus className="size-4" />
           </IconButton>
         )}
@@ -1365,12 +1374,12 @@ function RunList() {
             checked={scope.descendants}
             onChange={(e) => setListScope({ ...scope, descendants: e.target.checked })}
           />
-          Include sub-levels
+          {ui("includeSubLevels")}
         </label>
       )}
       {adding && <RunTitleInput onSubmit={(t) => void start(t)} onCancel={() => setAdding(false)} />}
       {runs.length ? (
-        <ul aria-label="Experiments" data-testid="run-list">
+        <ul aria-label={ui("experiments")} data-testid="run-list">
           {runs.map((e) => (
             <RunRow
               key={e.id}
@@ -1392,8 +1401,7 @@ function RunList() {
       ) : (
         !adding && (
           <p className="px-3 py-2 text-[var(--muted-foreground)]">
-            No experiments {scope.node === null ? "yet" : "here yet"}. Start one with +, or ask {assistantName} to
-            analyze your uploads.
+            {ui("noExperiments", { scope: scope.node === null ? "all" : "here", assistantName })}
           </p>
         )
       )}
@@ -1407,11 +1415,13 @@ function RunList() {
  * whose ✕ goes back to all of them.
  */
 function ScopeChip({ scope, onChange }: { scope: ListScope; onChange: (scope: ListScope, keepAll?: boolean) => void }) {
+  const placeName = usePlaceName();
+  const ui = useTranslations("files");
   const ws = useWorkspace();
   if (scope.node === null) {
     return (
       <span data-testid="list-scope" className="min-w-0 flex-1 truncate">
-        All experiments
+        {ui("allExperiments")}
       </span>
     );
   }
@@ -1423,13 +1433,13 @@ function ScopeChip({ scope, onChange }: { scope: ListScope; onChange: (scope: Li
         className="flex min-w-0 items-center gap-1 rounded-full bg-[var(--secondary)] py-0.5 pr-0.5 pl-2 text-[var(--foreground)]"
       >
         <span className="truncate">
-          In {name}
-          {scope.descendants ? " · including sub-levels" : ""}
+          {ui("in")} {name}
+          {scope.descendants ? ui("includingSubLevels") : ""}
         </span>
         <button
           type="button"
-          aria-label="Show all experiments"
-          title="Show all experiments"
+          aria-label={ui("showAllExperiments")}
+          title={ui("showAllExperiments")}
           onClick={() => onChange(ALL_EXPERIMENTS, true)}
           className="flex size-4 shrink-0 items-center justify-center rounded-full hover:bg-[var(--background)] cursor-pointer"
         >
@@ -1441,16 +1451,18 @@ function ScopeChip({ scope, onChange }: { scope: ListScope; onChange: (scope: Li
 }
 
 function RunTitleInput({ onSubmit, onCancel }: { onSubmit: (title: string) => void; onCancel: () => void }) {
+  const ui = useTranslations("files");
   const [value, setValue] = useState("");
   return (
     <div className="flex h-7 items-center px-3">
       <input
         autoFocus
-        aria-label="New experiment title"
-        placeholder="New experiment title"
+        aria-label={ui("newExperimentTitle")}
+        placeholder={ui("newExperimentTitle")}
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
           if (e.key === "Enter" && value.trim()) onSubmit(value);
           if (e.key === "Escape") onCancel();
         }}
@@ -1474,12 +1486,13 @@ function RunRow({
   current: boolean;
   onPick: () => void;
 }) {
+  const ui = useTranslations("files");
   return (
     <li>
       <button
         type="button"
         aria-current={current ? "true" : undefined}
-        title={`Open ${title}`}
+        title={ui("open", { title })}
         onClick={onPick}
         className={cn(
           "flex w-full items-start gap-2 px-3 py-1.5 text-left cursor-pointer",

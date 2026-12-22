@@ -1,5 +1,8 @@
 "use client";
 
+import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
+import { useShowText, type ShownText } from "@/i18n/message-ref";
+import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { Building2, Check, FolderTree, History, Package, Share2, Trash2, Undo2, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -8,9 +11,7 @@ import {
   TYPES,
   field,
   sharedSelection,
-  typeLabel,
   useMemory,
-  when,
   type MemoryInput,
   type MemoryNote,
   type MemoryType,
@@ -30,11 +31,6 @@ import {
  */
 
 const MODE_LABEL: Record<SharedMode, string> = { auto: "Auto", manual: "Manual", off: "Off" };
-function modeHint(mode: SharedMode, assistantName: string): string {
-  if (mode === "auto") return "In every chat's memory index";
-  if (mode === "manual") return `${assistantName} finds it only by searching`;
-  return `${assistantName} never reads it`;
-}
 
 export function PlaceIcon({ place, className }: { place: SharedPlace; className?: string }) {
   const Icon = place.scope === "workspace" ? Building2 : place.scope === "node" ? FolderTree : Users;
@@ -44,6 +40,7 @@ export function PlaceIcon({ place, className }: { place: SharedPlace; className?
 export const placeKey = (p: Pick<SharedPlace, "scope" | "nodeId" | "groupId">) => `${p.scope}:${p.nodeId ?? ""}:${p.groupId ?? ""}`;
 
 function SharedRow({ note }: { note: SharedSummary }) {
+  const ui = useTranslations("notes");
   const { selected, openNote, setSharedMode } = useMemory();
   const assistantName = useAssistantName();
   const key = sharedSelection(note.id);
@@ -62,23 +59,23 @@ function SharedRow({ note }: { note: SharedSummary }) {
           <PlaceIcon place={note.place} />
           <span className="min-w-0 flex-1 truncate font-medium">{note.name}</span>
           {note.pack && (
-            <span title={`From the memory pack ${note.pack.name} v${note.pack.version}`}>
-              <Package className="size-3.5 text-[var(--muted-foreground)]" aria-label="From a memory pack" />
+            <span title={ui("fromTheMemoryPackV", { name: note.pack.name, version: note.pack.version })}>
+              <Package className="size-3.5 text-[var(--muted-foreground)]" aria-label={ui("fromAMemoryPack")} />
             </span>
           )}
         </span>
         <span className="line-clamp-2 text-xs text-[var(--muted-foreground)]">{note.description}</span>
       </button>
       <select
-        aria-label={`Mode for ${note.name}`}
-        title={modeHint(note.mode, assistantName)}
+        aria-label={ui("modeFor", { name: note.name })}
+        title={ui(`${note.mode}Hint`, { assistantName })}
         value={note.mode}
         onChange={(e) => void setSharedMode(note.id, e.target.value as SharedMode, false)}
         className="rounded border border-[var(--border)] bg-[var(--background)] px-1 py-0.5 text-xs"
       >
         {(Object.keys(MODE_LABEL) as SharedMode[]).map((m) => (
           <option key={m} value={m}>
-            {MODE_LABEL[m]}
+            {ui(m)}
           </option>
         ))}
       </select>
@@ -86,9 +83,10 @@ function SharedRow({ note }: { note: SharedSummary }) {
   );
 }
 
-const OP_LABEL: Record<SharedProposal["op"], string> = { add: "new", update: "change", delete: "delete" };
 
 function ProposalRow({ proposal }: { proposal: SharedProposal }) {
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("notes");
   const { decideShared } = useMemory();
   const assistantName = useAssistantName();
   const [busy, setBusy] = useState(false);
@@ -101,12 +99,12 @@ function ProposalRow({ proposal }: { proposal: SharedProposal }) {
       .catch((err: Error) => setError(err.message))
       .finally(() => setBusy(false));
   };
-  const by = proposal.authorType === "agent" ? `${assistantName}, for ${proposal.mine ? "you" : (proposal.author ?? "someone")}` : proposal.mine ? "You" : (proposal.author ?? "Someone");
+  const by = proposal.authorType === "agent" ? ui("byAgent", { assistantName, who: proposal.mine ? ui("you").toLowerCase() : proposal.author ?? ui("someone") }) : proposal.mine ? ui("you") : (proposal.author ?? ui("someone"));
   return (
     <div data-testid="shared-proposal" data-memory={proposal.name} className="border-b border-[var(--border)] px-3 py-2 last:border-b-0">
       <div className="flex items-center gap-1.5">
         <span className="rounded bg-sky-100 px-1.5 text-[10px] uppercase tracking-wide text-sky-900 dark:bg-sky-950 dark:text-sky-200">
-          {OP_LABEL[proposal.op]}
+          {ui(`op_${proposal.op}`).toLowerCase()}
         </span>
         <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="min-w-0 flex-1 truncate text-left font-medium hover:underline cursor-pointer">
           {proposal.name}
@@ -116,8 +114,8 @@ function ProposalRow({ proposal }: { proposal: SharedProposal }) {
             <button
               type="button"
               disabled={busy}
-              title="Accept"
-              aria-label={`Accept shared ${proposal.name}`}
+              title={ui("accept")}
+              aria-label={ui("acceptShared", { name: proposal.name })}
               onClick={() => act("accept")}
               className="flex size-6 items-center justify-center rounded text-green-700 hover:bg-[var(--secondary)] cursor-pointer"
             >
@@ -126,8 +124,8 @@ function ProposalRow({ proposal }: { proposal: SharedProposal }) {
             <button
               type="button"
               disabled={busy}
-              title="Reject"
-              aria-label={`Reject shared ${proposal.name}`}
+              title={ui("reject")}
+              aria-label={ui("rejectShared", { name: proposal.name })}
               onClick={() => act("reject")}
               className="flex size-6 items-center justify-center rounded text-red-600 hover:bg-[var(--secondary)] cursor-pointer"
             >
@@ -139,8 +137,8 @@ function ProposalRow({ proposal }: { proposal: SharedProposal }) {
           <button
             type="button"
             disabled={busy}
-            title="Withdraw"
-            aria-label={`Withdraw ${proposal.name}`}
+            title={ui("withdraw")}
+            aria-label={ui("withdrawPack", { name: proposal.name })}
             onClick={() => act("withdraw")}
             className="flex size-6 items-center justify-center rounded text-[var(--muted-foreground)] hover:bg-[var(--secondary)] cursor-pointer"
           >
@@ -149,7 +147,7 @@ function ProposalRow({ proposal }: { proposal: SharedProposal }) {
         )}
       </div>
       <p className="mt-0.5 flex items-center gap-1 text-xs text-[var(--muted-foreground)]">
-        <PlaceIcon place={proposal.place} className="size-3" /> {proposal.place.label} · {by} · {when(proposal.createdAt)}
+        <PlaceIcon place={proposal.place} className="size-3" /> {proposal.place.label} · {by} · {fmt.when(proposal.createdAt)}
       </p>
       {proposal.reason && <p className="mt-0.5 text-xs italic text-[var(--muted-foreground)]">{proposal.reason}</p>}
       {open && proposal.op !== "delete" && (
@@ -166,6 +164,7 @@ function ProposalRow({ proposal }: { proposal: SharedProposal }) {
 
 /** The Memory view's shared part: notes by place, and proposals. */
 export function SharedSection() {
+  const ui = useTranslations("notes");
   const { shared, sharedProposals } = useMemory();
   const assistantName = useAssistantName();
   if (!shared.length && !sharedProposals.length) return null;
@@ -176,16 +175,16 @@ export function SharedSection() {
     places.get(key)!.notes.push(note);
   }
   return (
-    <section aria-label="Shared memory" data-testid="shared-memory" className="mt-3 border-t border-[var(--border)]">
+    <section aria-label={ui("sharedMemory")} data-testid="shared-memory" className="mt-3 border-t border-[var(--border)]">
       <h3 className="flex items-center gap-1.5 px-3 pt-2 text-xs font-semibold">
-        <Share2 className="size-3.5 text-sky-600" /> Shared with you ({shared.length})
+        <Share2 className="size-3.5 text-sky-600" /> {ui("sharedWithYou", { count: shared.length })}
       </h3>
       <p className="px-3 pb-1 text-xs text-[var(--muted-foreground)]">
-        Notes your workspace, groups and knowledge nodes share. {assistantName} only proposes changes to them.
+        {ui("notesYourWorkspaceGroupsAndKnowledge")} {assistantName} {ui("onlyProposesChangesToThem")}
       </p>
       {sharedProposals.length > 0 && (
-        <div aria-label="Shared proposals" className="mx-3 my-1 rounded border border-[var(--border)] bg-[var(--secondary)]/40">
-          <p className="px-3 pt-1.5 text-xs font-medium">Proposed changes ({sharedProposals.length})</p>
+        <div aria-label={ui("sharedProposals")} className="mx-3 my-1 rounded border border-[var(--border)] bg-[var(--secondary)]/40">
+          <p className="px-3 pt-1.5 text-xs font-medium">{ui("proposedChanges", { count: sharedProposals.length })}</p>
           {sharedProposals.map((p) => (
             <ProposalRow key={p.id} proposal={p} />
           ))}
@@ -207,6 +206,8 @@ export function SharedSection() {
 
 /** The middle pane for a shared note: read it, and edit it where you can. */
 export function SharedNoteEditor({ id }: { id: string }) {
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("notes");
   const { sharedDetail, updateShared, removeShared, setSharedMode, shared } = useMemory();
   const assistantName = useAssistantName();
   const [note, setNote] = useState<SharedNote | null>(null);
@@ -233,7 +234,7 @@ export function SharedNoteEditor({ id }: { id: string }) {
     };
   }, [id, sharedDetail, stamp]);
 
-  if (!note) return <div className="p-6 text-sm text-[var(--muted-foreground)]">{error ?? "Loading…"}</div>;
+  if (!note) return <div className="p-6 text-sm text-[var(--muted-foreground)]">{error ?? ui("loading")}</div>;
   const changed = draft.description !== note.description || draft.type !== note.type || draft.body !== note.body;
   const run = async (fn: () => Promise<unknown>) => {
     setSaving(true);
@@ -253,48 +254,48 @@ export function SharedNoteEditor({ id }: { id: string }) {
       <div className="flex items-center gap-2">
         <PlaceIcon place={note.place} className="size-5" />
         <h2 className="text-lg font-semibold">{note.name}</h2>
-        <span className="rounded bg-sky-100 px-1.5 text-xs text-sky-900 dark:bg-sky-950 dark:text-sky-200">Shared · {note.place.label}</span>
+        <span className="rounded bg-sky-100 px-1.5 text-xs text-sky-900 dark:bg-sky-950 dark:text-sky-200">{ui("shared")} {note.place.label}</span>
         {note.pack && (
           <span data-testid="pack-badge" className="flex items-center gap-1 rounded bg-amber-100 px-1.5 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-            <Package className="size-3" /> {note.pack.name} v{note.pack.version}
+            <Package className="size-3" /> {note.pack.name} {ui("v")}{note.pack.version}
           </span>
         )}
       </div>
       <p className="text-xs text-[var(--muted-foreground)]">
-        Version {note.version} · {when(note.updatedAt)}
+        {ui("version")} {note.version} · {fmt.when(note.updatedAt)}
         {note.pack
-          ? " · From a memory pack: update the pack, or fork it under Memory packs to edit its notes here."
-          : readOnly && ` · Only its editors change it; ${assistantName} can propose changes.`}
+          ? ui("fromAMemoryPackUpdateThe")
+          : readOnly && ui("onlyItsEditorsChangeItCan", { assistantName })}
       </p>
       <div className="flex flex-wrap items-center gap-3 text-xs">
         <label className="flex items-center gap-1.5">
-          For you
+          {ui("forYou")}
           <select
-            aria-label="Mode for you"
+            aria-label={ui("modeForYou")}
             value={note.myMode ?? ""}
             onChange={(e) => void run(() => setSharedMode(id, (e.target.value || null) as SharedMode | null, false))}
             className="rounded border border-[var(--border)] bg-[var(--background)] px-1 py-0.5"
           >
-            <option value="">Default ({MODE_LABEL[note.everyoneMode]})</option>
+            <option value="">{ui("default", { mode: ui(note.everyoneMode) })}</option>
             {(Object.keys(MODE_LABEL) as SharedMode[]).map((m) => (
               <option key={m} value={m}>
-                {MODE_LABEL[m]}: {modeHint(m, assistantName)}
+                {ui(m)}: {ui(`${m}Hint`, { assistantName })}
               </option>
             ))}
           </select>
         </label>
         {note.canEdit && (
           <label className="flex items-center gap-1.5">
-            For everyone
+            {ui("forEveryone")}
             <select
-              aria-label="Mode for everyone"
+              aria-label={ui("modeForEveryone")}
               value={note.everyoneMode}
               onChange={(e) => void run(() => setSharedMode(id, e.target.value as SharedMode, true))}
               className="rounded border border-[var(--border)] bg-[var(--background)] px-1 py-0.5"
             >
               {(Object.keys(MODE_LABEL) as SharedMode[]).map((m) => (
                 <option key={m} value={m}>
-                  {MODE_LABEL[m]}
+                  {ui(m)}
                 </option>
               ))}
             </select>
@@ -302,9 +303,9 @@ export function SharedNoteEditor({ id }: { id: string }) {
         )}
       </div>
       <label className="flex flex-col gap-1 text-xs font-medium">
-        Description
+        {ui("description")}
         <input
-          aria-label="Description"
+          aria-label={ui("description")}
           readOnly={readOnly}
           value={draft.description}
           onChange={(e) => setDraft({ ...draft, description: e.target.value })}
@@ -312,9 +313,9 @@ export function SharedNoteEditor({ id }: { id: string }) {
         />
       </label>
       <label className="flex flex-col gap-1 text-xs font-medium">
-        Type
+        {ui("type")}
         <select
-          aria-label="Type"
+          aria-label={ui("type")}
           disabled={readOnly}
           value={draft.type}
           onChange={(e) => setDraft({ ...draft, type: e.target.value as MemoryType })}
@@ -322,15 +323,15 @@ export function SharedNoteEditor({ id }: { id: string }) {
         >
           {TYPES.map((t) => (
             <option key={t.type} value={t.type}>
-              {t.label}
+              {ui(t.type)}
             </option>
           ))}
         </select>
       </label>
       <label className="flex flex-col gap-1 text-xs font-medium">
-        Note
+        {ui("note")}
         <textarea
-          aria-label="Note"
+          aria-label={ui("note")}
           readOnly={readOnly}
           value={draft.body}
           rows={10}
@@ -351,30 +352,30 @@ export function SharedNoteEditor({ id }: { id: string }) {
             onClick={() => void run(async () => setNote(await updateShared(id, draft, note.version)))}
             className="rounded bg-[var(--primary)] px-3 py-1.5 text-sm text-[var(--primary-foreground)] disabled:opacity-50 cursor-pointer"
           >
-            Save
+            {ui("save")}
           </button>
           <button
             type="button"
             disabled={saving}
             onClick={() => {
-              if (window.confirm(`Delete the shared note "${note.name}" for everyone? This can't be undone.`)) {
+              if (window.confirm(ui("deleteTheSharedNoteForEveryone", { name: note.name }))) {
                 void run(() => removeShared(id));
               }
             }}
             className="ml-auto flex items-center gap-1 rounded px-3 py-1.5 text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-950 cursor-pointer"
           >
-            <Trash2 className="size-3.5" /> Delete
+            <Trash2 className="size-3.5" /> {ui("delete")}
           </button>
         </div>
       )}
       {versions.length > 1 && (
-        <section aria-label="Versions" className="mt-2 border-t border-[var(--border)] pt-3">
+        <section aria-label={ui("versions")} className="mt-2 border-t border-[var(--border)] pt-3">
           <h3 className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
-            <History className="size-3.5" /> Versions
+            <History className="size-3.5" /> {ui("versions")}
           </h3>
           {versions.map((v) => (
             <p key={v.version} className="py-0.5 text-xs">
-              v{v.version} · {v.changedAs === "agent" ? `${assistantName}, for ${v.changedBy ?? "someone"}` : (v.changedBy ?? "Someone")} · {when(v.createdAt)}
+              {ui("v")}{v.version} · {v.changedAs === "agent" ? ui("byAgent", { assistantName, who: v.changedBy ?? ui("someone") }) : (v.changedBy ?? ui("someone"))} · {fmt.when(v.createdAt)}
             </p>
           ))}
         </section>
@@ -388,13 +389,15 @@ export function SharedNoteEditor({ id }: { id: string }) {
  * first. Later edits to your note don't change the copy.
  */
 export function ShareCopy({ note }: { note: MemoryNote }) {
+  const ui = useTranslations("notes");
+  const show = useShowText();
   const { targets, shareCopy, openNote } = useMemory();
   const [open, setOpen] = useState(false);
   const [target, setTarget] = useState(0);
   const [draft, setDraft] = useState({ name: note.name, description: note.description, body: note.body });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<ShownText | null>(null);
   if (!targets.length) return null;
   if (!open) {
     return (
@@ -408,9 +411,9 @@ export function ShareCopy({ note }: { note: MemoryNote }) {
           }}
           className="flex items-center gap-1 self-start rounded border border-[var(--border)] px-3 py-1.5 text-sm hover:bg-[var(--secondary)] cursor-pointer"
         >
-          <Share2 className="size-3.5" /> Share a copy…
+          <Share2 className="size-3.5" /> {ui("shareACopy")}
         </button>
-        {done && <p role="status" className="text-xs text-[var(--muted-foreground)]">{done}</p>}
+        {done && <p role="status" className="text-xs text-[var(--muted-foreground)]">{show(done)}</p>}
       </div>
     );
   }
@@ -422,10 +425,10 @@ export function ShareCopy({ note }: { note: MemoryNote }) {
       const made = await shareCopy(place, draft.name.trim(), { description: draft.description, type: note.type, body: draft.body });
       setOpen(false);
       if (made.note) {
-        setDone(`Shared to ${place.label}.`);
+        setDone({ ns: "notes", key: "sharedTo", values: { label: place.label } });
         openNote(sharedSelection(made.note.id));
       } else {
-        setDone(`Sent to ${place.label}'s editors for review.`);
+        setDone({ ns: "notes", key: "sentToSEditorsForReview", values: { label: place.label } });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -434,35 +437,35 @@ export function ShareCopy({ note }: { note: MemoryNote }) {
     }
   };
   return (
-    <section aria-label="Share a copy" data-testid="share-copy" className="flex flex-col gap-2 rounded border border-sky-300 bg-sky-50/50 p-3 dark:border-sky-800 dark:bg-sky-950/30">
+    <section aria-label={ui("shareCopyAction")} data-testid="share-copy" className="flex flex-col gap-2 rounded border border-sky-300 bg-sky-50/50 p-3 dark:border-sky-800 dark:bg-sky-950/30">
       <h3 className="flex items-center gap-1.5 text-sm font-semibold">
-        <Share2 className="size-4 text-sky-600" /> Share a copy of {typeLabel(note.type).toLowerCase()} note {note.name}
+        <Share2 className="size-4 text-sky-600" /> {ui("shareACopyOf")} {ui(note.type).toLowerCase()} {ui("singleNote")} {note.name}
       </h3>
       <p className="text-xs text-[var(--muted-foreground)]">
-        Everyone there will see this text. Take out anything private first. Later edits to your note won&apos;t change the copy.
+        {ui("everyoneThereWillSeeThisText")}
       </p>
       <label className="flex flex-col gap-1 text-xs font-medium">
-        Share to
-        <select aria-label="Share to" value={target} onChange={(e) => setTarget(Number(e.target.value))} className={cn(field, "max-w-sm")}>
+        {ui("shareTo")}
+        <select aria-label={ui("shareTo")} value={target} onChange={(e) => setTarget(Number(e.target.value))} className={cn(field, "max-w-sm")}>
           {targets.map((t, i) => (
             <option key={placeKey(t)} value={i}>
               {t.label}
-              {t.canEdit ? "" : " (its editors review it first)"}
+              {t.canEdit ? "" : ui("itsEditorsReviewItFirst")}
             </option>
           ))}
         </select>
       </label>
       <label className="flex flex-col gap-1 text-xs font-medium">
-        Name
-        <input aria-label="Shared name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className={cn(field, "max-w-xs")} />
+        {ui("name")}
+        <input aria-label={ui("sharedName")} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className={cn(field, "max-w-xs")} />
       </label>
       <label className="flex flex-col gap-1 text-xs font-medium">
-        Description
-        <input aria-label="Shared description" value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} className={field} />
+        {ui("description")}
+        <input aria-label={ui("sharedDescription")} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} className={field} />
       </label>
       <label className="flex flex-col gap-1 text-xs font-medium">
-        Text to share
-        <textarea aria-label="Shared text" rows={6} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} className={cn(field, "font-mono text-[13px]")} />
+        {ui("textToShare")}
+        <textarea aria-label={ui("sharedText")} rows={6} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} className={cn(field, "font-mono text-[13px]")} />
       </label>
       {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
       <div className="flex gap-2">
@@ -472,10 +475,10 @@ export function ShareCopy({ note }: { note: MemoryNote }) {
           onClick={() => void submit()}
           className="rounded bg-[var(--primary)] px-3 py-1.5 text-sm text-[var(--primary-foreground)] disabled:opacity-50 cursor-pointer"
         >
-          {place.canEdit ? "Share" : "Send for review"}
+          {place.canEdit ? ui("share") : ui("sendForReview")}
         </button>
         <button type="button" onClick={() => setOpen(false)} className="rounded px-3 py-1.5 text-sm hover:bg-[var(--secondary)] cursor-pointer">
-          Cancel
+          {ui("cancel")}
         </button>
       </div>
     </section>

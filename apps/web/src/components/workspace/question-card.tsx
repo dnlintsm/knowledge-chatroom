@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { z } from "zod";
 import { useHumanInTheLoop } from "@copilotkit/react-core/v2";
@@ -71,6 +72,7 @@ export function useQuestionCards() {
  * user, then a short summary of the answers (also when the chat is reopened).
  */
 export function QuestionCard({ status, args, result, respond }: CardProps) {
+  const t = useTranslations("chat");
   const questions = readQuestions(args);
   // In a closed steps block, the block's header says Claude is working.
   const hidden = useStepHidden();
@@ -81,7 +83,7 @@ export function QuestionCard({ status, args, result, respond }: CardProps) {
       <div data-testid="question-card-pending" className="my-1.5 flex items-center gap-2 text-sm text-[var(--muted-foreground)]">
         <Spinner size="sm" className="h-3 w-3" />
         <MessageCircleQuestion className="h-3.5 w-3.5" />
-        Writing a question…
+        {t("writing")}
       </div>
     );
   }
@@ -94,6 +96,7 @@ const header =
   "flex items-center gap-2 border-b border-[var(--border)] px-3 py-1.5 text-xs font-medium text-[var(--muted-foreground)]";
 
 function OpenCard({ questions, respond }: { questions: Question[]; respond: (result: unknown) => Promise<void> }) {
+  const t = useTranslations("chat");
   const [picks, setPicks] = useState<Pick[]>(() => questions.map(emptyPick));
   const [sending, setSending] = useState(false);
   const assistant = useAssistantName();
@@ -112,13 +115,13 @@ function OpenCard({ questions, respond }: { questions: Question[]; respond: (res
   };
 
   return (
-    <section data-testid="question-card" aria-label={`Questions from ${assistant}`} className={cn(card, "border-[var(--primary)]/40")}>
+    <section data-testid="question-card" aria-label={t("from", { assistant })} className={cn(card, "border-[var(--primary)]/40")}>
       <header className={header}>
         <MessageCircleQuestion className="size-3.5 shrink-0" />
-        <span>{questions.length === 1 ? "A question for you" : `${questions.length} questions for you`}</span>
+        <span>{t("questions", { count: questions.length })}</span>
       </header>
       {questions.length === 0 ? (
-        <p className="px-3 py-2 text-[var(--muted-foreground)]">{assistant} asked without any question it could show.</p>
+        <p className="px-3 py-2 text-[var(--muted-foreground)]">{t("noQuestion", { assistant })}</p>
       ) : (
         <div className="divide-y divide-[var(--border)]">
           {questions.map((q, i) => (
@@ -128,11 +131,11 @@ function OpenCard({ questions, respond }: { questions: Question[]; respond: (res
       )}
       <footer className="flex items-center justify-end gap-2 border-t border-[var(--border)] px-3 py-2">
         <Button variant="ghost" size="sm" disabled={sending} onClick={() => send(SKIPPED_RESULT)}>
-          Skip
+          {t("skip")}
         </Button>
         <Button size="sm" disabled={!ready || sending} onClick={() => send(answeredResult(questions, picks))}>
           {sending ? <Spinner size="sm" className="h-3 w-3" /> : null}
-          Send answers
+          {t("sendAnswers")}
         </Button>
       </footer>
     </section>
@@ -152,6 +155,7 @@ function QuestionField({
   disabled: boolean;
   onChange: (next: Pick) => void;
 }) {
+  const t = useTranslations("chat");
   const type = question.multiSelect ? "checkbox" : "radio";
   const name = `ask-${index}`;
   const otherChosen = Boolean(pick.other.trim());
@@ -166,7 +170,7 @@ function QuestionField({
         ) : null}
         <span className="block font-medium text-[var(--foreground)]">{question.question}</span>
       </legend>
-      {question.multiSelect ? <p className="text-xs text-[var(--muted-foreground)]">Pick any that apply.</p> : null}
+      {question.multiSelect ? <p className="text-xs text-[var(--muted-foreground)]">{t("multi")}</p> : null}
       <div className="min-w-0 space-y-1">
         {question.options.map((option) => (
           <label key={option.label} className={choice}>
@@ -184,11 +188,11 @@ function QuestionField({
           </label>
         ))}
         <label className={cn(choice, "items-center")}>
-          <span className="shrink-0 text-[var(--muted-foreground)]">Other:</span>
+          <span className="shrink-0 text-[var(--muted-foreground)]">{t("other")}</span>
           <input
             type="text"
-            aria-label={`Your own answer to: ${question.question}`}
-            placeholder="Write your own answer"
+            aria-label={t("own", { question: question.question })}
+            placeholder={t("writeOwn")}
             value={pick.other}
             onChange={(e) => onChange(setOther(pick, question, e.target.value))}
             className={cn(
@@ -203,25 +207,26 @@ function QuestionField({
 }
 
 function AnsweredCard({ questions, result }: { questions: Question[]; result: string }) {
+  const t = useTranslations("chat");
   const assistant = useAssistantName();
   const read = readResult(result);
   if (read?.kind === "skipped") {
     return (
       <div data-testid="question-card-answered" className="my-1.5 flex items-center gap-2 text-sm text-[var(--muted-foreground)]">
         <MessageCircleQuestion className="h-3.5 w-3.5" />
-        You skipped {assistant}&rsquo;s {questions.length === 1 ? "question" : "questions"}.
+        {t("skipped", { assistant, count: questions.length })}
       </div>
     );
   }
   const answers = read?.answers ?? [];
   return (
-    <section data-testid="question-card-answered" aria-label="Your answers" className={card}>
+    <section data-testid="question-card-answered" aria-label={t("answers")} className={card}>
       <header className={header}>
         <MessageCircleQuestion className="size-3.5 shrink-0" />
-        <span>{answers.length === 1 ? "You answered" : `You answered ${answers.length} questions`}</span>
+        <span>{t("answeredCount", { count: answers.length })}</span>
       </header>
       {answers.length === 0 ? (
-        <p className="px-3 py-2 text-[var(--muted-foreground)]">Answered.</p>
+        <p className="px-3 py-2 text-[var(--muted-foreground)]">{t("answered")}</p>
       ) : (
         <dl className="space-y-1 px-3 py-2">
           {answers.map((a, i) => (

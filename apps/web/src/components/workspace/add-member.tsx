@@ -1,11 +1,12 @@
 "use client";
 
+import { useTranslations } from "next-intl";
+import { useShowText, type ShownText } from "@/i18n/message-ref";
 import { useId, useState } from "react";
 import { UserPlus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { MEMBER_ROLE_LABEL } from "@/lib/workspace-choice";
 import type { WorkspaceInfo } from "@/lib/workspace-request";
 import { apiFetch } from "./server-files";
 
@@ -33,11 +34,13 @@ export async function workspacesApi<T>(path: string, init?: RequestInit): Promis
  * the workspace. Someone already a member keeps their role and access.
  */
 export function AddMember({ workspace, onAdded }: { workspace: WorkspaceInfo; onAdded: () => Promise<void> | void }) {
+  const ui = useTranslations("access");
+  const show = useShowText();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"member" | "admin">("member");
   const [startAccess, setStartAccess] = useState<StartingAccess>("viewer");
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; text: ShownText } | null>(null);
   const ids = useId();
   const base = `/${encodeURIComponent(workspace.id)}`;
 
@@ -53,7 +56,7 @@ export function AddMember({ workspace, onAdded }: { workspace: WorkspaceInfo; on
       );
       const person = found.body.user;
       if (found.status !== 200 || !person) {
-        setNotice({ ok: false, text: found.body.error ?? `Couldn't look up that email (${found.status}).` });
+        setNotice({ ok: false, text: found.body.error ?? { ns: "access", key: "couldnTLookUpThatEmail", values: { status: found.status } } });
         return;
       }
       const who = person.name ?? address;
@@ -62,16 +65,19 @@ export function AddMember({ workspace, onAdded }: { workspace: WorkspaceInfo; on
         body: JSON.stringify({ userId: person.id, role, access: startAccess }),
       });
       if (added.status === 409) {
-        const current = added.body.role ? MEMBER_ROLE_LABEL[added.body.role] : "a member";
-        setNotice({ ok: false, text: `${who} is already in this workspace, as ${current}. Nothing changed.` });
+        const current = added.body.role;
+        setNotice({
+          ok: false,
+          text: { ns: "access", render: (t) => t("isAlreadyInThisWorkspaceAs", { who, current: current ? t(current) : t("aMember") }) },
+        });
         return;
       }
       if (added.status !== 201) {
-        setNotice({ ok: false, text: added.body.error ?? `Couldn't add ${who} (${added.status}).` });
+        setNotice({ ok: false, text: added.body.error ?? { ns: "access", key: "couldnTAdd", values: { who, status: added.status } } });
         return;
       }
       setEmail("");
-      setNotice({ ok: true, text: `Added ${who} as ${MEMBER_ROLE_LABEL[role]}.` });
+      setNotice({ ok: true, text: { ns: "access", render: (t) => t("addedAs", { who, value: t(role) }) } });
       await onAdded();
     } catch (err) {
       setNotice({ ok: false, text: err instanceof Error ? err.message : String(err) });
@@ -84,52 +90,51 @@ export function AddMember({ workspace, onAdded }: { workspace: WorkspaceInfo; on
   return (
     <form
       onSubmit={submit}
-      aria-label="Add a member"
+      aria-label={ui("addAMember")}
       className="mb-4 rounded-md border border-[var(--border)] p-3"
     >
       <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium">
-        <UserPlus className="size-3.5" /> Add a member
+        <UserPlus className="size-3.5" /> {ui("addAMember")}
       </h3>
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor={`${ids}-email`} className="sr-only">
-          Email
+          {ui("email")}
         </label>
         <Input
           id={`${ids}-email`}
           type="email"
           required
           value={email}
-          placeholder="Their email, exactly"
+          placeholder={ui("theirEmailExactly")}
           onChange={(e) => setEmail(e.target.value)}
           className="h-8 min-w-48 flex-1"
         />
-        <select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value as "member" | "admin")} className={select}>
-          <option value="member">Member</option>
-          <option value="admin">Admin</option>
+        <select aria-label={ui("role")} value={role} onChange={(e) => setRole(e.target.value as "member" | "admin")} className={select}>
+          <option value="member">{ui("member")}</option>
+          <option value="admin">{ui("admin")}</option>
         </select>
         <select
-          aria-label="Starting access"
+          aria-label={ui("startingAccess")}
           value={startAccess}
           onChange={(e) => setStartAccess(e.target.value as StartingAccess)}
           className={select}
         >
           {STARTING_ACCESS.map((a) => (
             <option key={a.value} value={a.value}>
-              {a.label}
+              {ui(a.value)}
             </option>
           ))}
         </select>
         <Button type="submit" size="sm" disabled={busy || !email.trim()}>
-          {busy ? "Adding…" : "Add"}
+          {busy ? ui("adding") : ui("add")}
         </Button>
       </div>
       <p className="mt-1.5 text-xs text-[var(--muted-foreground)]">
-        They need to have signed in once. Admins can add people too. The access covers everything in the workspace;
-        Share gives access to single places.
+        {ui("theyNeedToHaveSignedIn")}
       </p>
       {notice && (
         <p role={notice.ok ? "status" : "alert"} className={notice.ok ? "mt-1.5 text-xs text-green-600" : "mt-1.5 text-xs text-red-500"}>
-          {notice.text}
+          {show(notice.text)}
         </p>
       )}
     </form>

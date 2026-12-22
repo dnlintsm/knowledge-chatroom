@@ -1,5 +1,7 @@
 "use client";
 
+import { useLocale, useTranslations } from "next-intl";
+
 import { useEffect, useId, useState } from "react";
 import { ArrowLeft, UserPlus } from "lucide-react";
 
@@ -23,9 +25,6 @@ async function platformApi<T>(
   return { status: res.status, body: (await res.json().catch(() => ({}))) as T & { error?: string } };
 }
 
-const day = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" }) : "never";
-
 /**
  * The workspace inventory (docs/workspaces.md, "Workspace
  * inventory"): every workspace in the deployment, active and archived, with
@@ -34,11 +33,16 @@ const day = (iso: string | null) =>
  * longer sign in. Only the deployment's admins (PLATFORM_ADMINS) get the list.
  */
 export function WorkspaceInventory() {
+  const t = useTranslations("inventory");
+  const locale = useLocale();
+  // Inventory rows arrive after hydration, so dates use the browser’s time zone.
+  const day = (iso: string | null) =>
+    iso ? new Date(iso).toLocaleDateString(locale, { dateStyle: "medium" }) : t("never");
   const [workspaces, setWorkspaces] = useState<PlatformWorkspace[] | null>(null);
-  const [refused, setRefused] = useState<string | null>(null);
+  const [refused, setRefused] = useState<{ detail?: string } | null>(null);
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState<PlatformWorkspace | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ name: string | null; workspace: string } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -46,9 +50,9 @@ export function WorkspaceInventory() {
       .then(({ status, body }) => {
         if (!live) return;
         if (status === 200) setWorkspaces(body.workspaces ?? []);
-        else setRefused(body.error ?? `The inventory isn't available (${status}).`);
+        else setRefused({ detail: body.error });
       })
-      .catch((err) => live && setRefused(err instanceof Error ? err.message : String(err)));
+      .catch(() => live && setRefused({}));
     return () => {
       live = false;
     };
@@ -65,48 +69,47 @@ export function WorkspaceInventory() {
           href={workspacePath(DEFAULT_SLUG)}
           className="mb-4 inline-flex items-center gap-1 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
         >
-          <ArrowLeft className="size-3.5" /> Back to the workspaces
+          <ArrowLeft className="size-3.5" /> {t("back")}
         </a>
-        <h1 className="mb-1 text-lg font-semibold">Workspace inventory</h1>
+        <h1 className="mb-1 text-lg font-semibold">{t("title")}</h1>
         <p className="mb-5 max-w-2xl text-sm text-[var(--muted-foreground)]">
-          Every workspace on this server, for its admins. It shows no content, and being an admin doesn&apos;t make you
-          a member of any. When a workspace&apos;s Owners can no longer sign in, add an Owner who can.
+          {t("hint")}
         </p>
         {refused !== null && (
           <p role="alert" className="text-sm text-[var(--muted-foreground)]">
-            {refused}
+            {refused.detail || t("failed")}
           </p>
         )}
         {workspaces === null && refused === null && (
-          <p className="text-sm text-[var(--muted-foreground)]">Loading the workspaces…</p>
+          <p className="text-sm text-[var(--muted-foreground)]">{t("loading")}</p>
         )}
         {workspaces !== null && (
           <>
             <div className="mb-3 flex items-center gap-3">
               <Input
                 type="search"
-                aria-label="Find a workspace"
-                placeholder="Find by name, address or Owner"
+                aria-label={t("search")}
+                placeholder={t("searchHint")}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 className="h-8 max-w-xs"
               />
               <span className="text-xs text-[var(--muted-foreground)]">
                 {shown.length === workspaces.length
-                  ? `${workspaces.length} workspace${workspaces.length === 1 ? "" : "s"}`
-                  : `${shown.length} of ${workspaces.length}`}
+                  ? t("count", { count: workspaces.length })
+                  : t("filtered", { shown: shown.length, total: workspaces.length })}
               </span>
             </div>
             {notice && (
               <p role="status" className="mb-3 text-sm text-green-600">
-                {notice}
+                {t("added", { name: notice.name ?? t("unnamed"), workspace: notice.workspace })}
               </p>
             )}
             <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
-              <table aria-label="Workspaces" className="w-full border-collapse text-left text-sm">
+              <table aria-label={t("workspaces")} className="w-full border-collapse text-left text-sm">
                 <thead className="text-xs text-[var(--muted-foreground)]">
                   <tr>
-                    {["Workspace", "Created", "Members", "Owners", "Last used", ""].map((h, i) => (
+                    {[t("workspace"), t("created"), t("members"), t("owners"), t("lastUsed"), ""].map((h, i) => (
                       <th key={i} className="border-b border-[var(--border)] px-3 py-2 font-medium">
                         {h}
                       </th>
@@ -121,35 +124,35 @@ export function WorkspaceInventory() {
                         <div className="text-xs text-[var(--muted-foreground)]">
                           {w.slug}
                           {w.status === "archived" && (
-                            <span className="ml-1.5 rounded bg-[var(--secondary)] px-1 uppercase">Archived</span>
+                            <span className="ml-1.5 rounded bg-[var(--secondary)] px-1 uppercase">{t("archived")}</span>
                           )}
                         </div>
                       </td>
                       <td className="border-b border-[var(--border)] px-3 py-2 text-xs">
                         {day(w.createdAt)}
                         <div className="text-[var(--muted-foreground)]">
-                          {w.createdBy ? `by ${w.createdBy.name ?? "someone"}` : "by the server"}
+                          {w.createdBy?.name ? t("creator", { name: w.createdBy.name }) : t(w.createdBy ? "unknown" : "server")}
                         </div>
                       </td>
-                      <td className="border-b border-[var(--border)] px-3 py-2 text-xs">{w.memberCount}</td>
+                      <td className="border-b border-[var(--border)] px-3 py-2 text-xs">{w.memberCount.toLocaleString(locale)}</td>
                       <td className="border-b border-[var(--border)] px-3 py-2 text-xs">
                         {w.owners.length === 0 ? (
-                          <span className="text-[var(--muted-foreground)]">None</span>
+                          <span className="text-[var(--muted-foreground)]">{t("none")}</span>
                         ) : (
-                          <ul aria-label={`Owners of ${w.name}`} className="flex flex-col gap-1">
+                          <ul aria-label={t("ownersOf", { name: w.name })} className="flex flex-col gap-1">
                             {w.owners.map((o) => (
                               <li key={o.id}>
-                                <span className="font-medium">{o.name ?? o.email ?? "Unnamed"}</span>
+                                <span className="font-medium">{o.name ?? o.email ?? t("unnamed")}</span>
                                 {o.email && o.name && (
                                   <span className="text-[var(--muted-foreground)]"> · {o.email}</span>
                                 )}
-                                <div className="text-[var(--muted-foreground)]">last signed in {day(o.lastSeenAt)}</div>
+                                <div className="text-[var(--muted-foreground)]">{o.lastSeenAt ? t("lastLogin", { date: day(o.lastSeenAt) }) : t("neverLogin")}</div>
                               </li>
                             ))}
                           </ul>
                         )}
                         {!w.fullAccessHeld && (
-                          <div className="mt-1 text-amber-700 dark:text-amber-300">Nobody active has Full access</div>
+                          <div className="mt-1 text-amber-700 dark:text-amber-300">{t("noAccess")}</div>
                         )}
                       </td>
                       <td className="border-b border-[var(--border)] px-3 py-2 text-xs">{day(w.lastActiveAt)}</td>
@@ -158,13 +161,13 @@ export function WorkspaceInventory() {
                           type="button"
                           variant="outline"
                           size="sm"
-                          aria-label={`Add an Owner to ${w.name}`}
+                          aria-label={t("addTo", { name: w.name })}
                           onClick={() => {
                             setNotice(null);
                             setAdding(w);
                           }}
                         >
-                          <UserPlus className="size-3.5" /> Add an Owner
+                          <UserPlus className="size-3.5" /> {t("add")}
                         </Button>
                       </td>
                     </tr>
@@ -172,7 +175,7 @@ export function WorkspaceInventory() {
                   {shown.length === 0 && (
                     <tr>
                       <td colSpan={6} className="px-3 py-4 text-center text-xs text-[var(--muted-foreground)]">
-                        No workspace matches.
+                        {t("empty")}
                       </td>
                     </tr>
                   )}
@@ -189,7 +192,7 @@ export function WorkspaceInventory() {
           onAdded={(entry, name) => {
             setWorkspaces((list) => list?.map((w) => (w.id === entry.id ? entry : w)) ?? list);
             setAdding(null);
-            setNotice(`${name} is now an Owner of ${entry.name}.`);
+            setNotice({ name, workspace: entry.name });
           }}
         />
       )}
@@ -215,13 +218,14 @@ function AddOwnerDialog({
 }: {
   workspace: PlatformWorkspace;
   onClose: () => void;
-  onAdded: (entry: PlatformWorkspace, name: string) => void;
+  onAdded: (entry: PlatformWorkspace, name: string | null) => void;
 }) {
+  const t = useTranslations("inventory");
   const [email, setEmail] = useState("");
   const [found, setFound] = useState<Found | null>(null);
   const [fullAccess, setFullAccess] = useState(!workspace.fullAccessHeld);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ key: "findFailed" | "addFailed"; detail?: string } | null>(null);
   const ids = useId();
 
   const find = async (e: React.FormEvent) => {
@@ -231,13 +235,10 @@ function AddOwnerDialog({
     setFound(null);
     const { status, body } = await platformApi<{ user?: Found }>(
       `/users?email=${encodeURIComponent(email.trim())}`,
-    ).catch((err) => ({
-      status: 0,
-      body: { error: err instanceof Error ? err.message : String(err) } as { user?: Found; error?: string },
-    }));
+    ).catch(() => ({ status: 0, body: {} as { user?: Found; error?: string } }));
     setBusy(false);
     if (status === 200 && body.user) setFound(body.user);
-    else setError(body.error ?? `Couldn't look them up (${status}).`);
+    else setError({ key: "findFailed", detail: body.error });
   };
 
   const add = async () => {
@@ -247,32 +248,25 @@ function AddOwnerDialog({
     const { status, body } = await platformApi<{ workspace?: PlatformWorkspace }>(
       `/workspaces/${encodeURIComponent(workspace.id)}/owners`,
       { method: "POST", body: JSON.stringify({ userId: found.id, fullAccess }) },
-    ).catch((err) => ({
-      status: 0,
-      body: { error: err instanceof Error ? err.message : String(err) } as {
-        workspace?: PlatformWorkspace;
-        error?: string;
-      },
-    }));
+    ).catch(() => ({ status: 0, body: {} as { workspace?: PlatformWorkspace; error?: string } }));
     if (status === 200 && body.workspace) {
-      onAdded(body.workspace, found.name ?? found.email ?? "They");
+      onAdded(body.workspace, found.name ?? found.email);
       return;
     }
     setBusy(false);
-    setError(body.error ?? `Couldn't add them (${status}).`);
+    setError({ key: "addFailed", detail: body.error });
   };
 
   const already = found !== null && workspace.owners.some((o) => o.id === found.id);
   return (
-    <Dialog label={`Add an Owner to ${workspace.name}`} onClose={() => !busy && onClose()}>
+    <Dialog label={t("addTo", { name: workspace.name })} onClose={() => !busy && onClose()}>
       <div className="text-sm">
         <p className="mb-3 text-[var(--muted-foreground)]">
-          For a workspace whose Owners can no longer sign in. They become an Owner, and a member if they aren&apos;t
-          one. The workspace&apos;s Owners and Admins see this in its activity, with you as who did it.
+          {t("addHint")}
         </p>
         <form onSubmit={find} className="mb-3">
           <label htmlFor={`${ids}-email`} className="mb-1 block text-xs font-medium">
-            Their email
+            {t("email")}
           </label>
           <div className="flex gap-2">
             <Input
@@ -283,11 +277,11 @@ function AddOwnerDialog({
                 setEmail(e.target.value);
                 setFound(null);
               }}
-              placeholder="The one they signed in with"
+              placeholder={t("emailHint")}
               className="h-8 flex-1"
             />
             <Button type="submit" size="sm" variant="outline" disabled={busy || !email.trim()}>
-              Find
+              {t("find")}
             </Button>
           </div>
         </form>
@@ -296,7 +290,7 @@ function AddOwnerDialog({
             <p className="mb-2">
               <span className="font-medium">{found.name ?? found.email}</span>
               {found.name && found.email && <span className="text-[var(--muted-foreground)]"> · {found.email}</span>}
-              {already && <span className="text-[var(--muted-foreground)]"> is already an Owner.</span>}
+              {already && <span className="text-[var(--muted-foreground)]"> {t("already")}</span>}
             </p>
             <label className="flex items-start gap-2">
               <input
@@ -306,12 +300,9 @@ function AddOwnerDialog({
                 onChange={(e) => setFullAccess(e.target.checked)}
               />
               <span>
-                Also give them Full access to the whole workspace
+                {t("grant")}
                 <span className="block text-xs text-[var(--muted-foreground)]">
-                  {workspace.fullAccessHeld
-                    ? "Someone who signed in lately already has it."
-                    : "Nobody who signed in lately has it, so without it they can't share or recover its content."}{" "}
-                  Only they get it, never you.
+                  {t(workspace.fullAccessHeld ? "held" : "notHeld")}
                 </span>
               </span>
             </label>
@@ -319,15 +310,15 @@ function AddOwnerDialog({
         )}
         {error && (
           <p role="alert" className="mb-3 text-xs text-red-500">
-            {error}
+            {error.detail || t(error.key)}
           </p>
         )}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={busy}>
-            Cancel
+            {t("cancel")}
           </Button>
           <Button type="button" size="sm" onClick={() => void add()} disabled={busy || !found}>
-            {busy && found ? "Adding…" : "Make Owner"}
+            {busy && found ? t("adding") : t("makeOwner")}
           </Button>
         </div>
       </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import { useTranslations } from "next-intl";
+import { useShowText, type ShownText } from "@/i18n/message-ref";
 import { useEffect, useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -19,12 +21,14 @@ import { useWorkspace } from "./store";
  * to the user's default workspace.
  */
 export function WorkspaceSettingsDialog({ workspace, onClose }: { workspace: WorkspaceInfo; onClose: () => void }) {
+  const ui = useTranslations("access");
+  const show = useShowText();
   const rename = useRenameWorkspace();
   const may = settingsFor(workspace.role, workspace.slug === DEFAULT_SLUG);
   const [name, setName] = useState(workspace.name);
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; text: ShownText } | null>(null);
   const ids = useId();
   const path = `/${encodeURIComponent(workspace.id)}`;
   const trimmed = name.replace(/\s+/g, " ").trim();
@@ -43,11 +47,11 @@ export function WorkspaceSettingsDialog({ workspace, onClose }: { workspace: Wor
     }));
     setBusy(false);
     if (status !== 200) {
-      setNotice({ ok: false, text: body.error ?? `Couldn't rename it (${status}).` });
+      setNotice({ ok: false, text: body.error ?? { ns: "access", key: "couldnTRenameIt", values: { status } } });
       return;
     }
     rename(body.name ?? trimmed);
-    setNotice({ ok: true, text: "Renamed. Its address stays the same." });
+    setNotice({ ok: true, text: { ns: "access", key: "renamedItsAddressStaysTheSame" } });
   };
 
   const archive = async () => {
@@ -59,19 +63,19 @@ export function WorkspaceSettingsDialog({ workspace, onClose }: { workspace: Wor
     }).catch((err) => ({ status: 0, body: { error: err instanceof Error ? err.message : String(err) } }));
     if (status !== 200) {
       setBusy(false);
-      setNotice({ ok: false, text: body.error ?? `Couldn't archive it (${status}).` });
+      setNotice({ ok: false, text: body.error ?? { ns: "access", key: "couldnTArchiveIt", values: { status } } });
       return;
     }
     window.location.assign("/");
   };
 
   return (
-    <Dialog label="Workspace settings" onClose={() => !busy && onClose()}>
+    <Dialog label={ui("workspaceSettings")} onClose={() => !busy && onClose()}>
       <div className="text-sm">
         {may.rename && (
-          <form onSubmit={save} aria-label="Rename the workspace" className="mb-4">
+          <form onSubmit={save} aria-label={ui("renameTheWorkspace")} className="mb-4">
             <label htmlFor={`${ids}-name`} className="mb-1 block text-xs font-medium">
-              Name
+              {ui("name")}
             </label>
             <div className="flex gap-2">
               <Input
@@ -82,20 +86,19 @@ export function WorkspaceSettingsDialog({ workspace, onClose }: { workspace: Wor
                 className="h-8 flex-1"
               />
               <Button type="submit" size="sm" disabled={busy || !trimmed || trimmed === workspace.name}>
-                Rename
+                {ui("renameAction")}
               </Button>
             </div>
           </form>
         )}
         {may.archive && (
-          <section aria-label="Archive the workspace" className="rounded-md border border-[var(--border)] p-3">
-            <h3 className="mb-1 text-xs font-medium">Archive</h3>
+          <section aria-label={ui("archiveTheWorkspace")} className="rounded-md border border-[var(--border)] p-3">
+            <h3 className="mb-1 text-xs font-medium">{ui("archive")}</h3>
             <p className="mb-2 text-xs text-[var(--muted-foreground)]">
-              Everyone loses access until an Owner restores it, from the switcher&apos;s Archived workspaces. Nothing is
-              deleted. Chats running in it stop at their next step.
+              {ui("everyoneLosesAccessUntilAnOwner")}
             </p>
             <label htmlFor={`${ids}-confirm`} className="mb-1 block text-xs">
-              Type <span className="font-medium">{workspace.name}</span> to confirm
+              {ui("type")} <span className="font-medium">{workspace.name}</span> {ui("toConfirm")}
             </label>
             <div className="flex gap-2">
               <Input
@@ -111,14 +114,14 @@ export function WorkspaceSettingsDialog({ workspace, onClose }: { workspace: Wor
                 disabled={busy || !namesMatch(typed, workspace.name)}
                 onClick={() => void archive()}
               >
-                Archive
+                {ui("archive")}
               </Button>
             </div>
           </section>
         )}
         {!may.rename && !may.archive && (
           <p className="text-[var(--muted-foreground)]">
-            Only the workspace&apos;s Owners and Admins change its settings.
+            {ui("onlyTheWorkspaceSOwnersAnd")}
           </p>
         )}
         {notice && (
@@ -126,7 +129,7 @@ export function WorkspaceSettingsDialog({ workspace, onClose }: { workspace: Wor
             role={notice.ok ? "status" : "alert"}
             className={notice.ok ? "mt-2 text-xs text-green-600" : "mt-2 text-xs text-red-500"}
           >
-            {notice.text}
+            {show(notice.text)}
           </p>
         )}
       </div>
@@ -140,11 +143,13 @@ export function WorkspaceSettingsDialog({ workspace, onClose }: { workspace: Wor
  * else Owner instead. The page then goes to the user's default workspace.
  */
 export function LeaveWorkspaceDialog({ workspace, onClose }: { workspace: WorkspaceInfo; onClose: () => void }) {
+  const ui = useTranslations("access");
+  const show = useShowText();
   const { edits } = useWorkspace();
   const [me, setMe] = useState<string | null>(null);
   const [lastOwner, setLastOwner] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ShownText | null>(null);
   const base = `/${encodeURIComponent(workspace.id)}`;
 
   useEffect(() => {
@@ -176,38 +181,37 @@ export function LeaveWorkspaceDialog({ workspace, onClose }: { workspace: Worksp
     }).catch((err) => ({ status: 0, body: { error: err instanceof Error ? err.message : String(err) } }));
     if (status !== 200) {
       setBusy(false);
-      setError(body.error ?? `Couldn't leave (${status}).`);
+      setError(body.error ?? { ns: "access", key: "couldnTLeave", values: { status } });
       return;
     }
     window.location.assign("/");
   };
 
   return (
-    <Dialog label={`Leave ${workspace.name}?`} onClose={() => !busy && onClose()}>
+    <Dialog label={ui("leave", { name: workspace.name })} onClose={() => !busy && onClose()}>
       <div className="text-sm">
         {lastOwner ? (
           <p className="mb-4 text-[var(--muted-foreground)]">
-            You&apos;re its only Owner. Make someone else Owner first, in Admin, People; then you can leave.
+            {ui("youReItsOnlyOwnerMake")}
           </p>
         ) : (
           <p className="mb-4 text-[var(--muted-foreground)]">
-            Your access to it goes, and only an Owner or Admin can add you again. Your drafts, chats and memory here
-            stay private, and come back if you are.
-            {edits.unsaved() && " Edits here that haven't saved yet are lost."}
+            {ui("yourAccessToItGoesAnd")}
+            {edits.unsaved() && ui("editsHereThatHavenTSaved")}
           </p>
         )}
         {error && (
           <p role="alert" className="mb-3 text-xs text-red-500">
-            {error}
+            {show(error)}
           </p>
         )}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={busy}>
-            {lastOwner ? "Close" : "Cancel"}
+            {lastOwner ? ui("close") : ui("cancel")}
           </Button>
           {!lastOwner && (
             <Button type="button" variant="destructive" size="sm" onClick={() => void leave()} disabled={busy || !me}>
-              {busy ? "Leaving…" : "Leave"}
+              {busy ? ui("leaving") : ui("leaveAction")}
             </Button>
           )}
         </div>

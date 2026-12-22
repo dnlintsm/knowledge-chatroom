@@ -547,6 +547,55 @@ test("a deleted experiment comes back with Undo, and later from Recently deleted
   await expect(page).toHaveURL(new RegExp(`experiment_id=${run.id}$`));
 });
 
+test("an open notice and its Undo button follow a language switch", async ({ page, request }) => {
+  const title = `Etch notice ${Date.now().toString(36)}`;
+  const run = await makeRun(request, title, { "report.md": "# Etch notice\n\nKeep me.\n" });
+  await gotoRun(page, run, "Keep me.");
+  const location = page.getByRole("navigation", { name: "Location" });
+  await location.getByRole("button", { name: run.title }).click();
+  await page.getByTestId("experiment-panel").getByRole("button", { name: "Delete", exact: true }).click();
+  const notices = page.getByTestId("notices").locator("[data-level]");
+  await expect(notices).toHaveCount(1);
+  await expect(notices).toContainText(`Deleted ${run.title}`);
+  await expect(notices.getByRole("button", { name: "Undo" })).toBeVisible();
+
+  // The same notice, still open, now reads in the new language.
+  await page.getByTestId("settings-button").click();
+  const settings = page.getByTestId("settings-dialog");
+  await settings.getByRole("button", { name: "Appearance" }).click();
+  await settings.getByRole("combobox", { name: "Language" }).selectOption("zh-TW");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
+  await page.keyboard.press("Escape");
+  await expect(notices).toHaveCount(1);
+  await expect(notices).toContainText(`已刪除 ${run.title}`);
+  await expect(notices.getByRole("button", { name: "關閉" })).toBeVisible();
+  await shot(page, "02j-notice-zh-TW");
+  await notices.getByRole("button", { name: "復原" }).click();
+  await expect(notices).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`experiment_id=${run.id}$`));
+  expect(await (await request.get(`/api/files/report.md?experiment=${run.id}`)).text()).toContain("Keep me.");
+});
+
+test("the upload message beside a run follows a language switch", async ({ page, request }) => {
+  const run = await makeRun(request, "Wafer notice", { "report.md": "# Wafer notice\n" });
+  await gotoRun(page, run, "Wafer notice");
+  await showView(page, "Experiments");
+  await page.getByRole("button", { name: `Add files to ${run.title}` }).click();
+  await page.getByTestId("add-files-input").setInputFiles([
+    { name: "lot-8.csv", mimeType: "text/csv", buffer: Buffer.from("wafer,dose\n8,29\n") },
+  ]);
+  const status = page.getByTestId("experiment-panel").getByRole("status");
+  await expect(status).toContainText("added it as inputs under inputs/");
+
+  await page.getByTestId("settings-button").click();
+  const settings = page.getByTestId("settings-dialog");
+  await settings.getByRole("button", { name: "Appearance" }).click();
+  await settings.getByRole("combobox", { name: "Language" }).selectOption("zh-TW");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
+  await page.keyboard.press("Escape");
+  await expect(status).toContainText("已上傳 1 個檔案至 uploads/");
+});
+
 test("files can be uploaded into an existing run and added as its inputs", async ({ page, request }) => {
   const run = await makeRun(request, "Wafer data", { "report.md": "# Wafer data\n" });
   await gotoRun(page, run, "Wafer data");
@@ -722,6 +771,37 @@ test("Generate Rules writes the run's rules once and opens them; its author can 
   await gotoRun(page, other, "Litho report");
   await showFiles(page);
   await expect(page.getByTestId("actions").getByRole("button", { name: "Generate Rules" })).toBeVisible();
+});
+
+test("action tool results stay in English with a Traditional Chinese interface", async ({ page, request }) => {
+  const run = await makeRun(request, "etch", { "report.md": "# Etch report\n" });
+  await gotoRun(page, run, "Etch report");
+  await showFiles(page);
+  await page.getByTestId("settings-button").click();
+  const settings = page.getByTestId("settings-dialog");
+  await settings.getByRole("button", { name: "Appearance" }).click();
+  await settings.getByRole("combobox", { name: "Language" }).selectOption("zh-TW");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("actions").getByRole("button", { name: "產生規則" })).toBeEnabled();
+
+  // Read the exact frontend tool result sent back to the agent.
+  const nextResult = async () => {
+    const posted = await page.waitForRequest((req) =>
+      req.method() === "POST" && new URL(req.url()).pathname === "/api/copilotkit/agent/default/run" &&
+      req.postDataJSON().messages?.at(-1)?.role === "tool",
+    );
+    return JSON.parse(posted.postDataJSON().messages.at(-1).content);
+  };
+  const listed = nextResult();
+  await send(page, "List the available actions");
+  expect(await listed).toContainEqual(expect.objectContaining({ id: "generate-rules", label: "Generate Rules" }));
+  await expect(page.getByText("Listed the available actions.")).toBeVisible(reply);
+
+  await page.route("**/api/rules?*", (route) => route.fulfill({ status: 503, json: {} }));
+  const failed = nextResult();
+  await send(page, "Please generate the rules");
+  await expect(page.getByTestId("notices")).toContainText("產生規則 失敗：規則 API 回傳 503");
+  expect(await failed).toEqual({ error: "The rules API answered 503" });
 });
 
 test("Claude runs actions and switches runs through the workbench", async ({ page, request }) => {

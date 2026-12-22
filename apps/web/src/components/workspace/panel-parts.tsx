@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -68,15 +69,17 @@ export function KeyValues({
   values,
   readOnly,
   onSave,
-  singular = label === "Parameters" ? "parameter" : "result",
+  singular: supplied,
 }: {
   label: string;
   values: Record<string, unknown>;
   readOnly: boolean;
   onSave: (values: Record<string, unknown>) => void;
   /** What one row is, for its fields' names. */
-  singular?: string;
+  singular?: "parameter" | "result";
 }) {
+  const ui = useTranslations("access");
+  const singular = ui(supplied ?? "result");
   const fromValues = () => Object.entries(values).map(([key, value]) => ({ key, value: show(value) }));
   const [rows, setRows] = useState<Row[]>(fromValues);
   const group = useRef<HTMLDivElement>(null);
@@ -96,7 +99,7 @@ export function KeyValues({
   };
 
   if (readOnly && !rows.length) {
-    return <p className="px-2 text-[var(--muted-foreground)]">None recorded.</p>;
+    return <p className="px-2 text-[var(--muted-foreground)]">{ui("noneRecorded")}</p>;
   }
   return (
     <div
@@ -117,25 +120,25 @@ export function KeyValues({
       {rows.map((row, i) => (
         <div key={i} className="flex items-center gap-2">
           <input
-            aria-label={`${singular} name`}
+            aria-label={ui("rowName", { singular })}
             value={row.key}
             readOnly={readOnly}
-            placeholder="name"
+            placeholder={ui("namePlaceholder")}
             onChange={(e) => setRows(rows.map((r, j) => (j === i ? { ...r, key: e.target.value } : r)))}
             className="w-1/3 rounded-md border border-[var(--border)] bg-transparent px-2 py-1 font-[family-name:var(--font-code)] text-xs outline-none focus:border-[var(--ring)]"
           />
           <input
-            aria-label={`${row.key || singular} value`}
+            aria-label={ui("value", { value: row.key || singular })}
             value={row.value}
             readOnly={readOnly}
-            placeholder="value"
+            placeholder={ui("valuePlaceholder")}
             onChange={(e) => setRows(rows.map((r, j) => (j === i ? { ...r, value: e.target.value } : r)))}
             className="min-w-0 flex-1 rounded-md border border-[var(--border)] bg-transparent px-2 py-1 font-[family-name:var(--font-code)] text-xs outline-none focus:border-[var(--ring)]"
           />
           {!readOnly && (
             <button
               type="button"
-              aria-label={`Remove ${row.key || singular}`}
+              aria-label={ui("removeValue", { value: row.key || singular })}
               onClick={() => {
                 const next = rows.filter((_, j) => j !== i);
                 setRows(next);
@@ -154,7 +157,7 @@ export function KeyValues({
           onClick={() => setRows([...rows, { key: "", value: "" }])}
           className="flex w-fit items-center gap-1 rounded px-2 py-1 text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
         >
-          <Plus className="size-3.5" /> Add {singular}
+          <Plus className="size-3.5" /> {ui("add")} {singular}
         </button>
       )}
     </div>

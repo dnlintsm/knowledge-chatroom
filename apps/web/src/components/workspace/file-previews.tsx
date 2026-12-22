@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useEffect, useState, type ReactNode } from "react";
 import { Download, ExternalLink, FoldHorizontal, Maximize2, Minimize2, TriangleAlert, UnfoldHorizontal } from "lucide-react";
 import { Streamdown } from "streamdown";
@@ -91,6 +92,7 @@ export function MediaPreview({ file, kind }: { file: WorkspaceFile; kind: MediaK
 }
 
 function ImageView({ file, url, onError }: { file: WorkspaceFile; url: string; onError: () => void }) {
+  const ui = useTranslations("files");
   const [actualSize, setActualSize] = useState(false);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   return (
@@ -104,7 +106,7 @@ function ImageView({ file, url, onError }: { file: WorkspaceFile; url: string; o
         <div className="ml-auto flex items-center gap-1">
           <ToolbarButton onClick={() => setActualSize((v) => !v)}>
             {actualSize ? <Minimize2 className="size-3" /> : <Maximize2 className="size-3" />}
-            {actualSize ? "Fit" : "Actual size"}
+            {actualSize ? ui("fit") : ui("actualSize")}
           </ToolbarButton>
           <OpenLink file={file} url={url} />
         </div>
@@ -130,17 +132,18 @@ function ImageView({ file, url, onError }: { file: WorkspaceFile; url: string; o
 }
 
 function LoadError({ file, url, kind }: { file: WorkspaceFile; url: string; kind: MediaKind }) {
+  const ui = useTranslations("files");
   const stored = url.startsWith("/api/files/");
   return (
     <Centered>
       <TriangleAlert className="mx-auto mb-2 size-5 text-amber-500" />
       <p data-testid="preview-error" className="mb-1 text-base font-semibold text-[var(--foreground)]">
-        Couldn&apos;t show this {kind === "pdf" ? "PDF" : kind}
+        {ui("mediaFailed", { kind: ui(kind) })}
       </p>
       <p className="mb-4">
-        Your browser may not support its format{kind === "image" ? " (HEIC and TIFF, for example)" : ""}
+        {ui("yourBrowserMayNotSupportIts")}{kind === "image" ? ui("heicAndTIFFForExample") : ""}
         {stored
-          ? ", or it can't reach the file store. Files on the server load from S3_PUBLIC_URL, which must be reachable from this browser (and be https when the app is)."
+          ? ui("orItCanTReachThe")
           : "."}
       </p>
       <div className="flex justify-center gap-2">
@@ -153,11 +156,12 @@ function LoadError({ file, url, kind }: { file: WorkspaceFile; url: string; kind
 
 /** Files with no viewer: say so, and offer the file itself. */
 export function NoPreview({ file }: { file: WorkspaceFile }) {
+  const ui = useTranslations("files");
   const url = useOpenableUrl(file.content);
   const assistantName = useAssistantName();
   return (
     <Centered>
-      <p className="mb-4">No preview for this file type yet. {assistantName} can still see that it exists.</p>
+      <p className="mb-4">{ui("noPreviewForThisFileType")} {assistantName} {ui("canStillSeeThatItExists")}</p>
       {url && (
         <div className="flex justify-center">
           <DownloadLink file={file} url={url} />
@@ -186,9 +190,10 @@ export function CodePreview({ file }: { file: WorkspaceFile }) {
 }
 
 export function PreviewWidthButton() {
+  const ui = useTranslations("files");
   const { layout, editor } = useWorkbench();
   const wide = layout.previewWidth === "wide";
-  const widthAction = wide ? "Use narrow preview" : "Use wide preview";
+  const widthAction = wide ? ui("useNarrowPreview") : ui("useWidePreview");
   return (
     <button
       type="button"
@@ -219,20 +224,22 @@ const linkClass =
   "flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-0.5 text-xs hover:bg-[var(--secondary)] hover:text-[var(--foreground)]";
 
 function OpenLink({ file, url }: { file: WorkspaceFile; url: string }) {
+  const ui = useTranslations("files");
   // A blob: URL opens as this app's origin, where an SVG's scripts would run;
   // the server sandboxes the files it serves (services/api/api/storage_routes.py).
   if (url.startsWith("blob:") && file.mime === "image/svg+xml") return null;
   return (
     <a href={url} target="_blank" rel="noreferrer" className={linkClass}>
-      <ExternalLink className="size-3" /> Open
+      <ExternalLink className="size-3" /> {ui("openAction")}
     </a>
   );
 }
 
 function DownloadLink({ file, url }: { file: WorkspaceFile; url: string }) {
+  const ui = useTranslations("files");
   return (
     <a href={withDownloadParam(url)} download={fileName(file.path)} className={linkClass}>
-      <Download className="size-3" /> Download
+      <Download className="size-3" /> {ui("download")}
     </a>
   );
 }

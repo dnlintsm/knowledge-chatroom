@@ -1,5 +1,8 @@
 "use client";
 
+import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
+import { useTranslations } from "next-intl";
+
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, BadgeCheck, Ban, Download, Flag, Puzzle, Search, Server, ShieldAlert, Store, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -24,9 +27,11 @@ type Schema = components["schemas"];
  * checks every action.
  */
 
+type PluginMessage = (t: ReturnType<typeof useTranslations<"plugins">>) => string;
+
 export interface Notice {
   kind: "ok" | "error";
-  text: string;
+  text: string | PluginMessage;
 }
 
 type Notify = (notice: Notice) => void;
@@ -43,20 +48,9 @@ type HubDiff = Schema["HubDiff"];
 type HubServer = Schema["HubServer"];
 type ServerAccess = Schema["ServerAccess"];
 
-const ACCESS_LABEL: Record<ServerAccess, string> = {
-  identity: "who you are",
-  storage: "your files",
-  memory: "the chat's memory",
-};
 
-const FLAG_LABEL: Record<ScanFlag["kind"], string> = {
-  scripts: "Script",
-  network: "Network",
-  large: "Large file",
-  binary: "Binary file",
-  "hidden-text": "Hidden text",
-  instructions: "Odd instruction",
-};
+
+
 
 /** Calls the skills or hub API; throws the server's error message. */
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -79,16 +73,21 @@ const json = (method: string, body: unknown): RequestInit => ({
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-/** A version's standing: verified by a hub admin, yanked, and how many things the publish check flagged. */
 /** "Plugin · N skills" on a hub entry that is a plugin. */
 function PluginBadge({ count }: { count: number }) {
+  const ui = useTranslations("hub");
   return (
     <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-[var(--secondary)] px-1.5 text-[10px] uppercase tracking-wide text-[var(--muted-foreground)]">
-      <Puzzle className="size-3" /> Plugin · {count} skill{count === 1 ? "" : "s"}
+      <Puzzle className="size-3" /> {ui("skillCount", { count })}
     </span>
   );
 }
 
+function withdrawalReason(reason?: string | null) {
+  return { hasReason: reason ? "yes" : "no", reason: reason ?? "" };
+}
+
+/** A version's standing: verified by a hub admin, yanked, and how many things the publish check flagged. */
 export function TrustBadges({
   verified,
   yanked,
@@ -100,30 +99,31 @@ export function TrustBadges({
   yankReason?: string | null;
   flags?: number;
 }) {
+  const t = useTranslations("plugins");
   return (
     <>
       {verified && (
         <span
           data-testid="skill-verified"
-          title="A hub admin checked this version"
+          title={t("verifiedHint")}
           className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400"
         >
-          <BadgeCheck className="size-3.5" /> Verified
+          <BadgeCheck className="size-3.5" /> {t("verified")}
         </span>
       )}
       {yanked && (
         <span
           data-testid="skill-yanked"
-          title={`Its publisher withdrew this version${yankReason ? `: ${yankReason}` : ""}`}
+          title={t("yankedHint", withdrawalReason(yankReason))}
           className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-medium text-red-600"
         >
-          <Ban className="size-3.5" /> Yanked
+          <Ban className="size-3.5" /> {t("yanked")}
         </span>
       )}
       {!!flags && (
         <span
           data-testid="skill-flags"
-          title={`The publish check flagged ${flags} thing${flags === 1 ? "" : "s"} to look at`}
+          title={t("flags", { count: flags })}
           className="inline-flex shrink-0 items-center gap-0.5 text-[10px] text-amber-600"
         >
           <ShieldAlert className="size-3.5" /> {flags}
@@ -135,12 +135,13 @@ export function TrustBadges({
 
 /** What the publish check found, one line per flag. */
 function FlagList({ flags }: { flags: ScanFlag[] }) {
-  if (!flags.length) return <p className="text-[var(--muted-foreground)]">The publish check flagged nothing.</p>;
+  const ui = useTranslations("hub");
+  if (!flags.length) return <p className="text-[var(--muted-foreground)]">{ui("thePublishCheckFlaggedNothing")}</p>;
   return (
     <ul data-testid="hub-flags" className="flex flex-col gap-0.5">
       {flags.map((f, i) => (
         <li key={i} className="flex gap-1.5">
-          <span className="shrink-0 font-medium text-amber-700 dark:text-amber-500">{FLAG_LABEL[f.kind]}</span>
+          <span className="shrink-0 font-medium text-amber-700 dark:text-amber-500">{ui(f.kind)}</span>
           <span className="min-w-0 break-words text-[var(--muted-foreground)]">
             {f.path}
             {f.line !== null && `:${f.line}`} · {f.detail}
@@ -170,6 +171,7 @@ function UpdateReview({
   onCancel: () => void;
   busy: boolean;
 }) {
+  const ui = useTranslations("hub");
   const [diff, setDiff] = useState<HubDiff | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -186,7 +188,7 @@ function UpdateReview({
   return (
     <div data-testid="skill-update-review" className="mt-2 rounded border border-[var(--border)] text-xs">
       <p className="border-b border-[var(--border)] px-2 py-1 font-medium">
-        v{version} → v{latest}
+        {ui("versionChange", { version, latest })}
       </p>
       {error && <p className="px-2 py-1 text-red-600">{error}</p>}
       {diff && (
@@ -194,7 +196,7 @@ function UpdateReview({
           <div className="px-2 py-1.5">
             <FlagList flags={diff.flags} />
           </div>
-          {diff.files.length === 0 && <p className="px-2 pb-1.5 text-[var(--muted-foreground)]">No file changes.</p>}
+          {diff.files.length === 0 && <p className="px-2 pb-1.5 text-[var(--muted-foreground)]">{ui("noFileChanges")}</p>}
           {/* The pane is narrow: let long words (links) wrap instead of widening the table. */}
           <div className="max-h-80 overflow-auto [&_td]:[overflow-wrap:anywhere]">
             {diff.files.map((f) => (
@@ -203,7 +205,7 @@ function UpdateReview({
                   {f.path} <span className="text-[var(--muted-foreground)]">({f.change})</span>
                 </p>
                 {f.binary ? (
-                  <p className="px-2 pb-1 text-[var(--muted-foreground)]">Not text, so not shown.</p>
+                  <p className="px-2 pb-1 text-[var(--muted-foreground)]">{ui("notTextSoNotShown")}</p>
                 ) : (
                   <Diff before={f.before ?? ""} after={f.after ?? ""} />
                 )}
@@ -214,7 +216,7 @@ function UpdateReview({
       )}
       <div className="flex justify-end gap-2 border-t border-[var(--border)] px-2 py-1.5">
         <button type="button" onClick={onCancel} className={linkButton}>
-          Cancel
+          {ui("cancel")}
         </button>
         <button
           type="button"
@@ -223,7 +225,7 @@ function UpdateReview({
           onClick={onUpdate}
           className="rounded border border-[var(--border)] px-2 py-0.5 font-medium hover:bg-[var(--secondary)] cursor-pointer disabled:opacity-50"
         >
-          {latest > version ? "Update" : "Switch"} to v{latest}
+          {latest > version ? ui("update") : ui("switch")} {ui("toV")}{latest}
         </button>
       </div>
     </div>
@@ -233,12 +235,10 @@ function UpdateReview({
 type ImportAnswer = operations["importSkill"]["responses"][201]["content"]["application/json"];
 
 /** What an import added: a skill, or a plugin and the slash commands that became its skills. */
-export function importedText({ name, plugin, commands }: ImportAnswer): string {
-  if (plugin === "workspace:skills") return `Imported ${name} into skills/${name}/.`;
-  const converted = commands.length
-    ? ` Its commands are skills you start yourself: ${commands.map((c) => `/${c}`).join(", ")}.`
-    : "";
-  return `Imported the plugin ${name} into plugins/${name}/.${converted}`;
+function importedText({ name, plugin, commands }: ImportAnswer): PluginMessage {
+  if (plugin === "workspace:skills") return (t) => t("importSkill", { name });
+  if (!commands.length) return (t) => t("importPlugin", { name });
+  return (t) => t("importCommands", { name, commands: commands.map((c) => `/${c}`).join(", ") });
 }
 
 const linkButton =
@@ -246,6 +246,7 @@ const linkButton =
 
 /** "Browse hub" and "Import .zip" above the skills list. */
 export function SkillsToolbar({ onBrowse, notify }: { onBrowse: () => void; notify: Notify }) {
+  const t = useTranslations("plugins");
   const { hub, canSetDefaults, reload } = useSkills();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -263,7 +264,7 @@ export function SkillsToolbar({ onBrowse, notify }: { onBrowse: () => void; noti
       notify({ kind: "ok", text: importedText(added) });
       await reload();
     } catch (err) {
-      if ((err as { status?: number }).status === 409 && confirm(`${message(err)}. Replace it with the zip's files?`)) {
+      if ((err as { status?: number }).status === 409 && confirm(t("replace", { error: message(err) }))) {
         return importZip(file, true);
       }
       notify({ kind: "error", text: message(err) });
@@ -280,7 +281,7 @@ export function SkillsToolbar({ onBrowse, notify }: { onBrowse: () => void; noti
         onClick={onBrowse}
         className="inline-flex items-center gap-1 rounded border border-[var(--border)] px-2 py-0.5 hover:bg-[var(--secondary)] cursor-pointer"
       >
-        <Store className="size-3.5" /> Browse hub
+        <Store className="size-3.5" /> {t("browse")}
       </button>
       {canSetDefaults && (
         <>
@@ -288,11 +289,11 @@ export function SkillsToolbar({ onBrowse, notify }: { onBrowse: () => void; noti
             type="button"
             data-testid="skill-import"
             disabled={busy}
-            title="Add a skill from a .zip with a SKILL.md (Claude Code / Agent Skills layout)"
+            title={t("importHint")}
             onClick={() => input.current?.click()}
             className="inline-flex items-center gap-1 rounded border border-[var(--border)] px-2 py-0.5 hover:bg-[var(--secondary)] cursor-pointer disabled:opacity-50"
           >
-            <Upload className="size-3.5" /> Import .zip
+            <Upload className="size-3.5" /> {t("import")}
           </button>
           <input
             ref={input}
@@ -314,10 +315,11 @@ export function SkillsToolbar({ onBrowse, notify }: { onBrowse: () => void; noti
 
 /** A skill row's actions: export; publish, delete (workspace skills); update, fork, remove (hub skills). */
 export function SkillActions({ skill, notify }: { skill: SkillInfo; notify: Notify }) {
+  const t = useTranslations("plugins");
   const { hub, skills, canSetDefaults, canPublish, reload } = useSkills();
   const [busy, setBusy] = useState(false);
 
-  const run = async (action: () => Promise<string>) => {
+  const run = async (action: () => Promise<PluginMessage>) => {
     setBusy(true);
     try {
       notify({ kind: "ok", text: await action() });
@@ -341,36 +343,33 @@ export function SkillActions({ skill, notify }: { skill: SkillInfo; notify: Noti
     <>
       {skill.hub?.yanked && (
         <p className="mt-1 text-xs text-red-600">
-          This version was yanked{skill.hub.yankReason ? `: ${skill.hub.yankReason}` : ""}. It still works; update or remove
-          it.
+          {t("withdrawn", withdrawalReason(skill.hub.yankReason))}
         </p>
       )}
       <div className="mt-1 flex flex-wrap items-center gap-x-2.5 text-xs">
         <a
           href={workspaceUrl(`/api/skills/${name}/export`)}
           download={`${skill.name}.zip`}
-          title="Download as a .zip (works in Claude Code too)"
+          title={t("downloadSkill")}
           className={cn(linkButton, "inline-flex items-center gap-0.5")}
         >
-          <Download className="size-3" /> Export
+          <Download className="size-3" /> {t("export")}
         </a>
         {hub && skill.source === "workspace" && skill.plugin === "workspace:skills" && canPublish && (
           <button
             type="button"
             data-testid="skill-publish"
             disabled={busy}
-            title="Publish this version to the hub, for anyone on this deployment to install"
+            title={t("publishHint")}
             onClick={() =>
               void run(async () => {
                 const out = await call<{ version: number; unchanged: boolean }>("/api/hub", json("POST", { skill: skill.name }));
-                return out.unchanged
-                  ? `${skill.name} hasn't changed since v${out.version} on the hub.`
-                  : `Published ${skill.name} v${out.version} to the hub.`;
+                return (t) => t(out.unchanged ? "unchanged" : "published", { name: skill.name, version: out.version });
               })
             }
             className={linkButton}
           >
-            Publish
+            {t("publish")}
           </button>
         )}
         {skill.source === "workspace" && canSetDefaults && (
@@ -378,17 +377,17 @@ export function SkillActions({ skill, notify }: { skill: SkillInfo; notify: Noti
             type="button"
             data-testid="skill-delete"
             disabled={busy}
-            title={`Delete ${folder} and everything in it`}
+            title={t("deleteHint", { folder })}
             onClick={() => {
-              if (!window.confirm(`Delete the skill ${skill.name} (${folder} and all its files)?`)) return;
+              if (!window.confirm(t("deleteConfirm", { name: skill.name, folder }))) return;
               void run(async () => {
                 await call(`/api/skills/${name}`, { method: "DELETE" });
-                return `Deleted ${skill.name}.`;
+                return (t) => t("deleted", { name: skill.name });
               });
             }}
             className={linkButton}
           >
-            Delete
+            {t("delete")}
           </button>
         )}
         {ownHubEntry && canSetDefaults && <HubEntryActions name={skill.name} pin={skill.hub!} notify={notify} />}
@@ -399,12 +398,13 @@ export function SkillActions({ skill, notify }: { skill: SkillInfo; notify: Noti
 
 /** Update (after its diff), fork and remove for an installed hub entry, a skill or a plugin. */
 export function HubEntryActions({ name, pin, notify }: { name: string; pin: HubPin; notify: Notify }) {
+  const t = useTranslations("plugins");
   const { reload } = useSkills();
   const [busy, setBusy] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const path = encodeURIComponent(name);
 
-  const run = async (action: () => Promise<string>) => {
+  const run = async (action: () => Promise<PluginMessage>) => {
     setBusy(true);
     try {
       notify({ kind: "ok", text: await action() });
@@ -424,27 +424,28 @@ export function HubEntryActions({ name, pin, notify }: { name: string; pin: HubP
           type="button"
           data-testid="skill-update"
           disabled={busy}
-          title="See what changes first"
+          title={t("review")}
           onClick={() => setReviewing((r) => !r)}
           className={cn(linkButton, "text-[var(--foreground)] font-medium")}
         >
-          Update to v{pin.latest}
+          {t("update", { version: pin.latest })}
         </button>
       )}
       <button
         type="button"
         data-testid="skill-fork"
         disabled={busy}
-        title="Copy it into the workspace to change it there"
+        title={t("forkHint")}
         onClick={() =>
           void run(async () => {
             const out = await call<{ path: string }>(`/api/hub/${path}/fork`, { method: "POST" });
-            return `Forked ${name} into ${out.path.replace(/(SKILL\.md|\.claude-plugin\/plugin\.json)$/, "")}.`;
+            const folder = out.path.replace(/(SKILL\.md|\.claude-plugin\/plugin\.json)$/, "");
+            return (t) => t("forked", { name, path: folder });
           })
         }
         className={linkButton}
       >
-        Fork
+        {t("fork")}
       </button>
       <button
         type="button"
@@ -453,12 +454,12 @@ export function HubEntryActions({ name, pin, notify }: { name: string; pin: HubP
         onClick={() =>
           void run(async () => {
             await call(`/api/hub/${path}/install`, { method: "DELETE" });
-            return `Removed ${name}.`;
+            return (t) => t("removed", { name });
           })
         }
         className={linkButton}
       >
-        Remove
+        {t("remove")}
       </button>
       {reviewing && (
         <div className="basis-full">
@@ -471,7 +472,7 @@ export function HubEntryActions({ name, pin, notify }: { name: string; pin: HubP
             onUpdate={() =>
               void run(async () => {
                 await call(`/api/hub/${path}/install`, json("PUT", { version: pin.latest }));
-                return `Updated ${name} to v${pin.latest}.`;
+                return (t) => t("updated", { name, version: pin.latest });
               })
             }
           />
@@ -483,6 +484,7 @@ export function HubEntryActions({ name, pin, notify }: { name: string; pin: HubP
 
 /** Publish for a workspace plugin (plugins/<name>/), for owners. */
 export function PluginPublish({ name, notify }: { name: string; notify: Notify }) {
+  const t = useTranslations("plugins");
   const { hub, canPublish } = useSkills();
   const [busy, setBusy] = useState(false);
   if (!hub || !canPublish) return null;
@@ -491,16 +493,14 @@ export function PluginPublish({ name, notify }: { name: string; notify: Notify }
       type="button"
       data-testid="plugin-publish"
       disabled={busy}
-      title="Publish this plugin to the hub, for anyone on this deployment to install"
+      title={t("publishPluginHint")}
       onClick={async () => {
         setBusy(true);
         try {
           const out = await call<{ version: number; unchanged: boolean }>("/api/hub", json("POST", { plugin: name }));
           notify({
             kind: "ok",
-            text: out.unchanged
-              ? `${name} hasn't changed since v${out.version} on the hub.`
-              : `Published ${name} v${out.version} to the hub.`,
+            text: (t) => t(out.unchanged ? "unchanged" : "published", { name, version: out.version }),
           });
         } catch (err) {
           notify({ kind: "error", text: message(err) });
@@ -510,7 +510,7 @@ export function PluginPublish({ name, notify }: { name: string; notify: Notify }
       }}
       className={linkButton}
     >
-      Publish
+      {t("publish")}
     </button>
   );
 }
@@ -532,10 +532,11 @@ function HubServerRow({
   busy: boolean;
   onApprove: (approved: boolean, access: ServerAccess[]) => void;
 }) {
+  const ui = useTranslations("hub");
   const assistantName = useAssistantName();
   const [grant, setGrant] = useState<ServerAccess[]>(server.granted ?? server.access);
   const approved = server.granted !== null;
-  const asks = server.access.length ? server.access.map((k) => ACCESS_LABEL[k]).join(", ") : "nothing";
+  const asks = server.access.length ? server.access.map((k) => ui(k)).join(", ") : ui("nothing");
   return (
     <li data-testid="hub-server" data-server={server.name} data-approved={approved} className="flex flex-col gap-0.5">
       <span className="flex items-start gap-1.5">
@@ -546,9 +547,9 @@ function HubServerRow({
       </span>
       <span className={cn("pl-4", approved ? "text-[var(--muted-foreground)]" : "text-amber-700 dark:text-amber-500")}>
         {approved
-          ? `Approved by a hub admin at this URL, with ${server.granted!.length ? server.granted!.map((k) => ACCESS_LABEL[k]).join(", ") : "no tokens"}.`
-          : `Awaiting a hub admin's approval: ${assistantName} doesn't get its tools until then.`}{" "}
-        It asks for {asks}.
+          ? ui("approvedByAHubAdminAt", { value: server.granted!.length ? server.granted!.map((k) => ui(k)).join(", ") : ui("noTokens") })
+          : ui("awaitingAHubAdminSApproval", { assistantName })}{" "}
+        {ui("itAsksFor")} {asks}.
       </span>
       {canApprove && (
         <span className="pl-4 flex flex-wrap items-center gap-x-2.5">
@@ -559,7 +560,7 @@ function HubServerRow({
                 checked={grant.includes(kind)}
                 onChange={(e) => setGrant(e.target.checked ? [...grant, kind] : grant.filter((k) => k !== kind))}
               />
-              {ACCESS_LABEL[kind]}
+              {ui(kind)}
             </label>
           ))}
           <button
@@ -569,7 +570,7 @@ function HubServerRow({
             onClick={() => onApprove(true, grant)}
             className={linkButton}
           >
-            {approved ? "Update approval" : "Approve"}
+            {approved ? ui("updateApproval") : ui("approve")}
           </button>
           {approved && (
             <button
@@ -579,7 +580,7 @@ function HubServerRow({
               onClick={() => onApprove(false, [])}
               className={linkButton}
             >
-              Take back
+              {ui("takeBack")}
             </button>
           )}
         </span>
@@ -589,6 +590,8 @@ function HubServerRow({
 }
 
 export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: Notify }) {
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("hub");
   const { reload } = useSkills();
   const [query, setQuery] = useState("");
   /** Hub admins: only the entries with servers awaiting approval. */
@@ -637,8 +640,8 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
         kind: "ok",
         text:
           entry?.kind === "plugin"
-            ? `Installed the plugin ${name} v${out.version}. Its skills start as Manual: type /name to run one (${entry.skills.map((s) => `/${s}`).join(", ")}).`
-            : `Installed ${name} v${out.version}. It starts as Manual: type /${name} to run it.`,
+            ? ui("installedThePluginVItsSkills", { name, version: out.version, value: entry.skills.map((s) => `/${s}`).join(", ") })
+            : ui("installedVItStartsAsManual", { name, version: out.version, name2: name }),
       });
       await reload();
       setTick((t) => t + 1);
@@ -694,7 +697,7 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
       <div className="flex items-center gap-1.5 px-3 pb-2">
         <button
           type="button"
-          aria-label="Back to your skills"
+          aria-label={ui("backToYourSkills")}
           onClick={open ? () => setOpen(null) : onClose}
           className="rounded p-0.5 hover:bg-[var(--secondary)] cursor-pointer"
         >
@@ -709,8 +712,8 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search the hub"
-              aria-label="Search the hub"
+              placeholder={ui("searchTheHub")}
+              aria-label={ui("searchTheHub")}
               className="min-w-0 flex-1 bg-transparent py-0.5 text-xs outline-none"
             />
           </label>
@@ -720,14 +723,14 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
             type="button"
             data-testid="hub-awaiting"
             aria-pressed={awaiting}
-            title="Hub plugins whose MCP servers wait for a hub admin to approve them"
+            title={ui("hubPluginsWhoseMCPServersWait")}
             onClick={() => setAwaiting(!awaiting)}
             className={cn(
               "shrink-0 rounded border border-[var(--border)] px-1.5 py-0.5 text-xs cursor-pointer",
               awaiting ? "bg-[var(--secondary)] font-medium" : "hover:bg-[var(--secondary)]",
             )}
           >
-            Servers to approve
+            {ui("serversToApprove")}
           </button>
         )}
       </div>
@@ -736,10 +739,10 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
       {!open && state && state.skills.length === 0 && (
         <p className="px-3 py-2 text-xs text-[var(--muted-foreground)]">
           {awaiting
-            ? "No servers are waiting for approval."
+            ? ui("noServersAreWaitingForApproval")
             : query
-            ? "No skills on the hub match that."
-            : "Nothing on the hub yet. Owners publish a workspace skill from its row, or a plugin from its header."}
+            ? ui("noSkillsOnTheHubMatch")
+            : ui("nothingOnTheHubYetOwners")}
         </p>
       )}
 
@@ -754,25 +757,25 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
           )}
           <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[var(--muted-foreground)]">
             <span>
-              By {open.publisher ?? "someone"} · v{open.latest}
-              {open.installed !== null && ` · installed v${open.installed}`}
+              {ui("hubAuthor", { publisher: open.publisher ?? ui("someone"), latest: open.latest })}
+              {open.installed !== null && ui("installedV", { installed: open.installed })}
             </span>
             <button
               type="button"
               data-testid="hub-report"
               disabled={busy === open.name}
               onClick={() => {
-                const reason = prompt(`What's wrong with ${open.name}? Its publisher and the hub admins will see this.`);
+                const reason = prompt(ui("whatSWrongWithItsPublisher", { name: open.name }));
                 if (reason?.trim()) {
-                  void moderate("Reported. Thanks for flagging it.", "reports", json("POST", { reason, version: open.version }));
+                  void moderate(ui("reportedThanksForFlaggingIt"), "reports", json("POST", { reason, version: open.version }));
                 }
               }}
               className={cn(linkButton, "ml-auto inline-flex items-center gap-0.5")}
             >
-              <Flag className="size-3" /> Report
+              <Flag className="size-3" /> {ui("report")}
             </button>
           </p>
-          <ul className="mt-2 flex flex-col gap-1" aria-label="Versions">
+          <ul className="mt-2 flex flex-col gap-1" aria-label={ui("versions")}>
             {open.versions.map((v) => (
               <li key={v.version} data-testid="hub-version" data-version={v.version} className="flex flex-wrap items-center gap-x-2">
                 <button
@@ -780,10 +783,10 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
                   onClick={() => void details(open.name, v.version)}
                   className={cn("cursor-pointer hover:underline", v.version === open.version && "font-medium")}
                 >
-                  v{v.version}
+                  {ui("v")}{v.version}
                 </button>
                 <span className="min-w-0 truncate text-[var(--muted-foreground)]">
-                  {new Date(v.publishedAt).toLocaleDateString()} · {v.files} file{v.files === 1 ? "" : "s"}
+                  {fmt.date(v.publishedAt)} · {ui("fileCount", { count: v.files })}
                 </span>
                 <TrustBadges verified={v.verified} yanked={v.yanked} yankReason={v.yankReason} flags={v.flags.length} />
                 <span className="ml-auto flex items-center gap-2">
@@ -792,17 +795,17 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
                       type="button"
                       data-testid="hub-verify"
                       disabled={busy === open.name}
-                      title={v.verified ? "Take back the verification" : "Mark this version as checked by a hub admin"}
+                      title={v.verified ? ui("takeBackTheVerification") : ui("markThisVersionAsCheckedBy")}
                       onClick={() =>
                         void moderate(
-                          v.verified ? `v${v.version} is no longer verified.` : `Verified v${v.version}.`,
+                          v.verified ? ui("vIsNoLongerVerified", { version: v.version }) : ui("verifiedV", { version: v.version }),
                           "verify",
                           json("POST", { version: v.version, verified: !v.verified }),
                         )
                       }
                       className={linkButton}
                     >
-                      {v.verified ? "Unverify" : "Verify"}
+                      {v.verified ? ui("unverify") : ui("verify")}
                     </button>
                   )}
                   {open.canYank && (
@@ -810,25 +813,25 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
                       type="button"
                       data-testid="hub-yank"
                       disabled={busy === open.name}
-                      title={v.yanked ? "Let it be installed again" : "Stop new installs of this version; installs of it keep working"}
+                      title={v.yanked ? ui("letItBeInstalledAgain") : ui("stopNewInstallsOfThisVersion")}
                       onClick={() => {
                         if (v.yanked) {
-                          void moderate(`Restored v${v.version}.`, "yank", json("POST", { version: v.version, yanked: false }));
+                          void moderate(ui("restoredV", { version: v.version }), "yank", json("POST", { version: v.version, yanked: false }));
                           return;
                         }
-                        const reason = prompt(`Why yank v${v.version}? Workspaces that have it will see this.`);
+                        const reason = prompt(ui("whyYankVWorkspacesThatHave", { version: v.version }));
                         if (reason !== null) {
-                          void moderate(`Yanked v${v.version}.`, "yank", json("POST", { version: v.version, yanked: true, reason }));
+                          void moderate(ui("yankedV", { version: v.version }), "yank", json("POST", { version: v.version, yanked: true, reason }));
                         }
                       }}
                       className={linkButton}
                     >
-                      {v.yanked ? "Restore" : "Yank"}
+                      {v.yanked ? ui("restore") : ui("yank")}
                     </button>
                   )}
                   {state?.canInstall &&
                     (open.installed === v.version ? (
-                      <span className="text-[var(--muted-foreground)]">Installed</span>
+                      <span className="text-[var(--muted-foreground)]">{ui("installed")}</span>
                     ) : v.yanked ? null : (
                       <button
                         type="button"
@@ -837,7 +840,7 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
                         onClick={() => void install(open.name, v.version, open.installed)}
                         className={linkButton}
                       >
-                        Install v{v.version}
+                        {ui("installV")}{v.version}
                       </button>
                     ))}
                 </span>
@@ -848,7 +851,7 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
           {open.openReports && open.openReports.length > 0 && (
             <div data-testid="hub-reports" className="mt-3">
               <p className="mb-1 font-medium text-amber-700 dark:text-amber-500">
-                Open reports ({open.openReports.length})
+                {ui("openReports", { count: open.openReports.length })}
               </p>
               <ul className="flex flex-col gap-1">
                 {open.openReports.map((r) => (
@@ -857,8 +860,8 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
                       {r.reason}
                       <span className="text-[var(--muted-foreground)]">
                         {" "}
-                        · {r.reporter ?? "someone"}
-                        {r.version !== null && `, on v${r.version}`}
+                        · {r.reporter ?? ui("someone")}
+                        {r.version !== null && ui("onV", { version: r.version })}
                       </span>
                     </span>
                     {open.canModerate && (
@@ -866,13 +869,13 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
                         type="button"
                         disabled={busy === open.name}
                         onClick={() =>
-                          void moderate("Dismissed the report.", `reports?id=${encodeURIComponent(r.id)}`, {
+                          void moderate(ui("dismissedTheReport"), `reports?id=${encodeURIComponent(r.id)}`, {
                             method: "DELETE",
                           })
                         }
                         className={cn(linkButton, "shrink-0")}
                       >
-                        Dismiss
+                        {ui("dismiss")}
                       </button>
                     )}
                   </li>
@@ -882,7 +885,7 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
           )}
           {open.servers.length > 0 && (
             <div data-testid="hub-servers" className="mt-3">
-              <p className="mb-1 text-[var(--muted-foreground)]">MCP servers (v{open.version})</p>
+              <p className="mb-1 text-[var(--muted-foreground)]">{ui("mcpServersV", { version: open.version })}</p>
               <ul className="flex flex-col gap-1.5">
                 {open.servers.map((server) => (
                   <HubServerRow
@@ -892,7 +895,7 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
                     busy={busy === open.name}
                     onApprove={(approved, access) =>
                       void moderate(
-                        approved ? `Approved ${server.name} at ${server.url}.` : `${server.name} is no longer approved.`,
+                        approved ? ui("approvedAt", { name: server.name, url: server.url }) : ui("isNoLongerApproved", { name: server.name }),
                         "servers",
                         json("POST", { server: server.name, url: server.url, approved, access }),
                       )
@@ -902,10 +905,10 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
               </ul>
             </div>
           )}
-          <p className="mt-3 mb-1 text-[var(--muted-foreground)]">Publish check (v{open.version})</p>
+          <p className="mt-3 mb-1 text-[var(--muted-foreground)]">{ui("publishCheckV", { version: open.version })}</p>
           <FlagList flags={open.versions.find((v) => v.version === open.version)?.flags ?? []} />
           <p className="mt-3 mb-1 text-[var(--muted-foreground)]">
-            {open.page ?? "SKILL.md"} (v{open.version})
+            {ui("versionPage", { page: open.page ?? ui("skillMd"), version: open.version })}
           </p>
           <pre
             data-testid="hub-skill-md"
@@ -930,13 +933,13 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
               >
                 {skill.name}
               </button>
-              <span className="shrink-0 text-xs text-[var(--muted-foreground)]">v{skill.latest}</span>
+              <span className="shrink-0 text-xs text-[var(--muted-foreground)]">{ui("v")}{skill.latest}</span>
               {skill.kind === "plugin" && <PluginBadge count={skill.skills.length} />}
               <TrustBadges verified={skill.verified} yanked={skill.yanked} flags={skill.flags} />
               {skill.needsExecution && <ScriptsBadge />}
               <span className="ml-auto shrink-0 text-xs">
                 {skill.installed === skill.latest ? (
-                  <span className="text-[var(--muted-foreground)]">Installed</span>
+                  <span className="text-[var(--muted-foreground)]">{ui("installed")}</span>
                 ) : skill.yanked ? null : state.canInstall ? (
                   <button
                     type="button"
@@ -945,7 +948,7 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
                     onClick={() => void install(skill.name, skill.latest, skill.installed)}
                     className="rounded border border-[var(--border)] px-2 py-0.5 hover:bg-[var(--secondary)] cursor-pointer disabled:opacity-50"
                   >
-                    {skill.installed === null ? "Install" : `Update to v${skill.latest}`}
+                    {skill.installed === null ? ui("install") : ui("updateToV", { latest: skill.latest })}
                   </button>
                 ) : null}
               </span>
@@ -955,17 +958,17 @@ export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: N
             )}
             {review(skill.name)}
             <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
-              By {skill.mine ? "you" : (skill.publisher ?? "someone")}
+              {ui("by")} {skill.mine ? ui("you") : (skill.publisher ?? ui("someone"))}
               {!!skill.reports && (
                 <span className="text-amber-700 dark:text-amber-500">
                   {" "}
-                  · {skill.reports} open report{skill.reports === 1 ? "" : "s"}
+                  · {ui("reportCount", { count: skill.reports })}
                 </span>
               )}
               {skill.serversAwaiting > 0 && (
                 <span data-testid="hub-servers-awaiting" className="text-amber-700 dark:text-amber-500">
                   {" "}
-                  · {skill.serversAwaiting} server{skill.serversAwaiting === 1 ? "" : "s"} awaiting approval
+                  · {ui("serverCount", { count: skill.serversAwaiting })}
                 </span>
               )}
             </p>

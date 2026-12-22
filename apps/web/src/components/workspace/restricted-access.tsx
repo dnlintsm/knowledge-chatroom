@@ -1,12 +1,13 @@
 "use client";
 
+import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
+import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import { Lock, User, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import { apiFetch, type KnowledgeNode, type Role } from "./server-files";
-import { ROLES } from "./sharing";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
 
 /**
@@ -26,8 +27,9 @@ export const RESTRICTED_TITLE = "Restricted: only the people listed in Sharing c
 
 /** The lock beside a restricted node's name. */
 export function LockMark({ className }: { className?: string }) {
+  const ui = useTranslations("access");
   return (
-    <span role="img" aria-label="Restricted" title={RESTRICTED_TITLE} className={cn("inline-flex shrink-0", className)}>
+    <span role="img" aria-label={ui("restricted")} title={ui("restrictedTitle")} className={cn("inline-flex shrink-0", className)}>
       <Lock className="size-3" />
     </span>
   );
@@ -46,29 +48,21 @@ async function nodeApi<T>(id: string, sub: string, init?: RequestInit): Promise<
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-export const roleLabel = (role: Role | null) =>
-  role === null ? "No access" : (ROLES.find((r) => r.role === role)?.label ?? role);
+type AccessText = ReturnType<typeof useTranslations<"access">>;
+const roleLabel = (ui: AccessText, role: Role | null) => ui(role === "owner" ? "full" : role ?? "none");
 
-const shortDate = (at: string) =>
-  new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-
-/** Where a role comes from: "through Etch team on Process", "on the workspace", "here". */
-export function sourceText(source: Source, here: string): string {
-  const where = source.node === null ? "on the workspace" : source.node.id === here ? "here" : `on ${source.node.name}`;
-  const how = source.group ? `through ${source.group.name ?? "a group"} ` : "";
-  const took = source.takeover ? `, took over on ${shortDate(source.since)}` : "";
-  return `${how}${where}${took}`;
+function sourceText(ui: AccessText, fmt: ReturnType<typeof useWorkspaceFormat>, source: Source, here: string): string {
+  const location = source.node === null ? ui("onTheWorkspace") : source.node.id === here ? ui("here") : ui("onNode", { name: source.node.name });
+  const where = source.group ? ui("through", { group: source.group.name ?? ui("aGroup"), where: location }) : location;
+  return source.takeover ? ui("since", { where, date: fmt.date(source.since) }) : where;
 }
-
-const takeoverText = (node: KnowledgeNode, named: boolean) =>
-  node.takenOver
-    ? `${node.takenOver.user.name ?? "An Owner"} took over${named ? ` ${node.name}` : ""} on ${shortDate(node.takenOver.at)}`
-    : "";
 
 /** "Alice took over on Nov 25, 2026", in Sharing for a node that was taken over. */
 export function TakenOver({ node }: { node: KnowledgeNode }) {
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("access");
   if (!node.takenOver) return null;
-  return <p className="text-xs text-[var(--muted-foreground)]">{takeoverText(node, false)}.</p>;
+  return <p className="text-xs text-[var(--muted-foreground)]">{ui("tookOver", { who: node.takenOver.user.name ?? ui("anOwner"), target: "", date: fmt.date(node.takenOver.at) })}</p>;
 }
 
 /**
@@ -77,21 +71,25 @@ export function TakenOver({ node }: { node: KnowledgeNode }) {
  * manage access there.
  */
 export function TakeoverNotice({ lineage }: { lineage: KnowledgeNode[] }) {
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("access");
   const boundary = lineage.findLast((n) => n.restricted);
   if (!boundary?.takenOver) return null;
   return (
     <span
-      title={`${takeoverText(boundary, true)}.`}
+      title={ui("tookOver", { who: boundary.takenOver.user.name ?? ui("anOwner"), target: ` ${boundary.name}`, date: fmt.date(boundary.takenOver.at) })}
       className="ml-2 flex shrink-0 items-center gap-1 rounded-full bg-[var(--secondary)] px-2 py-0.5 text-[var(--muted-foreground)] max-sm:hidden"
     >
       <Lock className="size-3 shrink-0" />
-      Taken over by {boundary.takenOver.user.name ?? "an Owner"}
+      {ui("takenOverBy")} {boundary.takenOver.user.name ?? ui("anOwner")}
     </span>
   );
 }
 
 /** Everyone who can open the node, with their role and every source of it. */
 export function WhoHasAccess({ node, revision = 0 }: { node: string; revision?: number }) {
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("access");
   const [answer, setAnswer] = useState<NodeAccess | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -106,13 +104,13 @@ export function WhoHasAccess({ node, revision = 0 }: { node: string; revision?: 
 
   const stops = answer?.inheritanceStopsAt;
   return (
-    <section aria-label="Who has access" className="mt-3 border-t border-[var(--border)] pt-3">
+    <section aria-label={ui("whoHasAccess")} className="mt-3 border-t border-[var(--border)] pt-3">
       <h3 className="mb-1 flex items-baseline gap-2 text-xs font-semibold">
-        Who has access
+        {ui("whoHasAccess")}
         {stops && (
           <span className="flex items-center gap-1 font-normal text-[var(--muted-foreground)]">
             <Lock className="size-3" />
-            {stops.id === node ? "Inheritance stops here" : `Inheritance stops at ${stops.name}`}
+            {stops.id === node ? ui("inheritanceStopsHere") : ui("inheritanceStopsAt", { name: stops.name })}
           </span>
         )}
       </h3>
@@ -121,19 +119,19 @@ export function WhoHasAccess({ node, revision = 0 }: { node: string; revision?: 
           {error}
         </p>
       )}
-      {!answer && !error && <p className="text-xs text-[var(--muted-foreground)]">Loading…</p>}
+      {!answer && !error && <p className="text-xs text-[var(--muted-foreground)]">{ui("loading")}</p>}
       <ul className="divide-y divide-[var(--border)]">
         {answer?.people.map((p) => (
           <li key={p.user.id} className="py-1.5">
             <div className="flex items-center gap-2">
               <User className="size-4 shrink-0 text-[var(--muted-foreground)]" />
-              <span className="min-w-0 flex-1 truncate">{p.user.name ?? "Unnamed member"}</span>
-              <span className="shrink-0 text-xs">{roleLabel(p.role)}</span>
+              <span className="min-w-0 flex-1 truncate">{p.user.name ?? ui("unnamedMember")}</span>
+              <span className="shrink-0 text-xs">{roleLabel(ui, p.role)}</span>
             </div>
             <ul className="ml-6 text-xs text-[var(--muted-foreground)]">
               {p.sources.map((s, i) => (
                 <li key={i} className={cn(i > 0 && "opacity-75")}>
-                  {i === 0 ? sourceText(s, node) : `also ${roleLabel(s.role)}, ${sourceText(s, node)}`}
+                  {i === 0 ? sourceText(ui, fmt, s, node) : ui("also", { role: roleLabel(ui, s.role), source: sourceText(ui, fmt, s, node) })}
                 </li>
               ))}
             </ul>
@@ -158,6 +156,7 @@ export function RestrictControl({
   name: string;
   onChanged: () => void;
 }) {
+  const ui = useTranslations("access");
   const [preview, setPreview] = useState<Restriction | null>(null);
   const [keep, setKeep] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -212,24 +211,24 @@ export function RestrictControl({
           <div className="flex items-start gap-2">
             <Lock className="mt-0.5 size-4 shrink-0 text-brand-text" />
             <div className="min-w-0 flex-1 text-xs">
-              <p className="font-medium text-[var(--foreground)]">Restricted</p>
+              <p className="font-medium text-[var(--foreground)]">{ui("restricted")}</p>
               <p className="text-[var(--muted-foreground)]">
-                Only people given access here, or below, can open it.
+                {ui("onlyPeopleGivenAccessHereOr")}
               </p>
               <TakenOver node={node} />
             </div>
             <Button variant="outline" size="sm" disabled={busy} onClick={() => void open()}>
-              Lift…
+              {ui("lift")}
             </Button>
           </div>
         ) : (
           <div className="flex items-start gap-2">
             <Lock className="mt-0.5 size-4 shrink-0 text-[var(--muted-foreground)]" />
             <p className="min-w-0 flex-1 text-xs text-[var(--muted-foreground)]">
-              Restrict it so that only people given access here, or below, can open it.
+              {ui("restrictItSoThatOnlyPeople")}
             </p>
             <Button variant="outline" size="sm" disabled={busy} onClick={() => void open()}>
-              Restrict…
+              {ui("restrict")}
             </Button>
           </div>
         )}
@@ -252,28 +251,28 @@ export function RestrictControl({
     });
   return (
     <section
-      aria-label={lifting ? `Lift the restriction on ${name}` : `Restrict ${name}`}
+      aria-label={lifting ? ui("liftTheRestrictionOn", { name }) : ui("restrictItem", { name })}
       className="mt-3 rounded-md border border-[var(--border)] bg-[var(--surface-raised)] p-3"
     >
       <h3 className="flex items-center gap-1.5 text-sm font-semibold">
         <Lock className="size-4" />
-        {lifting ? `Lift the restriction on ${name}?` : `Restrict ${name}?`}
+        {lifting ? ui("confirmLiftRestriction", { name }) : ui("confirmRestrictItem", { name })}
       </h3>
       <p className="mt-1 text-xs text-[var(--muted-foreground)]">
         {lifting
-          ? "Access given higher up will reach it again."
-          : "Access given higher up will stop here. You keep Full access."}
+          ? ui("accessGivenHigherUpWillReach")
+          : ui("accessGivenHigherUpWillStop")}
       </p>
       <h4 className="mt-3 text-xs font-medium">
         {preview.changes.length === 0
           ? lifting
-            ? "No one else gains access."
-            : "No one loses access."
+            ? ui("noOneElseGainsAccess")
+            : ui("noOneLosesAccess")
           : lifting
-            ? "These people will gain access"
-            : "These people will lose access"}
+            ? ui("thesePeopleWillGainAccess")
+            : ui("thesePeopleWillLoseAccess")}
       </h4>
-      <ul aria-label={lifting ? "Gaining access" : "Losing access"} className="mt-1 divide-y divide-[var(--border)]">
+      <ul aria-label={lifting ? ui("gainingAccess") : ui("losingAccess")} className="mt-1 divide-y divide-[var(--border)]">
         {preview.changes.map((c) => (
           <ChangeRow
             key={c.user.id}
@@ -287,8 +286,8 @@ export function RestrictControl({
       </ul>
       {!lifting && preview.groups.length > 0 && (
         <>
-          <h4 className="mt-3 text-xs font-medium">These groups&apos; access from higher up will stop</h4>
-          <ul aria-label="Groups losing access" className="mt-1 divide-y divide-[var(--border)]">
+          <h4 className="mt-3 text-xs font-medium">{ui("theseGroupsAccessFromHigherUp")}</h4>
+          <ul aria-label={ui("groupsLosingAccess")} className="mt-1 divide-y divide-[var(--border)]">
             {preview.groups.map((g) => (
               <GroupRow
                 key={g.group.id}
@@ -307,10 +306,10 @@ export function RestrictControl({
       )}
       <div className="mt-3 flex justify-end gap-2">
         <Button variant="ghost" size="sm" disabled={busy} onClick={() => setPreview(null)}>
-          Cancel
+          {ui("cancel")}
         </Button>
         <Button size="sm" disabled={busy} onClick={() => void apply()}>
-          {lifting ? "Lift restriction" : "Restrict"}
+          {lifting ? ui("liftRestriction") : ui("restrictAction")}
         </Button>
       </div>
     </section>
@@ -318,13 +317,14 @@ export function RestrictControl({
 }
 
 function GroupRow({ cut, kept, onKeep }: { cut: GroupCut; kept: boolean; onKeep: () => void }) {
-  const name = cut.group.name ?? "Unnamed group";
+  const ui = useTranslations("access");
+  const name = cut.group.name ?? ui("unnamedGroup");
   const id = `keep-group-${cut.group.id}`;
   return (
     <li className="flex items-start gap-2 py-1.5">
       <Checkbox
         id={id}
-        aria-label={`Keep ${name} at ${roleLabel(cut.role)}`}
+        aria-label={ui("keepAt", { name, value: roleLabel(ui, cut.role) })}
         checked={kept}
         onCheckedChange={onKeep}
         className="mt-0.5 size-4"
@@ -336,8 +336,8 @@ function GroupRow({ cut, kept, onKeep }: { cut: GroupCut; kept: boolean; onKeep:
         </span>
         <span className="block text-xs text-[var(--muted-foreground)]">
           {kept
-            ? `Keeps ${roleLabel(cut.role)} here, for everyone in it`
-            : `${roleLabel(cut.role)} ${cut.node ? `on ${cut.node.name}` : "on the workspace"}`}
+            ? ui("keepsHereForEveryoneInIt", { value: roleLabel(ui, cut.role) })
+            : `${roleLabel(ui, cut.role)} ${cut.node ? ui("onNode", { name: cut.node.name }) : ui("onTheWorkspace")}`}
         </span>
       </label>
     </li>
@@ -357,7 +357,9 @@ function ChangeRow({
   kept: boolean;
   onKeep: () => void;
 }) {
-  const who = change.user.name ?? "Unnamed member";
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("access");
+  const who = change.user.name ?? ui("unnamedMember");
   const Icon = change.through?.group ? Users : User;
   const id = `keep-${change.user.id}`;
   return (
@@ -367,7 +369,7 @@ function ChangeRow({
       ) : (
         <Checkbox
           id={id}
-          aria-label={`Keep ${who} at ${roleLabel(change.role)}`}
+          aria-label={ui("keepRole", { who, value: roleLabel(ui, change.role) })}
           checked={kept}
           onCheckedChange={onKeep}
           className="mt-0.5 size-4"
@@ -377,18 +379,18 @@ function ChangeRow({
         <span className="block truncate">{who}</span>
         <span className="block text-xs text-[var(--muted-foreground)]">
           {lifting
-            ? `${roleLabel(change.becomes)}, ${change.through ? sourceText(change.through, here) : ""}`
+            ? `${roleLabel(ui, change.becomes)}, ${change.through ? sourceText(ui, fmt, change.through, here) : ""}`
             : kept
-              ? `Keeps ${roleLabel(change.role)} here`
-              : `${roleLabel(change.role)} → ${roleLabel(change.becomes)}${
-                  change.through ? `, from access ${sourceText(change.through, here)}` : ""
+              ? ui("keepsHere", { value: roleLabel(ui, change.role) })
+              : `${roleLabel(ui, change.role)} → ${roleLabel(ui, change.becomes)}${
+                  change.through ? ui("fromAccess", { value: sourceText(ui, fmt, change.through, here) }) : ""
                 }`}
         </span>
         {!lifting && change.experiments > 0 && !kept && (
           <span className="block text-xs text-amber-700 dark:text-amber-300">
             {change.experiments === 1
-              ? "1 of their Experiments will close to them"
-              : `${change.experiments} of their Experiments will close to them`}
+              ? ui("1OfTheirExperimentsWillClose")
+              : ui("ofTheirExperimentsWillCloseTo", { experiments: change.experiments })}
           </span>
         )}
       </label>
@@ -413,6 +415,7 @@ export function RestrictedNodeDialog({
   /** After a takeover, with Full access there now. */
   onTookOver: () => void;
 }) {
+  const ui = useTranslations("access");
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -445,7 +448,7 @@ export function RestrictedNodeDialog({
           <span className="truncate">{node.name}</span>
         </h2>
         <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-          Restricted. You can see who has access but not its content.
+          {ui("restrictedYouCanSeeWhoHas")}
         </p>
         <WhoHasAccess node={node.id} />
         {error && (
@@ -456,26 +459,25 @@ export function RestrictedNodeDialog({
         {confirming ? (
           <div className="mt-3 rounded-md border border-[var(--border)] bg-[var(--surface-raised)] p-3">
             <p className="text-xs">
-              Take over {node.name}? You get Full access, and everyone who can open it will see that you took
-              over. It is recorded in the audit log.
+              {ui("takeOver")} {node.name}{ui("youGetFullAccessAndEveryone")}
             </p>
             <div className="mt-2 flex justify-end gap-2">
               <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirming(false)}>
-                Cancel
+                {ui("cancel")}
               </Button>
               <Button size="sm" disabled={busy} onClick={() => void takeOver()}>
-                Take over
+                {ui("takeOver")}
               </Button>
             </div>
           </div>
         ) : (
           <div className="mt-3 flex justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={onClose}>
-              Close
+              {ui("close")}
             </Button>
             {owner && (
               <Button variant="outline" size="sm" onClick={() => setConfirming(true)}>
-                Take over…
+                {ui("takeOverAction")}
               </Button>
             )}
           </div>

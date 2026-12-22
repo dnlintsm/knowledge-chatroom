@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
+import { useTranslations } from "next-intl";
 import { useEffect, useState, type ReactNode } from "react";
 import { Bot, Check, FileDiff, FlaskConical, TriangleAlert, Undo2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -17,6 +19,7 @@ import { EXPERIMENT_TAB, isTextFile } from "./types";
  * proposed it. Inside an experiment, the ones promoted from it.
  */
 export function ReviewPanel() {
+  const ui = useTranslations("review");
   const ws = useWorkspace();
   const assistantName = useAssistantName();
   const here = ws.experiment
@@ -24,23 +27,23 @@ export function ReviewPanel() {
     : ws.proposals.filter((p) => p.node === ws.node);
   const placeName = ws.experiment
     ? ws.experiment.title
-    : (ws.lineage[ws.lineage.length - 1]?.name ?? "the workspace");
+    : (ws.lineage[ws.lineage.length - 1]?.name ?? ui("theWorkspace"));
 
   return (
     <div data-testid="review-panel" className="mx-auto flex max-w-4xl flex-col gap-4 px-8 py-6 text-sm">
       <header className="flex flex-col gap-1">
         <h2 className="flex items-center gap-2 text-lg font-semibold">
-          <FileDiff className="size-4" /> Proposed changes
+          <FileDiff className="size-4" /> {ui("proposedChanges")}
         </h2>
         <p className="text-xs text-[var(--muted-foreground)]">
           {ws.experiment
-            ? `What this experiment proposed to its node. Someone who can edit the node accepts or rejects each one.`
-            : `Changes to ${placeName}'s files from ${assistantName} and from experiments. Nothing changes until someone who can edit here accepts them.`}
+            ? ui("whatThisExperimentProposedToIts")
+            : ui("changesToSFilesFromAnd", { placeName, assistantName })}
         </p>
       </header>
       {here.length === 0 ? (
         <p className="rounded-lg border border-dashed border-[var(--border)] p-6 text-center text-[var(--muted-foreground)]">
-          Nothing waiting for review.
+          {ui("nothingWaitingForReview")}
         </p>
       ) : (
         here.map((p) => <ProposalCard key={p.id} proposal={p} />)
@@ -50,6 +53,8 @@ export function ReviewPanel() {
 }
 
 function ProposalCard({ proposal: p }: { proposal: Proposal }) {
+  const fmt = useWorkspaceFormat();
+  const ui = useTranslations("review");
   const ws = useWorkspace();
   const assistantName = useAssistantName();
   const [before, setBefore] = useState<string | null>(null);
@@ -135,19 +140,19 @@ function ProposalCard({ proposal: p }: { proposal: Proposal }) {
   // Nothing to accept until the diff it would be judged by is on screen.
   const loaded = !text || (before !== null && after !== null);
 
-  const who = p.author === "agent" ? `${assistantName}${p.authorName ? ` for ${p.authorName}` : ""}` : (p.authorName ?? "Someone");
+  const who = p.author === "agent" ? (p.authorName ? ui("agentFor", { assistantName, author: p.authorName }) : assistantName) : (p.authorName ?? ui("someone"));
 
   return (
     <article
       data-testid="proposal"
-      aria-label={`Proposed change to ${p.path}`}
+      aria-label={ui("proposedChangeTo", { path: p.path })}
       className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--card)]"
     >
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--border)] bg-[var(--secondary)] px-4 py-2">
         <span className="font-[family-name:var(--font-code)] text-[13px] font-medium">{p.path}</span>
         {p.isNew && (
           <span className="rounded-full bg-[var(--accent)] px-1.5 text-[10px] font-medium uppercase tracking-wide text-[var(--accent-foreground)]">
-            New file
+            {ui("newFile")}
           </span>
         )}
         <span className="flex items-center gap-1 text-xs text-[var(--muted-foreground)]">
@@ -155,25 +160,25 @@ function ProposalCard({ proposal: p }: { proposal: Proposal }) {
           {who}
           {p.experiment && (
             <>
-              {" "}from <FlaskConical className="size-3" aria-label="Experiment" />
-              {p.experimentTitle ?? "an experiment"}
+              {" "}{ui("from")} <FlaskConical className="size-3" aria-label={ui("experiment")} />
+              {p.experimentTitle ?? ui("anExperiment")}
             </>
           )}
-          , {new Date(p.updatedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+          , {fmt.when(p.updatedAt)}
         </span>
         <span className="ml-auto flex items-center gap-1.5">
           {p.mine && (
             <ReviewButton onClick={() => decide("withdraw")} disabled={busy}>
-              <Undo2 className="size-3.5" /> Withdraw
+              <Undo2 className="size-3.5" /> {ui("withdraw")}
             </ReviewButton>
           )}
           {p.canDecide && (
             <>
               <ReviewButton onClick={() => decide("reject")} disabled={busy}>
-                <X className="size-3.5" /> Reject
+                <X className="size-3.5" /> {ui("reject")}
               </ReviewButton>
               <ReviewButton onClick={() => decide("accept")} disabled={busy || !loaded} primary>
-                <Check className="size-3.5" /> Accept
+                <Check className="size-3.5" /> {ui("accept")}
               </ReviewButton>
             </>
           )}
@@ -184,7 +189,7 @@ function ProposalCard({ proposal: p }: { proposal: Proposal }) {
         <ConclusionThread
           experimentId={p.experiment}
           commentId={p.commentId}
-          title={p.experimentTitle ?? "an experiment"}
+          title={p.experimentTitle ?? ui("anExperiment")}
           onOpen={() => {
             const { experiment, commentId } = p;
             if (!experiment || !commentId) return;
@@ -196,13 +201,12 @@ function ProposalCard({ proposal: p }: { proposal: Proposal }) {
       {p.fileChanged && !p.isNew && (
         <p className="flex items-center gap-1.5 border-b border-[var(--border)] px-4 py-1.5 text-xs text-amber-700 dark:text-amber-400">
           <TriangleAlert className="size-3.5 shrink-0" />
-          The file changed after this was proposed. The diff is against the file as it is now, so
-          accepting would also undo anything shown as removed.
+          {ui("theFileChangedAfterThisWas")}
         </p>
       )}
       {!p.canDecide && !p.mine && (
         <p className="border-b border-[var(--border)] px-4 py-1.5 text-xs text-[var(--muted-foreground)]">
-          Someone who can edit here decides on this one.
+          {ui("someoneWhoCanEditHereDecides")}
         </p>
       )}
       {error && (
@@ -212,10 +216,10 @@ function ProposalCard({ proposal: p }: { proposal: Proposal }) {
       )}
       {!text ? (
         <p className="px-4 py-3 text-xs text-[var(--muted-foreground)]">
-          Binary file ({formatSize(p.size)}); accepting {p.isNew ? "adds" : "replaces"} it.
+          {ui("binaryFile", { size: formatSize(p.size), action: p.isNew ? "add" : "replace" })}
         </p>
       ) : before === null || after === null ? (
-        <p className="px-4 py-3 text-xs text-[var(--muted-foreground)]">Loading the diff…</p>
+        <p className="px-4 py-3 text-xs text-[var(--muted-foreground)]">{ui("loadingTheDiff")}</p>
       ) : (
         <Diff before={before} after={after} />
       )}
@@ -253,14 +257,19 @@ function ReviewButton({
 
 /** A file's line diff; also shows hub skill updates (skill-hub.tsx). */
 export function Diff({ before, after }: { before: string; after: string }) {
+  const t = useTranslations("studio");
   const rows = diffRows(before, after);
   const added = rows.filter((r) => r.type === "added").length;
   const removed = rows.filter((r) => r.type === "removed").length;
   return (
     <div>
       <p className="px-4 pt-2 text-[11px] text-[var(--muted-foreground)]">
-        <span className="text-emerald-700 dark:text-emerald-400">+{added}</span>{" "}
-        <span className="text-red-700 dark:text-red-400">−{removed}</span> lines
+        {t.rich("lines", {
+          addedCount: added,
+          removedCount: removed,
+          added: (count) => <span className="text-emerald-700 dark:text-emerald-400">{count}</span>,
+          removed: (count) => <span className="text-red-700 dark:text-red-400">{count}</span>,
+        })}
       </p>
       <table data-testid="diff" className="w-full border-collapse font-[family-name:var(--font-code)] text-[12px] leading-5">
         <tbody>
@@ -268,7 +277,7 @@ export function Diff({ before, after }: { before: string; after: string }) {
             r.type === "fold" ? (
               <tr key={i} className="bg-[var(--secondary)] text-[var(--muted-foreground)]">
                 <td colSpan={3} className="px-4 py-0.5 text-[11px]">
-                  {r.count} unchanged {r.count === 1 ? "line" : "lines"}
+                  {t("unchangedLines", { count: r.count })}
                 </td>
               </tr>
             ) : (
