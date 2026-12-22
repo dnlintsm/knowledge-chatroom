@@ -141,6 +141,13 @@ default workspace.
   approval, or (in a workspace plugin) runs only once published and approved; `PluginServer`
   adds `approval` and `url`.
 
+### Changed
+
+- **The starter's leftovers are gone** (#300): the Task board and Claude's `openTaskBoard` and
+  `toggleTheme` tools are removed. Todos on a board were kept with its chat and no longer show;
+  copy any you need before upgrading. Theme stays in the title bar and in Settings, and Claude
+  can still draw pie and bar charts. The browser tab shows the app's own name and icon.
+
 ## 0.4.0
 
 Experiments grow up: an Experiment is the question and each Run one execution of it, with

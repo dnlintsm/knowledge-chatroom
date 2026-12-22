@@ -447,7 +447,7 @@ switcher, file references in answers, and Claude's open-file tools.
 | `panes.isOpen / show / hide / toggle(pane)` | `"explorer"`, `"editor"` or `"chat"`; on phones `show` switches to that pane |
 | `panes.resize / resetSize(pane, width)` | splitter drags, clamped to each pane's range |
 | `sidebar.select / show(view)` | the icon rail (`select` on the active view collapses the panel) |
-| `editor.open(path, lines?)` | opens a file or the task board, optionally at cited lines |
+| `editor.open(path, lines?)` | opens a file or a built-in tab, optionally at cited lines |
 | `chat.newThread() / focus()` | starts an empty conversation / puts the cursor in the chat |
 | `notify(message, level)` | a short notice in the corner |
 
