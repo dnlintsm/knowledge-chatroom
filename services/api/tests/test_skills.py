@@ -1058,27 +1058,56 @@ async def test_a_skills_modes_go_with_it(skills_api, database):
 
 
 @needs_storage
-async def test_a_plugin_install_leaves_the_modes_of_a_skill_that_hides_its_own(skills_api):
+async def test_an_install_leaves_the_modes_of_a_skill_that_hides_its_own(skills_api):
     api = skills_api
-    kit = {
-        "duo/.claude-plugin/plugin.json": b'{"name": "duo", "description": "Two"}',
-        "duo/skills/weigh/SKILL.md": md("weigh"),
-        "duo/skills/label/SKILL.md": md("label"),
-    }
-    assert (await api.post("/skills/import", headers=ALICE, content=zipped(kit))).status_code == 201
-    assert (await api.post("/hub", headers=ALICE, json={"plugin": "duo"})).status_code == 201
-    for path in kit:
-        assert (await api.delete(f"/files/plugins/{path}", headers=ALICE)).status_code == 200
-    own = await api.put("/files/skills/weigh/SKILL.md", headers=ALICE, content=md("weigh"))
-    assert own.status_code == 200
-    off = await api.put("/skills/weigh", headers=ALICE, json={"mode": "off"})
-    assert off.json()["userMode"] == "off"
+    # Two hub plugins with a skill of one name: the later plugin's is the one in use.
+    for kit in ("a-kit", "z-kit"):
+        files = {
+            f"{kit}/.claude-plugin/plugin.json": json.dumps(
+                {"name": kit, "description": "Weighs"}
+            ).encode(),
+            f"{kit}/skills/weigh/SKILL.md": md("weigh"),
+        }
+        imported = await api.post("/skills/import", headers=ALICE, content=zipped(files))
+        assert imported.status_code == 201, imported.text
+        assert (await api.post("/hub", headers=ALICE, json={"plugin": kit})).status_code == 201
+        for path in files:
+            assert (await api.delete(f"/files/plugins/{path}", headers=ALICE)).status_code == 200
 
     async def weigh() -> tuple:
         listed = (await api.get("/skills", headers=ALICE)).json()["skills"]
-        return next((s["source"], s["userMode"]) for s in listed if s["name"] == "weigh")
+        return next((s["plugin"], s["userMode"]) for s in listed if s["name"] == "weigh")
 
-    assert (await api.put("/hub/duo/install", headers=ALICE, json={})).status_code == 200
-    assert await weigh() == ("workspace", "off")
-    assert (await api.delete("/hub/duo/install", headers=ALICE)).status_code == 200
-    assert await weigh() == ("workspace", "off")
+    async def install(kit: str) -> None:
+        put = await api.put(f"/hub/{kit}/install", headers=ALICE, json={})
+        assert put.status_code == 200, put.text
+
+    async def uninstall(kit: str) -> None:
+        assert (await api.delete(f"/hub/{kit}/install", headers=ALICE)).status_code == 200
+
+    async def turn_off() -> None:
+        off = await api.put("/skills/weigh", headers=ALICE, json={"mode": "off"})
+        assert off.json()["userMode"] == "off"
+
+    await install("z-kit")
+    await turn_off()
+    await install("a-kit")
+    assert await weigh() == ("hub:z-kit", "off")
+    await uninstall("a-kit")
+    assert await weigh() == ("hub:z-kit", "off")
+    # Installed the other way round, z-kit's replaces a-kit's, so it starts afresh.
+    await uninstall("z-kit")
+    await install("a-kit")
+    await turn_off()
+    await install("z-kit")
+    assert await weigh() == ("hub:z-kit", None)
+    await uninstall("z-kit")
+
+    # A workspace skill hides a hub plugin's.
+    own = await api.put("/files/skills/weigh/SKILL.md", headers=ALICE, content=md("weigh"))
+    assert own.status_code == 200
+    await turn_off()
+    await install("z-kit")
+    assert await weigh() == ("workspace:skills", "off")
+    await uninstall("z-kit")
+    assert await weigh() == ("workspace:skills", "off")

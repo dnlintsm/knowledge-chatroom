@@ -1429,9 +1429,14 @@ class SkillHub:
                 (self.ws, hub_id, version_id, user_id),
             )
             # Modes are kept by name. One left from an earlier skill of a name this
-            # brings would turn it on, and a hub skill starts Manual. A workspace
-            # skill of the name still hides this one, and an update keeps the modes
-            # of the skills it already had.
+            # brings would turn it on, and a hub skill starts Manual. The skill in
+            # use keeps its modes where it stays: an update's own, a workspace
+            # skill, or another hub plugin's that comes later by name (hub_catalog).
+            cur = await conn.execute(
+                "SELECT name FROM hub_plugins WHERE name = ANY(%s::text[]) AND name >= %s",
+                ([s.plugin or s.name for s in now.values() if s.source == "hub"], name),
+            )
+            stay = {f"hub:{row[0]}" for row in await cur.fetchall()}
             await self._clear_modes(
                 conn,
                 [
@@ -1439,7 +1444,7 @@ class SkillHub:
                     for skill in manifest.get("skills", [name])
                     if not (
                         (had := now.get(skill))
-                        and (had.source == "workspace" or plugin_id(had) == f"hub:{name}")
+                        and (had.source == "workspace" or plugin_id(had) in stay)
                     )
                 ],
             )
