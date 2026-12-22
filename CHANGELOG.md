@@ -74,9 +74,16 @@ default workspace.
 - Changes sent from another site's page are refused (403), with login on or off. Behind a
   proxy that changes the `Host` header, set `APP_URL` to the address people open. Scripts
   are not affected.
+- Migration `040_login_sessions.sql` runs on start, and everyone signs in once more:
+  sign-ins are kept in the database now, and cookies from before name none. Upgrade `api`
+  before or together with the UI; until both are new, a sign-in may have to be repeated.
 
 ### Added
 
+- **Sign-ins that can be ended** (#64): signing out ends the sign-in itself, so a copied
+  cookie stops working too. Settings has "Sign out everywhere", and a workspace's Owners can
+  sign a member out everywhere from Admin. Running chats lose access to files when the
+  sign-in behind them ends; what they said is still saved.
 - **Questions in the chat** (#397): Claude can ask you before it goes on. When a choice
   changes the result and the workspace doesn't settle it, Claude opens a card in the chat
   with up to four questions, each with a few choices and a box for your own answer. Its turn

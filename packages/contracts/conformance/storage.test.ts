@@ -851,6 +851,39 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("DELETE", "/access/groups/00000000-0000-0000-0000-000000000000", { headers: alice, expect: 404 });
   });
 
+  step("sign-ins: kept, named by tokens, and ended by the user or an Owner", async () => {
+    const bob = { sub: "conformance|bob", name: "bob", email: "bob@example.com" };
+    /** What the app sends for Bob signed in as `sid`; without one, as it asks for a new sign-in. */
+    const as = (sid?: string) => ({ "X-Knowledge-User": signIdentityToken({ ...bob, ...(sid ? { sid } : {}), exp: now() + 600 }, SECRET!) });
+    const signIn = async () => (await call<{ id: string }>("POST", "/identity/sessions", { headers: as(), expect: 201 })).data.id;
+    const [first, second, third] = [await signIn(), await signIn(), await signIn()];
+
+    const seen = await call<{ id: string }>("GET", "/identity/session", { headers: as(first), expect: 200 });
+    assert.equal(seen.data.id, first);
+    const out = await call<{ ended: number }>("DELETE", "/identity/session", { headers: as(first), expect: 200 });
+    assert.equal(out.data.ended, 1);
+    await call("GET", "/identity/session", { headers: as(first), expect: 401 });
+    await call("GET", "/workspaces", { headers: as(first), expect: 401 });
+    await call("GET", "/workspaces", { headers: as(second), expect: 200 });
+    const all = await call<{ ended: number }>("DELETE", "/identity/session?all=true", { headers: as(second), expect: 200 });
+    assert.equal(all.data.ended, 2);
+    await call("GET", "/workspaces", { headers: as(third), expect: 401 });
+    await call("POST", "/identity/sessions", { expect: 401 });
+    await call("DELETE", "/identity/session", { headers: as(), expect: 401 });
+
+    // An Owner ends a member's.
+    const { data } = await call<{ workspaces: { id: string; slug: string }[] }>("GET", "/workspaces", { headers: alice, expect: 200 });
+    const members = `/workspaces/${data.workspaces.find((w) => w.slug === "default")!.id}/members`;
+    const { data: listed } = await call<{ members: { id: string; name: string | null }[] }>("GET", members, { headers: alice, expect: 200 });
+    const bobId = listed.members.find((m) => m.name === "bob")!.id;
+    const fourth = await signIn();
+    await call("DELETE", `${members}/${bobId}/sessions`, { headers: as(fourth), expect: 403 });
+    const ended = await call<{ ended: number }>("DELETE", `${members}/${bobId}/sessions`, { headers: alice, expect: 200 });
+    assert.equal(ended.data.ended, 1);
+    await call("GET", "/workspaces", { headers: as(fourth), expect: 401 });
+    await call("DELETE", `${members}/00000000-0000-4000-8000-000000000000/sessions`, { headers: alice, expect: 404 });
+  });
+
   step("server: health, identity key and follow-up suggestions", async () => {
     await call("GET", "/health", { expect: 200 });
     const key = await call<{ key: string }>("GET", "/identity/public-key", { expect: 200 });

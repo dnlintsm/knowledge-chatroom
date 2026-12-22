@@ -170,6 +170,8 @@ async def memory_route(request: Request) -> Response:
     try:
         if claims is not None:
             grant = await memory_grant(storage.access, secret, claims)
+            if grant is None:
+                return send(401, {"error": "Sign in first"})
             ws, _ = await resolve(request, state.workspaces, grant.user_id, grant.bound_ws)
             return await _agent(request, storage.in_workspace(ws), grant)
         principal = await identify(request, storage.access, secret)

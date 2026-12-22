@@ -39,6 +39,12 @@ statements is a vulnerability; a consequence of one is not.
   (`X-Knowledge-User`) with a key derived from `AUTH_SECRET`, which only the UI and `services/api`
   hold. `services/agent` and MCP servers get the public key (`KNOWLEDGE_PUBLIC_KEY`) and can verify
   tokens but not make them. Never give `AUTH_SECRET` to anything else.
+- **Sign-ins are kept by `services/api`** (`login_sessions`), for a week at most. The
+  session cookie and every identity, storage and memory token made from it name one, and
+  `services/api` refuses them once it has ended: by signing out, here or everywhere, or by a
+  workspace Owner for a member. A sign-in is for the whole app, so an Owner's sign-out also
+  reaches the member's other workspaces, where it only means signing in again. Without a
+  database nothing is kept, and a cookie lasts until it expires.
 - **The object store** is private by default. With `S3_PUBLIC_URL` set, browsers fetch
   pictures, PDF, audio and video through short-lived signed links; everything else is served
   or downloaded through the app.
@@ -141,7 +147,11 @@ statements is a vulnerability; a consequence of one is not.
 
 These are tracked in the open and are not new reports:
 
-- Sessions are not revoked server-side before they expire (issue #64).
+- Disabling someone at the login provider doesn't end their sign-in here. It lasts until it
+  expires, a week at most, or until an Owner signs them out.
+- An identity token already given to an MCP server or a remote agent backend verifies with
+  the public key until it expires, up to an hour, also after its sign-in has ended. Those
+  services don't ask `services/api`.
 - Skill scripts are confined by a deny-list for reads and have no resource limits
   (issue #290). Leave `SKILL_SCRIPTS` off unless you trust everyone who can publish or edit
   a skill.

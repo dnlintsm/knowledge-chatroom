@@ -1,0 +1,56 @@
+import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
+import { localAgentUrl } from "./agent-target";
+import { IDENTITY_HEADER, identityHeader, type SessionUser } from "./auth";
+
+/**
+ * Sign-ins, kept by the API server (services/api/api/login_sessions.py) so
+ * they can be ended before they expire. The session cookie holds a sign-in's
+ * id, every token made for the user names it (`sid`, src/lib/auth.ts), and
+ * the API server refuses a token whose sign-in has ended.
+ */
+
+/** A kept sign-in: its id, and when it expires in seconds since the epoch. */
+export interface KeptSession {
+  id: string;
+  exp: number;
+}
+
+const call = (method: string, path: string, user: SessionUser) =>
+  fetch(`${localAgentUrl()}${path}`, {
+    method,
+    headers: { [IDENTITY_HEADER]: identityHeader(user) },
+    cache: "no-store",
+    signal: AbortSignal.timeout(10_000),
+  });
+
+async function unexpected(res: Response): Promise<never> {
+  const body = (await res.json().catch(() => null)) as { error?: string } | null;
+  throw new Error(`the API server answered ${res.status}${body?.error ? `: ${body.error}` : ""}`);
+}
+
+/** Keeps a new sign-in of `user`; null on a server that keeps none (no database). Throws when it can't be kept. */
+export async function startSession({ sub, email, name }: SessionUser): Promise<KeptSession | null> {
+  const res = await call("POST", "/identity/sessions", { sub, email, name });
+  if (res.status === 404) return null;
+  if (res.status !== 201) return unexpected(res);
+  const { id, expiresAt } = (await res.json()) as components["schemas"]["LoginSession"];
+  return { id, exp: Math.floor(Date.parse(expiresAt) / 1000) };
+}
+
+/** Whether the sign-in `user` came with still stands. Throws when the API server can't say. */
+export async function sessionStands(user: SessionUser): Promise<boolean> {
+  const res = await call("GET", "/identity/session", user);
+  await res.body?.cancel();
+  // Kept nowhere (404): the cookie stands by itself.
+  if (res.ok || res.status === 404) return true;
+  if (res.status === 401) return false;
+  throw new Error(`the API server answered ${res.status}`);
+}
+
+/** Ends the sign-in `user` came with, or all of theirs. Throws when it can't. */
+export async function endSession(user: SessionUser, everywhere: boolean): Promise<void> {
+  const res = await call("DELETE", `/identity/session${everywhere ? "?all=true" : ""}`, user);
+  // 401: it had already ended. 404: this server keeps none, so there is only the cookie.
+  if (res.ok || res.status === 401 || (res.status === 404 && !everywhere)) return void (await res.body?.cancel());
+  await unexpected(res);
+}

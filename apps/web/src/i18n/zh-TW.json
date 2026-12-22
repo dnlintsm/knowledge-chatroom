@@ -47,7 +47,9 @@
     "member": "成員",
     "adminPanel": "管理面板",
     "adminHint": "成員與存取權限、群組和近期活動。",
-    "open": "開啟"
+    "open": "開啟",
+    "logoutEverywhere": "從所有裝置登出",
+    "logoutEverywhereHint": "結束你在所有瀏覽器的登入，包括此瀏覽器。Claude 進行中的對話將無法再存取你的檔案。"
   },
   "hidden": {
     "heading": "側邊欄中隱藏的檔案",
@@ -394,7 +396,9 @@
     "cancel": "取消",
     "creating": "建立中…",
     "close": "關閉",
-    "loginUnavailable": "目前無法登入。請稍後再試。"
+    "loginUnavailable": "目前無法登入。請稍後再試。",
+    "signedOutEverywhere": "你已從所有瀏覽器登出。",
+    "onlyHere": "你已從此瀏覽器登出。伺服器無法結束其他登入，請再試一次。"
   },
   "inventory": {
     "never": "從未使用",
@@ -1172,7 +1176,16 @@
     "commentRedacted": "移除了 {experiment} 中 {comment}（只有能檢視該實驗的人可查看留言內容）",
     "threadResolved": "將 {experiment} 的一則討論標為已解決",
     "threadReopened": "重新開啟了 {experiment} 的一則討論",
-    "groupChoice": "{name}（群組）"
+    "groupChoice": "{name}（群組）",
+    "signOutLabel": "登出 {label}",
+    "signOutTitle": "從所有裝置登出 {label}",
+    "confirmSignOut": "要從所有裝置登出 {label} 嗎？",
+    "signOutHint": "這會結束對方在所有瀏覽器的登入，並影響對方的所有工作區。對方仍是成員，可以重新登入。",
+    "signOutAction": "登出",
+    "signingOut": "登出中…",
+    "signedPersonOut": "{count, plural, =0 {{label} 沒有任何登入。} other {已結束 {label} 的 # 個登入。}}",
+    "couldnTSignOut": "無法登出 {label}（{status}）。",
+    "signedOutPerson": "從所有裝置登出了 {person}"
   },
   "experiments": {
     "loadingTheExperiment": "正在載入實驗…",

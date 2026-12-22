@@ -94,6 +94,8 @@ class Principal:
     # signed-in user, whose request chooses (workspaces.py).
     bound_ws: str | None = None
     pipeline: PipelineScope | None = None
+    # The sign-in the request was made with (its token's `sid`), if it names one.
+    session: str | None = None
 
 
 # A storage or memory token without a `ws` claim. It names no workspace, and is
@@ -209,6 +211,20 @@ class AccessService:
         app_email = email if from_app else cached[2] if cached else _UNSYNCED
         self._subjects[subject] = (user_id, time.monotonic(), app_email)
         return user_id
+
+    async def session_expiry(self, session_id: str, subject: str) -> datetime | None:
+        """When a sign-in of `subject` expires (login_sessions.py); None when it has ended or isn't theirs."""
+        if not is_uuid(session_id):
+            return None
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                """
+                SELECT s.expires_at FROM login_sessions s JOIN users u ON u.id = s.user_id
+                WHERE s.id = %s AND u.subject = %s AND s.expires_at > now()""",
+                (session_id, subject),
+            )
+            row = await cur.fetchone()
+        return row[0] if row else None
 
     async def role(self, user_id: str, node_id: str | None) -> Role | None:
         """The user's best role on a node (None = workspace root), or None if none."""
