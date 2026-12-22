@@ -60,7 +60,9 @@ server label. Filters leave drafts and pending reviews visible.
 A mode can be chosen at three levels, and the most specific one applies: **for everyone**
 (set in the Plugins view by editors and owners of the workspace root), **yours** (the Plugins
 view's Auto / Manual / Off, with "Use default" to go back), and **this chat** (the "This chat"
-button under the input). Anyone who can read a skill can use it; adding or changing one
+button under the input). Modes are kept by the skill's name, and go when the skill is deleted or
+uninstalled. Installing from the hub also clears any left under the names it adds, so a hub skill
+starts Manual; updating an install and forking it keep them. Anyone who can read a skill can use it; adding or changing one
 takes edit access to the workspace's `skills/` (or `plugins/`) folder. When Claude writes a skill, or
 any file under `plugins/`, it becomes a proposed change that someone with edit access accepts, and
 Claude never turns skills on or off.
@@ -640,7 +642,7 @@ Code's memory files and `SKILL.md`.
   sub-groups). `shared_memory_rank` decides who reads and edits each place from the
   grants: anyone with a grant in the workspace reads its notes and editors of the
   workspace root edit them; a node's readers and editors likewise; a group's members
-  (and workspace owners) read and edit its notes. A run gets the workspace's notes, its
+  (and workspace owners) read and edit its notes, in the group's own workspace only. A run gets the workspace's notes, its
   user's groups' and those of the node the user is in and the nodes above it (the
   browser's place in `forwardedProps`). Each note is Auto (in the prompt's index),
   Manual (only `memory_search` finds it) or Off, for everyone (set by its editors) and
@@ -652,7 +654,7 @@ Code's memory files and `SKILL.md`.
   snapshot, checked before it goes): directly where they edit, else as a proposal.
 - Memory packs (`021_memory_packs.sql`, `services/api/api/memory_packs.py`): a place's
   own shared notes published to the hub (one per deployment, like skills) as immutable,
-  numbered versions. Whoever publishes a name first owns it; unchanged notes add no
+  numbered versions, by an owner of the workspace who edits the place. Whoever publishes a name first owns it; unchanged notes add no
   version, and each version is scanned like a skill. A place's editors
   install a pack pinned to a version: its notes become the place's shared notes with
   `pack_install_id` set, Manual for everyone, and read-only (the API and Claude's
@@ -660,7 +662,8 @@ Code's memory files and `SKILL.md`.
   notes in place and keeps their modes; uninstalling deletes them; forking clears
   `pack_install_id` so they become the place's own. Hub admins (`HUB_ADMINS`) verify
   versions; the publisher or an admin yanks one, which keeps existing installs but blocks
-  new ones. The Memory view lists installs, and the hub opens in the middle pane.
+  new ones. Each of these is in the audit log (`pack.publish`, `pack.install`, ...), with
+  the place it was done in. The Memory view lists installs, and the hub opens in the middle pane.
 - Import (`services/api/api/memory_import.py`, `POST /memory/import`): notes with front matter
   (this app's `.zip` export, Claude Code memory files) are read as they are; other text,
   such as ChatGPT's or Claude's memory pasted in, goes to `MEMORY_MODEL`, which sorts it

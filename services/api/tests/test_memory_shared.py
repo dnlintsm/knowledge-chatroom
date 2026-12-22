@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 
 import httpx
+import psycopg
 import pytest
 from support import ALICE, BOB, SECRET, URL, Client, join, user
 
@@ -295,7 +296,8 @@ async def test_memory_packs(place):
     viewer = await api.post(
         "/memory/packs", headers=BOB, json={**ws, "name": "glossary", "description": "Terms"}
     )
-    assert viewer.json() == {"error": "Only the place's editors publish its notes"}
+    owners_only = {"error": "Only owners of the workspace can publish to the hub"}
+    assert (viewer.status_code, viewer.json()) == (400, owners_only)
     published = await api.post(
         "/memory/packs", headers=ALICE, json={**ws, "name": "glossary", "description": "Terms"}
     )
@@ -305,22 +307,40 @@ async def test_memory_packs(place):
     )
     assert again.json() == {"name": "glossary", "version": 1, "unchanged": True}
     await api.post("/memory/shared", headers=BOB, json={**lab, "name": "chamber", **note("Hot.")})
-    theirs = await api.post(
-        "/memory/packs", headers=BOB, json={**lab, "name": "glossary", "description": "Mine"}
-    )
-    assert (theirs.status_code, theirs.json()) == (
-        409,
-        {"error": "The pack glossary on the hub was published by someone else"},
-    )
+    # Bob edits the node and is in the group, which isn't enough for the whole deployment's hub.
+    for place_ in (lab, {"scope": "group", "groupId": ids["etch"]}):
+        editor = await api.post(
+            "/memory/packs", headers=BOB, json={**place_, "name": "chamber", "description": "Mine"}
+        )
+        assert (editor.status_code, editor.json()) == (400, owners_only)
+    # As an owner he can, but not under a name someone else published.
+    [bob] = [
+        p["id"]
+        for p in (await api.get("/access/users", headers=ALICE)).json()["users"]
+        if p["name"] == "Bob"
+    ]
+    root = {"node": None, "principalType": "user", "principalId": bob}
+    for role in ("owner", "viewer"):
+        granted = await api.post("/access/grants", headers=ALICE, json={**root, "role": role})
+        assert granted.status_code == 200, granted.text
+        if role == "owner":
+            theirs = await api.post(
+                "/memory/packs",
+                headers=BOB,
+                json={**lab, "name": "glossary", "description": "Mine"},
+            )
+            assert (theirs.status_code, theirs.json()) == (
+                409,
+                {"error": "The pack glossary on the hub was published by someone else"},
+            )
 
     listed = (await api.get("/memory/packs?q=terms", headers=BOB)).json()
     assert [(p["name"], p["latest"]["version"], p["mine"]) for p in listed["packs"]] == [
         ("glossary", 1, False)
     ]
-    assert (
-        listed["isAdmin"] is False
-        and (await api.get("/memory/packs", headers=ALICE)).json()["isAdmin"] is True
-    )
+    assert (listed["canPublish"], listed["isAdmin"]) == (False, False)
+    alices = (await api.get("/memory/packs", headers=ALICE)).json()
+    assert (alices["canPublish"], alices["isAdmin"]) == (True, True)
     detail = (await api.get("/memory/packs/glossary", headers=BOB)).json()["pack"]
     assert [n["name"] for n in detail["notes"]] == ["film-terms", "sample-ids"]
     missing = await api.get("/memory/packs/glossary?version=9", headers=BOB)
@@ -416,6 +436,44 @@ async def test_memory_packs(place):
         for n in (await api.get("/memory", headers=BOB)).json()["shared"]
         if n["place"]["scope"] == "group"
     ]
+
+    # Each of these that changed something is in the audit log, where it was done.
+    entries = (await api.get("/access/audit?kind=pack", headers=ALICE)).json()["entries"]
+    v1 = {"pack": "glossary", "version": 1}
+    at_node, at_group = (
+        {**v1, "scope": "node", "node": ids["lab"]},
+        {**v1, "scope": "group", "group": ids["etch"]},
+    )
+    assert [(e["action"], e["target"]) for e in reversed(entries)] == [
+        ("pack.publish", {**v1, "scope": "workspace"}),
+        ("pack.install", at_node),
+        ("pack.yank", {**v1, "reason": "Wrong"}),
+        ("pack.unyank", v1),
+        ("pack.verify", v1),
+        ("pack.fork", at_node),
+        ("pack.install", at_group),
+        ("pack.uninstall", at_group),
+    ]
+    who = {e["action"]: e["actorId"] for e in entries}
+    assert who["pack.publish"] == who["pack.verify"] != who["pack.fork"] == who["pack.uninstall"]
+
+
+@needs_database
+async def test_a_group_shares_notes_only_in_its_own_workspace(place, database):
+    _api, ids = place
+    async with await psycopg.AsyncConnection.connect(database) as conn:
+        cur = await conn.execute(
+            "INSERT INTO workspaces (slug, name) VALUES ('second', 'Second') RETURNING id"
+        )
+        [second] = await cur.fetchone()  # pyrefly: ignore[not-iterable]
+        cur = await conn.execute(
+            """
+            SELECT u.name, shared_memory_rank(g.workspace_id, u.id, 'group', NULL, g.id),
+              shared_memory_rank(%s, u.id, 'group', NULL, g.id)
+            FROM users u, groups g WHERE g.id = %s AND u.subject <> 'local' ORDER BY u.name""",
+            (second, ids["etch"]),
+        )
+        assert await cur.fetchall() == [("Alice", 2, 0), ("Bob", 2, 0), ("Carol", 0, 0)]
 
 
 @needs_database

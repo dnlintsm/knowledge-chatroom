@@ -789,7 +789,12 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     const pack = `conformance-pack-${stamp}`;
     await call("POST", "/memory/packs", { headers: alice, json: { scope: "workspace", name: pack, description: "The suite's notes" }, expect: 200 });
     await call("POST", "/memory/packs", { headers: alice, json: { scope: "workspace", description: "No name" }, expect: 400 });
-    await call("GET", "/memory/packs", { headers: alice, expect: 200 });
+    // Publishing is for owners of the workspace, which the list says.
+    await call("POST", "/memory/packs", { headers: bob, json: { scope: "workspace", name: `${pack}-bob`, description: "Not an owner" }, expect: 400 });
+    for (const [headers, canPublish] of [[alice, true], [bob, false]] as const) {
+      const packs = await call<{ canPublish: boolean }>("GET", "/memory/packs", { headers, expect: 200 });
+      assert.equal(packs.data.canPublish, canPublish);
+    }
     await call("GET", `/memory/packs?q=${pack}`, { headers: alice, expect: 200 });
     await call("GET", `/memory/packs/${pack}`, { headers: alice, expect: 200 });
     await call("GET", `/memory/packs/${pack}?version=one`, { headers: alice, expect: 400 });
