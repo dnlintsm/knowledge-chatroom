@@ -557,6 +557,35 @@ test("signing out ends the sign-in itself, everywhere when asked, and an Owner c
   for (const page of [alice, laptop, phone]) await page.context().close();
 });
 
+test("signing out everywhere from a stale tab doesn't claim the other browsers are signed out", async ({ browser }) => {
+  const stale = await signIn(browser, "Bob Builder");
+  const live = await signIn(browser, "Bob Builder");
+  const session = async () => (await stale.context().cookies()).filter((c) => c.name === "kc_session");
+
+  for (const cookie of ["ended", "gone"]) {
+    // The tab stays open on Settings while its own sign-in ends.
+    await stale.getByRole("button", { name: "Settings" }).click();
+    const signOut = stale.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Sign out everywhere" });
+    await expect(signOut).toBeVisible();
+    const kept = await session();
+    expect(kept).toHaveLength(1);
+    expect((await stale.request.post("/api/auth/logout")).status()).toBe(200);
+    expect(await session()).toEqual([]);
+    if (cookie === "ended") await stale.context().addCookies(kept);
+
+    await signOut.click();
+    await expect(stale.getByText("You're signed out in this browser. The server couldn't end your other sign-ins")).toBeVisible();
+    expect(await session(), "this browser's cookie goes all the same").toEqual([]);
+    expect((await api(live).get("/api/files")).status(), "the other browser is still signed in").toBe(200);
+
+    await stale.goto("/");
+    await stale.getByRole("button", { name: "Sign in as Bob Builder" }).click();
+    await expect(stale.getByRole("button", { name: "Account" })).toContainText("Bob Builder");
+  }
+
+  for (const page of [stale, live]) await page.context().close();
+});
+
 test("a sign-in finishes only in the browser that started it, with the provider's own answer", async ({ playwright, baseURL }) => {
   // One browser starts signing in; the provider's answer comes back changed in one way each time.
   const attempt = async ({ form = {}, query = {}, forget = false }: {

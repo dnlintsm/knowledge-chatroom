@@ -95,12 +95,12 @@ test("signing out ends it on the server too, here or everywhere", async () => {
     { method: "DELETE", path: "/identity/session", sid: ID },
     { method: "DELETE", path: "/identity/session?all=true", sid: ID },
   ]);
-  // Already ended is as good; "everywhere" on a server that keeps none is not done.
-  answering(401);
-  await endSession(ALICE, true);
-  answering(404);
-  await endSession(ALICE, false);
-  await expect(endSession(ALICE, true)).rejects.toThrow("404");
+  // For this browser, already ended or never kept is as good. "Everywhere" then ended nothing.
+  for (const status of [401, 404]) {
+    answering(status);
+    await endSession(ALICE, false);
+    await expect(endSession(ALICE, true)).rejects.toThrow(String(status));
+  }
 });
 
 test("a page whose sign-in has ended goes to sign in, not to 'unavailable'", async () => {

@@ -67,10 +67,12 @@ export async function refuseEndedSignIn(
   }
 }
 
-/** Ends the sign-in `user` came with, or all of theirs. Throws when it can't. */
+/** Ends the sign-in `user` came with, or all of theirs. Throws when it can't, also for all of them with one that has ended. */
 export async function endSession(user: SessionUser, everywhere: boolean): Promise<void> {
   const res = await call("DELETE", `/identity/session${everywhere ? "?all=true" : ""}`, user);
   // 401: it had already ended. 404: this server keeps none, so there is only the cookie.
-  if (res.ok || res.status === 401 || (res.status === 404 && !everywhere)) return void (await res.body?.cancel());
+  // Either is as good for this browser, but then no other sign-in was ended.
+  const done = res.ok || (!everywhere && (res.status === 401 || res.status === 404));
+  if (done) return void (await res.body?.cancel());
   await unexpected(res);
 }

@@ -17,7 +17,8 @@ export async function POST(req: NextRequest) {
   const t = await getTranslations("entry");
   const everywhere = req.nextUrl.searchParams.get("everywhere") === "true";
   const user = authSecret() ? sessionFrom(req) : null;
-  let ended = true;
+  // Without this browser's sign-in there is nobody to end the others for.
+  let ended = Boolean(user) || !everywhere;
   try {
     if (user) await endSession(user, everywhere);
   } catch (err) {
