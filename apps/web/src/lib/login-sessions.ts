@@ -47,6 +47,26 @@ export async function sessionStands(user: SessionUser): Promise<boolean> {
   throw new Error(`the API server answered ${res.status}`);
 }
 
+/**
+ * The answer to a chat request whose sign-in has ended (401) or can't be
+ * checked (503); null when it may go on. The API server checks the requests
+ * it gets, but a run (POST) reaches the model before it does, and with
+ * `threadsElsewhere` (CopilotKit Intelligence) no history request reaches it.
+ */
+export async function refuseEndedSignIn(
+  method: string,
+  user: SessionUser,
+  threadsElsewhere: boolean,
+): Promise<Response | null> {
+  if (method !== "POST" && !threadsElsewhere) return null;
+  try {
+    return (await sessionStands(user)) ? null : Response.json({ error: "Sign in first" }, { status: 401 });
+  } catch (err) {
+    console.error(`[auth] the sign-in couldn't be checked: ${err instanceof Error ? err.message : err}`);
+    return Response.json({ error: "Sign-in is unavailable. Try again later." }, { status: 503 });
+  }
+}
+
 /** Ends the sign-in `user` came with, or all of theirs. Throws when it can't. */
 export async function endSession(user: SessionUser, everywhere: boolean): Promise<void> {
   const res = await call("DELETE", `/identity/session${everywhere ? "?all=true" : ""}`, user);

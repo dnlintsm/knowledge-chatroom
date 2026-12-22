@@ -15,7 +15,7 @@ import {
   sessionFromRequest,
   storageHeader,
 } from "@/lib/auth";
-import { sessionStands } from "@/lib/login-sessions";
+import { refuseEndedSignIn } from "@/lib/login-sessions";
 import { remoteAgentUrl } from "@/lib/agent-target";
 import { handleChatRoute, stopThreadId } from "@/lib/chat-routes";
 import { ChatRunner, runOwner } from "@/lib/chat-runner";
@@ -115,15 +115,8 @@ async function withUser(req: NextRequest) {
   const user = authSecret() ? sessionFrom(req) : null;
   if (authSecret()) {
     if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
-    // The API server checks the requests it gets; a run reaches the model before it does.
-    if (req.method === "POST") {
-      try {
-        if (!(await sessionStands(user))) return Response.json({ error: "Sign in first" }, { status: 401 });
-      } catch (err) {
-        console.error(`[auth] the sign-in couldn't be checked: ${err instanceof Error ? err.message : err}`);
-        return Response.json({ error: "Sign-in is unavailable. Try again later." }, { status: 503 });
-      }
-    }
+    const ended = await refuseEndedSignIn(req.method, user, intelligence);
+    if (ended) return ended;
     headers.set(IDENTITY_HEADER, identityHeader(user));
     if (remoteAgentUrl()) headers.set(STORAGE_HEADER, storageHeader(user, "remote", ws));
   }

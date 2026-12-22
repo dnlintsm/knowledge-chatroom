@@ -4,7 +4,7 @@ import { NextRequest } from "next/server";
 import { readIdentityToken } from "@knowledge-chatroom/contracts/identity-token";
 import { identityHeader, readIdentityHeader, readSession, sessionCookie, storageHeader } from "../../apps/web/src/lib/auth";
 import { AgentChatStore } from "../../apps/web/src/lib/chat-store";
-import { endSession, sessionStands, startSession } from "../../apps/web/src/lib/login-sessions";
+import { endSession, refuseEndedSignIn, sessionStands, startSession } from "../../apps/web/src/lib/login-sessions";
 import { findWorkspace } from "../../apps/web/src/lib/workspaces";
 
 /** Sign-ins the API server keeps, as the web app uses them (apps/web/src/lib/login-sessions.ts). */
@@ -108,6 +108,22 @@ test("a page whose sign-in has ended goes to sign in, not to 'unavailable'", asy
   expect(await findWorkspace(ALICE, "default")).toEqual({ status: "signedOut" });
   answering(503);
   expect(await findWorkspace(ALICE, "default")).toEqual({ status: "unavailable", reason: "down" });
+});
+
+test("a chat request goes on only while its sign-in stands, history too when the API server doesn't keep it", async () => {
+  const history = ["GET", "PATCH", "DELETE"];
+  for (const status of [401, 503]) {
+    answering(status);
+    for (const method of [...history, "POST"]) expect((await refuseEndedSignIn(method, ALICE, true))?.status).toBe(status);
+    expect((await refuseEndedSignIn("POST", ALICE, false))?.status).toBe(status);
+  }
+  answering(200);
+  for (const method of [...history, "POST"]) expect(await refuseEndedSignIn(method, ALICE, true)).toBeNull();
+
+  // History the API server keeps is checked there, with the request itself.
+  calls = [];
+  for (const method of history) expect(await refuseEndedSignIn(method, ALICE, false)).toBeNull();
+  expect(calls).toEqual([]);
 });
 
 test("a finished run is saved also after its sign-in ended", async () => {
