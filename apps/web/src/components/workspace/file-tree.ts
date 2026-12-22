@@ -179,21 +179,23 @@ export function isHiddenByRules(path: string, rules: HideRules): boolean {
 }
 
 /**
- * The extensions a rule could hide among `files`, the most common first.
- * Given every file of the place, a type stays listed while it is hidden.
+ * The extensions a rule could hide among `files`, the most common first, with
+ * how many files each rule hides. Given every file of the place, a type stays
+ * listed while it is hidden.
  */
 export function extensionsIn(files: Pick<WorkspaceFile, "path">[]): { extension: string; count: number }[] {
   const counts = new Map<string, number>();
+  const types = new Set<string>();
   for (const { path } of files) {
     const ext = extension(path);
     const normalized = normalizeHideExtension(ext);
     if ("error" in normalized || normalized.value !== ext) continue;
-    // `.gitignore` is a dotfile, not a file of type "gitignore".
-    if (path.endsWith(`/.${ext}`) || path === `.${ext}`) continue;
     counts.set(ext, (counts.get(ext) ?? 0) + 1);
+    // `.gitignore` alone makes no type "gitignore", but a rule for `dev.env` hides `.env` too.
+    if (path.split("/").pop()!.lastIndexOf(".") > 0) types.add(ext);
   }
-  return [...counts]
-    .map(([ext, count]) => ({ extension: ext, count }))
+  return [...types]
+    .map((ext) => ({ extension: ext, count: counts.get(ext)! }))
     .sort((a, b) => b.count - a.count || a.extension.localeCompare(b.extension));
 }
 

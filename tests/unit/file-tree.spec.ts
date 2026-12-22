@@ -246,7 +246,7 @@ test("isHiddenByRules matches folder names at any depth, prefixes from root, and
   expect(partitioned.visible.map((f) => f.path)).toEqual(["notes/keep.md", "tools/.mcp.json"]);
 });
 
-test("extensionsIn lists the types a rule can hide, the most common first, dotfiles left out", () => {
+test("extensionsIn lists the types a rule can hide, the most common first, none for a dotfile alone", () => {
   const files = [
     file("b.TMP"),
     file("a/b.tmp"),
@@ -254,7 +254,7 @@ test("extensionsIn lists the types a rule can hide, the most common first, dotfi
     file("x.csv"),
     file("README"),
     file(".gitignore"),
-    file("tools/.env"),
+    file("tools/.ENV"),
     file("odd.t mp"),
     file("trailing."),
   ];
@@ -264,6 +264,19 @@ test("extensionsIn lists the types a rule can hide, the most common first, dotfi
     { extension: "md", count: 1 },
   ]);
   expect(extensionsIn([])).toEqual([]);
+});
+
+test("a type's count is the files its rule hides, dotfiles of that name too", () => {
+  const files = [file(".env"), file("dev.env"), file("tools/.ENV"), file("notes/a.md")];
+  const types = extensionsIn(files);
+  expect(types).toEqual([
+    { extension: "env", count: 3 },
+    { extension: "md", count: 1 },
+  ]);
+  for (const { extension, count } of types) {
+    const rules = { ...DEFAULT_HIDE_RULES, hideDotfiles: false, extensions: [extension] };
+    expect(files.filter((f) => isHiddenByRules(f.path, rules)), extension).toHaveLength(count);
+  }
 });
 
 test("a folder's rules are its own path when nested, and its name at any depth", () => {
