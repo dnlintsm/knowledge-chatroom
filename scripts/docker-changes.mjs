@@ -50,8 +50,8 @@ export const RULES = [
   // Build context and compose.
   [".dockerignore", TARGETS],
   ["Dockerfile", NODE],
-  ["docker-compose.yml", ["compose"]],
-  // The agent image's sandbox test runs with this file's options.
+  // The agent image's sandbox test runs with both files' options.
+  ["docker-compose.yml", ["agent", "compose"]],
   ["docker-compose.scripts.yml", ["agent", "compose"]],
   // The Helm chart reads no image build and is not part of compose.
   ["infra/helm/**", []],
