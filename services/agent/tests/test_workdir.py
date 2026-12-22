@@ -479,12 +479,18 @@ def test_remove_idle_claims_before_yielding(tmp_path: Path, monkeypatch):
 
     from agent import workdir
     from agent.skills import run_folder
-    from agent.workdir import LAST_USED, mark_used, remove_idle
+    from agent.workdir import LAST_USED, mark_used, remove_idle, run_tmp
 
     day = 24 * 3600.0
     now = 1_800_000_000.0
+    monkeypatch.setattr(workdir, "_TMP", tmp_path / "tmp")
     cwd = run_folder(tmp_path, "alice")
     mark_used(cwd)
+    temp = run_tmp(cwd)  # the same path for this user's next run
+    temp.mkdir(parents=True)
+    (temp / "old.txt").write_text("from the idle run")
+    crashed = temp.with_name(".removing-agent-0123-abc")
+    crashed.mkdir()
     os.utime(cwd / LAST_USED, (now - 2 * day, now - 2 * day))
 
     real_to_thread = asyncio.to_thread
@@ -506,7 +512,11 @@ def test_remove_idle_claims_before_yielding(tmp_path: Path, monkeypatch):
         fresh.mkdir(parents=True, exist_ok=True)
         active = fresh / "active.txt"
         active.write_text("in flight")
+        temp.mkdir()
+        (temp / "active.txt").write_text("in flight")
         await sweep
         assert active.read_text() == "in flight"
+        assert [p.name for p in temp.iterdir()] == ["active.txt"]
+        assert not crashed.exists() and list(temp.parent.iterdir()) == [temp]
 
     asyncio.run(scenario())
