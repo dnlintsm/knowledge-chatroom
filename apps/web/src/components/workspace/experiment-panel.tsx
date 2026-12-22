@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { workspaceUrl } from "@/lib/workspace-request";
 import { useAssistantName } from "./assistant-name";
 import { ExperimentPeople } from "./experiment-people";
+import { useShowText, type ShownText } from "@/i18n/message-ref";
 import { versionWriter } from "./fallback-labels";
 import { ActionButton, KeyValues, Section, show } from "./panel-parts";
 import { RunsAndDiscussion } from "./discussion-section";
@@ -297,12 +298,13 @@ export function ExperimentPanel() {
  */
 function Promote({ experiment, nodeName }: { experiment: Experiment; nodeName: string }) {
   const ui = useTranslations("experiments");
+  const showText = useShowText();
   const ws = useWorkspace();
   const [files, setFiles] = useState<Promotable[] | null>(null);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const [message, setMessage] = useState<{ text: ShownText; error?: boolean } | null>(null);
   // Changes here, and decisions on the node, change what there is to propose.
   const filesKey = ws.files.map((f) => `${f.path}@${f.updatedAt}`).join("|");
   const proposalsKey = ws.proposals.map((p) => `${p.id}@${p.updatedAt}`).join("|");
@@ -331,7 +333,7 @@ function Promote({ experiment, nodeName }: { experiment: Experiment; nodeName: s
       const made = await ws.promote(experiment.id, [...chosen], note.trim() || undefined);
       setNote("");
       setMessage({
-        text: ui("proposedToSomeoneWhoCanEdit", { count: made.length, nodeName }),
+        text: { ns: "experiments", key: "proposedToSomeoneWhoCanEdit", values: { count: made.length, nodeName } },
       });
     } catch (err) {
       setMessage({ text: err instanceof Error ? err.message : String(err), error: true });
@@ -409,7 +411,7 @@ function Promote({ experiment, nodeName }: { experiment: Experiment; nodeName: s
       )}
       {message && (
         <p role={message.error ? "alert" : "status"} className={cn("text-xs", message.error ? "text-red-500" : "text-[var(--muted-foreground)]")}>
-          {message.text}
+          {showText(message.text)}
         </p>
       )}
     </Section>
@@ -423,13 +425,14 @@ function Promote({ experiment, nodeName }: { experiment: Experiment; nodeName: s
  */
 function AddFiles({ experiment }: { experiment: Experiment }) {
   const ui = useTranslations("experiments");
+  const showText = useShowText();
   const ws = useWorkspace();
   const inputRef = useRef<HTMLInputElement>(null);
   const finished = experiment.state === "done" || experiment.state === "failed";
   const [asInputs, setAsInputs] = useState(true);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const [message, setMessage] = useState<{ text: ShownText; error?: boolean } | null>(null);
   const linking = asInputs && !finished;
   // Where uploads would land now; null once this panel is gone.
   const here = useRef<string | null>(null);
@@ -447,15 +450,13 @@ function AddFiles({ experiment }: { experiment: Experiment }) {
         () => here.current === experiment.id,
       );
       if (!written.length) {
-        if (skipped.length) setMessage({ text: ui("isBeingRenamedSoNothingWas", { value: skipped.join(", ") }), error: true });
+        if (skipped.length) setMessage({ text: { ns: "experiments", key: "isBeingRenamedSoNothingWas", values: { value: skipped.join(", ") } }, error: true });
         return;
       }
       const count = written.length;
       if (linking) await ws.addRunInputs(experiment.id, written);
       setMessage({
-        text: linking
-          ? ui("uploadedToUploadsAndAddedAs", { count })
-          : ui("uploadedToUploads", { count }),
+        text: { ns: "experiments", key: linking ? "uploadedToUploadsAndAddedAs" : "uploadedToUploads", values: { count } },
       });
     } catch (err) {
       setMessage({ text: err instanceof Error ? err.message : String(err), error: true });
@@ -524,7 +525,7 @@ function AddFiles({ experiment }: { experiment: Experiment }) {
       </div>
       {message && (
         <p role={message.error ? "alert" : "status"} className={cn("text-xs", message.error ? "text-red-500" : "text-[var(--muted-foreground)]")}>
-          {message.text}
+          {showText(message.text)}
         </p>
       )}
     </Section>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { useShowText, type ShownText } from "@/i18n/message-ref";
 import { useEffect, useId, useState } from "react";
 import { UserMinus } from "lucide-react";
 
@@ -335,10 +336,11 @@ function RemoveDialog({
   onRemoved: () => Promise<void>;
 }) {
   const ui = useTranslations("access");
+  const show = useShowText();
   const { enterExperiment } = useWorkspace();
   const [preview, setPreview] = useState<Removal | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ShownText | null>(null);
   const base = `/${encodeURIComponent(workspace.id)}/members/${encodeURIComponent(target.id)}`;
 
   useEffect(() => {
@@ -347,7 +349,7 @@ function RemoveDialog({
       .then(({ status, body }) => {
         if (!live) return;
         if (status === 200) setPreview(body);
-        else setError(body.error ?? ui("couldnTSeeWhatWouldGo", { status }));
+        else setError(body.error ?? { ns: "access", key: "couldnTSeeWhatWouldGo", values: { status } });
       })
       .catch((err) => live && setError(err instanceof Error ? err.message : String(err)));
     return () => {
@@ -422,7 +424,7 @@ function RemoveDialog({
           )}
           {error && (
             <p role="alert" className="mb-3 text-xs text-red-500">
-              {error}
+              {show(error)}
             </p>
           )}
           <div className="flex justify-end gap-2">
