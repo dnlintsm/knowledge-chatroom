@@ -151,7 +151,7 @@ default workspace.
 - **Skill modes go with the skill** (#294): deleting or uninstalling a skill clears its Auto,
   Manual and Off choices for everyone, and installing from the hub clears any left under the
   names it adds. Before, an Auto left from a deleted skill turned on a later hub skill of the
-  same name. Updating or forking an install keeps them.
+  same name. Updating or forking an install keeps them, except for skills the update drops.
 - **Memory packs are audited** (#294): publishing, installing, uninstalling, forking,
   verifying and yanking a pack each add an audit entry, as they do for skills
   (`GET /access/audit?kind=pack`).

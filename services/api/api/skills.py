@@ -1437,17 +1437,23 @@ class SkillHub:
                 ([s.plugin or s.name for s in now.values() if s.source == "hub"], name),
             )
             stay = {f"hub:{row[0]}" for row in await cur.fetchall()}
-            await self._clear_modes(
-                conn,
-                [
-                    skill
-                    for skill in manifest.get("skills", [name])
-                    if not (
-                        (had := now.get(skill))
-                        and (had.source == "workspace" or plugin_id(had) in stay)
-                    )
-                ],
-            )
+            brings = manifest.get("skills", [name])
+            new = [
+                skill
+                for skill in brings
+                if not (
+                    (had := now.get(skill))
+                    and (had.source == "workspace" or plugin_id(had) in stay)
+                )
+            ]
+            # A skill this version drops takes its modes along, as when uninstalled:
+            # another plugin's of that name may show now.
+            dropped = [
+                s.name
+                for s in now.values()
+                if plugin_id(s) == f"hub:{name}" and s.name not in brings
+            ]
+            await self._clear_modes(conn, new + dropped)
             await self._audit(conn, user_id, "skill.install", {"name": name, "version": found})
         return {"name": name, "version": found}
 
