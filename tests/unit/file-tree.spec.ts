@@ -19,6 +19,9 @@ import {
   newFilePath,
   normalizeHideExtension,
   normalizeHideFolder,
+  extensionsIn,
+  folderRulesFor,
+  matchesFolderRule,
   partitionTechnicalFiles,
   sanitizeHideRules,
 } from "../../apps/web/src/components/workspace/file-tree";
@@ -240,6 +243,35 @@ test("isHiddenByRules matches folder names at any depth, prefixes from root, and
   const partitioned = partitionTechnicalFiles(files, { hide: true, rules });
   expect(partitioned.hiddenCount).toBe(2);
   expect(partitioned.visible.map((f) => f.path)).toEqual(["notes/keep.md", "tools/.mcp.json"]);
+});
+
+test("extensionsIn lists the types a rule can hide, the most common first, dotfiles left out", () => {
+  const files = [
+    file("b.TMP"),
+    file("a/b.tmp"),
+    file("notes/a.md"),
+    file("x.csv"),
+    file("README"),
+    file(".gitignore"),
+    file("tools/.env"),
+    file("odd.t mp"),
+    file("trailing."),
+  ];
+  expect(extensionsIn(files)).toEqual([
+    { extension: "tmp", count: 2 },
+    { extension: "csv", count: 1 },
+    { extension: "md", count: 1 },
+  ]);
+  expect(extensionsIn([])).toEqual([]);
+});
+
+test("a folder's rules are its own path when nested, and its name at any depth", () => {
+  expect(folderRulesFor("raw")).toEqual(["raw"]);
+  expect(folderRulesFor("runs/cache")).toEqual(["runs/cache", "cache"]);
+  expect(matchesFolderRule("runs/cache/a.bin", "runs/cache")).toBe(true);
+  expect(matchesFolderRule("old/runs/cache/a.bin", "runs/cache")).toBe(false);
+  expect(matchesFolderRule("old/runs/cache/a.bin", "cache")).toBe(true);
+  expect(matchesFolderRule("runs/cache", "cache")).toBe(false);
 });
 
 test("sanitizeHideRules falls back per field, deduplicates, caps lengths, and detects defaults", () => {

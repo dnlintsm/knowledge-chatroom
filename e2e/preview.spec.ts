@@ -1098,6 +1098,178 @@ test("customize hidden files and folders", async ({ page }) => {
   await expect(page.locator('[role="treeitem"][title="notes/scratch.tmp"]')).toBeVisible();
 });
 
+test("hide a file type from the types found here", async ({ page }) => {
+  await openHome(page);
+  const row = (path: string) => page.locator(`[role="treeitem"][title="${path}"]`);
+  const createFile = async (path: string) => {
+    await page.getByRole("button", { name: "New file", exact: true }).click();
+    const box = page.getByRole("textbox", { name: "New file path" });
+    await box.fill(path);
+    await box.press("Enter");
+    await expect(row(path)).toBeVisible();
+  };
+  const openRules = async () => {
+    await page.getByTestId("settings-button").click();
+    await page.getByTestId("settings-dialog").getByRole("button", { name: "Appearance" }).click();
+    return page.getByTestId("hide-rules-settings");
+  };
+  const closeSettings = async () => {
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("settings-dialog")).toHaveCount(0);
+  };
+
+  await createFile("notes/scratch.tmp");
+  await row(REPORT).click();
+  await page.getByRole("checkbox", { name: "Hide technical files" }).check();
+
+  // The chip and the list of hidden extensions are the same rules.
+  let rules = await openRules();
+  const chip = () => rules.getByRole("button", { name: "Hide .tmp, 1 file here" });
+  await expect(chip()).toHaveAttribute("aria-pressed", "false");
+  await chip().click();
+  await expect(chip()).toHaveAttribute("aria-pressed", "true");
+  await expect(rules.getByRole("button", { name: "Remove .tmp" })).toBeVisible();
+  await expect(rules.getByTestId("hide-rules-preview")).toContainText("Hides 1 file here");
+  await chip().scrollIntoViewIfNeeded();
+  await shot(page, "35f-hide-file-types");
+  await closeSettings();
+  await expect(row("notes/scratch.tmp")).toHaveCount(0);
+
+  // Its last file is hidden, also after a reload, and the chip is still there to bring it back.
+  await page.reload();
+  await expect(row(REPORT)).toBeVisible();
+  await expect(row("notes/scratch.tmp")).toHaveCount(0);
+  rules = await openRules();
+  await expect(chip()).toHaveAttribute("aria-pressed", "true");
+
+  // Pausing the extension rules shows on the chips; picking one turns them back on.
+  const extensions = rules.getByRole("checkbox", { name: "Extensions" });
+  await extensions.uncheck();
+  await expect(chip()).toHaveAttribute("aria-pressed", "false");
+  await chip().click();
+  await expect(extensions).toBeChecked();
+  await expect(chip()).toHaveAttribute("aria-pressed", "true");
+  await chip().click();
+  await expect(rules.getByRole("button", { name: "Remove .tmp" })).toHaveCount(0);
+  await closeSettings();
+  await expect(row("notes/scratch.tmp")).toBeVisible();
+
+  // Hiding the type of the open file keeps that file listed until another one is opened.
+  await row("notes/scratch.tmp").click();
+  rules = await openRules();
+  await chip().click();
+  await closeSettings();
+  await expect(row("notes/scratch.tmp")).toBeVisible();
+  await row(REPORT).click();
+  await expect(row("notes/scratch.tmp")).toHaveCount(0);
+});
+
+test("hide a folder from its row", async ({ page }) => {
+  await openHome(page);
+  const row = (path: string) => page.locator(`[role="treeitem"][title="${path}"]`);
+  const createFile = async (path: string) => {
+    await page.getByRole("button", { name: "New file", exact: true }).click();
+    const box = page.getByRole("textbox", { name: "New file path" });
+    await box.fill(path);
+    await box.press("Enter");
+    await expect(row(path)).toBeVisible();
+  };
+  const hide = async (folder: string) => {
+    // The row's buttons show while the pointer is on it.
+    const button = page.locator(`button[aria-label="Hide ${folder}"]`);
+    await page.getByRole("tree").locator("div.group", { has: button }).hover();
+    await button.click();
+    return page.getByRole("dialog", { name: `Hide ${folder}?` });
+  };
+  const removeRule = async (rule: string) => {
+    await page.getByTestId("settings-button").click();
+    await page.getByTestId("settings-dialog").getByRole("button", { name: "Appearance" }).click();
+    await page.getByRole("button", { name: `Remove ${rule}`, exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("settings-dialog")).toHaveCount(0);
+  };
+
+  for (const path of ["trial/cache/a.csv", "old/trial/cache/b.csv", "trial/keep.csv"]) await createFile(path);
+  await row(REPORT).click();
+  const toggle = page.getByRole("checkbox", { name: "Hide technical files" });
+  await expect(toggle).not.toBeChecked();
+
+  // A nested folder: only that one unless asked otherwise. Cancelling changes nothing.
+  let dialog = await hide("trial/cache");
+  await expect(dialog.getByRole("radio", { name: /^Only trial\/cache \(1 file here/ })).toBeChecked();
+  await expect(dialog.getByRole("radio", { name: /^Every folder named cache, .*2 files here/ })).not.toBeChecked();
+  await expect(dialog).toContainText("“Hide technical files” turns on too");
+  await shot(page, "35g-hide-this-folder");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(row("trial/cache/a.csv")).toBeVisible();
+
+  dialog = await hide("trial/cache");
+  await dialog.getByRole("button", { name: "Hide", exact: true }).click();
+  await expect(row("trial/cache/a.csv")).toHaveCount(0);
+  await expect(row("old/trial/cache/b.csv")).toBeVisible();
+  await expect(row("trial/keep.csv")).toBeVisible();
+  await expect(toggle).toBeChecked();
+  await expect(toggle).toBeFocused();
+
+  // Undo takes back the rule and the switch it turned on.
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(row("trial/cache/a.csv")).toBeVisible();
+  await expect(toggle).not.toBeChecked();
+
+  // By name it reaches every depth, and lasts across a reload.
+  dialog = await hide("trial/cache");
+  await dialog.getByRole("radio", { name: /^Every folder named cache/ }).check();
+  await dialog.getByRole("button", { name: "Hide", exact: true }).click();
+  await expect(row("trial/cache/a.csv")).toHaveCount(0);
+  await expect(row("old/trial/cache/b.csv")).toHaveCount(0);
+  await page.reload();
+  await expect(row("trial/keep.csv")).toBeVisible();
+  await expect(row("old/trial/cache/b.csv")).toHaveCount(0);
+
+  if (process.env.E2E_MODE !== "live") {
+    // A cited file in it shows, muted by its rule, and its folder doesn't offer to be hidden again.
+    await send(page, "Please cite trial/cache/a.csv");
+    const cited = fileRef(page, "a.csv:1");
+    await expect(cited).toBeVisible(reply);
+    await cited.click();
+    await expect(row("trial/cache/a.csv")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("button", { name: "Hide trial/cache", exact: true })).toHaveCount(0);
+    await row(REPORT).click();
+  }
+
+  // Removing the rule in Settings brings everything back.
+  await removeRule("cache");
+  await expect(row("trial/cache/a.csv")).toBeVisible();
+  await expect(row("old/trial/cache/b.csv")).toBeVisible();
+
+  // A folder at the top has only its name to go by. Its open file stays until another is opened.
+  await row("trial/keep.csv").click();
+  dialog = await hide("trial");
+  await expect(dialog.getByRole("radio")).toHaveCount(0);
+  await expect(dialog).toContainText("Every folder named trial, at any depth (3 files here)");
+  await expect(dialog).toContainText("The file you have open stays in the list");
+  await dialog.getByRole("button", { name: "Hide", exact: true }).click();
+  await expect(row("trial/keep.csv")).toBeVisible();
+  await expect(row("old/trial/cache/b.csv")).toHaveCount(0);
+  await row(REPORT).click();
+  await expect(row("trial/keep.csv")).toHaveCount(0);
+
+  // Several files uploaded into a hidden folder are announced, and can be shown.
+  const upload = (...names: string[]) =>
+    page
+      .getByTestId("upload-input")
+      .setInputFiles(names.map((name) => ({ name, mimeType: "text/plain", buffer: Buffer.from("x\n") })));
+  await upload("zero.txt");
+  await expect(row("uploads/zero.txt")).toHaveAttribute("aria-selected", "true");
+  dialog = await hide("uploads");
+  await dialog.getByRole("button", { name: "Hide", exact: true }).click();
+  await upload("one.txt", "two.txt");
+  await expect(page.getByTestId("hidden-uploads-notice")).toContainText("1 uploaded file is hidden");
+  await page.getByRole("button", { name: "Show uploaded files" }).click();
+  await expect(row("uploads/one.txt")).toBeVisible();
+});
+
 test("IME confirmation keeps file creation and rename open", async ({ page }) => {
   await gotoReport(page);
   await page.getByRole("button", { name: "New file", exact: true }).click();

@@ -12,11 +12,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { X } from "lucide-react";
+import { EyeOff, X } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
+import { cn } from "@/lib/utils";
 import { useCurrentWorkspace } from "./current-workspace";
 import {
   cloneDefaultHideRules,
+  extensionsIn,
   hasCustomHideEntries,
   isDefaultHideRules,
   MAX_HIDE_RULE_ENTRIES,
@@ -49,7 +51,8 @@ interface HideFilesContextValue {
   hideTechnical: boolean;
   setHideTechnical: (next: boolean) => void;
   rules: HideRules;
-  setRules: (next: HideRules) => void;
+  /** Takes the new rules, or a change to the rules as they are when it runs. */
+  setRules: (next: HideRules | ((now: HideRules) => HideRules)) => void;
   /** Increments on every user-driven toggle or rule edit so the explorer resets session reveals. */
   revision: number;
 }
@@ -66,11 +69,13 @@ export function HideFilesProvider({ children }: { children: ReactNode }) {
   const [hideTechnical, setHideTechnicalState] = useState(false);
   const [rules, setRulesState] = useState<HideRules>(cloneDefaultHideRules);
   const [revision, setRevision] = useState(0);
+  const latestRules = useRef(rules);
 
   useEffect(() => {
     const storage = localStorageOrNull();
     setHideTechnicalState(storage ? readHideTechnicalFiles(storage) : false);
-    setRulesState(storage ? readHideRules(storage) : cloneDefaultHideRules());
+    latestRules.current = storage ? readHideRules(storage) : cloneDefaultHideRules();
+    setRulesState(latestRules.current);
   }, [workspaceId]);
 
   const setHideTechnical = useCallback((next: boolean) => {
@@ -80,7 +85,9 @@ export function HideFilesProvider({ children }: { children: ReactNode }) {
     if (storage) persistHideTechnicalFiles(storage, next);
   }, []);
 
-  const setRules = useCallback((next: HideRules) => {
+  const setRules = useCallback((change: HideRules | ((now: HideRules) => HideRules)) => {
+    const next = typeof change === "function" ? change(latestRules.current) : change;
+    latestRules.current = next;
     setRulesState(next);
     setRevision((n) => n + 1);
     const storage = localStorageOrNull();
@@ -147,6 +154,9 @@ export function HideFilesSettings() {
     [files, rules, activePath],
   );
 
+  // From every file, hidden ones too, so a type can be shown again after its last file is hidden.
+  const typesHere = useMemo(() => extensionsIn(files), [files]);
+
   useEffect(() => {
     if (!confirmReset) return;
     confirmResetRef.current?.focus();
@@ -170,6 +180,21 @@ export function HideFilesSettings() {
     setExtInput("");
     setConfirmReset(false);
     setRules({ ...rules, hideExtensions: true, extensions: [...rules.extensions, normalized.value] });
+  };
+
+  const toggleExtension = (ext: string) => {
+    const listed = rules.extensions.includes(ext);
+    if (!listed && rules.extensions.length >= MAX_HIDE_RULE_ENTRIES) {
+      setExtError("maxExtensions");
+      return;
+    }
+    setConfirmReset(false);
+    setExtError(null);
+    if (listed && rules.hideExtensions) {
+      setRules({ ...rules, extensions: rules.extensions.filter((item) => item !== ext) });
+    } else {
+      setRules({ ...rules, hideExtensions: true, extensions: listed ? rules.extensions : [...rules.extensions, ext] });
+    }
   };
 
   const removeExtension = (ext: string) => {
@@ -352,6 +377,37 @@ export function HideFilesSettings() {
                   </li>
                 ))}
               </ul>
+            )}
+            {typesHere.length > 0 && (
+              <div role="group" aria-labelledby="hide-types-here" className="mt-2.5">
+                <p id="hide-types-here" className="text-xs text-[var(--muted-foreground)]">
+                  {t("typesHere")}
+                </p>
+                <div className="mt-1.5 flex max-h-32 flex-wrap gap-1.5 overflow-y-auto p-0.5">
+                  {typesHere.map(({ extension: ext, count }) => {
+                    const hidden = rules.hideExtensions && rules.extensions.includes(ext);
+                    return (
+                      <button
+                        key={ext}
+                        type="button"
+                        aria-pressed={hidden}
+                        aria-label={t("hideType", { name: `.${ext}`, count })}
+                        onClick={() => toggleExtension(ext)}
+                        className={cn(
+                          "inline-flex min-h-8 max-w-full cursor-pointer items-center gap-1 rounded-md border px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
+                          hidden
+                            ? "border-transparent bg-brand-tint text-brand-text"
+                            : "border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)]",
+                        )}
+                      >
+                        {hidden && <EyeOff aria-hidden="true" className="size-3 shrink-0" />}
+                        <span className="truncate font-[family-name:var(--font-code)]">.{ext}</span>
+                        <span className={hidden ? undefined : "text-[var(--muted-foreground)]"}>{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             )}
           </div>
         </div>

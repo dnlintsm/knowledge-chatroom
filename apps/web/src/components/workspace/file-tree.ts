@@ -175,17 +175,37 @@ export function isHiddenByRules(path: string, rules: HideRules): boolean {
   ) {
     return true;
   }
-  const folderSegments = segments.slice(0, -1);
-  if (rules.hideFolders && rules.folders.length > 0 && folderSegments.length > 0) {
-    for (const rule of rules.folders) {
-      if (rule.includes("/")) {
-        if (path.startsWith(`${rule}/`)) return true;
-      } else if (folderSegments.includes(rule)) {
-        return true;
-      }
-    }
+  return rules.hideFolders && rules.folders.some((rule) => matchesFolderRule(path, rule));
+}
+
+/**
+ * The extensions a rule could hide among `files`, the most common first.
+ * Given every file of the place, a type stays listed while it is hidden.
+ */
+export function extensionsIn(files: Pick<WorkspaceFile, "path">[]): { extension: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const { path } of files) {
+    const ext = extension(path);
+    const normalized = normalizeHideExtension(ext);
+    if ("error" in normalized || normalized.value !== ext) continue;
+    // `.gitignore` is a dotfile, not a file of type "gitignore".
+    if (path.endsWith(`/.${ext}`) || path === `.${ext}`) continue;
+    counts.set(ext, (counts.get(ext) ?? 0) + 1);
   }
-  return false;
+  return [...counts]
+    .map(([ext, count]) => ({ extension: ext, count }))
+    .sort((a, b) => b.count - a.count || a.extension.localeCompare(b.extension));
+}
+
+/** The folder rules that hide `folder`: only its own path when it is nested, then its name at any depth. */
+export function folderRulesFor(folder: string): string[] {
+  const name = folder.split("/").pop()!;
+  return name === folder ? [name] : [folder, name];
+}
+
+/** Whether a folder rule alone hides `path`. */
+export function matchesFolderRule(path: string, rule: string): boolean {
+  return rule.includes("/") ? path.startsWith(`${rule}/`) : path.split("/").slice(0, -1).includes(rule);
 }
 
 /** Default technical-file rule check (`.jsonl`, `.log`, internal dotfiles). */
