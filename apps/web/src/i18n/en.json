@@ -1378,6 +1378,7 @@
     "waitForFiles": "Waiting for the files to load",
     "generateRulesHint": "Generate {path} for this experiment",
     "rulesCreated": "Generated {path} for this run.",
+    "sampleRulesCreated": "Created {path} with sample rules, not results from this experiment. No rules API is configured.",
     "rulesExist": "{path} was already generated for this run.",
     "rulesError": "The rules API answered {status}",
     "deletedBy": "deleted by {name}",

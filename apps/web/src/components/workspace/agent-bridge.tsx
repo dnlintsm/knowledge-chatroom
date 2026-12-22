@@ -372,7 +372,7 @@ export function useWorkspaceAgent() {
     parameters: z.object({ id: z.string().describe("e.g. generate-rules") }),
     handler: async ({ id }) => {
       const result = await latestActions.current.run(id, "agent");
-      return result.ok ? { ok: true, id } : { error: result.error };
+      return result.ok ? { ...result, id } : { error: result.error };
     },
   });
 }

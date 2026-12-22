@@ -55,7 +55,7 @@ shown in [Testing](testing.md).
 
 A run is an experiment with a report (`report.md`), so runs need server storage.
 `RULES_API_URL` configures the server-side rules provider; when
-unset, the built-in mock answers. Actions, and what may happen to the generated rules file,
+unset, the built-in mock answers and the file says its rules are a sample. Actions, and what may happen to the generated rules file,
 follow the user's role in the run. See [Architecture](architecture.md).
 
 With pgvector, semantic search downloads a local embedding model on first use

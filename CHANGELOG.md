@@ -141,6 +141,12 @@ default workspace.
   approval, or (in a workspace plugin) runs only once published and approved; `PluginServer`
   adds `approval` and `url`.
 
+### Changed
+
+- **Sample rules say they are a sample** (#298): without `RULES_API_URL`, Generate Rules writes
+  built-in example rules. The file, the notice and Claude's result now say they aren't results
+  from the experiment. Files generated before keep their text; delete one and generate it again.
+
 ## 0.4.0
 
 Experiments grow up: an Experiment is the question and each Run one execution of it, with

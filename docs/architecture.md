@@ -418,7 +418,9 @@ Generate Rules gets JSON from `GET /api/rules?run=<title>&experiment=<id>` (the 
 and experiment id). The Next.js server forwards that to `RULES_API_URL` (`GET
 <url>?run=<title>&experiment=<id>`), so the API's address stays off the browser. Without
 `RULES_API_URL` it answers with a built-in mock (`apps/web/src/lib/rules-mock.ts`), which is also served
-at `/api/mock/rules`. The answer looks like this:
+at `/api/mock/rules`. The mock's answer has `"sample": true`, so the file opens with a **Sample output**
+note, the notice says the rules aren't results from the experiment, and so does what Claude gets back.
+The answer looks like this:
 
 ```json
 { "run": "etch-2026-10-01", "generatedAt": "2026-10-08T00:00:00.000Z",
