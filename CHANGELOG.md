@@ -79,7 +79,7 @@ default workspace.
 - Changes sent from another site's page are refused (403), with login on or off. Behind a
   proxy that changes the `Host` header, set `APP_URL` to the address people open. Scripts
   are not affected.
-- Migration `040_login_sessions.sql` runs on start, and everyone signs in once more:
+- Migration `041_login_sessions.sql` runs on start, and everyone signs in once more:
   sign-ins are kept in the database now, and cookies from before name none. Upgrade `api`
   before or together with the UI; until both are new, a sign-in may have to be repeated.
 
