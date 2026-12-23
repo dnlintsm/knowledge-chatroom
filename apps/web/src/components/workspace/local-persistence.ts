@@ -11,6 +11,8 @@ export const NODE_KEY = "knowledge-chatroom.workspace.node.v1";
 export const SERVER_SEEDED_KEY = "knowledge-chatroom.workspace.server-seeded.v1";
 /** Folders collapsed in the file tree, per place: { [place]: paths }. */
 export const COLLAPSED_FOLDERS_KEY = "knowledge-chatroom.workspace.collapsed-folders.v1";
+/** The Plugins panel's folded groups. */
+export const FOLDED_PLUGINS_KEY = "knowledge-chatroom.workspace.folded-plugins.v1";
 /** Whether technical files are hidden in the file tree, per user and workspace. */
 export const HIDE_TECHNICAL_FILES_KEY = "knowledge-chatroom.workspace.hide-technical-files.v1";
 /** Custom file/folder hide rules, kept separate from the on/off toggle per user and workspace. */
@@ -31,6 +33,7 @@ const WORKSPACE_KEYS: ReadonlySet<string> = new Set([
   NODE_KEY,
   SERVER_SEEDED_KEY,
   COLLAPSED_FOLDERS_KEY,
+  FOLDED_PLUGINS_KEY,
   HIDE_TECHNICAL_FILES_KEY,
   HIDE_RULES_KEY,
 ]);
@@ -182,6 +185,27 @@ export function persistCollapsedFolders(storage: BrowserStorage, place: PlaceId,
     if (paths.length) all[place ?? ""] = [...paths].sort();
     else delete all[place ?? ""];
     storage.setItem(COLLAPSED_FOLDERS_KEY, JSON.stringify(all));
+  } catch {
+    // Keep the in-memory state.
+  }
+}
+
+/** The groups folded in the Plugins panel; every other one is open. */
+export function readFoldedPlugins(storage: BrowserStorage): string[] {
+  try {
+    const ids: unknown = JSON.parse(storage.getItem(FOLDED_PLUGINS_KEY) ?? "null");
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Storage may be unavailable or full; the panel then only remembers until reload. */
+export function persistFoldedPlugins(storage: BrowserStorage, ids: Iterable<string>) {
+  try {
+    const list = [...ids].sort();
+    if (list.length) storage.setItem(FOLDED_PLUGINS_KEY, JSON.stringify(list));
+    else storage.removeItem(FOLDED_PLUGINS_KEY);
   } catch {
     // Keep the in-memory state.
   }

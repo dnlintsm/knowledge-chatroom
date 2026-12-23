@@ -57,12 +57,20 @@ in MCP plugins), or Auto (your effective settings before chat overrides). With s
 skills and servers in total, search by name, slash command, description, argument hint or
 server label. Filters leave drafts and pending reviews visible.
 
+Each row shows a skill's name, its mode for you, and one line of what it does; **⋯** has the
+rest: where it comes from, the default for everyone, and Export, Publish, Fork or Delete.
+Plugins with servers or several skills, and `plugins/` folders, keep a header of their own under
+"Tools and packages". The other skills are listed under "Workflows", or, from eight skills on,
+under "Workspace skills" and "Built-in and hub skills"; the groups then fold, and the
+browser remembers which are folded for each workspace.
+
 A mode can be chosen at three levels, and the most specific one applies: **for everyone**
-(set in the Plugins view by editors and owners of the workspace root), **yours** (the Plugins
-view's Auto / Manual / Off, with "Use default" to go back), and **this chat** (the "This chat"
+(set behind ⋯ in the Plugins view by editors and owners of the workspace root), **yours** (the
+mode on the row, with "(default)" to go back), and **this chat** (the "This chat"
 button under the input). Modes are kept by the skill's name, and go when the skill is deleted or
 uninstalled. Installing from the hub also clears any left under the names it adds, so a hub skill
-starts Manual; updating an install and forking it keep them. Anyone who can read a skill can use it; adding or changing one
+starts Manual; updating an install (except for skills it drops) and forking it keep them.
+Anyone who can read a skill can use it; adding or changing one
 takes edit access to the workspace's `skills/` (or `plugins/`) folder. When Claude writes a skill, or
 any file under `plugins/`, it becomes a proposed change that someone with edit access accepts, and
 Claude never turns skills on or off.
@@ -246,7 +254,10 @@ and servers: across levels the chat's wins, then yours, then everyone's, and at 
 skill's own choice wins over its plugin's. With no choice anywhere, a skill has its default
 and a server its `ui.mode` (Auto without one). For a server, Auto means its tools are in
 every run, Manual only in chats where its chip is on, and Off in no run and not in the "+"
-menu. `GET /plugins/run` (below) leaves out what is off.
+menu. `GET /plugins/run` (below) leaves out what is off. The workspace's own
+`skills/` folder (`workspace:skills`) has no switch in the UI, so nobody turns off all of the
+team's skills by accident. One set before still applies, and the Plugins view and Settings
+show it with a way to clear it.
 
 A workspace's own plugins are its `plugins/<name>/` folders, in the same layout (`workspace:<name>`;
 the name `skills` is the `skills/` folder's). Their skills are `skills/<name>/` inside them; a

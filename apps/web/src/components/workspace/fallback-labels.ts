@@ -24,6 +24,15 @@ export function versionWriter(
   return (version.authorId && people.get(version.authorId)) || t("someoneInline");
 }
 
+/** Whose changes a folder of proposals holds; `author` is null when they are several people's. */
+export function proposalsAuthor(
+  t: Say<"mine" | "proposal" | "severalPeople">,
+  author: { mine: boolean; name: string | null } | null,
+) {
+  if (!author) return t("severalPeople");
+  return author.mine ? t("mine") : author.name ?? t("proposal");
+}
+
 /** Where an import goes, for the sentences that warn about who will see it. */
 export function importDestination(
   t: Say<"importRoot" | "importThere">,

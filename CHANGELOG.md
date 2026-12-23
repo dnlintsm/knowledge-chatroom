@@ -174,6 +174,11 @@ default workspace.
   `toggleTheme` tools are removed. Todos on a board were kept with its chat and no longer show;
   copy any you need before upgrading. Theme stays in the title bar and in Settings, and Claude
   can still draw pie and bar charts. The browser tab shows the app's own name and icon.
+- **A calmer Plugins panel** (#384): each skill takes two lines, with one switch for your own
+  mode. The default for everyone, Export, Publish, Fork and Delete moved behind "⋯". Tools and
+  packages come first, then workflows, and from eight skills on the groups fold. The switch for
+  all workspace skills at once is gone. One that was set still applies, and is shown with a way
+  to clear it. Drafts of skills in `plugins/` folders are listed with the other pending ones.
 
 ### Fixed
 
