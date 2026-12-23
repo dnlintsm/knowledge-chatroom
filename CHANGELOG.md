@@ -89,6 +89,10 @@ default workspace.
   cookie stops working too. Settings has "Sign out everywhere", and a workspace's Owners can
   sign a member out everywhere from Admin. Running chats lose access to files when the
   sign-in behind them ends; what they said is still saved.
+- **Shortcuts for hiding files** (#377): Settings, Appearance lists the file types found where
+  you are, hidden ones too, and a click hides or shows a type. A folder in Files has "Hide
+  this folder", which says which folders and how many files it hides before you confirm, and
+  can be undone from the notice or in Settings.
 - **Questions in the chat** (#397): Claude can ask you before it goes on. When a choice
   changes the result and the workspace doesn't settle it, Claude opens a card in the chat
   with up to four questions, each with a few choices and a box for your own answer. Its turn

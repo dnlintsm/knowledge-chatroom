@@ -724,6 +724,8 @@ const server = http.createServer(async (req, res) => {
             ? "See [trace.log:1](runs/etch-2026-10-01/trace.log#L1)."
             : asked.includes("cite raw/metrics.csv")
               ? "See [metrics.csv:1](raw/metrics.csv#L1)."
+              : asked.includes("cite trial/cache/a.csv")
+                ? "See [a.csv:1](trial/cache/a.csv#L1)."
               : remember
                 ? REMEMBER_REPLY
                 : asked === "Preview a streamed response"
