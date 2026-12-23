@@ -541,6 +541,11 @@ In one transaction, it:
 4. writes one audit entry, `member.remove` or `member.leave`, with how many grants and
    group memberships went.
 
+Removal doesn't sign them out: access is checked on every request, so there is nothing left
+here to use. `DELETE /workspaces/{id}/members/{userId}/sessions` signs a member out everywhere,
+for a lost device. Only an Owner may, because a sign-in is for the whole app; it is audited as
+`member.sign_out`.
+
 `GET /workspaces/{id}/members/{userId}/removal` previews it for the confirmation: the
 grants and groups that go, and the shared or archived Experiments they maintain that the
 caller can see. It never counts drafts.

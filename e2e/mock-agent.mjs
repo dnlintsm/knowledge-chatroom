@@ -44,7 +44,7 @@
  *
  * With STORAGE_URL set (the real agent server, run with DATABASE_URL), the
  * storage routes /files, /nodes, /access, /experiments, /runs, /search, /proposals, /chats,
- * /skills, /hub, /plugins, /memory, /workspaces, /platform, /pipelines and /comments are forwarded there, so the preview can show server storage and the knowledge
+ * /skills, /hub, /plugins, /memory, /workspaces, /platform, /pipelines, /comments and /identity are forwarded there, so the preview can show server storage and the knowledge
  * tree without an API key.
  */
 
@@ -584,7 +584,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (STORAGE_URL && /^\/(files|nodes|access|experiments|runs|search|proposals|chats|skills|hub|plugins|memory|workspaces|platform|pipelines|comments)(\/|$)/.test(pathname)) {
+  if (STORAGE_URL && /^\/(files|nodes|access|experiments|runs|search|proposals|chats|skills|hub|plugins|memory|workspaces|platform|pipelines|comments|identity)(\/|$)/.test(pathname)) {
     forward(req, res);
     return;
   }
@@ -724,6 +724,8 @@ const server = http.createServer(async (req, res) => {
             ? "See [trace.log:1](runs/etch-2026-10-01/trace.log#L1)."
             : asked.includes("cite raw/metrics.csv")
               ? "See [metrics.csv:1](raw/metrics.csv#L1)."
+              : asked.includes("cite trial/cache/a.csv")
+                ? "See [a.csv:1](trial/cache/a.csv#L1)."
               : remember
                 ? REMEMBER_REPLY
                 : asked === "Preview a streamed response"

@@ -32,6 +32,7 @@ from fastapi.responses import Response
 
 from . import tokens
 from .access import is_uuid
+from .identity import still_signed_in
 from .paths import JS_SPACE, js_trim, utf16_len
 from .request_body import parse_json, read_body
 from .run_report import js_json
@@ -306,7 +307,7 @@ def signer(
     """
     if not secret or claims is None:
         return lambda _server, _kind: None
-    user = {k: claims[k] for k in ("sub", "email", "name") if k in claims}
+    user = {k: claims[k] for k in ("sub", "email", "name", "sid") if k in claims}
     bound = {"ws": workspace} if workspace else {}
     now = int(time.time())
 
@@ -458,7 +459,7 @@ async def tools_route(request: Request) -> Response:
             403, {"error": f"{tool} isn't one of {server}'s tools the app may call (ui.tools)"}
         )
     ok, claims = _signed_in(request, secret)
-    if not ok:
+    if not ok or (claims and not await still_signed_in(request, claims)):
         return _send(401, {"error": "Sign in first"}, cache=False)
     body = await read_body(request, MAX_BODY_BYTES)
     given: Any = None

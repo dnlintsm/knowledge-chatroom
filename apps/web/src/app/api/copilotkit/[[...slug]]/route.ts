@@ -15,6 +15,7 @@ import {
   sessionFromRequest,
   storageHeader,
 } from "@/lib/auth";
+import { refuseEndedSignIn } from "@/lib/login-sessions";
 import { remoteAgentUrl } from "@/lib/agent-target";
 import { handleChatRoute, stopThreadId } from "@/lib/chat-routes";
 import { ChatRunner, runOwner } from "@/lib/chat-runner";
@@ -114,6 +115,8 @@ async function withUser(req: NextRequest) {
   const user = authSecret() ? sessionFrom(req) : null;
   if (authSecret()) {
     if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
+    const ended = await refuseEndedSignIn(req.method, user, intelligence);
+    if (ended) return ended;
     headers.set(IDENTITY_HEADER, identityHeader(user));
     if (remoteAgentUrl()) headers.set(STORAGE_HEADER, storageHeader(user, "remote", ws));
   }

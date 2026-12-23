@@ -222,7 +222,7 @@ test("change language without replacing the workspace or its drafts", async ({ p
   const filters = panel.getByRole("group", { name: "篩選外掛程式" });
   await expect(filters.getByRole("button", { name: "技能" })).toHaveAttribute("aria-pressed", "true");
   await expect(paper).toHaveAttribute("data-skill", "paper-search");
-  await expect(paper.getByRole("radio", { name: "自動" })).toBeVisible();
+  await expect(paper.getByRole("combobox", { name: "paper-search 模式" })).toContainText("自動（預設）");
   await expect(composer).toHaveValue("保留這份草稿");
   await expect(page).toHaveURL(url);
   expect(navigations).toEqual([]);
@@ -255,12 +255,18 @@ test("skills: modes, the / menu and the status bar", async ({ page }) => {
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
   const panel = page.getByTestId("skills-panel");
   const tldr = panel.locator('[data-skill="tldr"]');
-  await expect(tldr).toContainText("Built-in");
-  await expect(tldr.getByRole("radio", { name: "Auto" })).toHaveAttribute("aria-checked", "true");
+  // The switch shows what applies to you, and says when that is the default.
+  const mode = tldr.getByTestId("skill-user-mode");
+  await expect(mode).toHaveValue("");
+  await expect(mode.locator("option:checked")).toHaveText("Auto (default)");
+  await expect(tldr).not.toContainText("Built-in");
+  await tldr.getByRole("button", { name: "More about tldr" }).click();
+  await expect(tldr.getByTestId("skill-details")).toContainText("Built-in");
+  await tldr.getByRole("button", { name: "More about tldr" }).click();
   // write-skill may only run by name, so Auto is not offered.
   const writeSkill = panel.locator('[data-skill="write-skill"]');
-  await expect(writeSkill.getByRole("radio", { name: "Manual" })).toHaveAttribute("aria-checked", "true");
-  await expect(writeSkill.getByRole("radio", { name: "Auto" })).toBeDisabled();
+  await expect(writeSkill.locator("option:checked")).toHaveText("Manual (default)");
+  await expect(writeSkill.getByRole("option", { name: "Auto", exact: true })).toBeDisabled();
   await expect(page.getByTestId("skill-status")).toContainText("3 auto · 1 manual skills");
 
   // The papers plugin: its skill, and the papers server's tools in the "+" menu.
@@ -272,14 +278,16 @@ test("skills: modes, the / menu and the status bar", async ({ page }) => {
   await shot(page, "05e-plugins");
 
   // Off takes it out of the / menu; back to the default brings it back.
-  await tldr.getByRole("radio", { name: "Off" }).click();
+  await mode.selectOption("off");
+  await expect(tldr.getByTestId("skill-note")).toHaveText("Your choice");
   await expect(page.getByTestId("skill-status")).toContainText("2 auto · 1 manual skills");
   await page.getByTestId("copilot-chat-textarea").fill("/");
   await expect(page.getByTestId("skill-menu")).not.toContainText("/tldr");
   // A skill whose plugin has another name says which plugin it comes in.
   await expect(page.getByTestId("skill-menu").getByRole("option", { name: /paper-search/ }).getByTestId("skill-menu-plugin")).toHaveText("papers");
-  await tldr.getByTestId("skill-use-default").click();
-  await expect(tldr.getByRole("radio", { name: "Auto" })).toHaveAttribute("aria-checked", "true");
+  await mode.selectOption("");
+  await expect(mode.locator("option:checked")).toHaveText("Auto (default)");
+  await expect(tldr.getByTestId("skill-note")).toHaveCount(0);
   await page.getByTestId("copilot-chat-textarea").fill("");
 
   // Typing / lists the skills; Enter picks one and leaves room for its input.
@@ -287,6 +295,14 @@ test("skills: modes, the / menu and the status bar", async ({ page }) => {
   await expect(page.getByTestId("skill-menu")).toContainText("/tldr");
   await expect(page.getByTestId("skill-menu")).toContainText("[what to focus on]");
   await shot(page, "05b-skill-menu");
+  // Clicking inside the input keeps the / menu open; clicking outside dismisses it.
+  await page.getByTestId("copilot-chat-textarea").click();
+  await expect(page.getByTestId("skill-menu")).toBeVisible();
+  await page.locator('[data-pane="chat"] header span').first().click();
+  await expect(page.getByTestId("skill-menu")).toBeHidden();
+  await page.getByTestId("copilot-chat-textarea").fill("");
+  await page.getByTestId("copilot-chat-textarea").fill("/t");
+  await expect(page.getByTestId("skill-menu")).toContainText("/tldr");
   await page.getByTestId("copilot-chat-textarea").press("Enter");
   await expect(page.getByTestId("copilot-chat-textarea")).toHaveValue("/tldr ");
   await expect(page.getByTestId("skill-menu")).toBeHidden();
@@ -305,13 +321,19 @@ test("skills: defaults for everyone, your choice, and one chat's own", async ({ 
   const tldr = page.getByTestId("skills-panel").locator('[data-skill="tldr"]');
   const status = page.getByTestId("skill-status");
 
-  // An editor sets Manual for everyone; with no choice of your own, you get it too.
+  // An editor sets Manual for everyone, behind "⋯"; with no choice of your own, you get it too.
+  const mode = tldr.getByTestId("skill-user-mode");
+  await expect(tldr.getByTestId("skill-workspace-mode")).toHaveCount(0);
+  await tldr.getByTestId("plugins-more").click();
+  await expect(tldr).toContainText("It only reaches people who haven't chosen for themselves.");
   await tldr.getByTestId("skill-workspace-mode").selectOption("manual");
-  await expect(tldr.getByRole("radio", { name: "Manual" })).toHaveAttribute("aria-checked", "true");
-  await expect(tldr).toContainText("Workspace default");
+  await expect(mode.locator("option:checked")).toHaveText("Manual (default)");
+  await expect(tldr.getByTestId("skill-note")).toHaveText("Workspace default");
+  await expect(tldr).not.toContainText("You have your own choice");
   // Your own choice wins until you go back to the default.
-  await tldr.getByRole("radio", { name: "Auto" }).click();
-  await expect(tldr.getByTestId("skill-use-default")).toBeVisible();
+  await mode.selectOption("auto");
+  await expect(tldr.getByTestId("skill-note")).toHaveText("Your choice");
+  await expect(tldr).toContainText("You have your own choice, so you keep Auto.");
   await expect(status).toContainText("3 auto · 1 manual skills");
   await shot(page, "05d-skill-defaults");
 
@@ -329,7 +351,7 @@ test("skills: defaults for everyone, your choice, and one chat's own", async ({ 
   await filters.getByRole("button", { name: "Auto" }).click();
   await expect(tldr).toContainText("This chat: Off");
   await filters.getByRole("button", { name: "All" }).click();
-  await expect(tldr.getByRole("radio", { name: "Auto" })).toHaveAttribute("aria-checked", "true");
+  await expect(mode).toHaveValue("auto");
 
   if (process.env.E2E_MODE !== "live") {
     // The mock agent runs /tldr only where it is on for the run's chat, so
@@ -343,10 +365,11 @@ test("skills: defaults for everyone, your choice, and one chat's own", async ({ 
   // Back to yours, and the skills go back to how they were.
   await page.getByTestId("chat-skills-toggle").click();
   await chat.getByTestId("skill-chat-mode").selectOption("");
-  await tldr.getByTestId("skill-use-default").click();
+  await mode.selectOption("");
   await tldr.getByTestId("skill-workspace-mode").selectOption("");
   await expect(page.getByTestId("chat-skills-toggle")).toHaveText("This chat");
-  await expect(tldr).toContainText("Default");
+  await expect(mode.locator("option:checked")).toHaveText("Auto (default)");
+  await expect(tldr.getByTestId("skill-note")).toHaveCount(0);
 });
 
 test("SKILL.md preview keeps SOP lines, source positions and Markdown formatting", async ({ page }) => {
@@ -371,7 +394,7 @@ test("skills: Skill Studio SOP viewer and process template onboarding", async ({
   const panel = page.getByTestId("skills-panel");
 
   // Built-in skills open in Skill Studio beside the chat.
-  await panel.locator('[data-skill="tldr"]').getByRole("button", { name: "tldr" }).click();
+  await panel.locator('[data-skill="tldr"]').getByRole("button", { name: "/tldr" }).click();
   const studio = page.getByTestId("skill-studio");
   await expect(studio).toContainText("/tldr");
   await expect(studio).toContainText("Built-in");
@@ -479,7 +502,7 @@ test("plugins: the skills don't wait for the plugin list", async ({ page }) => {
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
   const panel = page.getByTestId("skills-panel");
   const papers = panel.locator('[data-plugin="builtin:papers"]');
-  await expect(panel.locator('[data-skill="tldr"]').getByRole("radio", { name: "Auto" })).toBeVisible();
+  await expect(panel.locator('[data-skill="tldr"]').getByTestId("skill-user-mode")).toBeVisible();
   await expect(papers.locator('[data-skill="paper-search"]')).toBeVisible();
   await expect(panel.getByTestId("plugin-server")).toHaveCount(0);
   // Once it answers, the plugin's description and server join in.
@@ -509,6 +532,27 @@ test("plugins: without skills here, the + menu's servers still show", async ({ p
   const papers = page.getByTestId("skills-panel").locator('[data-plugin="builtin:papers"]');
   await expect(papers.getByTestId("plugin-server")).toContainText('in the + menu as "Papers"');
   await expect(papers.getByTestId("skill-row")).toHaveCount(0);
+});
+
+test("plugins: the + menu shows an empty state when no toggleable tools are configured", async ({ page }) => {
+  await page.route("**/api/tools", (route) => route.fulfill({ json: { tools: [] } }));
+  await openHome(page);
+  await page.getByTestId("copilot-add-menu-button").click();
+  await expect(page.getByTestId("chat-add-menu")).toBeVisible();
+  await page.getByTestId("add-menu-plugins").click();
+  await expect(page.getByTestId("add-menu-plugins-empty")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("chat-add-menu-plugins")).toBeHidden();
+  // Escape also closes while focus is on the + trigger, and focus leaving closes it.
+  await page.getByTestId("copilot-add-menu-button").click();
+  await expect(page.getByTestId("chat-add-menu")).toBeVisible();
+  await page.getByTestId("copilot-add-menu-button").focus();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("chat-add-menu")).toBeHidden();
+  await page.getByTestId("copilot-add-menu-button").click();
+  await expect(page.getByTestId("chat-add-menu")).toBeVisible();
+  await page.getByTestId("copilot-chat-textarea").focus();
+  await expect(page.getByTestId("chat-add-menu")).toBeHidden();
 });
 
 test("Claude remembers across chats, and you see, undo and edit it", async ({ page }) => {
@@ -1097,6 +1141,192 @@ test("customize hidden files and folders", async ({ page }) => {
   await expect(page.locator('[role="treeitem"][title="notes/scratch.tmp"]')).toBeVisible();
 });
 
+test("hide a file type from the types found here", async ({ page }) => {
+  await openHome(page);
+  const row = (path: string) => page.locator(`[role="treeitem"][title="${path}"]`);
+  const createFile = async (path: string) => {
+    await page.getByRole("button", { name: "New file", exact: true }).click();
+    const box = page.getByRole("textbox", { name: "New file path" });
+    await box.fill(path);
+    await box.press("Enter");
+    await expect(row(path)).toBeVisible();
+  };
+  const openRules = async () => {
+    await page.getByTestId("settings-button").click();
+    await page.getByTestId("settings-dialog").getByRole("button", { name: "Appearance" }).click();
+    return page.getByTestId("hide-rules-settings");
+  };
+  const closeSettings = async () => {
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("settings-dialog")).toHaveCount(0);
+  };
+
+  await createFile("notes/scratch.tmp");
+  await row(REPORT).click();
+  await page.getByRole("checkbox", { name: "Hide technical files" }).check();
+
+  // The chip and the list of hidden extensions are the same rules.
+  let rules = await openRules();
+  const chip = () => rules.getByRole("button", { name: "Hide .tmp, 1 file here" });
+  await expect(chip()).toHaveAttribute("aria-pressed", "false");
+  await chip().click();
+  await expect(chip()).toHaveAttribute("aria-pressed", "true");
+  await expect(rules.getByRole("button", { name: "Remove .tmp" })).toBeVisible();
+  await expect(rules.getByTestId("hide-rules-preview")).toContainText("Hides 1 file here");
+  await chip().scrollIntoViewIfNeeded();
+  await shot(page, "35f-hide-file-types");
+  await closeSettings();
+  await expect(row("notes/scratch.tmp")).toHaveCount(0);
+
+  // Its last file is hidden, also after a reload, and the chip is still there to bring it back.
+  await page.reload();
+  await expect(row(REPORT)).toBeVisible();
+  await expect(row("notes/scratch.tmp")).toHaveCount(0);
+  rules = await openRules();
+  await expect(chip()).toHaveAttribute("aria-pressed", "true");
+
+  // Pausing the extension rules shows on the chips; picking one turns them back on.
+  const extensions = rules.getByRole("checkbox", { name: "Extensions" });
+  await extensions.uncheck();
+  await expect(chip()).toHaveAttribute("aria-pressed", "false");
+  await chip().click();
+  await expect(extensions).toBeChecked();
+  await expect(chip()).toHaveAttribute("aria-pressed", "true");
+  await chip().click();
+  await expect(rules.getByRole("button", { name: "Remove .tmp" })).toHaveCount(0);
+  await closeSettings();
+  await expect(row("notes/scratch.tmp")).toBeVisible();
+
+  // Hiding the type of the open file keeps that file listed until another one is opened.
+  await row("notes/scratch.tmp").click();
+  rules = await openRules();
+  await chip().click();
+  await closeSettings();
+  await expect(row("notes/scratch.tmp")).toBeVisible();
+  await row(REPORT).click();
+  await expect(row("notes/scratch.tmp")).toHaveCount(0);
+});
+
+test("hide a folder from its row", async ({ page }) => {
+  await openHome(page);
+  const row = (path: string) => page.locator(`[role="treeitem"][title="${path}"]`);
+  const createFile = async (path: string) => {
+    await page.getByRole("button", { name: "New file", exact: true }).click();
+    const box = page.getByRole("textbox", { name: "New file path" });
+    await box.fill(path);
+    await box.press("Enter");
+    await expect(row(path)).toBeVisible();
+  };
+  const hide = async (folder: string) => {
+    // The row's buttons show while the pointer is on it.
+    const button = page.locator(`button[aria-label="Hide ${folder}"]`);
+    await page.getByRole("tree").locator("div.group", { has: button }).hover();
+    await button.click();
+    return page.getByRole("dialog", { name: `Hide ${folder}?` });
+  };
+  const removeRule = async (rule: string) => {
+    await page.getByTestId("settings-button").click();
+    await page.getByTestId("settings-dialog").getByRole("button", { name: "Appearance" }).click();
+    await page.getByRole("button", { name: `Remove ${rule}`, exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("settings-dialog")).toHaveCount(0);
+  };
+
+  for (const path of ["trial/cache/a.csv", "old/trial/cache/b.csv", "trial/keep.csv"]) await createFile(path);
+  await row(REPORT).click();
+  const toggle = page.getByRole("checkbox", { name: "Hide technical files" });
+  await expect(toggle).not.toBeChecked();
+
+  // A nested folder: only that one unless asked otherwise. Cancelling changes nothing.
+  let dialog = await hide("trial/cache");
+  await expect(dialog.getByRole("radio", { name: /^Only trial\/cache \(1 file here/ })).toBeChecked();
+  await expect(dialog.getByRole("radio", { name: /^Every folder named cache, .*2 files here/ })).not.toBeChecked();
+  await expect(dialog).toContainText("“Hide technical files” turns on too");
+  await shot(page, "35g-hide-this-folder");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(row("trial/cache/a.csv")).toBeVisible();
+
+  dialog = await hide("trial/cache");
+  await dialog.getByRole("button", { name: "Hide", exact: true }).click();
+  await expect(row("trial/cache/a.csv")).toHaveCount(0);
+  await expect(row("old/trial/cache/b.csv")).toBeVisible();
+  await expect(row("trial/keep.csv")).toBeVisible();
+  await expect(toggle).toBeChecked();
+  await expect(toggle).toBeFocused();
+
+  // Undo takes back the rule and the switch it turned on.
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(row("trial/cache/a.csv")).toBeVisible();
+  await expect(toggle).not.toBeChecked();
+
+  // Undoing the first of two leaves the second hidden, though the first had turned hiding on.
+  for (const folder of ["trial/cache", "old/trial/cache"]) {
+    dialog = await hide(folder);
+    await dialog.getByRole("button", { name: "Hide", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(2);
+  await page.getByRole("button", { name: "Undo" }).first().click();
+  await expect(row("trial/cache/a.csv")).toBeVisible();
+  await expect(row("old/trial/cache/b.csv")).toHaveCount(0);
+  await expect(toggle).toBeChecked();
+  await removeRule("old/trial/cache");
+  await toggle.uncheck();
+
+  // By name it reaches every depth, and lasts across a reload.
+  dialog = await hide("trial/cache");
+  await dialog.getByRole("radio", { name: /^Every folder named cache/ }).check();
+  await dialog.getByRole("button", { name: "Hide", exact: true }).click();
+  await expect(row("trial/cache/a.csv")).toHaveCount(0);
+  await expect(row("old/trial/cache/b.csv")).toHaveCount(0);
+  await page.reload();
+  await expect(row("trial/keep.csv")).toBeVisible();
+  await expect(row("old/trial/cache/b.csv")).toHaveCount(0);
+
+  if (process.env.E2E_MODE !== "live") {
+    // A cited file in it shows, muted by its rule, and its folder doesn't offer to be hidden again.
+    await send(page, "Please cite trial/cache/a.csv");
+    const cited = fileRef(page, "a.csv:1");
+    await expect(cited).toBeVisible(reply);
+    await cited.click();
+    await expect(row("trial/cache/a.csv")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("button", { name: "Hide trial/cache", exact: true })).toHaveCount(0);
+    await row(REPORT).click();
+  }
+
+  // Removing the rule in Settings brings everything back.
+  await removeRule("cache");
+  await expect(row("trial/cache/a.csv")).toBeVisible();
+  await expect(row("old/trial/cache/b.csv")).toBeVisible();
+
+  // A folder at the top has only its name to go by. Its open file stays until another is opened.
+  await row("trial/keep.csv").click();
+  dialog = await hide("trial");
+  await expect(dialog.getByRole("radio")).toHaveCount(0);
+  await expect(dialog).toContainText("Every folder named trial, at any depth (3 files here)");
+  await expect(dialog).toContainText("The file you have open stays in the list");
+  await dialog.getByRole("button", { name: "Hide", exact: true }).click();
+  await expect(row("trial/keep.csv")).toBeVisible();
+  await expect(row("old/trial/cache/b.csv")).toHaveCount(0);
+  await row(REPORT).click();
+  await expect(row("trial/keep.csv")).toHaveCount(0);
+
+  // Several files uploaded into a hidden folder are announced, and can be shown.
+  const upload = (...names: string[]) =>
+    page
+      .getByTestId("upload-input")
+      .setInputFiles(names.map((name) => ({ name, mimeType: "text/plain", buffer: Buffer.from("x\n") })));
+  await upload("zero.txt");
+  await expect(row("uploads/zero.txt")).toHaveAttribute("aria-selected", "true");
+  dialog = await hide("uploads");
+  await dialog.getByRole("button", { name: "Hide", exact: true }).click();
+  await upload("one.txt", "two.txt");
+  await expect(page.getByTestId("hidden-uploads-notice")).toContainText("1 uploaded file is hidden");
+  await page.getByRole("button", { name: "Show uploaded files" }).click();
+  await expect(row("uploads/one.txt")).toBeVisible();
+});
+
 test("IME confirmation keeps file creation and rename open", async ({ page }) => {
   await gotoReport(page);
   await page.getByRole("button", { name: "New file", exact: true }).click();
@@ -1192,11 +1422,9 @@ test("settings: the gear at the bottom left gathers your own choices", async ({ 
   await shot(page, "36b-settings-skills");
   await dialog.getByRole("button", { name: "Open the Plugins panel" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByTestId("skills-panel").locator('[data-skill="tldr"]').getByRole("radio", { name: "Off" })).toHaveAttribute(
-    "aria-checked",
-    "true",
-  );
-  await page.getByTestId("skills-panel").locator('[data-skill="tldr"]').getByTestId("skill-use-default").click();
+  const inPanel = page.getByTestId("skills-panel").locator('[data-skill="tldr"]').getByTestId("skill-user-mode");
+  await expect(inPanel).toHaveValue("off");
+  await inPanel.selectOption("");
 
   // Memory: the same mode as the Memory panel's.
   await page.getByRole("button", { name: "Settings" }).click();
@@ -1415,11 +1643,16 @@ function toneWav(seconds = 1, rate = 8000) {
 
 test("paper search: the + menu, the Papers chip and paper cards", async ({ page, request }) => {
   await openHome(page);
-  // The "+" menu lists the agent's tool servers (GET /api/tools) under "Add file".
+  // The "+" menu groups MCP tool servers under its Plugins view.
   await page.getByTestId("copilot-add-menu-button").click();
-  await expect(page.getByRole("menuitem", { name: "Search papers" })).toBeVisible();
+  await expect(page.getByTestId("chat-add-menu")).toBeVisible();
+  await expect(page.getByTestId("add-menu-slash")).toBeVisible();
+  await shot(page, "33a-plus-menu-root");
+  await page.getByTestId("add-menu-plugins").click();
+  await expect(page.getByRole("menuitemcheckbox", { name: "Search papers" })).toBeVisible();
   await shot(page, "33-plus-menu-papers");
-  await page.getByRole("menuitem", { name: "Search papers" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Search papers" }).click();
+  await page.keyboard.press("Escape");
   const chip = page.locator('[data-tool-chip="papers"]');
   await expect(chip).toContainText("Papers");
   await page.getByTestId("copilot-chat-textarea").fill("Find the key papers on retrieval augmented generation");
@@ -1444,8 +1677,9 @@ test("paper search: the + menu, the Papers chip and paper cards", async ({ page,
   await page.getByRole("button", { name: "Turn off Search papers" }).click();
   await expect(chip).toHaveCount(0);
   await page.getByTestId("copilot-add-menu-button").click();
-  await expect(page.getByRole("menuitem", { name: "Search papers" })).toBeVisible();
-  await page.getByRole("menuitem", { name: "Search papers" }).click();
+  await page.getByTestId("add-menu-plugins").click();
+  await expect(page.getByRole("menuitemcheckbox", { name: "Search papers" })).toBeVisible();
+  await page.getByRole("menuitemcheckbox", { name: "Search papers" }).click();
   await expect(chip).toBeVisible();
   // A new chat starts without chips.
   await page.getByRole("button", { name: "New chat" }).click();

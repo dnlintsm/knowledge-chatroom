@@ -19,8 +19,12 @@ import {
   newFilePath,
   normalizeHideExtension,
   normalizeHideFolder,
+  extensionsIn,
+  folderRulesFor,
+  matchesFolderRule,
   partitionTechnicalFiles,
   sanitizeHideRules,
+  undoFolderRule,
 } from "../../apps/web/src/components/workspace/file-tree";
 import type { WorkspaceFile } from "../../apps/web/src/components/workspace/types";
 
@@ -240,6 +244,71 @@ test("isHiddenByRules matches folder names at any depth, prefixes from root, and
   const partitioned = partitionTechnicalFiles(files, { hide: true, rules });
   expect(partitioned.hiddenCount).toBe(2);
   expect(partitioned.visible.map((f) => f.path)).toEqual(["notes/keep.md", "tools/.mcp.json"]);
+});
+
+test("extensionsIn lists the types a rule can hide, the most common first, none for a dotfile alone", () => {
+  const files = [
+    file("b.TMP"),
+    file("a/b.tmp"),
+    file("notes/a.md"),
+    file("x.csv"),
+    file("README"),
+    file(".gitignore"),
+    file("tools/.ENV"),
+    file("odd.t mp"),
+    file("trailing."),
+  ];
+  expect(extensionsIn(files)).toEqual([
+    { extension: "tmp", count: 2 },
+    { extension: "csv", count: 1 },
+    { extension: "md", count: 1 },
+  ]);
+  expect(extensionsIn([])).toEqual([]);
+});
+
+test("a type's count is the files its rule hides, dotfiles of that name too", () => {
+  const files = [file(".env"), file("dev.env"), file("tools/.ENV"), file("notes/a.md")];
+  const types = extensionsIn(files);
+  expect(types).toEqual([
+    { extension: "env", count: 3 },
+    { extension: "md", count: 1 },
+  ]);
+  for (const { extension, count } of types) {
+    const rules = { ...DEFAULT_HIDE_RULES, hideDotfiles: false, extensions: [extension] };
+    expect(files.filter((f) => isHiddenByRules(f.path, rules)), extension).toHaveLength(count);
+  }
+});
+
+test("a folder's rules are its own path when nested, and its name at any depth", () => {
+  expect(folderRulesFor("raw")).toEqual(["raw"]);
+  expect(folderRulesFor("runs/cache")).toEqual(["runs/cache", "cache"]);
+  expect(matchesFolderRule("runs/cache/a.bin", "runs/cache")).toBe(true);
+  expect(matchesFolderRule("old/runs/cache/a.bin", "runs/cache")).toBe(false);
+  expect(matchesFolderRule("old/runs/cache/a.bin", "cache")).toBe(true);
+  expect(matchesFolderRule("runs/cache", "cache")).toBe(false);
+});
+
+test("undoing a folder rule restores the switches only while no rule changed since", () => {
+  const before = { ...DEFAULT_HIDE_RULES, hideFolders: false };
+  const after = { ...before, hideFolders: true, folders: ["raw"] };
+  expect(undoFolderRule({ ...after, folders: ["raw"] }, "raw", before, after)).toEqual({
+    rules: before,
+    untouched: true,
+  });
+
+  // A folder hidden since keeps folder rules on.
+  const later = { ...after, folders: ["raw", "cache"] };
+  expect(undoFolderRule(later, "raw", before, after)).toEqual({
+    rules: { ...later, folders: ["cache"] },
+    untouched: false,
+  });
+  // So does a file type.
+  const typed = { ...after, extensions: [...after.extensions, "tmp"] };
+  expect(undoFolderRule(typed, "raw", before, after)).toEqual({ rules: { ...typed, folders: [] }, untouched: false });
+
+  // A rule that was listed before, with folder rules off, stays listed.
+  const listed = { ...before, folders: ["raw"] };
+  expect(undoFolderRule(later, "raw", listed, after).rules).toEqual(later);
 });
 
 test("sanitizeHideRules falls back per field, deduplicates, caps lengths, and detects defaults", () => {

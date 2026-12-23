@@ -124,7 +124,7 @@ Sent only with login on (`AUTH_SECRET` set). The Next.js app signs it with a key
 derived from `AUTH_SECRET`, and it is valid for 5 minutes:
 
 ```
-v2.<base64url JSON {sub, email, name, exp}>.<base64url Ed25519 signature of "v2.<payload>">
+v2.<base64url JSON {sub, email, name, sid, exp}>.<base64url Ed25519 signature of "v2.<payload>">
 ```
 
 - **Verifying it**: with the public key only. The API server gives it at
@@ -133,7 +133,9 @@ v2.<base64url JSON {sub, email, name, exp}>.<base64url Ed25519 signature of "v2.
   give the backend `AUTH_SECRET`: whoever holds it can sign for any user.
   `packages/knowledge/src/knowledge_chatroom/identity.py` is a Python verifier. Call
   `verify(token, public_key(KNOWLEDGE_PUBLIC_KEY), audience=None)`: the app's header has no
-  `aud`. `sub` is the same value as `user.id`.
+  `aud`. `sub` is the same value as `user.id`. `sid` is the sign-in the token came from, on
+  this and the two tokens below: the API server refuses them (401) once it has ended, for
+  instance when the user signs out during a run.
 - **Older backends** that verify `v1` tokens (HMAC with `AUTH_SECRET`) no longer work:
   the app and agent only make `v2` tokens, and `IDENTITY_FORMAT=v1` was removed after 0.2.0.
 - **Calling this repo's storage API**: use the `X-Knowledge-Storage` token below. The

@@ -26,6 +26,18 @@ class Workspace(BaseModel):
     status: WorkspaceStatus
 
 
+class LoginSession(BaseModel):
+    id: UUID
+    expiresAt: AwareDatetime
+
+
+class EndedSessions(BaseModel):
+    ended: int
+    """
+    How many sign-ins ended.
+    """
+
+
 class MemberRemovalGroup(BaseModel):
     id: str
     name: str

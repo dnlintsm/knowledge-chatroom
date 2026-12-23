@@ -79,9 +79,20 @@ default workspace.
 - Changes sent from another site's page are refused (403), with login on or off. Behind a
   proxy that changes the `Host` header, set `APP_URL` to the address people open. Scripts
   are not affected.
+- Migration `041_login_sessions.sql` runs on start, and everyone signs in once more:
+  sign-ins are kept in the database now, and cookies from before name none. Upgrade `api`
+  before or together with the UI; until both are new, a sign-in may have to be repeated.
 
 ### Added
 
+- **Sign-ins that can be ended** (#64): signing out ends the sign-in itself, so a copied
+  cookie stops working too. Settings has "Sign out everywhere", and a workspace's Owners can
+  sign a member out everywhere from Admin. Running chats lose access to files when the
+  sign-in behind them ends; what they said is still saved.
+- **Shortcuts for hiding files** (#377): Settings, Appearance lists the file types found where
+  you are, hidden ones too, and a click hides or shows a type. A folder in Files has "Hide
+  this folder", which says which folders and how many files it hides before you confirm, and
+  can be undone from the notice or in Settings.
 - **Questions in the chat** (#397): Claude can ask you before it goes on. When a choice
   changes the result and the workspace doesn't settle it, Claude opens a card in the chat
   with up to four questions, each with a few choices and a box for your own answer. Its turn
@@ -163,6 +174,11 @@ default workspace.
   `toggleTheme` tools are removed. Todos on a board were kept with its chat and no longer show;
   copy any you need before upgrading. Theme stays in the title bar and in Settings, and Claude
   can still draw pie and bar charts. The browser tab shows the app's own name and icon.
+- **A calmer Plugins panel** (#384): each skill takes two lines, with one switch for your own
+  mode. The default for everyone, Export, Publish, Fork and Delete moved behind "⋯". Tools and
+  packages come first, then workflows, and from eight skills on the groups fold. The switch for
+  all workspace skills at once is gone. One that was set still applies, and is shown with a way
+  to clear it. Drafts of skills in `plugins/` folders are listed with the other pending ones.
 
 ### Fixed
 
