@@ -867,6 +867,7 @@ export function SkillChatInput(props: ChatInputProps) {
   useEffect(() => {
     registerComposer(onChange ? (text) => {
       setPicker(false);
+      setDismissed(null);
       setSettings(false);
       onChange(text);
     } : null);
@@ -965,6 +966,7 @@ export function SkillChatInput(props: ChatInputProps) {
             sendButton={ChatSendButton}
             onChange={(text) => {
               setPicker(false);
+              setDismissed(null);
               props.onChange?.(text);
             }}
             disclaimer={() => null}
