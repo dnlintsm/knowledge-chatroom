@@ -11,17 +11,18 @@ in [SECURITY.md](../SECURITY.md#claude-and-outside-tools).
 
 ## Which way in
 
-A server reaches chat runs in one of two ways. What decides is what the tool touches and
+A server reaches chat runs in one of three ways. What decides is what the tool touches and
 whose credential it uses, not who wrote it.
 
-| | First-party server | Hub plugin server |
-| --- | --- | --- |
-| Where it lives | `services/<name>/` in this repository, reviewed like any code | Anywhere: a plugin's `.mcp.json` names its URL |
-| Who connects it | The operator, in `MCP_SERVERS` | A hub admin approves that server at that exact URL |
-| Transport | http, sse or stdio | http or sse with a literal URL and headers |
-| Secrets | `${VAR}`, filled from the agent's environment | None beyond the literal headers |
-| Chatroom tokens | The ones its `MCP_SERVERS` entry asks for | At most the ones the admin grants |
-| Examples | `services/papers-mcp`, `services/lab-tools` | A vendor's own remote MCP server |
+| | First-party server | Team server through the gateway | Hub plugin server |
+| --- | --- | --- | --- |
+| Where it lives | `services/<name>/` in this repository, reviewed like any code | A team's own service, registered in the LiteLLM gateway | Anywhere: a plugin's `.mcp.json` names its URL |
+| Who connects it | The operator, in `MCP_SERVERS` | The gateway administrator registers it; the operator adds the gateway entry to `MCP_SERVERS` | A hub admin approves that server at that exact URL |
+| Transport | http, sse or stdio | http, from the gateway to the server and from the agent to the gateway | http or sse with a literal URL and headers |
+| Secrets | `${VAR}`, filled from the agent's environment | One virtual key per server, as a `${VAR}`; upstream credentials stay in the gateway | None beyond the literal headers |
+| Chatroom tokens | The ones its `MCP_SERVERS` entry asks for | None | At most the ones the admin grants |
+| Who it serves | Each user, as themselves | Everyone in the deployment, as one key | Each user, as the vendor signs them in |
+| Examples | `services/papers-mcp`, `services/lab-tools` | [examples/litellm-mcp](../examples/litellm-mcp/README.md) | A vendor's own remote MCP server |
 
 Make it a **first-party server** when it:
 
@@ -29,6 +30,11 @@ Make it a **first-party server** when it:
 - has a contract with the chat UI (the paper cards look for `mcp__papers__` tools);
 - needs stdio, an internal host, or data that must not leave the deployment;
 - calls another service with a key the deployment holds (a `${VAR}`).
+
+Put a **team server behind the gateway** when another team runs the service, the data is
+something every member of the deployment may read, and the tool needs nothing from the
+chatroom: a product catalog, a glossary, a status page. The gateway gives the team one place
+to register it, limit its tools and revoke its key without a release of this app.
 
 Use a **vendor's server** through a hub plugin when the vendor already runs one and the
 tool needs nothing from the chatroom. Don't rewrite it.
@@ -38,6 +44,9 @@ Two designs to turn down in review:
 - **An outside server that asks for chatroom tokens.** A server that needs the user's files
   or memory is first-party, or is approved for exactly the tokens it needs. Never forward
   `X-Knowledge-*` headers to a host the deployment doesn't run.
+- **Per-user or per-workspace data behind the gateway.** Every chat reaches a gateway
+  server with the same virtual key, so the server can't tell users apart and the gateway
+  can't attribute calls to one. Data that depends on who asks is a first-party server.
 - **A first-party server that stores each user's credentials for another service.** This
   app has no per-user credential store for outside services. Building one inside a tool
   server spreads secrets across processes nobody audits together. Ask for that feature
@@ -57,6 +66,9 @@ outside one.
 - Check every call. Accept only a token issued for this server: a chatroom token's `aud`
   must be `mcp:<name>`, and an OAuth access token's audience must be this server. Refuse
   anything else; a missing or bad token is a refusal, not an anonymous call.
+- Behind the gateway the caller is the gateway, not a person. Accept calls only from it: a
+  service credential the gateway sends, or a network only it can reach. Such a server knows
+  no user, so it serves only what every member may read.
 - Never pass the token you received on to another service. When a server calls another
   API, it uses a credential issued for that API. The MCP specification forbids token
   passthrough.
@@ -166,6 +178,10 @@ Before approving a hub plugin's server, a hub admin checks:
    version that changes it, or moves the URL, waits for approval again.
 4. It gets no chatroom token it doesn't need. Most need none.
 5. Where it keeps data, and for how long, is acceptable for the workspaces that will use it.
+
+A gateway administrator checks the same before registering a team server, with one change
+to the second point: the server accepts calls only from the gateway. The gateway allows only
+the tools the team asked for, and each server gets its own virtual key.
 
 ## Starting from the template
 
