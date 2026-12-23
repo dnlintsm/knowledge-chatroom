@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.14"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform != 'emscripten'",
@@ -16,6 +16,7 @@ members = [
     "api",
     "knowledge-chatroom",
     "lab-tools",
+    "mcp-template",
     "papers-mcp",
 ]
 
@@ -1256,6 +1257,29 @@ sdist = { url = "https://files.pythonhosted.org/packages/9d/8d/e0d339616f4810e90
 wheels = [
     { url = "https://files.pythonhosted.org/packages/20/d7/4a2878f128df729db3ca04e71bfce26405cc2e0c9ebe19c592feeb4c61b9/mcp-2.3.0-py3-none-any.whl", hash = "sha256:dd0c44c089d16453e8ae31a3877a0054d7a2314caaa81f5e0541b9b1734b2377", size = 368664, upload-time = "2026-10-02T22:06:52.119Z" },
 ]
+
+[[package]]
+name = "mcp-template"
+version = "0.1.0"
+source = { virtual = "services/mcp-template" }
+dependencies = [
+    { name = "knowledge-chatroom" },
+    { name = "mcp" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "knowledge-chatroom", editable = "packages/knowledge" },
+    { name = "mcp", specifier = ">=2.2,<3" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=8" }]
 
 [[package]]
 name = "mcp-types"
