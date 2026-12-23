@@ -70,7 +70,7 @@ pnpm check:web
 ```
 
 ```bash
-uv run --locked --no-sync ruff check packages/knowledge services examples/python-agent
+uv run --locked --no-sync ruff check packages/knowledge services examples
 ```
 
 ```bash
