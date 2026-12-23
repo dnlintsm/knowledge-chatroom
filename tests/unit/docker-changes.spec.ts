@@ -27,8 +27,9 @@ test("shared inputs build every image that uses them", () => {
   expect(affectedImages([".github/workflows/docker.yml"])).toEqual(allImages());
 });
 
-test("compose changes run only the compose check", () => {
-  expect(affectedImages(["docker-compose.yml"])).toEqual({ images: [], compose: true });
+test("compose changes run the compose check, and the agent image's sandbox test runs with both files", () => {
+  expect(affectedImages(["docker-compose.yml"])).toEqual({ images: ["agent"], compose: true });
+  expect(affectedImages(["docker-compose.scripts.yml"])).toEqual({ images: ["agent"], compose: true });
   expect(affectedImages(["infra/seaweedfs/s3.json"])).toEqual({ images: [], compose: true });
 });
 

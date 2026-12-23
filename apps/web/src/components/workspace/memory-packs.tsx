@@ -382,7 +382,7 @@ function PackView({ name, onChanged }: { name: string; onChanged: () => void }) 
   );
 }
 
-/** Publishes a place's own shared notes as a pack (or its next version). */
+/** Publishes a place's own shared notes as a pack (or its next version); for owners of the workspace. */
 function PublishPack({ onPublished }: { onPublished: (name: string) => void }) {
   const ui = useTranslations("notes");
   const { targets } = useMemory();
@@ -457,6 +457,7 @@ export function PackBrowser() {
   const ui = useTranslations("notes");
   const [query, setQuery] = useState("");
   const [packs, setPacks] = useState<PackListing[] | null>(null);
+  const [canPublish, setCanPublish] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stamp, setStamp] = useState(0);
@@ -464,8 +465,8 @@ export function PackBrowser() {
   useEffect(() => {
     let live = true;
     const timer = setTimeout(() => {
-      call<{ packs: PackListing[] }>(`${packUrl()}?q=${encodeURIComponent(query)}`)
-        .then((d) => live && (setPacks(d.packs), setError(null)))
+      call<{ packs: PackListing[]; canPublish: boolean }>(`${packUrl()}?q=${encodeURIComponent(query)}`)
+        .then((d) => live && (setPacks(d.packs), setCanPublish(d.canPublish), setError(null)))
         .catch((err: Error) => live && setError(err.message));
     }, 200);
     return () => {
@@ -483,12 +484,14 @@ export function PackBrowser() {
       <p className="text-xs text-[var(--muted-foreground)]">
         {ui("sharedNotesOtherPlacesPublishedTeam")}
       </p>
-      <PublishPack
-        onPublished={(name) => {
-          setOpen(name);
-          setStamp((s) => s + 1);
-        }}
-      />
+      {canPublish && (
+        <PublishPack
+          onPublished={(name) => {
+            setOpen(name);
+            setStamp((s) => s + 1);
+          }}
+        />
+      )}
       <input aria-label={ui("searchPacks")} placeholder={ui("searchPacks")} value={query} onChange={(e) => setQuery(e.target.value)} className={field} />
       {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
       {packs && !packs.length && <p className="text-sm text-[var(--muted-foreground)]">{ui("noMemoryPacksYet")}</p>}
