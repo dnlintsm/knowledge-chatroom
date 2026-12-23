@@ -144,6 +144,10 @@ paths:
           in: query
           description: A version id from the history, to read that version.
           schema: { type: string }
+        - name: download
+          in: query
+          description: "Present (any value) to force `Content-Disposition: attachment` on both direct responses and signed store links."
+          schema: { type: string }
         - name: If-None-Match
           in: header
           description: The ETag from an earlier read; a match answers 304.
@@ -159,6 +163,9 @@ paths:
               schema: { type: string }
             X-File-Author:
               schema: { $ref: "#/components/schemas/AuthorType" }
+            Content-Disposition:
+              description: Present as `attachment` when `download` is requested.
+              schema: { type: string }
           content:
             application/json:
               # Any JSON, not anyOf [VersionList, {}]: a stored document that happens to have
