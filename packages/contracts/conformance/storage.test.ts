@@ -349,6 +349,8 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("GET", `/files${q}`, { headers: alice, expect: 200 });
     const read = await call("GET", `/files/notes/a.md${q}`, { headers: alice, expect: 200 });
     assert.equal(read.text, "# A\nhello conformance");
+    const downloadedText = await call("GET", `/files/notes/a.md${q}&download`, { headers: alice, expect: 200 });
+    assert.match(downloadedText.res.headers.get("content-disposition") ?? "", /^attachment;\s*filename\*=UTF-8''a\.md$/);
     await call("GET", `/files/notes/a.md${q}`, { headers: { ...alice, "If-None-Match": read.res.headers.get("etag")! }, expect: 304 });
     // A save names the version it replaces: the same bytes again, then a version that isn't the file's.
     await call("PUT", `/files/notes/a.md${q}`, { headers: { ...alice, "Content-Type": "text/markdown", "If-Match": read.res.headers.get("etag")! }, body: "# A\nhello conformance", expect: 200 });
@@ -357,6 +359,14 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     assert.equal(`"${stale.data.sha256}"`, read.res.headers.get("etag"));
     // 200 with the bytes, or 302 to the object store when S3_PUBLIC_URL is set.
     await call("GET", `/files/uploads/pic.bin${q}`, { headers: alice });
+    const downloadedBin = await call("GET", `/files/uploads/pic.bin${q}&download`, { headers: alice });
+    if (downloadedBin.res.status === 302) {
+      const target = new URL(downloadedBin.res.headers.get("location")!);
+      assert.match(target.searchParams.get("response-content-disposition") ?? "", /^attachment;\s*filename\*=UTF-8''pic\.bin$/);
+    } else {
+      assert.equal(downloadedBin.res.status, 200);
+      assert.match(downloadedBin.res.headers.get("content-disposition") ?? "", /^attachment;\s*filename\*=UTF-8''pic\.bin$/);
+    }
     const history = (await call<Schema["VersionList"]>("GET", `/files/notes/a.md${q}&versions`, { headers: alice, expect: 200 })).data;
     // One of the file's own versions reads as it was; any other id is a missing file.
     const past = await call("GET", `/files/notes/a.md${q}&version=${history.versions.at(-1)!.id}`, { headers: alice, expect: 200 });

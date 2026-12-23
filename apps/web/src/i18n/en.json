@@ -727,6 +727,7 @@
     "alreadyExistsHere": "{trimmed} already exists here",
     "newNameFor": "New name for {path}",
     "writtenBy": "Written by {assistantName}",
+    "downloadPath": "Download {path}",
     "rename": "Rename {path}",
     "renameAction": "Rename",
     "delete": "Delete {path}",
