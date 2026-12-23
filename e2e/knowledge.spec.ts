@@ -505,8 +505,9 @@ test("plugins: the + chip is saved with the chat, and Off takes a server away", 
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
   // Turning the chip on saves it as the chat's mode for the papers plugin.
   await page.getByTestId("copilot-add-menu-button").click();
+  await page.getByTestId("add-menu-plugins").click();
   const saved = page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith(papers));
-  await page.getByRole("menuitem", { name: "Search papers" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Search papers" }).click();
   const { thread, mode, scope } = (await saved).postDataJSON();
   expect([mode, scope]).toEqual(["auto", "chat"]);
   await expect(chip).toContainText("Papers");
@@ -552,7 +553,8 @@ test("plugins: the + chip is saved with the chat, and Off takes a server away", 
     release = () => route.continue();
   });
   await page.getByTestId("copilot-add-menu-button").click();
-  await page.getByRole("menuitem", { name: "Search papers" }).click();
+  await page.getByTestId("add-menu-plugins").click();
+  await page.getByRole("menuitemcheckbox", { name: "Search papers" }).click();
   await expect.poll(() => release !== undefined).toBe(true);
   const newChatLoaded = page.waitForResponse(
     (r) => r.url().includes("/api/plugins?thread=") && !r.url().includes(encodeURIComponent(thread)),
@@ -582,7 +584,8 @@ test("plugins: the + chip is saved with the chat, and Off takes a server away", 
   await expect(plugin.locator('[data-skill="paper-search"]').getByTestId("skill-note")).toHaveText("Plugin's choice");
   await shot(page, "26b-plugin-modes");
   await page.getByTestId("copilot-add-menu-button").click();
-  await expect(page.getByRole("menuitem", { name: "Search papers" })).toHaveCount(0);
+  await page.getByTestId("add-menu-plugins").click();
+  await expect(page.getByRole("menuitemcheckbox", { name: "Search papers" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await plugin.getByTestId("plugin-user-mode").selectOption("");
   await expect(plugin.getByTestId("plugin-server")).toHaveAttribute("data-mode", "auto");

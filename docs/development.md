@@ -156,7 +156,7 @@ hour), and only the storage API takes it. Servers must not connect to the databa
 or object store directly: the app's connection owns the tables, so row security
 doesn't apply to it, and presigned links skip every check.
 
-A `ui` block puts a server in the chat's "+" menu (#151), next to "Add attachments":
+A `ui` block puts a server under **Plugins** in the chat's "+" menu (#151):
 
 ```json
 "papers": {"url": "http://localhost:9200/mcp", "forwardIdentity": true, "storageAccess": true,
