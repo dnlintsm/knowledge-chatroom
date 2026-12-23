@@ -844,7 +844,8 @@ For local setup, see [Development](development.md).
   set `APP_URL` (required in production; https unless on localhost). `AUTH_MODE=local` runs
   without login; a production server with neither refuses to start rather than guess
   (`packages/contracts/src/auth-mode.ts`). Users then sign in before the workspace
-  opens; the app keeps them in a signed cookie and signs each request it forwards to the agent
+  opens; `api` keeps the sign-in (`services/api/api/login_sessions.py`), the app names it in a signed
+  cookie and signs each request it forwards to the agent
   (`X-Knowledge-User`, valid for five minutes), so the agent port must stay private. The first
   person to sign in owns the workspace and shares nodes from the title bar's Share button
   (people show up there once they have signed in). Workspace owners also get an **Admin**

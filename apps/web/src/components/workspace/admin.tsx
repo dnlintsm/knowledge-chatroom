@@ -11,7 +11,7 @@ import { access, ROLES, type Group } from "./sharing";
 import { personLabel } from "./fallback-labels";
 import { useWorkspace } from "./store";
 import { AddMember } from "./add-member";
-import { MemberRoleMenu, RemoveMember, type MemberTarget } from "./members";
+import { MemberRoleMenu, RemoveMember, SignOutMember, type MemberTarget } from "./members";
 import { useCurrentWorkspace } from "./current-workspace";
 import { apiFetch } from "./server-files";
 import { pipelineActivity, type Pipeline } from "@/lib/pipelines";
@@ -361,16 +361,19 @@ function PeopleTab({
                   {fmt.since(p.createdAt)}
                 </td>
                 {memberRoles && (
-                  <td className="py-2 text-right">
+                  <td className="py-2">
                     {workspace && viewer && me && member && (
-                      <RemoveMember
-                        workspace={workspace}
-                        viewer={viewer}
-                        me={me}
-                        target={member}
-                        onRemoved={reload}
-                        onOpened={onClose}
-                      />
+                      <div className="flex justify-end">
+                        <SignOutMember workspace={workspace} viewer={viewer} me={me} target={member} onDone={reload} />
+                        <RemoveMember
+                          workspace={workspace}
+                          viewer={viewer}
+                          me={me}
+                          target={member}
+                          onRemoved={reload}
+                          onOpened={onClose}
+                        />
+                      </div>
                     )}
                   </td>
                 )}
@@ -623,6 +626,8 @@ function ActivityTab({
         return ui("memberChanged", { person: person(t.user), role: memberRole(t.role), previous: memberRole(t.previous) });
       case "member.remove":
         return ui("removedFromTheWorkspace", { value: person(t.user) });
+      case "member.sign_out":
+        return ui("signedOutPerson", { person: person(t.user) });
       case "member.leave":
         return ui("leftTheWorkspace");
       case "workspace.create":

@@ -196,7 +196,7 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   await bob.getByRole("button", { name: "Settings" }).click();
   const bobSettings = bob.getByRole("dialog", { name: "Settings" });
   await expect(bobSettings.getByTestId("settings-account-name")).toHaveText("Bob Builder");
-  await expect(bobSettings.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(bobSettings.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
   await expect(
     bobSettings.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Workspace" }),
   ).toHaveCount(0);
@@ -505,6 +505,123 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
 
   await alice.context().close();
   await bob.context().close();
+});
+
+test("signing out ends the sign-in itself, everywhere when asked, and an Owner can do it for a member", async ({ browser }) => {
+  const alice = await signIn(browser, "Alice Admin");
+  const laptop = await signIn(browser, "Bob Builder");
+  const phone = await signIn(browser, "Bob Builder");
+  const status = async (page: Page) => (await api(page).get("/api/files")).status();
+
+  // A copy of the cookie is no use once its browser has signed out; the other browser stays in.
+  const copied = (await laptop.context().cookies()).filter((c) => c.name === "kc_session");
+  expect(copied).toHaveLength(1);
+  await laptop.getByRole("button", { name: "Account" }).click();
+  await laptop.getByRole("button", { name: "Sign out" }).click();
+  await expect(laptop.getByText("You're signed out.")).toBeVisible();
+  await laptop.context().addCookies(copied);
+  expect(await status(laptop)).toBe(401);
+  expect(await status(phone)).toBe(200);
+  // The page it opens is the sign-in, not an error.
+  await laptop.goto("/w/default");
+  await laptop.getByRole("button", { name: "Sign in as Bob Builder" }).click();
+  await expect(laptop.getByRole("button", { name: "Account" })).toContainText("Bob Builder");
+
+  // Alice, an Owner, signs Bob out of both.
+  await alice.getByRole("button", { name: "Admin", exact: true }).click();
+  const admin = alice.getByRole("dialog", { name: "Admin" });
+  await expect(admin.getByRole("button", { name: "Sign out Alice Admin" })).toHaveCount(0);
+  await admin.getByRole("button", { name: "Sign out Bob Builder" }).click();
+  const confirm = alice.getByRole("dialog", { name: "Sign Bob Builder out everywhere?" });
+  await expect(confirm).toContainText("They stay a member");
+  await shot(alice, "36-admin-sign-out");
+  await confirm.getByRole("button", { name: "Sign out" }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(alice.getByText(/Ended \d+ sign-ins of Bob Builder\./)).toBeVisible();
+  expect([await status(laptop), await status(phone)]).toEqual([401, 401]);
+  await admin.getByRole("tab", { name: /^Activity/ }).click();
+  await expect(admin).toContainText("signed Bob Builder out everywhere");
+
+  // Bob signs in again in both, and then out of both himself.
+  for (const page of [laptop, phone]) {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Sign in as Bob Builder" }).click();
+    await expect(page.getByRole("button", { name: "Account" })).toContainText("Bob Builder");
+  }
+  await phone.getByRole("button", { name: "Settings" }).click();
+  await shot(phone, "36b-settings-sign-out-everywhere");
+  await phone.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Sign out everywhere" }).click();
+  await expect(phone.getByText("You're signed out in every browser.")).toBeVisible();
+  expect([await status(laptop), await status(phone)]).toEqual([401, 401]);
+
+  for (const page of [alice, laptop, phone]) await page.context().close();
+});
+
+test("signing out everywhere from a stale tab doesn't claim the other browsers are signed out", async ({ browser }) => {
+  const stale = await signIn(browser, "Bob Builder");
+  const live = await signIn(browser, "Bob Builder");
+  const session = async () => (await stale.context().cookies()).filter((c) => c.name === "kc_session");
+
+  for (const cookie of ["ended", "gone"]) {
+    // The tab stays open on Settings while its own sign-in ends.
+    await stale.getByRole("button", { name: "Settings" }).click();
+    const signOut = stale.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Sign out everywhere" });
+    await expect(signOut).toBeVisible();
+    const kept = await session();
+    expect(kept).toHaveLength(1);
+    expect((await stale.request.post("/api/auth/logout")).status()).toBe(200);
+    expect(await session()).toEqual([]);
+    if (cookie === "ended") await stale.context().addCookies(kept);
+
+    await signOut.click();
+    await expect(stale.getByText("You're signed out in this browser. The server couldn't end your other sign-ins")).toBeVisible();
+    expect(await session(), "this browser's cookie goes all the same").toEqual([]);
+    expect((await api(live).get("/api/files")).status(), "the other browser is still signed in").toBe(200);
+
+    await stale.goto("/");
+    await stale.getByRole("button", { name: "Sign in as Bob Builder" }).click();
+    await expect(stale.getByRole("button", { name: "Account" })).toContainText("Bob Builder");
+  }
+
+  for (const page of [stale, live]) await page.context().close();
+});
+
+test("a sign-in finishes only in the browser that started it, with the provider's own answer", async ({ playwright, baseURL }) => {
+  // One browser starts signing in; the provider's answer comes back changed in one way each time.
+  const attempt = async ({ form = {}, query = {}, forget = false }: {
+    /** What the provider is asked for instead of what the app sent. */
+    form?: Record<string, string>;
+    /** What the browser brings back instead of what the provider sent; "" leaves it out. */
+    query?: Record<string, string>;
+    /** Come back without the cookie that remembers the attempt. */
+    forget?: boolean;
+  } = {}) => {
+    const browser = await playwright.request.newContext({ baseURL });
+    const start = await browser.get("/api/auth/login", { maxRedirects: 0 });
+    const asked = Object.fromEntries(new URL(start.headers().location).searchParams);
+    const answer = await browser.post(new URL("/authorize", start.headers().location).href, {
+      form: { ...asked, user: "bob", ...form },
+      maxRedirects: 0,
+    });
+    const back = new URL(answer.headers().location);
+    for (const [name, value] of Object.entries(query)) {
+      if (value) back.searchParams.set(name, value);
+      else back.searchParams.delete(name);
+    }
+    const from = forget ? await playwright.request.newContext({ baseURL }) : browser;
+    const done = await from.get(back.href, { maxRedirects: 0 });
+    const signedIn = (await from.storageState()).cookies.some((c) => c.name === "kc_session");
+    for (const context of new Set([browser, from])) await context.dispose();
+    return { status: done.status(), signedIn };
+  };
+
+  expect(await attempt()).toEqual({ status: 307, signedIn: true });
+  const refused = { status: 400, signedIn: false };
+  expect(await attempt({ query: { state: "" } }), "no state").toEqual(refused);
+  expect(await attempt({ query: { state: "another-attempt" } }), "another attempt's state").toEqual(refused);
+  expect(await attempt({ form: { nonce: "another-attempt" } }), "an ID token made for another attempt").toEqual(refused);
+  expect(await attempt({ form: { code_challenge: "another-attempt" } }), "a code for another attempt's PKCE verifier").toEqual(refused);
+  expect(await attempt({ forget: true }), "a browser that started nothing").toEqual(refused);
 });
 
 test("the workspace inventory is for the deployment's admins, who add Owners but never themselves", async ({ browser }) => {
