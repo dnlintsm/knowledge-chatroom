@@ -9,7 +9,7 @@
 members = ["services/*", "packages/knowledge"]
 
 [dependency-groups]
-dev = ["ruff==0.17.4", "pyrefly==1.4.1", "coverage==7.17.2"]
+dev = ["ruff==0.17.7", "pyrefly==1.5.3", "coverage==7.18.0"]
 security = ["pip-audit==2.10.1"]
 
 [tool.ruff]

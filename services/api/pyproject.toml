@@ -5,12 +5,12 @@ description = "The app's HTTP API: storage, access, skills, memory, search and c
 requires-python = ">=3.14"
 dependencies = [
     "knowledge-chatroom",
-    "fastapi>=0.115",
+    "fastapi>=0.168.1",
     "uvicorn>=0.30",
     # Calls to the model and embedding APIs.
     "httpx>=0.27",
     # Postgres.
-    "psycopg[binary,pool]>=3.2",
+    "psycopg[binary,pool]>=3.3.10",
     # Signing and checking identity tokens (tokens.py).
     "cryptography>=42",
     # The S3-compatible blob store (blobs.py).
