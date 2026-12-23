@@ -35,18 +35,18 @@
     "@ag-ui/client": "1.0.2",
     "@eslint/js": "^10.0.1",
     "@knowledge-chatroom/contracts": "workspace:*",
-    "@playwright/test": "^1.63.0",
+    "@playwright/test": "^1.66.0",
     "@types/node": "^26",
     "concurrently": "^9.1.2",
-    "eslint": "^10.12.0",
+    "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
-    "globals": "^17.13.0",
+    "globals": "^17.15.0",
     "intl-messageformat": "12.2.1",
-    "next": "16.4.5",
+    "next": "16.5.2",
     "postgres": "^3.4.9",
-    "rxjs": "7.8.1",
-    "tsx": "^4.19.2",
+    "rxjs": "7.8.2",
+    "tsx": "^4.23.16",
     "typescript": "^5",
-    "typescript-eslint": "^8.71.1"
+    "typescript-eslint": "^8.76.0"
   }
 }
