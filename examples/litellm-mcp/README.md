@@ -9,7 +9,7 @@ Each configured MCP server that no built-in plugin references becomes a
 separate deployment plugin. This example defaults to manual activation.
 
 ```text
-Chat (+ → Search product catalog) → agent-py → LiteLLM /mcp → catalog /mcp → lookup_product
+Chat (+ → Plugins → Search product catalog) → agent-py → LiteLLM /mcp → catalog /mcp → lookup_product
 ```
 
 **Use the shared virtual key only for data everyone in the chatroom may read.**
@@ -109,7 +109,7 @@ docker compose -f docker-compose.yml -f examples/litellm-mcp/compose.yaml --prof
       Enable the plugin in staging first.
 - [ ] Sign in and check that `GET /api/tools` lists `catalog` with an empty
       `callable` array. This verifies only the menu configuration.
-- [ ] In a new chat in manual mode, select **+ → Search product catalog**.
+- [ ] In a new chat in manual mode, select **+ → Plugins → Search product catalog**.
       Ask “Use the product catalog to look up DEMO-001.” Verify that the agent
       calls the tool, returns **Blue notebook**, and leaves a matching gateway
       log entry. Remove the **Product catalog** chip and repeat the request.
