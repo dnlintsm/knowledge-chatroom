@@ -26,7 +26,8 @@ COPY packages/contracts ./packages/contracts
 COPY apps/web ./apps/web
 # NEXT_PUBLIC_* values are fixed at build time (see apps/web/next.config.ts).
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN pnpm -C apps/web build
+# The app has no public files today; the copy below needs the folder either way.
+RUN pnpm -C apps/web build && mkdir -p apps/web/public
 
 FROM ${NODE_IMAGE} AS app
 WORKDIR /app

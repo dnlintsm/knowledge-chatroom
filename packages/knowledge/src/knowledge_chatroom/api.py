@@ -2295,6 +2295,10 @@ class SetSharedMemoryModeResponse(BaseModel):
 
 class ListMemoryPacksResponse(BaseModel):
     packs: list[PackListing]
+    canPublish: bool
+    """
+    Owner at the root.
+    """
     isAdmin: bool
 
 

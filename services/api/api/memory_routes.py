@@ -26,9 +26,9 @@
     PUT    /memory/shared/<id>/mode      {mode: auto | manual | off | null, everyone?}
     POST   /memory/shared/proposals/<id>/accept | reject | withdraw
 
-    GET    /memory/packs?q=              {packs, isAdmin}: the hub's memory packs
+    GET    /memory/packs?q=              {packs, canPublish, isAdmin}: the hub's memory packs
     GET    /memory/packs/<name>?version= {pack}
-    POST   /memory/packs                 {scope, nodeId?, groupId?, name, description}
+    POST   /memory/packs                 {scope, nodeId?, groupId?, name, description} (workspace owners)
     POST   /memory/packs/<name>/install  {scope, nodeId?, groupId?, version?}
     POST   /memory/packs/<name>/verify   {version, verified} (hub admins)
     POST   /memory/packs/<name>/yank     {version, yanked, reason?}
@@ -187,7 +187,12 @@ async def memory_route(request: Request) -> Response:
         memory = Memory(
             own=MemoryService(session.scoped, session.ws, user),
             shared=SharedMemoryService(session.scoped, storage.pool, session.ws, user),
-            packs=MemoryPackHub(storage.pool, session.ws, parse_admins(state.settings.hub_admins)),
+            packs=MemoryPackHub(
+                storage.pool,
+                session.ws,
+                parse_admins(state.settings.hub_admins),
+                storage.access,
+            ),
             user=user,
             create_message=state.create_message,
         )
