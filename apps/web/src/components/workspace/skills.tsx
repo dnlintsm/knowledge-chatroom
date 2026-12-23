@@ -18,6 +18,8 @@ import { AlertTriangle, Download, Puzzle, Server, Sparkles, SquareTerminal } fro
 import { CopilotChatInput, useAgent, useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { cn } from "@/lib/utils";
 import { useAssistantName } from "./assistant-name";
+import { ChatAddMenuButton, ChatAddMenuProvider } from "./chat-add-menu";
+import { shouldDismissSlashMenu } from "./chat-add-menu-model";
 import { ChatDraftContext, ChatSendButton, ChatSuggestions } from "./chat-composer";
 import {
   filterPlugins, PLUGIN_FILTERS, pluginGroups, resolveMode, serverMode, showPluginSearch, SCOPE_FIELD,
@@ -25,9 +27,9 @@ import {
 } from "./plugin-groups";
 import { HubBrowser, HubEntryActions, PluginPublish, SkillActions, SkillsToolbar, TrustBadges, type Notice } from "./skill-hub";
 import { useWorkspace } from "./store";
-import { ToolChipRow, toolsMenuItems, useToolMenu } from "./tool-menu";
+import { ToolChipRow, useToolMenu } from "./tool-menu";
 import { apiFetch } from "./server-files";
-import { NEW_SKILL_TAB, skillTab } from "./types";
+import { skillTab } from "./types";
 import { useWorkbench } from "./workbench";
 import { workspaceUrl } from "@/lib/workspace-request";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
@@ -802,10 +804,8 @@ const copilotInputLayout = [
 /** The composer keeps CopilotKit's submission and attachment handlers and adds the workspace actions. */
 export function SkillChatInput(props: ChatInputProps) {
   const t = useTranslations("chat");
-  const sop = useTranslations("sop");
-  const studio = useTranslations("studio");
   const { skills, plugins, status, turn } = useSkills();
-  const { chat, editor } = useWorkbench();
+  const { chat } = useWorkbench();
   const value = props.value ?? "";
   const [picker, setPicker] = useState(false);
   const [settings, setSettings] = useState(false);
@@ -820,8 +820,40 @@ export function SkillChatInput(props: ChatInputProps) {
   const [dismissed, setDismissed] = useState<string | null>(null);
   const open = matches.length > 0 && (picker || dismissed !== value);
   const active = Math.min(highlight, matches.length - 1);
+  const composerRef = useRef<HTMLDivElement>(null);
+  const slashMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => setHighlight(0), [query]);
+
+  const dismissSlash = useCallback(() => {
+    setPicker(false);
+    setDismissed(value);
+  }, [value]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      const insideMenu = Boolean(slashMenuRef.current?.contains(target));
+      const textarea = composerRef.current?.querySelector("textarea") ?? null;
+      const insideInput = Boolean(textarea?.contains(target));
+      if (shouldDismissSlashMenu(insideMenu, insideInput)) {
+        dismissSlash();
+      }
+    };
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        dismissSlash();
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open, dismissSlash]);
 
   const pick = (skill: SkillInfo) => {
     props.onChange?.(`/${skill.name} ${picker ? value.trimStart() : ""}`);
@@ -829,9 +861,8 @@ export function SkillChatInput(props: ChatInputProps) {
     chat.focus();
   };
 
-  // The "+" menu's tool servers (tool-menu.tsx), and buttons that fill this box.
-  const tools = useToolMenu();
-  const { registerComposer } = tools;
+  // Buttons elsewhere in the workspace fill this composer through ToolMenu.
+  const { registerComposer } = useToolMenu();
   const onChange = props.onChange;
   useEffect(() => {
     registerComposer(onChange ? (text) => {
@@ -841,26 +872,22 @@ export function SkillChatInput(props: ChatInputProps) {
     } : null);
     return () => registerComposer(null);
   }, [registerComposer, onChange]);
-  const toolsMenu = useMemo(() => [
-    ...toolsMenuItems(tools),
-    ...(status === "ready" && skills.length ? [
-      ...(skills.some((skill) => skill.mode !== "off" && skill.userInvocable) ? [{
-        label: t("useSkill"),
-        action: () => { setSettings(false); setPicker(true); chat.focus(); },
-      }] : []),
-      {
-        label: studio("saveWorkflow"),
-        action: () => {
-          setPicker(false);
-          setSettings(false);
-          editor.open(NEW_SKILL_TAB);
-          tools.fillComposer(`/write-skill ${sop("fromChat")}`);
-          chat.focus();
-        },
+
+  const hasSlashCommands =
+    status === "ready" && skills.some((skill) => skill.mode !== "off" && skill.userInvocable);
+  const onAddFile = props.onAddFile;
+  const addMenuActions = useMemo(
+    () => ({
+      onAddFile,
+      hasSlashCommands,
+      onOpenSlash: () => {
+        setSettings(false);
+        setPicker(true);
+        chat.focus();
       },
-      { label: t("chatSkills"), action: () => { setPicker(false); setSettings((open) => !open); } },
-    ] : []),
-  ], [chat, editor, skills, sop, status, studio, t, tools]);
+    }),
+    [onAddFile, hasSlashCommands, chat],
+  );
 
   const slash: SlashMenu = {
     onKey: (e) => {
@@ -878,8 +905,7 @@ export function SkillChatInput(props: ChatInputProps) {
       }
       if (e.key === "Escape") {
         e.preventDefault();
-        setPicker(false);
-        setDismissed(value);
+        dismissSlash();
         return true;
       }
       return false;
@@ -888,57 +914,64 @@ export function SkillChatInput(props: ChatInputProps) {
 
   return (
     <SlashContext.Provider value={slash}>
-      {!props.isRunning && props.onSubmitMessage && <ChatSuggestions />}
-      <div className={cn("pointer-events-auto relative mx-3 mb-2.5 rounded-[.875rem] border border-[var(--border)] bg-surface-raised", copilotInputLayout)}>
-        {open && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-full z-30 mx-auto max-w-3xl px-4 @3xl:px-0">
-            <div
-              role="listbox"
-              aria-label={t("skills")}
-              data-testid="skill-menu"
-              className="pointer-events-auto mb-2 max-h-64 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--card)] py-1 shadow-lg"
-            >
-              {matches.map((skill, i) => (
-                <button
-                  key={skill.name}
-                  type="button"
-                  role="option"
-                  aria-selected={i === active}
-                  onMouseEnter={() => setHighlight(i)}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => pick(skill)}
-                  className={cn(
-                    "flex w-full items-baseline gap-2 px-3 py-1.5 text-left text-sm cursor-pointer",
-                    i === active && "bg-[var(--secondary)]",
-                  )}
-                >
-                  <span className="shrink-0 font-medium">/{skill.name}</span>
-                  {skill.argumentHint && (
-                    <span className="shrink-0 text-xs text-[var(--muted-foreground)]">{skill.argumentHint}</span>
-                  )}
-                  <span className="min-w-0 truncate text-xs text-[var(--muted-foreground)]">{skill.description}</span>
-                  <PluginTag skill={skill} plugins={plugins} />
-                </button>
-              ))}
+      <ChatAddMenuProvider value={addMenuActions}>
+        {!props.isRunning && props.onSubmitMessage && <ChatSuggestions />}
+        <div
+          ref={composerRef}
+          className={cn("pointer-events-auto relative mx-3 mb-2.5 rounded-[.875rem] border border-[var(--border)] bg-surface-raised", copilotInputLayout)}
+        >
+          {open && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-full z-30 mx-auto max-w-3xl px-4 @3xl:px-0">
+              <div
+                ref={slashMenuRef}
+                role="listbox"
+                aria-label={t("skills")}
+                data-testid="skill-menu"
+                className="pointer-events-auto mb-2 max-h-64 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--card)] py-1 shadow-lg"
+              >
+                {matches.map((skill, i) => (
+                  <button
+                    key={skill.name}
+                    type="button"
+                    role="option"
+                    aria-selected={i === active}
+                    onMouseEnter={() => setHighlight(i)}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => pick(skill)}
+                    className={cn(
+                      "flex w-full items-baseline gap-2 px-3 py-1.5 text-left text-sm cursor-pointer",
+                      i === active && "bg-[var(--secondary)]",
+                    )}
+                  >
+                    <span className="shrink-0 font-medium">/{skill.name}</span>
+                    {skill.argumentHint && (
+                      <span className="shrink-0 text-xs text-[var(--muted-foreground)]">{skill.argumentHint}</span>
+                    )}
+                    <span className="min-w-0 truncate text-xs text-[var(--muted-foreground)]">{skill.description}</span>
+                    <PluginTag skill={skill} plugins={plugins} />
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
-        <div className="flex flex-wrap items-center gap-1 px-2 pt-1.75"><ChatDraftContext /><ToolChipRow /></div>
-        <CopilotChatInput
-          {...props}
-          // CopilotKit opens its own "/" menu (attach file, tools) when it has items; ours replaces it.
-          onAddFile={value.startsWith("/") ? undefined : props.onAddFile}
-          toolsMenu={value.startsWith("/") ? undefined : toolsMenu}
-          textArea={SkillTextArea}
-          sendButton={ChatSendButton}
-          onChange={(text) => {
-            setPicker(false);
-            props.onChange?.(text);
-          }}
-          disclaimer={() => null}
-        />
-        {status === "ready" && <SkillStatusBar skills={skills} turn={turn} open={settings} setOpen={setSettings} />}
-      </div>
+          )}
+          <div className="flex flex-wrap items-center gap-1 px-2 pt-1.75"><ChatDraftContext /><ToolChipRow /></div>
+          <CopilotChatInput
+            {...props}
+            // CopilotKit opens its own "/" menu (attach file, tools) when it has items; ours replaces it.
+            onAddFile={value.startsWith("/") ? undefined : props.onAddFile}
+            toolsMenu={undefined}
+            addMenuButton={ChatAddMenuButton}
+            textArea={SkillTextArea}
+            sendButton={ChatSendButton}
+            onChange={(text) => {
+              setPicker(false);
+              props.onChange?.(text);
+            }}
+            disclaimer={() => null}
+          />
+          {status === "ready" && <SkillStatusBar skills={skills} turn={turn} open={settings} setOpen={setSettings} />}
+        </div>
+      </ChatAddMenuProvider>
     </SlashContext.Provider>
   );
 }

@@ -1415,11 +1415,13 @@ function toneWav(seconds = 1, rate = 8000) {
 
 test("paper search: the + menu, the Papers chip and paper cards", async ({ page, request }) => {
   await openHome(page);
-  // The "+" menu lists the agent's tool servers (GET /api/tools) under "Add file".
+  // The "+" menu groups MCP tool servers under its Plugins view.
   await page.getByTestId("copilot-add-menu-button").click();
-  await expect(page.getByRole("menuitem", { name: "Search papers" })).toBeVisible();
+  await page.getByTestId("add-menu-plugins").click();
+  await expect(page.getByRole("menuitemcheckbox", { name: "Search papers" })).toBeVisible();
   await shot(page, "33-plus-menu-papers");
-  await page.getByRole("menuitem", { name: "Search papers" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Search papers" }).click();
+  await page.keyboard.press("Escape");
   const chip = page.locator('[data-tool-chip="papers"]');
   await expect(chip).toContainText("Papers");
   await page.getByTestId("copilot-chat-textarea").fill("Find the key papers on retrieval augmented generation");
@@ -1444,8 +1446,9 @@ test("paper search: the + menu, the Papers chip and paper cards", async ({ page,
   await page.getByRole("button", { name: "Turn off Search papers" }).click();
   await expect(chip).toHaveCount(0);
   await page.getByTestId("copilot-add-menu-button").click();
-  await expect(page.getByRole("menuitem", { name: "Search papers" })).toBeVisible();
-  await page.getByRole("menuitem", { name: "Search papers" }).click();
+  await page.getByTestId("add-menu-plugins").click();
+  await expect(page.getByRole("menuitemcheckbox", { name: "Search papers" })).toBeVisible();
+  await page.getByRole("menuitemcheckbox", { name: "Search papers" }).click();
   await expect(chip).toBeVisible();
   // A new chat starts without chips.
   await page.getByRole("button", { name: "New chat" }).click();

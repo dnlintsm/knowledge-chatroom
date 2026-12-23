@@ -209,14 +209,6 @@ const ICONS: Record<string, LucideIcon> = {
 
 export const toolIcon = (name: string | null): LucideIcon => (name && ICONS[name]) || Wrench;
 
-/** The "+" menu's entries: one per tool server, checked while its chip is on. */
-export function toolsMenuItems({ menu, chips, setChip }: Pick<ToolMenu, "menu" | "chips" | "setChip">) {
-  return menu.map((item) => {
-    const on = chips.includes(item.server);
-    return { label: `${on ? "✓ " : ""}${item.label}`, action: () => setChip(item.server, !on) };
-  });
-}
-
 /** The chips that are on, above the message box; × turns one off. */
 export function ToolChipRow() {
   const t = useTranslations("chat");
