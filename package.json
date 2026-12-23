@@ -43,7 +43,7 @@
     "globals": "^17.15.0",
     "intl-messageformat": "12.2.1",
     "next": "16.5.2",
-    "postgres": "^3.4.9",
+    "postgres": "^4.3.0",
     "rxjs": "7.8.1",
     "tsx": "^4.23.16",
     "typescript": "^5",
