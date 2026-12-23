@@ -17,7 +17,8 @@
 
 services:
   postgres:
-    image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+    # The tag names the Debian release: sorted text in a volume depends on its C library.
+    image: pgvector/pgvector:pg16-bookworm@sha256:074426f828739ebf16d1f67451d784117337662be1b699f255346cfbfbb7f281
     environment:
       POSTGRES_USER: knowledge
       POSTGRES_PASSWORD: knowledge
