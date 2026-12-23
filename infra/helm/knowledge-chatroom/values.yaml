@@ -86,8 +86,8 @@ shared:
   # api and agent: where the model is (ANTHROPIC_BASE_URL) and which (CLAUDE_MODEL).
   anthropicBaseUrl: ""
   claudeModel: ""
-  # api and agent: `on` lets skills' scripts run. The agent image has no bubblewrap,
-  # so runs with scripts fail there (docs/deployment.md).
+  # api and agent: `on` lets skills' scripts run. The agent's pod then needs the
+  # settings in docs/kubernetes.md#skill-scripts, or runs with scripts fail.
   skillScripts: ""
   # web and api: lifetime of storage tokens for outside tools, in seconds.
   storageTokenSeconds: ""
@@ -249,6 +249,9 @@ agent:
   affinity: {}
   extraVolumes: []
   extraVolumeMounts: []
+  # false gives the pod a user namespace of its own, which skill scripts need
+  # (docs/kubernetes.md#skill-scripts). Empty leaves it to the cluster.
+  hostUsers: null
   podSecurityContext:
     runAsNonRoot: true
     runAsUser: 10001

@@ -146,6 +146,14 @@ default workspace.
   approval, or (in a workspace plugin) runs only once published and approved; `PluginServer`
   adds `approval` and `url`.
 
+### Changed
+
+- **Skill scripts work in the agent image, and read less** (#290, #302). The image now has
+  bubblewrap and socat; `docker-compose.scripts.yml` and `docs/kubernetes.md` have the container
+  options and limits scripts need. On Linux a script now reads only its run folder and the system's programs, not the
+  rest of the disk. If you have `SKILL_SCRIPTS=on` with an interpreter or data
+  outside `/usr` (such as `/opt/node`), name it in the new `SKILL_SCRIPTS_ALLOW_READ`.
+
 ### Fixed
 
 - **Skill modes go with the skill** (#294): deleting or uninstalling a skill clears its Auto,
@@ -155,6 +163,8 @@ default workspace.
 - **Memory packs are audited** (#294): publishing, installing, uninstalling, forking,
   verifying and yanking a pack each add an audit entry, as they do for skills
   (`GET /access/audit?kind=pack`).
+- Skill scripts of different users shared one temp folder, and a `CLAUDE.md` a script left in a
+  subfolder was read as instructions (#290).
 
 ## 0.4.0
 

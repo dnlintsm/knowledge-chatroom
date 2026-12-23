@@ -251,9 +251,42 @@ Both claims are kept when the release is uninstalled. Because of these volumes, 
 runs as one pod, and an upgrade stops it before starting the new one (`Recreate`). Chats
 that are running during an upgrade are cut off.
 
-Skill scripts (`shared.skillScripts: "on"`) need bubblewrap and permission to create user
-namespaces. Neither the agent image nor a default pod has them, so leave scripts off unless
-you build an image and a pod security setup for them ([Deployment](deployment.md)).
+## Skill scripts
+
+`shared.skillScripts: "on"` lets skills run the scripts they ship, each command in a sandbox
+that needs namespaces of its own ([Deployment](deployment.md#skill-scripts)). A default pod
+may not create them, and runs with scripts then fail. Give the agent's pod:
+
+```yaml
+shared:
+  skillScripts: "on"
+agent:
+  hostUsers: false
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: [ALL]
+    procMount: Unmasked
+    seccompProfile:
+      type: Unconfined
+    appArmorProfile:
+      type: Unconfined
+  resources:
+    limits:
+      cpu: "2"
+      memory: 4Gi
+      ephemeral-storage: 5Gi
+```
+
+`procMount: Unmasked` needs `hostUsers: false`, which gives the pod a user namespace. Both
+are on by default from Kubernetes 1.33, given a container runtime, kernel and volumes that
+support [user namespaces](https://kubernetes.io/docs/concepts/workloads/pods/user-namespaces/).
+The namespace's Pod Security level must be `privileged`, because the stricter ones refuse these fields.
+The limits hold for the agent and every script together; the sandbox has none of its own.
+Nodes on Ubuntu also need the two host settings in [Deployment](deployment.md#skill-scripts).
+
+CI runs real scripts in the agent image under Docker with the same options, and only
+renders these values. Try one script in your cluster before you rely on it.
 
 ## NetworkPolicy
 
