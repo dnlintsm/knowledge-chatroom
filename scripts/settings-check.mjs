@@ -30,6 +30,7 @@ export const NOT_SETTINGS = new Set([
   "NEXT_RUNTIME", // set by Next.js
   "PATH", // the system's, extended for skill scripts
   "NO_PROXY", // the system's, extended for the model key proxy
+  "CLAUDE_CODE_TMPDIR", // set for Claude Code in runs with skills' scripts
 ]);
 
 const SKIPPED_DIRS = new Set(["node_modules", ".next", "__pycache__", "generated", "tests"]);

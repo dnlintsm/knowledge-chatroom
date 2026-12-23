@@ -57,7 +57,7 @@ path="/agent/report")` does both. The fields of the body:
 | `messages` | The whole conversation so far, including tool calls and their results. |
 | `tools` | The browser's tools (below). The model may call them, and the browser runs them. |
 | `context` | What the user sees: the open file with numbered lines, the selection, the file list, the focused run and its report (below). |
-| `state` | Shared state, e.g. `todos` for the task board. |
+| `state` | Shared state. The app keeps none of its own, so it is usually empty. |
 | `forwardedProps.knowledge_chatroom` | Who the user is and where they are (below). |
 
 `forwardedProps` can also carry CopilotKit's own keys, e.g. `a2uiCatalogAvailable`.
@@ -103,7 +103,7 @@ from the signed-in session (`apps/web/src/agent.ts`), replacing anything the bro
 | `storage` | `"server"`: files live in the storage API on `LOCAL_AGENT_URL`. `"local"`: only in the user's browser, so only the browser's file tools can reach them. `"loading"`: the workspace hadn't loaded yet. |
 | `node` | The knowledge node the user is in, with `path` from the top level down to it. `null` = the workspace root. |
 | `experiment` | The experiment (run) the user is working in, a sandbox on `node` with its own copy of the node's files, or at the workspace root (`node_id` null). When set, file work belongs here, not in the node. `state` is how far the run got (`ready`, `running`, `done`, `failed`), `report` its report's path in it (`null` until it has one), and `can_change` is false when the user isn't its author or it's archived. |
-| `selected_path` | The file open in the middle pane. `null` when a non-file tab is open, such as the task board. |
+| `selected_path` | The file open in the middle pane. `null` when a non-file tab is open, such as the experiments table. |
 | `tools` | The tool chips the user turned on in this chat from the "+" menu: names of MCP servers in this repo's `MCP_SERVERS` that have a `ui` block, e.g. `"papers"` for paper search. Empty when none is on. See step 8 below. Added without a new `version`. |
 | `model` | Optional model ID selected in this chat. The app shows the picker when `GET /agent/models` returns `{ "default": "<id>", "models": ["<id>", "<another-id>"] }`. The backend validates the selection against its own allowed models before passing it to the SDK. |
 
@@ -207,14 +207,14 @@ An outside MCP server's memory token (`memoryAccess`, `via` `mcp:<name>`) gets o
    model calls one, end the run with that tool call; the browser runs it and starts the next
    run with the result as a `tool` message. `ag_ui_claude_sdk` does this as
    `mcp__ag_ui__<name>`. The browser's tools are:
-   - **Workbench**: `openWorkspaceFile`, `openTaskBoard`, `showPane`, `hidePane`, `listRuns`,
+   - **Workbench**: `openWorkspaceFile`, `showPane`, `hidePane`, `listRuns`,
      `openRun`, `listActions`, `runAction`.
    - **Files**, only while `storage` is `"local"`: `listWorkspaceFiles`, `readWorkspaceFile`,
      `writeWorkspaceFile`, `editWorkspaceFile`.
    - **Questions**: `askUser`, the question card (1 to 4 questions with choices). Its result
      is JSON: `answers` with each question's chosen labels and the user's own words, or
      `skipped`. Call it alone in its turn: the run ends on it and resumes with the answers.
-   - **Demo UI**: the chart components and `toggleTheme`.
+   - **Charts**: `pieChart` and `barChart`, drawn in the chat.
 4. **Give the model each run's context.** Its workspace entry has the open file (each line
    starts with its line number and a tab), the selection, the files where the user is, `run`
    with its report, and `currentNode`/`currentExperiment`. It changes between runs of one chat

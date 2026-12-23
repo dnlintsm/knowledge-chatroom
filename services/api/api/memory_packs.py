@@ -3,8 +3,10 @@
 A place's shared notes published to the hub as immutable, numbered versions,
 for any workspace on the deployment to install, the way skills are.
 
-- Publishing takes the place's own shared notes (not ones from other packs);
-  whoever publishes a name first owns it, and only they add versions.
+- Publishing takes the place's own shared notes (not ones from other packs).
+  A pack is for every workspace on the deployment, so only owners of the
+  workspace publish, as for skills, and only from a place they edit; whoever
+  publishes a name first owns it, and only they add versions.
   Unchanged notes add no version. Each version is scanned like a skill.
 - Installing pins a version in a place you edit: its notes become that
   place's shared notes, read-only, and Manual for everyone, so nobody's
@@ -13,6 +15,8 @@ for any workspace on the deployment to install, the way skills are.
 - Forking turns an install's notes into the place's own, editable ones.
 - Hub admins (HUB_ADMINS, or the local user without login) verify versions;
   the publisher or an admin yanks one, after which it can't be newly installed.
+- Each of these is in the audit log (pack.publish, pack.install, ...), as the
+  skill hub's are, with the pack and the place it was done in.
 
 These run as the server (not as the user):
 shared_memory_rank decides who may do what.
@@ -28,7 +32,7 @@ from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
-from .access import iso
+from .access import AccessService, Principal, at_least, iso
 from .memory import (
     MemoryConflictError,
     MemoryError_,
@@ -89,10 +93,15 @@ def _json(value: Any) -> Jsonb:
 
 class MemoryPackHub:
     def __init__(
-        self, pool: AsyncConnectionPool, workspace_id: str, admins: frozenset[str]
+        self,
+        pool: AsyncConnectionPool,
+        workspace_id: str,
+        admins: frozenset[str],
+        access: AccessService,
     ) -> None:
         self.pool = pool
         self.ws = workspace_id
+        self.access = access
         self.admins = admins
 
     async def is_admin(self, user_id: str) -> bool:
@@ -106,6 +115,26 @@ class MemoryPackHub:
             or subject.lower() in self.admins
             or bool(email and email.lower() in self.admins)
         )
+
+    async def _audit(
+        self,
+        conn: AsyncConnection,
+        user_id: str,
+        action: str,
+        target: dict[str, Any],
+        place: dict[str, Any] | None = None,
+    ) -> None:
+        """Adds an audit entry in `conn`'s transaction; `place` is where a pack was published from or put."""
+        if place:
+            target = {**target, "scope": place["scope"]}
+            if place["nodeId"]:
+                target["node"] = place["nodeId"]
+            if place["groupId"]:
+                target["group"] = place["groupId"]
+        await self.access.audit(conn, Principal(user_id=user_id), action, target)
+
+    async def _can_publish(self, user_id: str) -> bool:
+        return at_least(await self.access.role(user_id, None), "owner")
 
     async def _rank(self, conn: AsyncConnection, user_id: str, place: dict[str, Any]) -> int:
         found = await _one(
@@ -158,7 +187,11 @@ class MemoryPackHub:
                         "updatedAt": iso(row["updated_at"]),
                     }
                 )
-        return {"packs": packs, "isAdmin": await self.is_admin(user_id)}
+        return {
+            "packs": packs,
+            "canPublish": await self._can_publish(user_id),
+            "isAdmin": await self.is_admin(user_id),
+        }
 
     async def detail(self, user_id: str, name: str, version: int | None = None) -> dict[str, Any]:
         async with self.pool.connection() as conn:
@@ -202,6 +235,8 @@ class MemoryPackHub:
         if not about or utf16_len(about) > 300:
             raise MemoryError_("A pack needs a one-line description, at most 300 characters")
         place = check_place(target)
+        if not await self._can_publish(user_id):
+            raise MemoryError_("Only owners of the workspace can publish to the hub")
         async with self.pool.connection() as conn, conn.transaction():
             if await self._rank(conn, user_id, place) < 2:
                 raise MemoryError_("Only the place's editors publish its notes")
@@ -259,6 +294,9 @@ class MemoryPackHub:
             )
             await conn.execute(
                 "UPDATE hub_memory_packs SET updated_at = now() WHERE id = %s", (pack["id"],)
+            )
+            await self._audit(
+                conn, user_id, "pack.publish", {"pack": name, "version": version}, place
             )
             return {"name": name, "version": version, "unchanged": False}
 
@@ -423,6 +461,9 @@ class MemoryPackHub:
                     "DELETE FROM shared_memories WHERE id = ANY(%s::uuid[])",
                     ([g["id"] for g in existing.values()],),
                 )
+            await self._audit(
+                conn, user_id, "pack.install", {"pack": name, "version": chosen["version"]}, place
+            )
         return next(i for i in await self.installs(user_id) if i["id"] == install_id)
 
     async def installs(self, user_id: str) -> Rows:
@@ -469,14 +510,20 @@ class MemoryPackHub:
             for r in rows
         ]
 
-    async def _editable_install(self, conn: AsyncConnection, user_id: str, install_id: str) -> None:
+    async def _editable_install(
+        self, conn: AsyncConnection, user_id: str, install_id: str
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Locks an install the user may change; returns its pack and version, and its place."""
         if not is_uuid(install_id):
             raise MemoryNotFoundError("pack install")
         row = await _one(
             conn,
             """
-            SELECT scope, node_id::text AS node_id, group_id::text AS group_id FROM memory_pack_installs
-            WHERE id = %s AND workspace_id = %s FOR UPDATE""",
+            SELECT i.scope, i.node_id::text AS node_id, i.group_id::text AS group_id, p.name, v.version
+            FROM memory_pack_installs i
+            JOIN hub_memory_packs p ON p.id = i.pack_id
+            JOIN hub_memory_pack_versions v ON v.id = i.version_id
+            WHERE i.id = %s AND i.workspace_id = %s FOR UPDATE OF i""",
             (install_id, self.ws),
         )
         if not row:
@@ -484,30 +531,33 @@ class MemoryPackHub:
         place = {"scope": row["scope"], "nodeId": row["node_id"], "groupId": row["group_id"]}
         if await self._rank(conn, user_id, place) < 2:
             raise MemoryError_("Only the place's editors change its packs")
+        return {"pack": row["name"], "version": row["version"]}, place
 
     async def uninstall(self, user_id: str, install_id: str) -> None:
         """Removes an install and its notes."""
         async with self.pool.connection() as conn, conn.transaction():
-            await self._editable_install(conn, user_id, install_id)
+            target, place = await self._editable_install(conn, user_id, install_id)
             await conn.execute("DELETE FROM memory_pack_installs WHERE id = %s", (install_id,))
+            await self._audit(conn, user_id, "pack.uninstall", target, place)
 
     async def fork(self, user_id: str, install_id: str) -> dict[str, int]:
         """Makes an install's notes the place's own (editable) and drops the install."""
         async with self.pool.connection() as conn, conn.transaction():
-            await self._editable_install(conn, user_id, install_id)
+            target, place = await self._editable_install(conn, user_id, install_id)
             cur = await conn.execute(
                 "UPDATE shared_memories SET pack_install_id = NULL WHERE pack_install_id = %s",
                 (install_id,),
             )
             kept = cur.rowcount
             await conn.execute("DELETE FROM memory_pack_installs WHERE id = %s", (install_id,))
+            await self._audit(conn, user_id, "pack.fork", target, place)
         return {"notes": kept}
 
     async def verify(self, user_id: str, name: str, version: int, verified: bool) -> None:
         """Marks a version checked (hub admins) or not."""
         if not await self.is_admin(user_id):
             raise MemoryError_("Only hub admins verify packs")
-        async with self.pool.connection() as conn:
+        async with self.pool.connection() as conn, conn.transaction():
             cur = await conn.execute(
                 """
                 UPDATE hub_memory_pack_versions v SET
@@ -515,8 +565,10 @@ class MemoryPackHub:
                 FROM hub_memory_packs p WHERE p.id = v.pack_id AND p.name = %s AND v.version = %s""",
                 (verified, user_id if verified else None, name, version),
             )
-        if not cur.rowcount:
-            raise MemoryNotFoundError(f"pack {name} version {_js_version(version)}")
+            if not cur.rowcount:
+                raise MemoryNotFoundError(f"pack {name} version {_js_version(version)}")
+            action = "pack.verify" if verified else "pack.unverify"
+            await self._audit(conn, user_id, action, {"pack": name, "version": version})
 
     async def yank(
         self, user_id: str, name: str, version: int, yanked: bool, reason: Any = None
@@ -537,7 +589,7 @@ class MemoryPackHub:
             if isinstance(reason, str)
             else None
         )
-        async with self.pool.connection() as conn:
+        async with self.pool.connection() as conn, conn.transaction():
             cur = await conn.execute(
                 """
                 UPDATE hub_memory_pack_versions SET
@@ -545,8 +597,12 @@ class MemoryPackHub:
                 WHERE pack_id = %s AND version = %s""",
                 (yanked, user_id if yanked else None, why if yanked else None, pack["id"], version),
             )
-        if not cur.rowcount:
-            raise MemoryNotFoundError(f"pack {name} version {_js_version(version)}")
+            if not cur.rowcount:
+                raise MemoryNotFoundError(f"pack {name} version {_js_version(version)}")
+            target: dict[str, Any] = {"pack": name, "version": version}
+            if yanked and why:
+                target["reason"] = why
+            await self._audit(conn, user_id, "pack.yank" if yanked else "pack.unyank", target)
 
 
 def _js_version(version: int | None) -> str:
