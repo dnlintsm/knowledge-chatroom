@@ -313,6 +313,16 @@ async def test_only_media_opens_in_place_from_the_object_store(database):
             .params["response-content-disposition"]
             .startswith("inline; ")
         )
+        # Asking for a download forces attachment on both signed links and app-served files.
+        dl_link = await api.get("/files/uploads/doc.pdf?download=1", headers=ALICE)
+        assert dl_link.status_code == 302
+        assert (
+            httpx.URL(dl_link.headers["location"]).params["response-content-disposition"]
+            == "attachment; filename*=UTF-8''doc.pdf"
+        )
+        dl_text = await api.get("/files/uploads/a.bin?download=1", headers=ALICE)
+        assert dl_text.status_code == 200
+        assert dl_text.headers["content-disposition"] == "attachment; filename*=UTF-8''a.bin"
 
 
 async def test_a_json_route_reads_only_a_body_sent_as_json(files):

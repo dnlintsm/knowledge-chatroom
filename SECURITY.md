@@ -76,7 +76,9 @@ statements is a vulnerability; a consequence of one is not.
   with access. Claude can't restrict, lift or take over a node, or ask who has access.
 - **A hub admin** (`HUB_ADMINS`) verifies and yanks skills published to the hub. Skills are
   instructions Claude follows, and with `SKILL_SCRIPTS=on` they include scripts that run in
-  the agent's sandbox, so publishing and installing a skill is a trusted act. Hub admins also
+  the agent's sandbox, so publishing and installing a skill is a trusted act. Memory packs,
+  notes Claude reads, are verified and yanked the same way. Only a workspace's owners publish
+  either; its editors install skills, and a place's editors install packs there. Hub admins also
   approve the MCP servers a hub plugin brings, for the whole deployment (see below).
 - **A deployment admin** (`PLATFORM_ADMINS`) sees the workspace inventory and can recover an
   Owner. Whoever can set environment variables or reach the database can do anything.
@@ -126,7 +128,12 @@ statements is a vulnerability; a consequence of one is not.
 - **Content Claude reads is not trusted.** Files, search results, papers, comments and tool
   output can contain instructions. Once a chat has read outside content, changes to memory go to
   the user's inbox for approval instead of being saved.
-- **Files are untrusted too.** Stored HTML and SVG are served sandboxed, other non-media
+- **Files are untrusted too.** Stored HTML and SVG are served sandboxed, HTML previews in
+  the editor run scripts automatically when opened (including files the assistant writes and
+  tabs restored on reload) inside an opaque-origin iframe (`sandbox="allow-scripts"`, without
+  `allow-same-origin`). The frame cannot read the app's DOM, cookies, storage or API
+  responses; with login on, the `SameSite=Lax` session cookie is not sent, and the proxy
+  refuses state-changing requests from opaque origins (`Origin: null`). Other non-media
   files download, and markdown does not load images from other servers.
 - **An outside embedding API** (`EMBEDDING_BASE_URL`) receives passages of workspace files
   and, with memory on, the text of users' personal notes when Claude searches them. The
