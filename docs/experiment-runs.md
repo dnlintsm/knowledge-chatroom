@@ -65,9 +65,9 @@ over, and adds "Import folder as Experiment".
    and its Run 1 says what it reran. Merging Experiments is not part of this batch.
 9. **The storage API names the Run.** New routes act on Runs (see below). The old run routes
    (`POST /experiments/runs`, `/experiments/{id}/finish`, `/reads`, `/inputs`) keep working
-   for one release, acting on the Experiment's latest Run, and are marked deprecated in
-   `storage.yaml`. An Experiment's `results`, `state` and `provenance` fields stay for that
-   release as its latest live Run's, and its `params` are its planned parameters. A `PATCH` of
+   until 0.6.0, acting on the Experiment's latest Run, and are marked deprecated in
+   `storage.yaml`. An Experiment's `results`, `state` and `provenance` fields stay until
+   then as its latest live Run's, and its `params` are its planned parameters. A `PATCH` of
    its state to done or failed with no Run running adds a finished Run, and so does an upload
    marked finished, so older clients still leave a record. Results typed into an Experiment
    before it ever ran become a finished Run 1, "Recorded by hand", when its first Run starts,
@@ -197,7 +197,8 @@ Experiment's events, followed by the Experiment's own update event.
 - **One running Run per Experiment.** The other option gives each Run a folder of its own in
   the working files (`runs/2/`), so runs can overlap, at the cost of a less simple working
   copy.
-- **How long the deprecated routes stay.** This spec says one release.
+- **How long the deprecated routes stay.** This spec said one release; they stay until 0.6.0,
+  because Claude's `start_run` and `set_experiment_results` still call them.
 - **Importing out of a restricted node.** This spec asks for Full access on the restricted
   node. The other option treats it like any copy a reader can make, since they could download
   and upload the files.

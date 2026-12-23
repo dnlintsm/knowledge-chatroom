@@ -230,14 +230,11 @@ affinity:
 {{- fail "api.serviceAccount.name must differ from serviceAccount.name: only api should hold the object store's role" -}}
 {{- end -}}
 {{- /*
-MIGRATION_DATABASE_URL and ROW_SECURITY_ROLE came after 0.4.0, the chart's appVersion:
-api.migrate there reads only DATABASE_URL and exits before connecting, so api never gets ready.
+MIGRATION_DATABASE_URL and ROW_SECURITY_ROLE came in 0.5.0: api.migrate before it reads
+only DATABASE_URL and exits before connecting, so api never gets ready.
 */ -}}
 {{- if or (include "kc.hasMigrationSecret" .) .Values.database.rowSecurityRole -}}
-{{- $tag := default .Values.image.tag .Values.api.image.tag | toString -}}
-{{- if not $tag -}}
-{{- fail (printf "separate schema and data accounts (migrationSecret, database.rowSecurityRole) need an api image newer than %s: set image.tag (or api.image.tag) to one built from a release or commit that has them" .Chart.AppVersion) -}}
-{{- end -}}
+{{- $tag := default .Chart.AppVersion (default .Values.image.tag .Values.api.image.tag) | toString -}}
 {{- if and (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $tag) (semverCompare "<0.5.0-0" $tag) -}}
 {{- fail (printf "separate schema and data accounts (migrationSecret, database.rowSecurityRole) need api 0.5.0 or later, not %s" $tag) -}}
 {{- end -}}

@@ -3,9 +3,9 @@ name: knowledge-chatroom
 description: The knowledge-chatroom workspace (web UI, Python API and chat agent) on Kubernetes.
 type: application
 # The chart's own version: bump it when the chart changes.
-version: 0.1.0
+version: 0.2.0
 # The release the images are built from; the default image tag.
-appVersion: "0.4.0"
+appVersion: "0.5.0"
 home: https://github.com/dnlintsm/knowledge-chatroom
 sources:
   - https://github.com/dnlintsm/knowledge-chatroom
