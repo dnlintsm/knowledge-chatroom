@@ -128,6 +128,33 @@ test.describe("agentProxy", () => {
     const url = new URL(capturedUrl!.toString());
     expect(url.pathname).toBe("/proposals/");
   });
+
+  test("refuses state-changing requests from opaque origins (Origin: null)", async () => {
+    let forwarded = 0;
+    globalThis.fetch = (async () => {
+      forwarded += 1;
+      return new Response("ok", { status: 200 });
+    }) as typeof fetch;
+
+    const proxy = agentProxy("proposals");
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+      const req = new NextRequest("http://localhost:3000/api/proposals/p1/accept", {
+        method,
+        headers: { origin: "null" },
+      });
+      const res = await proxy(req, { params: Promise.resolve({ path: ["p1", "accept"] }) });
+      expect(res.status).toBe(403);
+    }
+    expect(forwarded).toBe(0);
+
+    const getReq = new NextRequest("http://localhost:3000/api/proposals/p1", {
+      method: "GET",
+      headers: { origin: "null" },
+    });
+    const getRes = await proxy(getReq, { params: Promise.resolve({ path: ["p1"] }) });
+    expect(getRes.status).toBe(200);
+    expect(forwarded).toBe(1);
+  });
 });
 
 test.describe("agentProxy with authentication", () => {

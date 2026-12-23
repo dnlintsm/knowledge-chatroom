@@ -11,6 +11,7 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  Download,
   Files,
   FilePlus,
   FlaskConical,
@@ -32,6 +33,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { ActionsBlock } from "./actions";
 import { useAssistantName } from "./assistant-name";
+import { downloadWorkspaceFile } from "./download";
 import { FileIcon } from "./file-icon";
 import { ImportFolderDialog } from "./import-folder-dialog";
 import {
@@ -405,9 +407,12 @@ function FileRow({
   onRenamed?: (from: string, to: string) => void;
 }) {
   const ui = useTranslations("files");
-  const { active, remove, rename, canEdit } = useWorkspace();
+  const { active, loadFile, remove, rename, canEdit, node, experiment } = useWorkspace();
+  const placeRef = useRef<PlaceId>(experiment ? experimentPlace(experiment.id) : node);
+  placeRef.current = experiment ? experimentPlace(experiment.id) : node;
   const assistantName = useAssistantName();
-  const { open } = useWorkbench().editor;
+  const { editor, notify } = useWorkbench();
+  const { open } = editor;
   const [renaming, setRenaming] = useState(false);
   const [error, setError] = useState<FileMessage | null>(null);
   const selected = active === file.path;
@@ -439,8 +444,8 @@ function FileRow({
   };
   const actionClass = cn(
     "size-5 items-center justify-center rounded text-[var(--muted-foreground)] cursor-pointer",
-    // Shown on the open file too, for touch screens that can't hover.
-    selected ? "flex" : "hidden group-hover:flex group-focus-within:flex",
+    // Shown on the open file and touch devices too, where hover is unavailable.
+    selected ? "flex" : "hidden group-hover:flex group-focus-within:flex hover-none:flex",
   );
   if (renaming) {
     return (
@@ -486,6 +491,20 @@ function FileRow({
       {file.author === "agent" && (
         <Bot className="size-3.5 shrink-0 text-[var(--muted-foreground)]" aria-label={ui("writtenBy", { assistantName })} />
       )}
+      <button
+        type="button"
+        aria-label={ui("downloadPath", { path: file.path })}
+        title={ui("download")}
+        onClick={(e) => {
+          e.stopPropagation();
+          void downloadWorkspaceFile(file, loadFile, () => placeRef.current).catch((err) =>
+            notify(err instanceof Error ? err.message : String(err), "error"),
+          );
+        }}
+        className={cn(actionClass, "hover:text-[var(--foreground)]")}
+      >
+        <Download className="size-3.5" />
+      </button>
       {canEdit && (
         <button
           type="button"
