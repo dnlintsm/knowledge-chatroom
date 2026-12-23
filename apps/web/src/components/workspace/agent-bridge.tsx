@@ -10,7 +10,7 @@ import { normalizePath, useWorkspace } from "./store";
 import { findReport, runsUnder } from "./runs";
 import type { InputDrift } from "./run-evidence";
 import { useInputEvidence } from "./use-input-evidence";
-import { isTextFile, NEW_SKILL_TAB, skillTab, TASKS_TAB } from "./types";
+import { isTextFile, NEW_SKILL_TAB, skillTab } from "./types";
 import { useSkillStudio } from "./skill-studio";
 import { useChatroomProps } from "./use-chatroom-props";
 import { useQuestionCards } from "./question-card";
@@ -36,7 +36,7 @@ const MAX_CONTEXT_CHARS = 20_000;
  *   every run so "summarize this" or "rewrite the selected part" just works;
  * - run payload: the user and their place as forwardedProps, for a backend to
  *   set up its agent with (use-chatroom-props.ts);
- * - frontend tools: list / read / write / edit / open files, open Skill Studio, open the task board, and
+ * - frontend tools: list / read / write / edit / open files, open Skill Studio, and
  *   the workbench: show or hide panes, list and open runs, list and run the
  *   current run's actions (only those marked agentInvocable, with the user's
  *   role, through the same runner as the Actions block);
@@ -132,9 +132,7 @@ export function useWorkspaceAgent() {
                 : numberLines(open.content.slice(0, MAX_CONTEXT_CHARS)),
             truncated: isTextFile(open) && open.content.length > MAX_CONTEXT_CHARS,
           }
-        : ws.active === TASKS_TAB
-          ? "The task board is open."
-          : null,
+        : null,
       openSkill: openSkill
         ? {
             name: openSkill.name || null,
@@ -260,16 +258,6 @@ export function useWorkspaceAgent() {
       }
       if (!latest.current.getFile(path)) return { error: `No file at ${path}` };
       latestWorkbench.current.editor.open(normalizePath(path));
-      return { ok: true };
-    },
-  });
-
-  useFrontendTool({
-    name: "openTaskBoard",
-    description: "Open the shared todo board in the middle pane. Do this before adding or changing todos.",
-    parameters: z.object({}),
-    handler: async () => {
-      latestWorkbench.current.editor.open(TASKS_TAB);
       return { ok: true };
     },
   });

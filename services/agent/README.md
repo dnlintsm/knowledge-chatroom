@@ -8,7 +8,7 @@ Python API server (`services/api`) serves storage, skills and memory on
 `LOCAL_AGENT_URL`.
 
 It chats with
-the app's own tools (task board, workbench panes, and the browser's file tools while
+the app's own tools (workbench panes, and the browser's file tools while
 files live only in the browser), tells the model where the user is on every run, and
 works on the workspace's files on the server through the storage API, including
 starting and finishing runs, with the user's skills, their memory, the outside MCP

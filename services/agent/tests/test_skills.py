@@ -253,8 +253,8 @@ def test_without_the_agent_server_the_run_goes_on_without_skills(claude, tmp_pat
 # The chat always sends its browser tools (apps/web/src/components/workspace/agent-bridge.tsx).
 BROWSER_TOOLS = [
     {
-        "name": "openTaskBoard",
-        "description": "Open the task board",
+        "name": "openWorkspaceFile",
+        "description": "Open a file",
         "parameters": {"type": "object", "properties": {}},
     }
 ]

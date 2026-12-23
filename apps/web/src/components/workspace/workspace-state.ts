@@ -64,12 +64,17 @@ export function reduceWorkspace(state: PersistedWorkspace, action: WorkspaceActi
   }
 }
 
+/** Saved tabs the app no longer has: the starter's task board. */
+const RETIRED_TABS = new Set<TabId>(["::tasks"]);
+
 export function parseTabState(value: unknown): Pick<PersistedWorkspace, "tabs" | "active"> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const item = value as Record<string, unknown>;
   if (!Array.isArray(item.tabs) || !item.tabs.every((tab) => typeof tab === "string" && tab.length) ||
       !(item.active === null || (typeof item.active === "string" && item.active.length))) return null;
-  return { tabs: item.tabs, active: item.active as string | null };
+  const tabs = item.tabs.filter((tab) => !RETIRED_TABS.has(tab));
+  const active = item.active as string | null;
+  return { tabs, active: active !== null && RETIRED_TABS.has(active) ? (tabs[tabs.length - 1] ?? null) : active };
 }
 
 export function parsePersistedWorkspace(value: unknown): PersistedWorkspace | null {

@@ -1,10 +1,14 @@
 import "./globals.css";
 import "@copilotkit/react-core/v2/styles.css";
 
+import type { Metadata } from "next";
 import { getLocale, getMessages } from "next-intl/server";
 import { LocaleProvider } from "@/i18n/provider";
 import { ThemeProvider } from "@/hooks/use-theme";
 import { THEME_KEY } from "@/lib/theme";
+
+// The tab's icon is icon.svg, beside this file.
+export const metadata: Metadata = { title: "Knowledge Chatroom" };
 
 export default async function RootLayout({
   children,
@@ -13,12 +17,6 @@ export default async function RootLayout({
   return (
     <html lang={locale} suppressHydrationWarning>
       <head>
-        <title>CopilotKit</title>
-        <link
-          rel="icon"
-          type="image/svg+xml"
-          href="/copilotkit-logo-mark.svg"
-        />
         {/*
           Set the theme class BEFORE first paint to avoid a white→dark flash.
           ThemeProvider applies the theme in a useEffect (post-hydration), so

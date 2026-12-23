@@ -156,6 +156,10 @@ default workspace.
 - **Sample rules say they are a sample** (#298): without `RULES_API_URL`, Generate Rules writes
   built-in example rules. The file, the notice and Claude's result now say they aren't results
   from the experiment. Files generated before keep their text; delete one and generate it again.
+- **The starter's leftovers are gone** (#300): the Task board and Claude's `openTaskBoard` and
+  `toggleTheme` tools are removed. Todos on a board were kept with its chat and no longer show;
+  copy any you need before upgrading. Theme stays in the title bar and in Settings, and Claude
+  can still draw pie and bar charts. The browser tab shows the app's own name and icon.
 
 ### Fixed
 
