@@ -28,8 +28,8 @@ To run checks locally:
 
 ```bash
 uv sync --all-packages
-uv run --locked --no-sync ruff check packages/knowledge services examples/python-agent
-uv run --locked --no-sync ruff format --check packages/knowledge services examples/python-agent
+uv run --locked --no-sync ruff check packages/knowledge services examples
+uv run --locked --no-sync ruff format --check packages/knowledge services examples
 uv run --locked --no-sync pyrefly check --error-stale-baseline
 cd services/papers-mcp        # or services/lab-tools, packages/knowledge
 uv run pytest -q

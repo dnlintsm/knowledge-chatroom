@@ -27,6 +27,7 @@ known-first-party = ["knowledge_chatroom", "agent", "api", "lab_tools", "papers_
 python-version = "3.14"
 project-includes = [
     "packages/knowledge/src",
+    "examples/litellm-mcp",
     "examples/python-agent/before",
     "services/agent/agent",
     "services/api/api",

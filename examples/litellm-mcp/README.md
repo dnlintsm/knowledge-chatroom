@@ -32,12 +32,18 @@ uv run --locked python examples/litellm-mcp/server.py
 ```
 
 [server.py](server.py) listens on the loopback interface. Connect MCP Inspector
-to `http://127.0.0.1:9400/mcp` and call `lookup_product` with
-`{"sku":"DEMO-001"}`. Expect `Blue notebook`.
+to `http://127.0.0.1:9700/mcp` and call `lookup_product` with
+`{"sku":"DEMO-001"}`. Expect `{"sku": "DEMO-001", "name": "Blue notebook"}`. An unknown
+SKU is a tool error, not an empty result.
 
 For deployment, use a private HTTPS URL the gateway can reach. Restrict
 incoming connections or require service authentication. Inside a container,
 `localhost` refers to that container.
+
+A server of your own follows the rules in [MCP servers](../../docs/mcp-servers.md):
+bounded arguments, honest annotations (`readOnlyHint`), a result model, and tool errors
+that tell Claude what to do. A server behind the gateway knows no chatroom user, so it
+serves only what every member may read.
 
 ## 2. Register the server in LiteLLM (gateway administrator)
 
