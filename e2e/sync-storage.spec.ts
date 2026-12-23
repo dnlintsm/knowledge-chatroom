@@ -157,6 +157,68 @@ test("a save over someone else's newer version asks which one to keep", async ({
   }
 });
 
+test("a save in flight during a language switch finishes once and keeps the draft", async ({ page, request }) => {
+  await expect.poll(async () => (await request.get("/api/nodes")).status(), { timeout: 60_000 }).toBe(200);
+  const file = "/api/files/notes/locale-save.md";
+  expect((await request.put(file, { data: "# Before", headers })).ok()).toBe(true);
+  // Hold this page's save until the language has changed.
+  const writes: string[] = [];
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let sent!: () => void;
+  const saving = new Promise<void>((resolve) => { sent = resolve; });
+  await page.route(
+    (u) => u.pathname === file,
+    async (route) => {
+      if (route.request().method() === "PUT") {
+        writes.push(route.request().postData() ?? "");
+        sent();
+        await held;
+      }
+      await route.continue();
+    },
+  );
+  const editor = page.getByTestId("file-editor");
+  const draft = "# 草稿 {A}\n\nwritten before the switch";
+  try {
+    await page.goto("/");
+    await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+    await showFiles(page);
+    await page.getByRole("treeitem", { name: /locale-save\.md/ }).click();
+    await page.getByRole("button", { name: "edit", exact: true }).dispatchEvent("click");
+    await expect(editor).toHaveValue("# Before");
+    await editor.fill(draft);
+    await saving;
+
+    await page.getByTestId("settings-button").click();
+    const settings = page.getByTestId("settings-dialog");
+    await settings.getByRole("button", { name: "Appearance" }).click();
+    await settings.getByRole("combobox", { name: "Language" }).selectOption("zh-TW");
+    await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
+    await page.keyboard.press("Escape");
+    await expect(editor).toHaveValue(draft);
+    expect(await (await request.get(file)).text()).toBe("# Before");
+
+    release();
+    await expect(page.getByRole("status").filter({ hasText: "已儲存" })).toBeVisible();
+    await expect.poll(async () => (await request.get(file)).text()).toBe(draft);
+    await expect(editor).toHaveValue(draft);
+    expect(writes).toEqual([draft]);
+    const versions = (await (await request.get(`${file}?versions`)).json()).versions as unknown[];
+    expect(versions).toHaveLength(2);
+
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
+    await page.getByRole("treeitem", { name: /locale-save\.md/ }).click();
+    await page.getByRole("button", { name: "編輯", exact: true }).dispatchEvent("click");
+    await expect(editor).toHaveValue(draft);
+    expect(writes).toEqual([draft]);
+  } finally {
+    release();
+    await request.delete(file);
+  }
+});
+
 test("accepting a proposal that was revised after its diff loaded is refused until it is looked at again", async ({ page, request }) => {
   await expect.poll(async () => (await request.get("/api/nodes")).status(), { timeout: 60_000 }).toBe(200);
   const file = "/api/files/notes/reviewed.md";
@@ -189,5 +251,40 @@ test("accepting a proposal that was revised after its diff loaded is refused unt
   } finally {
     await request.post(`/api/proposals/${id}/withdraw`);
     await request.delete(file);
+  }
+});
+
+test("downloading a binary media file saves it without leaving the workspace", async ({ page, request }) => {
+  await expect.poll(async () => (await request.get("/api/nodes")).status(), { timeout: 60_000 }).toBe(200);
+  // 1x1 transparent PNG: an inline media type that redirects to S3_PUBLIC_URL when configured.
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const imagePath = "uploads/storage-download-test.png";
+  expect((await request.put(`/api/files/${imagePath}`, { data: png, headers: { "Content-Type": "image/png" } })).ok()).toBe(true);
+  try {
+    await page.goto("/");
+    await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+    await showFiles(page);
+    await page.getByRole("treeitem", { name: /storage-download-test\.png/ }).click();
+    await expect(page.getByTestId("image-preview")).toBeVisible();
+    const before = page.url();
+
+    const [toolbarDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByTestId("download-active-file").click(),
+    ]);
+    expect(toolbarDownload.suggestedFilename()).toBe("storage-download-test.png");
+    expect(page.url()).toBe(before);
+
+    const [treeDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByTestId("side-panel").getByRole("button", { name: `Download ${imagePath}` }).click(),
+    ]);
+    expect(treeDownload.suggestedFilename()).toBe("storage-download-test.png");
+    expect(page.url()).toBe(before);
+  } finally {
+    await request.delete(`/api/files/${imagePath}`);
   }
 });

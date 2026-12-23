@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { useShowText, type ShownText } from "@/i18n/message-ref";
 import { useEffect, useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -21,12 +22,13 @@ import { useWorkspace } from "./store";
  */
 export function WorkspaceSettingsDialog({ workspace, onClose }: { workspace: WorkspaceInfo; onClose: () => void }) {
   const ui = useTranslations("access");
+  const show = useShowText();
   const rename = useRenameWorkspace();
   const may = settingsFor(workspace.role, workspace.slug === DEFAULT_SLUG);
   const [name, setName] = useState(workspace.name);
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; text: ShownText } | null>(null);
   const ids = useId();
   const path = `/${encodeURIComponent(workspace.id)}`;
   const trimmed = name.replace(/\s+/g, " ").trim();
@@ -45,11 +47,11 @@ export function WorkspaceSettingsDialog({ workspace, onClose }: { workspace: Wor
     }));
     setBusy(false);
     if (status !== 200) {
-      setNotice({ ok: false, text: body.error ?? ui("couldnTRenameIt", { status }) });
+      setNotice({ ok: false, text: body.error ?? { ns: "access", key: "couldnTRenameIt", values: { status } } });
       return;
     }
     rename(body.name ?? trimmed);
-    setNotice({ ok: true, text: ui("renamedItsAddressStaysTheSame") });
+    setNotice({ ok: true, text: { ns: "access", key: "renamedItsAddressStaysTheSame" } });
   };
 
   const archive = async () => {
@@ -61,7 +63,7 @@ export function WorkspaceSettingsDialog({ workspace, onClose }: { workspace: Wor
     }).catch((err) => ({ status: 0, body: { error: err instanceof Error ? err.message : String(err) } }));
     if (status !== 200) {
       setBusy(false);
-      setNotice({ ok: false, text: body.error ?? ui("couldnTArchiveIt", { status }) });
+      setNotice({ ok: false, text: body.error ?? { ns: "access", key: "couldnTArchiveIt", values: { status } } });
       return;
     }
     window.location.assign("/");
@@ -127,7 +129,7 @@ export function WorkspaceSettingsDialog({ workspace, onClose }: { workspace: Wor
             role={notice.ok ? "status" : "alert"}
             className={notice.ok ? "mt-2 text-xs text-green-600" : "mt-2 text-xs text-red-500"}
           >
-            {notice.text}
+            {show(notice.text)}
           </p>
         )}
       </div>
@@ -142,11 +144,12 @@ export function WorkspaceSettingsDialog({ workspace, onClose }: { workspace: Wor
  */
 export function LeaveWorkspaceDialog({ workspace, onClose }: { workspace: WorkspaceInfo; onClose: () => void }) {
   const ui = useTranslations("access");
+  const show = useShowText();
   const { edits } = useWorkspace();
   const [me, setMe] = useState<string | null>(null);
   const [lastOwner, setLastOwner] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ShownText | null>(null);
   const base = `/${encodeURIComponent(workspace.id)}`;
 
   useEffect(() => {
@@ -178,7 +181,7 @@ export function LeaveWorkspaceDialog({ workspace, onClose }: { workspace: Worksp
     }).catch((err) => ({ status: 0, body: { error: err instanceof Error ? err.message : String(err) } }));
     if (status !== 200) {
       setBusy(false);
-      setError(body.error ?? ui("couldnTLeave", { status }));
+      setError(body.error ?? { ns: "access", key: "couldnTLeave", values: { status } });
       return;
     }
     window.location.assign("/");
@@ -199,7 +202,7 @@ export function LeaveWorkspaceDialog({ workspace, onClose }: { workspace: Worksp
         )}
         {error && (
           <p role="alert" className="mb-3 text-xs text-red-500">
-            {error}
+            {show(error)}
           </p>
         )}
         <div className="flex justify-end gap-2">

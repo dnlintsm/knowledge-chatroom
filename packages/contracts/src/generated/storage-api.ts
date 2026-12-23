@@ -1148,6 +1148,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/workspaces/{id}/members/{userId}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Sign a member out everywhere (Owners)
+         * @description Ends every sign-in of the member, in all their browsers and with the tokens made
+         *     from them. A sign-in is for the whole app, so this is so in their other workspaces
+         *     too. They stay a member and can sign in again.
+         */
+        delete: operations["signOutWorkspaceMember"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workspaces/{id}/lookup": {
         parameters: {
             query?: never;
@@ -1564,6 +1586,47 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep a sign-in, once someone has signed in
+         * @description The app calls this when a sign-in finishes, puts the id in its session cookie, and
+         *     names it in every token it signs for the user (the `sid` claim). A token that names a
+         *     sign-in is refused (401) once that has ended, whatever the token's own expiry. The
+         *     app's `X-Knowledge-User` token only.
+         */
+        post: operations["startLoginSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The sign-in the request was made with */
+        get: operations["getLoginSession"];
+        put?: never;
+        post?: never;
+        /** Sign out */
+        delete: operations["endLoginSession"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2440,7 +2503,7 @@ export interface paths {
         /** The hub's memory packs */
         get: operations["listMemoryPacks"];
         put?: never;
-        /** Publish a place's own shared notes as a pack (its editors) */
+        /** Publish a place's own shared notes as a pack (workspace owners who edit the place) */
         post: operations["publishMemoryPack"];
         delete?: never;
         options?: never;
@@ -2641,6 +2704,16 @@ export interface components {
             name: string;
             role: components["schemas"]["WorkspaceRole"];
             status: components["schemas"]["WorkspaceStatus"];
+        };
+        LoginSession: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        EndedSessions: {
+            /** @description How many sign-ins ended. */
+            ended: number;
         };
         MemberRemoval: {
             /** @description Their direct grants in the workspace. */
@@ -4317,6 +4390,8 @@ export interface operations {
                 versions?: string;
                 /** @description A version id from the history, to read that version. */
                 version?: string;
+                /** @description Present (any value) to force `Content-Disposition: attachment` on both direct responses and signed store links. */
+                download?: string;
             };
             header?: {
                 /** @description The ETag from an earlier read; a match answers 304. */
@@ -4337,6 +4412,8 @@ export interface operations {
                     ETag?: string;
                     "Last-Modified"?: string;
                     "X-File-Author"?: components["schemas"]["AuthorType"];
+                    /** @description Present as `attachment` when `download` is requested. */
+                    "Content-Disposition"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -6749,6 +6826,34 @@ export interface operations {
             503: components["responses"]["Starting"];
         };
     };
+    signOutWorkspaceMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EndedSessions"];
+                };
+            };
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
     lookUpWorkspaceUser: {
         parameters: {
             query: {
@@ -7606,6 +7711,105 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    startLoginSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Kept. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginSession"];
+                };
+            };
+            401: components["responses"]["SignIn"];
+            /** @description This server keeps no sign-ins: it has no database, or login is off. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    getLoginSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It still stands. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginSession"];
+                };
+            };
+            401: components["responses"]["SignIn"];
+            /** @description This server keeps no sign-ins: it has no database, or login is off. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    endLoginSession: {
+        parameters: {
+            query?: {
+                /** @description `true` ends all of the user's sign-ins, not just this one. */
+                all?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ended. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EndedSessions"];
+                };
+            };
+            401: components["responses"]["SignIn"];
+            /** @description This server keeps no sign-ins: it has no database, or login is off. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
         };
     };
     tradeMcpTokens: {
@@ -9308,6 +9512,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         packs: components["schemas"]["PackListing"][];
+                        /** @description Owner at the root. */
+                        canPublish: boolean;
                         isAdmin: boolean;
                     };
                 };

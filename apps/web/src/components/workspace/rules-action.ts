@@ -1,6 +1,6 @@
 import { BookOpenCheck, Wand2 } from "lucide-react";
 import type { ActionContext, ActionDef } from "./actions";
-import { parseRulesResponse, RULES_FILE, rulesToMarkdown } from "./rules";
+import { parseRulesResponse, RULES_FILE, rulesToMarkdown, SAMPLE_RULES_NOTE } from "./rules";
 import { experimentPlace, serverFileExists } from "./server-files";
 import { FileExistsError } from "./types";
 import { workspaceFetch } from "@/lib/workspace-request";
@@ -15,6 +15,8 @@ import { workspaceFetch } from "@/lib/workspace-request";
  * - a Web Lock per file serializes tabs of this browser, and the check right
  *   before the call asks the server, so a tab that waited finds the file;
  * - the write is create-only, so even two browsers can't overwrite it.
+ * Without a rules API the answer is a built-in sample: the file, the notice and
+ * Claude's result all say so.
  */
 export const generateRules: ActionDef = {
   id: "generate-rules",
@@ -45,13 +47,13 @@ export class RulesApiError extends Error {
   }
 }
 
-async function generateOrOpenRules({ run, workbench, workspace, ui }: ActionContext) {
+async function generateOrOpenRules({ run, workbench, workspace }: ActionContext): Promise<string | void> {
   const path = RULES_FILE;
   if (workspace.getFile(path)) {
     workbench.editor.open(path);
     return;
   }
-  await withLock(`knowledge-chatroom:generate-rules:${run.id}`, async () => {
+  return await withLock(`knowledge-chatroom:generate-rules:${run.id}`, async () => {
     if (await serverFileExists(path, experimentPlace(run.id))) return alreadyGenerated();
 
     const query = new URLSearchParams({ run: run.title, experiment: run.id });
@@ -61,26 +63,30 @@ async function generateOrOpenRules({ run, workbench, workspace, ui }: ActionCont
       const message = (json as { error?: unknown } | null)?.error;
       throw typeof message === "string" ? new Error(message) : new RulesApiError(res.status);
     }
-    const markdown = rulesToMarkdown(parseRulesResponse(json));
+    const rules = parseRulesResponse(json);
     try {
-      await workspace.create(path, markdown, { mime: "text/markdown" });
+      await workspace.create(path, rulesToMarkdown(rules), { mime: "text/markdown" });
     } catch (err) {
       if (err instanceof FileExistsError) return alreadyGenerated();
       throw err;
     }
     workbench.editor.open(path);
-    workbench.notify(ui("rulesCreated", { path: RULES_FILE }), "success");
+    if (rules.sample) {
+      workbench.notify({ ns: "experiments", key: "sampleRulesCreated", values: { path: RULES_FILE } }, "warning");
+      return SAMPLE_RULES_NOTE;
+    }
+    workbench.notify({ ns: "experiments", key: "rulesCreated", values: { path: RULES_FILE } }, "success");
   });
 
   function alreadyGenerated() {
-    workbench.notify(ui("rulesExist", { path: RULES_FILE }), "info");
+    workbench.notify({ ns: "experiments", key: "rulesExist", values: { path: RULES_FILE } }, "info");
     workbench.editor.open(path);
   }
 }
 
 /** Runs `fn` while holding a lock shared by this browser's tabs, where supported. */
-async function withLock(name: string, fn: () => Promise<void>) {
+async function withLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
   if (!locks) return fn();
-  await locks.request(name, fn);
+  return await locks.request(name, fn);
 }

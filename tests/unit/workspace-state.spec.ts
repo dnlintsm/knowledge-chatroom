@@ -4,7 +4,7 @@ import { COLLAPSED_FOLDERS_KEY, NODE_KEY, PLACE_UI_KEY, STORAGE_KEY, persistColl
 import type { WorkspaceFile } from "../../apps/web/src/components/workspace/types";
 
 const file: WorkspaceFile = { path: "notes/a.md", kind: "note", content: "first", mime: "text/markdown", updatedAt: 1, author: "user" };
-const state: PersistedWorkspace = { files: [file], tabs: [file.path, "notes/b.md", "::tasks"], active: file.path };
+const state: PersistedWorkspace = { files: [file], tabs: [file.path, "notes/b.md", "::runs"], active: file.path };
 
 function browserStorage(initial: Record<string, string> = {}) {
   const values = new Map(Object.entries(initial));
@@ -26,9 +26,9 @@ test("editing an existing file preserves its tabs and never mutates the previous
 test("closing selects the adjacent tab, removing selects the last, and neither deletes other tabs", () => {
   expect(reduceWorkspace(state, { type: "close", tab: file.path }).active).toBe("notes/b.md");
   const removed = reduceWorkspace(state, { type: "remove", path: file.path });
-  expect(removed.active).toBe("::tasks");
+  expect(removed.active).toBe("::runs");
   expect(removed.files).toEqual([]);
-  expect(removed.tabs).toEqual(["notes/b.md", "::tasks"]);
+  expect(removed.tabs).toEqual(["notes/b.md", "::runs"]);
   expect(reduceWorkspace({ files: [file], tabs: [file.path], active: file.path }, { type: "close", tab: file.path }).active).toBeNull();
 });
 
@@ -73,7 +73,7 @@ test("renaming a file moves its tab in place and keeps it active", () => {
   const renamed = { ...file, path: "notes/plan.md" };
   const next = reduceWorkspace(state, { type: "rename", from: file.path, file: renamed });
   expect(next.files).toEqual([renamed]);
-  expect(next.tabs).toEqual(["notes/plan.md", "notes/b.md", "::tasks"]);
+  expect(next.tabs).toEqual(["notes/plan.md", "notes/b.md", "::runs"]);
   expect(next.active).toBe("notes/plan.md");
 });
 
@@ -153,4 +153,10 @@ test("parsePersistedWorkspace validates structure and rejects non-objects, bad t
       }),
     ).toBeNull();
   }
+});
+
+test("a saved task board tab, which the app no longer has, is dropped", () => {
+  expect(parsePersistedWorkspace({ files: [], tabs: ["notes/b.md", "::tasks"], active: "::tasks" })).toMatchObject({ tabs: ["notes/b.md"], active: "notes/b.md" });
+  expect(parsePersistedWorkspace({ files: [], tabs: ["::tasks"], active: "::tasks" })).toMatchObject({ tabs: [], active: null });
+  expect(parsePersistedWorkspace({ files: [], tabs: ["notes/b.md", "::tasks"], active: null })).toMatchObject({ tabs: ["notes/b.md"], active: null });
 });

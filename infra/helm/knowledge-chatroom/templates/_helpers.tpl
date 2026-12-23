@@ -172,6 +172,9 @@ automountServiceAccountToken: {{ $root.Values.serviceAccount.automountToken }}
 imagePullSecrets:
   {{- toYaml . | nindent 2 }}
 {{- end }}
+{{- if kindIs "bool" $v.hostUsers }}
+hostUsers: {{ $v.hostUsers }}
+{{- end }}
 {{- with $v.podSecurityContext }}
 securityContext:
   {{- toYaml . | nindent 2 }}

@@ -66,7 +66,8 @@ export interface ActionDef {
   description: string;
   /** Label, icon and state; may depend on the run (e.g. Generate → Open). */
   view(ctx: ActionContext): ActionView;
-  run(ctx: ActionContext): void | Promise<void>;
+  /** May return a note on the outcome for Claude, in English like the rest of a tool's result. */
+  run(ctx: ActionContext): void | Promise<string | void>;
 }
 
 const newChat: ActionDef = {
@@ -95,7 +96,7 @@ export interface ActionItem {
   agentView: ActionView;
 }
 
-export type ActionResult = { ok: true } | { ok: false; error: string };
+export type ActionResult = { ok: true; note?: string } | { ok: false; error: string };
 
 interface ActionsValue {
   /** Actions for the current run, in registry order; empty outside a run. */
@@ -188,13 +189,18 @@ export function ActionsProvider({
       lastStart.current.set(id, Date.now());
       setBusy(new Set(running.current));
       try {
-        await def.run(c);
-        return { ok: true };
+        const note = await def.run(c);
+        return { ok: true, ...(note && { note }) };
       } catch (err) {
-        const error = err instanceof RulesApiError
-          ? ui("rulesError", { status: err.status })
-          : err instanceof Error ? err.message : String(err);
-        c.workbench.notify(ui("failed", { label: view.label, error }), "error");
+        const detail = err instanceof Error ? err.message : String(err);
+        const failure = (t: ActionContext["ui"]) =>
+          err instanceof RulesApiError ? t("rulesError", { status: err.status }) : detail;
+        const error = failure(ui);
+        // Rebuilt when shown, so an open notice follows a language change.
+        c.workbench.notify(
+          { ns: "experiments", render: (t) => t("failed", { label: def.view({ ...c, ui: t }).label, error: failure(t) }) },
+          "error",
+        );
         return { ok: false, error: by === "agent" && err instanceof RulesApiError ? err.message : error };
       } finally {
         running.current.delete(id);

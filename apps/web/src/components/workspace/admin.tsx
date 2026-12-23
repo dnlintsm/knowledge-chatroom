@@ -7,10 +7,11 @@ import { Pencil, Plus, Trash2, UserCog, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAssistantName } from "./assistant-name";
 import type { Role } from "./server-files";
-import { access, personLabel, ROLES, type Group } from "./sharing";
+import { access, ROLES, type Group } from "./sharing";
+import { personLabel } from "./fallback-labels";
 import { useWorkspace } from "./store";
 import { AddMember } from "./add-member";
-import { MemberRoleMenu, RemoveMember, type MemberTarget } from "./members";
+import { MemberRoleMenu, RemoveMember, SignOutMember, type MemberTarget } from "./members";
 import { useCurrentWorkspace } from "./current-workspace";
 import { apiFetch } from "./server-files";
 import { pipelineActivity, type Pipeline } from "@/lib/pipelines";
@@ -243,7 +244,7 @@ function PeopleTab({
   const viewer = me ? memberRoles?.get(me) : undefined;
   const target = (p: PersonRow): MemberTarget | null => {
     const role = memberRoles?.get(p.id);
-    return role ? { id: p.id, label: personLabel(p), role, fullAccess: p.effectiveRole === "owner" } : null;
+    return role ? { id: p.id, label: personLabel(ui, p), role, fullAccess: p.effectiveRole === "owner" } : null;
   };
   const groupName = (id: string) => groups.find((g) => g.id === id)?.name ?? ui("unknownGroup");
   const setRole = (p: PersonRow, role: Role | "") => {
@@ -289,7 +290,7 @@ function PeopleTab({
         </thead>
         <tbody className="divide-y divide-[var(--border)]">
           {people.map((p) => {
-            const label = personLabel(p);
+            const label = personLabel(ui, p);
             const member = target(p);
             const viaGroup =
               p.effectiveRole && (!p.role || RANK[p.effectiveRole] > RANK[p.role]) ? p.effectiveRole : null;
@@ -360,16 +361,19 @@ function PeopleTab({
                   {fmt.since(p.createdAt)}
                 </td>
                 {memberRoles && (
-                  <td className="py-2 text-right">
+                  <td className="py-2">
                     {workspace && viewer && me && member && (
-                      <RemoveMember
-                        workspace={workspace}
-                        viewer={viewer}
-                        me={me}
-                        target={member}
-                        onRemoved={reload}
-                        onOpened={onClose}
-                      />
+                      <div className="flex justify-end">
+                        <SignOutMember workspace={workspace} viewer={viewer} me={me} target={member} onDone={reload} />
+                        <RemoveMember
+                          workspace={workspace}
+                          viewer={viewer}
+                          me={me}
+                          target={member}
+                          onRemoved={reload}
+                          onOpened={onClose}
+                        />
+                      </div>
                     )}
                   </td>
                 )}
@@ -405,7 +409,7 @@ function GroupsTab({ people, groups, run }: { people: PersonRow[]; groups: Group
 
   const personName = (id: string) => {
     const p = people.find((x) => x.id === id);
-    return p ? personLabel(p) : ui("unknownUser");
+    return p ? personLabel(ui, p) : ui("unknownUser");
   };
 
   return (
@@ -553,7 +557,7 @@ function GroupsTab({ people, groups, run }: { people: PersonRow[]; groups: Group
                     <option value="">{ui("addMember")}</option>
                     {outside.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {personLabel(p)}
+                        {personLabel(ui, p)}
                       </option>
                     ))}
                   </select>
@@ -587,7 +591,7 @@ function ActivityTab({
 
   const person = (id: unknown) => {
     const p = people.find((x) => x.id === id);
-    return p ? personLabel(p) : ui("aFormerMember");
+    return p ? personLabel(ui, p) : ui("aFormerMember");
   };
   const memberRole = (role: unknown) =>
     typeof role === "string" && role in MEMBER_ROLE_LABEL ? ui(role as WorkspaceInfo["role"]) : String(role);
@@ -622,6 +626,8 @@ function ActivityTab({
         return ui("memberChanged", { person: person(t.user), role: memberRole(t.role), previous: memberRole(t.previous) });
       case "member.remove":
         return ui("removedFromTheWorkspace", { value: person(t.user) });
+      case "member.sign_out":
+        return ui("signedOutPerson", { person: person(t.user) });
       case "member.leave":
         return ui("leftTheWorkspace");
       case "workspace.create":

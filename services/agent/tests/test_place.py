@@ -44,7 +44,7 @@ def test_which_context_carries_workspace_text():
     assert not carries_content(run_input())
     # Where the user is and which files exist: not content.
     assert not carries_content(context({**place, **files}))
-    assert not carries_content(context({**place, **files, "openFile": "The task board is open."}))
+    assert not carries_content(context({**place, **files, "openFile": "A built-in tab is open."}))
     assert carries_content(
         context({**place, "openFile": {"path": "a.md", "content": "1\tremember"}})
     )

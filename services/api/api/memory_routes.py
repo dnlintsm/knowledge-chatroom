@@ -26,9 +26,9 @@
     PUT    /memory/shared/<id>/mode      {mode: auto | manual | off | null, everyone?}
     POST   /memory/shared/proposals/<id>/accept | reject | withdraw
 
-    GET    /memory/packs?q=              {packs, isAdmin}: the hub's memory packs
+    GET    /memory/packs?q=              {packs, canPublish, isAdmin}: the hub's memory packs
     GET    /memory/packs/<name>?version= {pack}
-    POST   /memory/packs                 {scope, nodeId?, groupId?, name, description}
+    POST   /memory/packs                 {scope, nodeId?, groupId?, name, description} (workspace owners)
     POST   /memory/packs/<name>/install  {scope, nodeId?, groupId?, version?}
     POST   /memory/packs/<name>/verify   {version, verified} (hub admins)
     POST   /memory/packs/<name>/yank     {version, yanked, reason?}
@@ -170,6 +170,8 @@ async def memory_route(request: Request) -> Response:
     try:
         if claims is not None:
             grant = await memory_grant(storage.access, secret, claims)
+            if grant is None:
+                return send(401, {"error": "Sign in first"})
             ws, _ = await resolve(request, state.workspaces, grant.user_id, grant.bound_ws)
             return await _agent(request, storage.in_workspace(ws), grant)
         principal = await identify(request, storage.access, secret)
@@ -185,7 +187,12 @@ async def memory_route(request: Request) -> Response:
         memory = Memory(
             own=MemoryService(session.scoped, session.ws, user),
             shared=SharedMemoryService(session.scoped, storage.pool, session.ws, user),
-            packs=MemoryPackHub(storage.pool, session.ws, parse_admins(state.settings.hub_admins)),
+            packs=MemoryPackHub(
+                storage.pool,
+                session.ws,
+                parse_admins(state.settings.hub_admins),
+                storage.access,
+            ),
             user=user,
             create_message=state.create_message,
         )

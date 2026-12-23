@@ -4,14 +4,17 @@ import type { AbstractAgent, BaseEvent, Message, RunAgentInput } from "@ag-ui/cl
 
 import { DEFAULT_HIDE_RULES } from "../../apps/web/src/components/workspace/file-tree";
 import {
+  FOLDED_PLUGINS_KEY,
   HIDE_RULES_KEY,
   HIDE_TECHNICAL_FILES_KEY,
   NODE_KEY,
   PLACE_UI_KEY,
   SERVER_SEEDED_KEY,
   moveLegacyState,
+  persistFoldedPlugins,
   persistHideRules,
   persistHideTechnicalFiles,
+  readFoldedPlugins,
   readHideRules,
   readHideTechnicalFiles,
   scopedKey,
@@ -94,6 +97,21 @@ test.describe("saved browser state", () => {
     expect(scopedStorage(storage, ben).getItem(SERVER_SEEDED_KEY)).toBeNull();
     expect(readHideTechnicalFiles(scopedStorage(storage, ben))).toBe(false);
     expect(readHideRules(scopedStorage(storage, ben))).toEqual(DEFAULT_HIDE_RULES);
+  });
+
+  test("folded plugin groups are kept per user and workspace, and bad data opens them all", () => {
+    const storage = new FakeStorage();
+    const here = scopedStorage(storage, ana);
+    persistFoldedPlugins(here, new Set(["workspace", "builtin:papers"]));
+    expect(readFoldedPlugins(here)).toEqual(["builtin:papers", "workspace"]);
+    expect(readFoldedPlugins(scopedStorage(storage, anaElsewhere))).toEqual([]);
+    expect(readFoldedPlugins(scopedStorage(storage, ben))).toEqual([]);
+    here.setItem(FOLDED_PLUGINS_KEY, '["workspace", 3]');
+    expect(readFoldedPlugins(here)).toEqual(["workspace"]);
+    here.setItem(FOLDED_PLUGINS_KEY, "{broken");
+    expect(readFoldedPlugins(here)).toEqual([]);
+    persistFoldedPlugins(here, []);
+    expect(here.getItem(FOLDED_PLUGINS_KEY)).toBeNull();
   });
 
   test("hide-technical-files setting is opt-in and scoped per user and workspace", () => {

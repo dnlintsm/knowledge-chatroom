@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { useShowText, type ShownText } from "@/i18n/message-ref";
 import { useEffect, useId, useState } from "react";
 import { UserPlus, Users, X } from "lucide-react";
 
@@ -160,22 +161,22 @@ interface Member {
 
 /** The workspace's members, but for those `leaveOut` names; null while loading. */
 function useMembers(workspaceId: string, leaveOut: string[]) {
-  const ui = useTranslations("experiments");
   const [members, setMembers] = useState<Member[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // API diagnostics as received, or the catalog's message.
+  const [error, setError] = useState<ShownText | null>(null);
   useEffect(() => {
     let live = true;
     workspacesApi<{ members?: Member[] }>(`/${encodeURIComponent(workspaceId)}/members`)
       .then(({ status, body }) => {
         if (!live) return;
-        if (status !== 200) setError(body.error ?? ui("couldnTListTheMembers", { status }));
+        if (status !== 200) setError(body.error ?? { ns: "experiments", key: "couldnTListTheMembers", values: { status } });
         else setMembers(body.members ?? []);
       })
       .catch((err) => live && setError(err instanceof Error ? err.message : String(err)));
     return () => {
       live = false;
     };
-  }, [workspaceId, ui]);
+  }, [workspaceId]);
   return { members: members?.filter((m) => !leaveOut.includes(m.id)) ?? null, error };
 }
 
@@ -242,6 +243,7 @@ function AddCollaboratorDialog({
   onClose: () => void;
 }) {
   const ui = useTranslations("experiments");
+  const show = useShowText();
   const ws = useWorkspace();
   const { members, error: listError } = useMembers(workspaceId, [
     exp.maintainerId,
@@ -250,6 +252,7 @@ function AddCollaboratorDialog({
   const [pick, setPick] = useState("");
   const ids = useId();
   const { busy, error, submit } = useSubmit(() => ws.changeExperimentPeople(exp.id, { add: pick }), onClose);
+  const problem = error ?? listError;
   return (
     <Dialog label={ui("addACollaborator")} onClose={() => !busy && onClose()}>
       <form onSubmit={submit} className="text-sm">
@@ -268,9 +271,9 @@ function AddCollaboratorDialog({
             <MemberSelect id={`${ids}-who`} members={members} value={pick} onChange={setPick} />
           </div>
         )}
-        {(error ?? listError) && (
+        {problem && (
           <p role="alert" className="mb-3 text-xs text-red-500">
-            {error ?? listError}
+            {show(problem)}
           </p>
         )}
         <div className="flex justify-end gap-2">
@@ -298,6 +301,7 @@ function HandOverDialog({
   onClose: () => void;
 }) {
   const ui = useTranslations("experiments");
+  const show = useShowText();
   const ws = useWorkspace();
   const { members, error: listError } = useMembers(workspaceId, [exp.maintainerId]);
   const [pick, setPick] = useState("");
@@ -308,6 +312,7 @@ function HandOverDialog({
     () => ws.changeExperimentPeople(exp.id, { handOver: pick, keepAsCollaborator: exp.mine && keep }),
     onClose,
   );
+  const problem = error ?? listError;
   const previous = exp.mine ? ui("youInline") : (exp.maintainerName ?? ui("itsMaintainer"));
   return (
     <Dialog label={ui("handOverTheExperiment")} onClose={() => !busy && onClose()}>
@@ -339,9 +344,9 @@ function HandOverDialog({
             {ui("itSADraftSoYou")}
           </p>
         )}
-        {(error ?? listError) && (
+        {problem && (
           <p role="alert" className="mt-2 text-xs text-red-500">
-            {error ?? listError}
+            {show(problem)}
           </p>
         )}
         <div className="mt-3 flex justify-end gap-2">

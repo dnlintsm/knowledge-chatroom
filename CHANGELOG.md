@@ -66,16 +66,36 @@ default workspace.
 - Migration `039_guards_for_any_restricted_role.sql` runs on start: the triggers that guard
   experiments and their comments recognize a user's own queries by the role switch rather
   than by the name `knowledge_user`, so they also hold under `ROW_SECURITY_ROLE` (#362).
+- Migration `040_group_notes_in_workspace.sql` runs on start: a group's shared notes and
+  packs belong to the group's own workspace only (#294).
+- Only owners of the workspace publish memory packs, as for skills (#294); before, anyone
+  who edited a place could. An editor who published a pack can still yank its versions,
+  but adds new ones only as an owner. `GET /memory/packs` adds `canPublish`.
 - `knowledge_user`'s privileges are granted by `python -m api.migrate`, and by the server only
   when its database account owns the tables (#362). The server now checks them at start and
   refuses to serve storage (503, with the missing privileges in its log) instead of serving
   queries that fail. A deployment where `DATABASE_URL`'s account isn't the tables' owner and
   `rowSecurity` was `"on"` runs `python -m api.migrate` with the owner's account once.
+- Changes sent from another site's page are refused (403), with login on or off. Behind a
+  proxy that changes the `Host` header, set `APP_URL` to the address people open. Scripts
+  are not affected.
+- Migration `041_login_sessions.sql` runs on start, and everyone signs in once more:
+  sign-ins are kept in the database now, and cookies from before name none. Upgrade `api`
+  before or together with the UI; until both are new, a sign-in may have to be repeated.
 
 ### Added
 
+- **Sign-ins that can be ended** (#64): signing out ends the sign-in itself, so a copied
+  cookie stops working too. Settings has "Sign out everywhere", and a workspace's Owners can
+  sign a member out everywhere from Admin. Running chats lose access to files when the
+  sign-in behind them ends; what they said is still saved.
+- **Shortcuts for hiding files** (#377): Settings, Appearance lists the file types found where
+  you are, hidden ones too, and a click hides or shows a type. A folder in Files has "Hide
+  this folder", which says which folders and how many files it hides before you confirm, and
+  can be undone from the notice or in Settings.
 - **MCP server rules and template**: [docs/mcp-servers.md](docs/mcp-servers.md) says when
-  a tool belongs in a first-party server or a vendor's, and the rules every server meets
+  a tool belongs in a first-party server, a team server behind the LiteLLM gateway or a
+  vendor's, and the rules every server meets
   (who is calling, tool schemas and annotations, paged results, writes that name what they
   replace). `services/mcp-template` is a server that follows them, with a test for each:
   copy it to start a new one. `knowledge_chatroom.storage` gains `read()`, which returns a
@@ -147,6 +167,38 @@ default workspace.
   Auto. In the Plugins view each plugin server says whether it is approved, awaiting
   approval, or (in a workspace plugin) runs only once published and approved; `PluginServer`
   adds `approval` and `url`.
+
+### Changed
+
+- **Skill scripts work in the agent image, and read less** (#290, #302). The image now has
+  bubblewrap and socat; `docker-compose.scripts.yml` and `docs/kubernetes.md` have the container
+  options and limits scripts need. On Linux a script now reads only its run folder and the system's programs, not the
+  rest of the disk. If you have `SKILL_SCRIPTS=on` with an interpreter or data
+  outside `/usr` (such as `/opt/node`), name it in the new `SKILL_SCRIPTS_ALLOW_READ`.
+- **Sample rules say they are a sample** (#298): without `RULES_API_URL`, Generate Rules writes
+  built-in example rules. The file, the notice and Claude's result now say they aren't results
+  from the experiment. Files generated before keep their text; delete one and generate it again.
+- **The starter's leftovers are gone** (#300): the Task board and Claude's `openTaskBoard` and
+  `toggleTheme` tools are removed. Todos on a board were kept with its chat and no longer show;
+  copy any you need before upgrading. Theme stays in the title bar and in Settings, and Claude
+  can still draw pie and bar charts. The browser tab shows the app's own name and icon.
+- **A calmer Plugins panel** (#384): each skill takes two lines, with one switch for your own
+  mode. The default for everyone, Export, Publish, Fork and Delete moved behind "⋯". Tools and
+  packages come first, then workflows, and from eight skills on the groups fold. The switch for
+  all workspace skills at once is gone. One that was set still applies, and is shown with a way
+  to clear it. Drafts of skills in `plugins/` folders are listed with the other pending ones.
+
+### Fixed
+
+- **Skill modes go with the skill** (#294): deleting or uninstalling a skill clears its Auto,
+  Manual and Off choices for everyone, and installing from the hub clears any left under the
+  names it adds. Before, an Auto left from a deleted skill turned on a later hub skill of the
+  same name. Updating or forking an install keeps them, except for skills the update drops.
+- **Memory packs are audited** (#294): publishing, installing, uninstalling, forking,
+  verifying and yanking a pack each add an audit entry, as they do for skills
+  (`GET /access/audit?kind=pack`).
+- Skill scripts of different users shared one temp folder, and a `CLAUDE.md` a script left in a
+  subfolder was read as instructions (#290).
 
 ## 0.4.0
 

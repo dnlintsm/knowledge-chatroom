@@ -143,6 +143,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from . import tokens, uploads
 from .access import ROLES, AccessError, ForbiddenError, LastOwnerError, PipelineScope, is_uuid
+from .blobs import attachment_disposition
 from .chats import MAX_RUN_PAGE, ChatError, ChatTakenError
 from .comments import CommentChangedError, CommentError, CommentGoneError
 from .experiments import (
@@ -958,10 +959,14 @@ async def handle_files(request: Request, session: Session) -> Response:
         # Text stays here, since the UI fetches it from this origin.
         # ?version= reads one of the file's own past versions the same way; any
         # other id is a missing file.
+        download = "download" in request.query_params
         info = await (files.stat(path) if version is None else files.stat_version(path, version))
         if info and not is_text_file(info["path"], info["mime"]):
             link = await session.storage.require_blobs().download_url(
-                info["sha256"], info["mime"], info["path"].split("/")[-1]
+                info["sha256"],
+                info["mime"],
+                info["path"].split("/")[-1],
+                attachment=download,
             )
             if link:
                 return Response(
@@ -975,18 +980,18 @@ async def handle_files(request: Request, session: Session) -> Response:
         if request.headers.get("if-none-match") == etag:
             return Response(status_code=304, headers={"ETag": etag})
         modified = datetime.fromisoformat(info["updatedAt"])
-        return Response(
-            content,
-            headers={
-                # As given, without the charset Starlette would add to text/*.
-                "Content-Type": info["mime"],
-                "ETag": etag,
-                "Last-Modified": format_datetime(modified.replace(microsecond=0), usegmt=True),
-                "X-File-Author": info["author"],
-                "Cache-Control": "no-cache",
-                **STORED_CONTENT_HEADERS,
-            },
-        )
+        headers = {
+            # As given, without the charset Starlette would add to text/*.
+            "Content-Type": info["mime"],
+            "ETag": etag,
+            "Last-Modified": format_datetime(modified.replace(microsecond=0), usegmt=True),
+            "X-File-Author": info["author"],
+            "Cache-Control": "no-cache",
+            **STORED_CONTENT_HEADERS,
+        }
+        if download:
+            headers["Content-Disposition"] = attachment_disposition(info["path"].split("/")[-1])
+        return Response(content, headers=headers)
 
     if method == "PUT":
         limit = request.app.state.settings.max_upload_bytes

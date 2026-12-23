@@ -175,17 +175,63 @@ export function isHiddenByRules(path: string, rules: HideRules): boolean {
   ) {
     return true;
   }
-  const folderSegments = segments.slice(0, -1);
-  if (rules.hideFolders && rules.folders.length > 0 && folderSegments.length > 0) {
-    for (const rule of rules.folders) {
-      if (rule.includes("/")) {
-        if (path.startsWith(`${rule}/`)) return true;
-      } else if (folderSegments.includes(rule)) {
-        return true;
-      }
-    }
+  return rules.hideFolders && rules.folders.some((rule) => matchesFolderRule(path, rule));
+}
+
+/**
+ * The extensions a rule could hide among `files`, the most common first, with
+ * how many files each rule hides. Given every file of the place, a type stays
+ * listed while it is hidden.
+ */
+export function extensionsIn(files: Pick<WorkspaceFile, "path">[]): { extension: string; count: number }[] {
+  const counts = new Map<string, number>();
+  const types = new Set<string>();
+  for (const { path } of files) {
+    const ext = extension(path);
+    const normalized = normalizeHideExtension(ext);
+    if ("error" in normalized || normalized.value !== ext) continue;
+    counts.set(ext, (counts.get(ext) ?? 0) + 1);
+    // `.gitignore` alone makes no type "gitignore", but a rule for `dev.env` hides `.env` too.
+    if (path.split("/").pop()!.lastIndexOf(".") > 0) types.add(ext);
   }
-  return false;
+  return [...types]
+    .map((ext) => ({ extension: ext, count: counts.get(ext)! }))
+    .sort((a, b) => b.count - a.count || a.extension.localeCompare(b.extension));
+}
+
+/** The folder rules that hide `folder`: only its own path when it is nested, then its name at any depth. */
+export function folderRulesFor(folder: string): string[] {
+  const name = folder.split("/").pop()!;
+  return name === folder ? [name] : [folder, name];
+}
+
+/** Whether a folder rule alone hides `path`. */
+export function matchesFolderRule(path: string, rule: string): boolean {
+  return rule.includes("/") ? path.startsWith(`${rule}/`) : path.split("/").slice(0, -1).includes(rule);
+}
+
+/**
+ * Takes back a folder rule that turned `before` into `after`. While the rules
+ * are still `after`, all of it goes, and the switches it turned on can go back
+ * too (`untouched`). Once they changed, only the rule goes: what was hidden
+ * since needs those switches on.
+ */
+export function undoFolderRule(
+  now: HideRules,
+  rule: string,
+  before: HideRules,
+  after: HideRules,
+): { rules: HideRules; untouched: boolean } {
+  const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((item, i) => item === b[i]);
+  const untouched =
+    now.hideDotfiles === after.hideDotfiles &&
+    now.hideExtensions === after.hideExtensions &&
+    now.hideFolders === after.hideFolders &&
+    sameList(now.extensions, after.extensions) &&
+    sameList(now.folders, after.folders);
+  if (untouched) return { rules: before, untouched };
+  if (before.folders.includes(rule)) return { rules: now, untouched };
+  return { rules: { ...now, folders: now.folders.filter((item) => item !== rule) }, untouched };
 }
 
 /** Default technical-file rule check (`.jsonl`, `.log`, internal dotfiles). */
@@ -293,11 +339,11 @@ export function filterWithHidden<T extends Pick<WorkspaceFile, "path">>(
  * The path typed into the new-file box, cleaned up, or a message saying
  * what's wrong with it. A name without an extension becomes a .md note.
  */
-export function newFilePath(
-  t: FileTranslator,
+export function newFilePath<R>(
+  t: FileTranslator<R>,
   input: string,
   taken: ReadonlySet<string>,
-): { path: string } | { error: string } {
+): { path: string } | { error: R } {
   if (!input.trim()) return { error: t("emptyPath") };
   if (input.trim().endsWith("/")) return { error: t("missingFilename") };
   let path: string;

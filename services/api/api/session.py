@@ -195,15 +195,21 @@ class Session:
 
     async def still_member(self) -> bool:
         """
-        Whether the principal is still a member of the workspace, and it is
-        still active (an open stream rechecks it).
+        Whether the principal is still a member of the workspace, it is still
+        active, and their sign-in hasn't ended (an open stream rechecks it).
         """
         async with self.storage.pool.connection() as conn:
             cur = await conn.execute(
                 """
                 SELECT 1 FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
-                WHERE m.workspace_id = %s AND m.user_id = %s AND w.status = 'active'""",
-                (self.ws, self.principal.user_id),
+                WHERE m.workspace_id = %(ws)s AND m.user_id = %(user)s AND w.status = 'active'
+                  AND (%(sid)s::uuid IS NULL OR EXISTS (
+                    SELECT 1 FROM login_sessions s WHERE s.id = %(sid)s AND s.expires_at > now()))""",
+                {
+                    "ws": self.ws,
+                    "user": self.principal.user_id,
+                    "sid": self.principal.session,
+                },
             )
             return await cur.fetchone() is not None
 

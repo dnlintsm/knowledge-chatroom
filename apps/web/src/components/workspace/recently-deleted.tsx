@@ -43,7 +43,10 @@ export function RecentlyDeleted() {
     setRestoring(e.id);
     try {
       await ws.restoreExperiment(e.id);
-      notify(ui("restored", { title: e.title }), "success", { label: ui("openAction"), run: () => void ws.enterExperiment(e.id) });
+      notify({ ns: "files", key: "restored", values: { title: e.title } }, "success", {
+        label: { ns: "files", key: "openAction" },
+        run: () => void ws.enterExperiment(e.id),
+      });
     } catch (err) {
       notify(err instanceof Error ? err.message : String(err), "error");
     } finally {

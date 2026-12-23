@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { FlaskConical, Search } from "lucide-react";
+import { useShowText, type ShownText } from "@/i18n/message-ref";
 import { FileIcon } from "./file-icon";
 import { experimentPlace, searchFiles, type SearchHit } from "./server-files";
 import { useWorkspace } from "./store";
@@ -42,12 +43,14 @@ const plain = (snippet: string) => snippet.replace(/(^|\s)#{1,6}\s+/g, "$1");
  */
 export function SearchPanel() {
   const ui = useTranslations("files");
+  const show = useShowText();
   const ws = useWorkspace();
   const { open } = useWorkbench().editor;
   const [query, setQuery] = useState("");
   const [here, setHere] = useState(false);
   const [hits, setHits] = useState<SearchHit[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // Search failures are API diagnostics and stay as received.
+  const [error, setError] = useState<ShownText | null>(null);
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -104,7 +107,7 @@ export function SearchPanel() {
         ? await ws.enterExperiment(hit.experiment)
         : await ws.enterNode(hit.node);
       if (!entered) {
-        setError(ui("thatFileSPlaceIsNo"));
+        setError({ ns: "files", key: "thatFileSPlaceIsNo" });
         return;
       }
     }
@@ -132,7 +135,7 @@ export function SearchPanel() {
         </label>
       )}
 
-      {error && <p className="text-[12px] text-red-600">{error}</p>}
+      {error && <p className="text-[12px] text-red-600">{show(error)}</p>}
       {hits && !error && (
         <p aria-live="polite" className="text-[12px] text-[var(--muted-foreground)]">
           {hits.length === 0
