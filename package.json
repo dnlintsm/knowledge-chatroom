@@ -32,7 +32,7 @@
     "env:upgrade": "node scripts/env-upgrade.mjs --write"
   },
   "devDependencies": {
-    "@ag-ui/client": "1.0.2",
+    "@ag-ui/client": "1.0.5",
     "@eslint/js": "^10.0.1",
     "@knowledge-chatroom/contracts": "workspace:*",
     "@playwright/test": "^1.66.0",
@@ -47,6 +47,7 @@
     "rxjs": "7.8.1",
     "tsx": "^4.23.16",
     "typescript": "^5",
-    "typescript-eslint": "^8.76.0"
+    "typescript-eslint": "^8.76.0",
+    "zod": "^3.23.8"
   }
 }
