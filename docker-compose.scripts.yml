@@ -1,0 +1,31 @@
+# Skills' scripts in the demo: laid over docker-compose.yml, it turns SKILL_SCRIPTS on
+# and gives the agent's container what their sandbox needs (docs/deployment.md#skill-scripts).
+#
+#   docker compose -f docker-compose.yml -f docker-compose.scripts.yml --profile demo up --build
+#
+# Each command runs in bubblewrap, inside namespaces of its own. Docker's default
+# profiles stop a container from making those, so they are off for this one container.
+# It gets no capabilities instead, and none can be gained.
+
+services:
+  api:
+    environment:
+      SKILL_SCRIPTS: "on"
+
+  agent-py:
+    environment:
+      SKILL_SCRIPTS: "on"
+      SKILL_SCRIPTS_ALLOW_READ: ${SKILL_SCRIPTS_ALLOW_READ:-}
+      SKILL_SCRIPTS_DENY_READ: ${SKILL_SCRIPTS_DENY_READ:-}
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=unconfined
+      - apparmor=unconfined
+      # A /proc of the sandbox's own, without the agent's processes in it.
+      - systempaths=unconfined
+    # The sandbox has no limits of its own: these hold for the agent and every
+    # script together, so one script can't take the host down.
+    mem_limit: ${AGENT_MEMORY_LIMIT:-4g}
+    cpus: ${AGENT_CPU_LIMIT:-2}
+    pids_limit: 512

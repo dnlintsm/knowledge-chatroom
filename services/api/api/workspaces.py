@@ -32,6 +32,8 @@
                                              experiments: [{id, title, nodeId}]}: what removing them
                                              takes away, and the shared Experiments
                                              they maintain that you can see
+    DELETE /workspaces/<id>/members/<user>/sessions
+                                             -> {ended}: sign them out everywhere (Owners)
 
 A workspace you aren't a member of answers 404, the same as one that doesn't
 exist. Storage tokens can't use these routes: Claude doesn't manage workspaces.
@@ -58,6 +60,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from . import login_sessions
 from .access import LEGACY_TOKEN, Principal, is_uuid, iso
 from .identity import identify
 from .request_body import read_json
@@ -94,6 +97,7 @@ class SharedEmail(LookupError):
 
 LAST_OWNER = "A workspace needs at least one owner. Make someone else an Owner first."
 NOT_A_MEMBER = "Not a member of this workspace"
+OWNERS_SIGN_OUT = "Only the workspace's Owners can sign people out"
 
 
 class WorkspaceError(Exception):
@@ -385,6 +389,24 @@ class Workspaces:
                 },
             )
         return {"grants": grants, "groups": groups, "collaborations": collaborations}
+
+    async def end_sessions(self, workspace_id: str, by: str, user_id: str) -> int:
+        """
+        Signs a member out everywhere (login_sessions.py), for the workspace's
+        Owners: a sign-in is for the whole app, so in their other workspaces
+        too. They can sign in again. How many sign-ins ended.
+        """
+        async with self.pool.connection() as conn, conn.transaction():
+            await self._lock(conn, workspace_id)
+            if await self._role_now(conn, workspace_id, by) != "owner":
+                raise WorkspaceError(403, OWNERS_SIGN_OUT)
+            if await self._member_role(conn, workspace_id, user_id) is None:
+                raise WorkspaceError(404, NOT_A_MEMBER)
+            ended = await login_sessions.end_all(conn, user_id)
+            await _audit(
+                conn, workspace_id, by, "member.sign_out", {"user": user_id, "ended": ended}
+            )
+        return ended
 
     async def removal(self, workspace_id: str, viewer: str, user_id: str) -> dict[str, Any]:
         """
@@ -848,8 +870,9 @@ async def _member(
     request: Request, workspaces: Workspaces, found: dict[str, Any], user: str, rest: list[str]
 ) -> Response:
     """
-    /workspaces/<id>/members/<user>[/removal]: change a role, remove someone or
-    leave, and preview a removal (docs/workspaces.md, "Administration and handover").
+    /workspaces/<id>/members/<user>[/removal|/sessions]: change a role, remove
+    someone or leave, preview a removal, and sign someone out everywhere
+    (docs/workspaces.md, "Administration and handover").
     """
     target, *more = rest
     target = target.lower()
@@ -861,6 +884,8 @@ async def _member(
         if not (manages or yourself):
             return _send(403, {"error": "Only the workspace's Owners and Admins can remove people"})
         return _send(200, await workspaces.removal(found["id"], user, target))
+    if more == ["sessions"] and method == "DELETE":
+        return _send(200, {"ended": await workspaces.end_sessions(found["id"], user, target)})
     if more:
         return _send(404, {"error": "Not found"})
     if method == "PATCH":

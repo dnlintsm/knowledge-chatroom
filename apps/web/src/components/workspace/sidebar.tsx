@@ -11,11 +11,12 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  Download,
+  EyeOff,
   Files,
   FilePlus,
   FlaskConical,
   ListFilter,
-  ListTodo,
   Network,
   Pencil,
   Plus,
@@ -33,7 +34,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { ActionsBlock } from "./actions";
 import { useAssistantName } from "./assistant-name";
+import { downloadWorkspaceFile } from "./download";
 import { FileIcon } from "./file-icon";
+import { HideFolderDialog } from "./hide-folder-dialog";
 import { ImportFolderDialog } from "./import-folder-dialog";
 import {
   ancestorFolders,
@@ -43,6 +46,7 @@ import {
   folderOf,
   folderPaths,
   isHiddenByRules,
+  matchesFolderRule,
   newFilePath,
   partitionTechnicalFiles,
   type Folder,
@@ -77,7 +81,6 @@ import {
   isBuiltInTab,
   NEW_SKILL_TAB,
   RUNS_TAB,
-  TASKS_TAB,
   type WorkspaceFile,
 } from "./types";
 
@@ -273,15 +276,6 @@ export function SidePanel({ view }: { view: SidebarView }) {
         )}
       </div>
       {view === "files" && !loading && <ActionsBlock />}
-      {view !== "runs" && (
-        <button
-          type="button"
-          onClick={() => open(TASKS_TAB)}
-          className="flex shrink-0 items-center gap-2 border-t border-[var(--border)] px-3 py-2 text-[13px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
-        >
-          <ListTodo className="size-4" /> {t("tasks")}
-        </button>
-      )}
     </section>
   );
 }
@@ -416,9 +410,12 @@ function FileRow({
   onRenamed?: (from: string, to: string) => void;
 }) {
   const ui = useTranslations("files");
-  const { active, remove, rename, canEdit } = useWorkspace();
+  const { active, loadFile, remove, rename, canEdit, node, experiment } = useWorkspace();
+  const placeRef = useRef<PlaceId>(experiment ? experimentPlace(experiment.id) : node);
+  placeRef.current = experiment ? experimentPlace(experiment.id) : node;
   const assistantName = useAssistantName();
-  const { open } = useWorkbench().editor;
+  const { editor, notify } = useWorkbench();
+  const { open } = editor;
   const [renaming, setRenaming] = useState(false);
   const [error, setError] = useState<FileMessage | null>(null);
   const selected = active === file.path;
@@ -450,8 +447,8 @@ function FileRow({
   };
   const actionClass = cn(
     "size-5 items-center justify-center rounded text-[var(--muted-foreground)] cursor-pointer",
-    // Shown on the open file too, for touch screens that can't hover.
-    selected ? "flex" : "hidden group-hover:flex group-focus-within:flex",
+    // Shown on the open file and touch devices too, where hover is unavailable.
+    selected ? "flex" : "hidden group-hover:flex group-focus-within:flex hover-none:flex",
   );
   if (renaming) {
     return (
@@ -497,6 +494,20 @@ function FileRow({
       {file.author === "agent" && (
         <Bot className="size-3.5 shrink-0 text-[var(--muted-foreground)]" aria-label={ui("writtenBy", { assistantName })} />
       )}
+      <button
+        type="button"
+        aria-label={ui("downloadPath", { path: file.path })}
+        title={ui("download")}
+        onClick={(e) => {
+          e.stopPropagation();
+          void downloadWorkspaceFile(file, loadFile, () => placeRef.current).catch((err) =>
+            notify(err instanceof Error ? err.message : String(err), "error"),
+          );
+        }}
+        className={cn(actionClass, "hover:text-[var(--foreground)]")}
+      >
+        <Download className="size-3.5" />
+      </button>
       {canEdit && (
         <button
           type="button"
@@ -943,6 +954,8 @@ function FilesView({ explorer, canEdit }: { explorer: Explorer; canEdit: boolean
   // A folder of a node, or of the root, becomes an Experiment; one inside an Experiment doesn't.
   const canImport = storageMode === "server" && !experiment && placeRole !== null;
   const [importing, setImporting] = useState<{ node: string | null; folder: string } | null>(null);
+  const [hidingFolder, setHidingFolder] = useState<string | null>(null);
+  const hideToggle = useRef<HTMLButtonElement>(null);
   const { shown, totalMatches, hiddenMatches } = useMemo(
     () =>
       explorer.filtering
@@ -973,6 +986,7 @@ function FilesView({ explorer, canEdit }: { explorer: Explorer; canEdit: boolean
       <div className="px-3 pb-1.5">
         <div className="flex min-h-8 items-center gap-1.5 pointer-coarse:min-h-10">
           <Checkbox
+            ref={hideToggle}
             id="hide-technical-files"
             checked={explorer.hideTechnical}
             onCheckedChange={(checked) => explorer.setHideTechnical(checked === true)}
@@ -1065,6 +1079,15 @@ function FilesView({ explorer, canEdit }: { explorer: Explorer; canEdit: boolean
             onRenamed={explorer.renamed}
             isMuted={(path) => explorer.hideTechnical && isHiddenByRules(path, explorer.hideRules)}
             onNewFileIn={canEdit ? (folder) => explorer.startNewFile(`${folder}/`) : undefined}
+            // A folder still shown under a rule (for its open file) is hidden already.
+            onHideFolder={setHidingFolder}
+            canHideFolder={(folder) =>
+              !(
+                explorer.hideTechnical &&
+                explorer.hideRules.hideFolders &&
+                explorer.hideRules.folders.some((rule) => matchesFolderRule(`${folder}/`, rule))
+              )
+            }
             onImportFolder={canImport ? (folder) => setImporting({ node, folder }) : undefined}
             newFile={
               explorer.newFile !== null && canEdit
@@ -1085,6 +1108,16 @@ function FilesView({ explorer, canEdit }: { explorer: Explorer; canEdit: boolean
           />
           {explorer.filtering && hiddenMatchesNotice}
         </>
+      )}
+      {hidingFolder !== null && (
+        <HideFolderDialog
+          folder={hidingFolder}
+          onClose={(hidden) => {
+            setHidingFolder(null);
+            // The row that opened it is gone: go on from the switch that brings it back.
+            if (hidden) requestAnimationFrame(() => hideToggle.current?.focus());
+          }}
+        />
       )}
       {importing && (
         <ImportFolderDialog node={importing.node} folder={importing.folder} onClose={() => setImporting(null)} />
@@ -1192,6 +1225,8 @@ function FileTreeView({
   onRenamed,
   isMuted,
   onNewFileIn,
+  onHideFolder,
+  canHideFolder,
   onImportFolder,
   newFile = null,
 }: {
@@ -1207,6 +1242,9 @@ function FileTreeView({
   isMuted?: (path: string) => boolean;
   /** Adds a "new file here" button to each folder. */
   onNewFileIn?: (folder: string) => void;
+  /** Adds a "Hide this folder" button to each folder `canHideFolder` allows. */
+  onHideFolder?: (folder: string) => void;
+  canHideFolder?: (folder: string) => boolean;
   /** Adds an "Import as Experiment" button to each folder. */
   onImportFolder?: (folder: string) => void;
   /** The new-file box, shown first in its folder (at the top when that isn't here yet). */
@@ -1273,6 +1311,17 @@ function FileTreeView({
                   className="hidden size-5 shrink-0 items-center justify-center rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)] group-hover:flex group-focus-within:flex cursor-pointer"
                 >
                   <FlaskConical className="size-3.5" />
+                </button>
+              )}
+              {onHideFolder && canHideFolder?.(sub.path) !== false && (
+                <button
+                  type="button"
+                  aria-label={ui("hideFolder", { path: sub.path })}
+                  title={ui("hideThisFolder")}
+                  onClick={() => onHideFolder(sub.path)}
+                  className="hidden size-5 shrink-0 items-center justify-center rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)] group-hover:flex group-focus-within:flex cursor-pointer"
+                >
+                  <EyeOff className="size-3.5" />
                 </button>
               )}
             </div>

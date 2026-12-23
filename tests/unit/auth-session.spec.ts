@@ -57,7 +57,7 @@ test.describe("readSession when login is disabled (local mode / no secret)", () 
 
   test("returns null even if given a validly sealed token", () => {
     const user: SessionUser = { sub: "kc|user1", name: "User One" };
-    const validCookie = makeCookie("s1", {
+    const validCookie = makeCookie("s2", {
       ...user,
       exp: Math.floor(Date.now() / 1000) + 3600,
     });
@@ -94,7 +94,7 @@ test.describe("readSession when login is enabled", () => {
     const cookie = sessionCookie(req, user);
 
     const parsed = readSession(cookie.value);
-    expect(parsed).toEqual(user);
+    expect(parsed).toEqual({ ...user, sid: "" });
   });
 
   test("reads valid session with only sub present", () => {
@@ -107,6 +107,7 @@ test.describe("readSession when login is enabled", () => {
       sub: "provider|minimal-sub",
       email: undefined,
       name: undefined,
+      sid: "",
     });
   });
 
@@ -118,7 +119,7 @@ test.describe("readSession when login is enabled", () => {
     expect(readSession("part1.part2.part3.part4")).toBeNull();
   });
 
-  test("returns null when kind is not s1", () => {
+  test("returns null when kind is not s2", () => {
     const user = {
       sub: "provider|bob",
       exp: Math.floor(Date.now() / 1000) + 3600,
@@ -135,7 +136,7 @@ test.describe("readSession when login is enabled", () => {
       sub: "provider|alice",
       exp: Math.floor(Date.now() / 1000) + 3600,
     };
-    const valid = makeCookie("s1", user);
+    const valid = makeCookie("s2", user);
     const [kind, , sig] = valid.split(".");
 
     // Tampered payload
@@ -152,11 +153,18 @@ test.describe("readSession when login is enabled", () => {
 
     // Signed with different secret
     const signedWithDifferentSecret = makeCookie(
-      "s1",
+      "s2",
       user,
       "different-secret-0123456789abcdef0123456789",
     );
     expect(readSession(signedWithDifferentSecret)).toBeNull();
+  });
+
+  test("returns null for a cookie that names no sign-in, as older releases made them", () => {
+    const user = { sub: "provider|alice", exp: Math.floor(Date.now() / 1000) + 3600 };
+    expect(readSession(makeCookie("s1", user))).toBeNull();
+    expect(readSession(makeCookie("s2", user))).toBeNull();
+    expect(readSession(makeCookie("s2", { ...user, sid: "x" }))?.sid).toBe("x");
   });
 
   test("returns null for expired sessions", () => {
@@ -164,7 +172,7 @@ test.describe("readSession when login is enabled", () => {
       sub: "provider|alice",
       exp: Math.floor(Date.now() / 1000) - 10, // 10 seconds ago
     };
-    const expiredCookie = makeCookie("s1", expiredUser);
+    const expiredCookie = makeCookie("s2", expiredUser);
     expect(readSession(expiredCookie)).toBeNull();
   });
 
@@ -172,22 +180,22 @@ test.describe("readSession when login is enabled", () => {
     const exp = Math.floor(Date.now() / 1000) + 3600;
 
     // Payload is not valid JSON
-    const malformedBody = `s1.${b64("{not: valid: json")}`;
+    const malformedBody = `s2.${b64("{not: valid: json")}`;
     const malformedCookie = `${malformedBody}.${b64(mac(SECRET, malformedBody))}`;
     expect(readSession(malformedCookie)).toBeNull();
 
     // Missing sub
-    expect(readSession(makeCookie("s1", { exp, email: "no-sub@example.com" }))).toBeNull();
+    expect(readSession(makeCookie("s2", { exp, email: "no-sub@example.com" }))).toBeNull();
 
     // Empty string sub
-    expect(readSession(makeCookie("s1", { exp, sub: "" }))).toBeNull();
+    expect(readSession(makeCookie("s2", { exp, sub: "" }))).toBeNull();
 
     // Non-string sub
-    expect(readSession(makeCookie("s1", { exp, sub: 12345 }))).toBeNull();
+    expect(readSession(makeCookie("s2", { exp, sub: 12345 }))).toBeNull();
 
     // Non-numeric or missing exp
-    expect(readSession(makeCookie("s1", { sub: "user-no-exp" }))).toBeNull();
-    expect(readSession(makeCookie("s1", { sub: "user-str-exp", exp: "2099-01-01" }))).toBeNull();
+    expect(readSession(makeCookie("s2", { sub: "user-no-exp" }))).toBeNull();
+    expect(readSession(makeCookie("s2", { sub: "user-str-exp", exp: "2099-01-01" }))).toBeNull();
   });
 
   test("sessionFrom extracts session from NextRequest cookies", () => {
@@ -199,7 +207,7 @@ test.describe("readSession when login is enabled", () => {
     const reqWithCookie = new NextRequest("http://localhost:3000/", {
       headers: { cookie: `${SESSION_COOKIE}=${cookie.value}` },
     });
-    expect(sessionFrom(reqWithCookie)).toEqual(user);
+    expect(sessionFrom(reqWithCookie)).toEqual({ ...user, sid: "" });
 
     // Request without cookie
     const reqWithoutCookie = new NextRequest("http://localhost:3000/");
@@ -215,7 +223,7 @@ test.describe("readSession when login is enabled", () => {
     const plainReq1 = new Request("http://localhost:3000/", {
       headers: { cookie: `${SESSION_COOKIE}=${cookie.value}` },
     });
-    expect(sessionFromRequest(plainReq1)).toEqual(user);
+    expect(sessionFromRequest(plainReq1)).toEqual({ ...user, sid: "" });
 
     // Multiple cookies with whitespace
     const plainReq2 = new Request("http://localhost:3000/", {
@@ -223,14 +231,14 @@ test.describe("readSession when login is enabled", () => {
         cookie: `other_pref=dark; ${SESSION_COOKIE}=${cookie.value}; another=123`,
       },
     });
-    expect(sessionFromRequest(plainReq2)).toEqual(user);
+    expect(sessionFromRequest(plainReq2)).toEqual({ ...user, sid: "" });
 
     // URL encoded cookie value
     const encodedValue = encodeURIComponent(cookie.value);
     const plainReq3 = new Request("http://localhost:3000/", {
       headers: { cookie: `${SESSION_COOKIE}=${encodedValue}` },
     });
-    expect(sessionFromRequest(plainReq3)).toEqual(user);
+    expect(sessionFromRequest(plainReq3)).toEqual({ ...user, sid: "" });
 
     // Request with no cookie header
     const plainReq4 = new Request("http://localhost:3000/");
@@ -246,7 +254,7 @@ test.describe("readSession when login is enabled", () => {
 
 test.describe("sessionFromRequest edge cases", () => {
   const saved: Record<string, string | undefined> = {};
-  const ALICE: SessionUser = { sub: "test|alice", email: "alice@example.com", name: "Alice" };
+  const ALICE: SessionUser = { sub: "test|alice", email: "alice@example.com", name: "Alice", sid: "" };
   const withCookie = (cookie: string) =>
     new Request("https://app.example.com/api/copilotkit", { headers: { cookie } });
 
@@ -276,10 +284,10 @@ test.describe("sessionFromRequest edge cases", () => {
   });
 
   test("returns null for an expired, correctly signed session cookie", () => {
-    const expired = makeCookie("s1", { ...ALICE, exp: Math.floor(Date.now() / 1000) - 10 });
+    const expired = makeCookie("s2", { ...ALICE, exp: Math.floor(Date.now() / 1000) - 10 });
     expect(sessionFromRequest(withCookie(`${SESSION_COOKIE}=${expired}`))).toBeNull();
     // The same cookie, still valid, is accepted: only the expiry differs.
-    const valid = makeCookie("s1", { ...ALICE, exp: Math.floor(Date.now() / 1000) + 3600 });
+    const valid = makeCookie("s2", { ...ALICE, exp: Math.floor(Date.now() / 1000) + 3600 });
     expect(sessionFromRequest(withCookie(`${SESSION_COOKIE}=${valid}`))).toEqual(ALICE);
   });
 
@@ -287,7 +295,7 @@ test.describe("sessionFromRequest edge cases", () => {
     const cookie = sessionCookie(new NextRequest("https://app.example.com"), ALICE);
     const tampered = cookie.value.slice(0, -5) + "abcde";
     expect(sessionFromRequest(withCookie(`${SESSION_COOKIE}=${tampered}`))).toBeNull();
-    expect(sessionFromRequest(withCookie(`${SESSION_COOKIE}=s1.invalid.payload`))).toBeNull();
+    expect(sessionFromRequest(withCookie(`${SESSION_COOKIE}=s2.invalid.payload`))).toBeNull();
   });
 
   test("returns null in local mode even with a cookie signed while login was on", () => {

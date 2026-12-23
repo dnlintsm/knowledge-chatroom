@@ -55,7 +55,7 @@ shown in [Testing](testing.md).
 
 A run is an experiment with a report (`report.md`), so runs need server storage.
 `RULES_API_URL` configures the server-side rules provider; when
-unset, the built-in mock answers. Actions, and what may happen to the generated rules file,
+unset, the built-in mock answers and the file says its rules are a sample. Actions, and what may happen to the generated rules file,
 follow the user's role in the run. See [Architecture](architecture.md).
 
 With pgvector, semantic search downloads a local embedding model on first use
@@ -109,7 +109,8 @@ Read/Glob/Grep (`AGENT_WORKDIR=off` turns it off; see
 Skills are instructions; embedded shell commands are not executed. With
 `SKILL_SCRIPTS=on` (for both api-py and agent-py, which `pnpm dev` gives the same `.env`) the
 chat agent runs skills' scripts in the SDK's sandbox, which needs bubblewrap and socat
-(`apt-get install bubblewrap socat`; macOS has its own) on the agent host; see
+(`apt-get install bubblewrap socat`; macOS has its own) on the agent host. With both
+installed, `services/agent/tests/test_sandbox.py` runs real scripts in it; see
 [Skill scripts](architecture.md#skill-scripts). `HUB_ADMINS`
 (emails or login subjects, comma-separated) names who may verify hub skills and
 dismiss reports; without login the built-in user is an admin. See
@@ -268,12 +269,13 @@ same version as the UI's `@ag-ui/client`:
 
 | Where | What |
 | --- | --- |
-| `pnpm-workspace.yaml` `overrides` | `@hono/node-server`, `body-parser`, `follow-redirects`, `graphql-scalars`, `katex`, `sharp` and `undici` |
+| `pnpm-workspace.yaml` `overrides` | `@hono/node-server`, `body-parser`, `follow-redirects`, `graphql-scalars`, `katex`, `parse5`, `sharp` and `undici` |
 | Root `package.json` | `@ag-ui/core` 1.0.2, the version of the UI's `@ag-ui/client` |
 
 When updating these dependencies, recheck the overrides and run the build and tests
-before removing any. The `undici` and `graphql-scalars` overrides cross an upstream
-major-version range, so also test any enabled provider or integration that relies on them.
+before removing any. The `undici`, `graphql-scalars` and `parse5` overrides cross an upstream
+major-version range, so also test what relies on them: any enabled provider or integration,
+and HTML and math in chat answers (`parse5`).
 
 The UI still uses Zod 3, directly and through CopilotKit, which declares a Zod 3 range.
 It is affected by [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
@@ -293,6 +295,26 @@ so `pnpm audit --prod` passes while they are the only ones. The **JavaScript dep
 audit** workflow runs it weekly and on pull requests that change a `package.json` or the
 lockfile, and fails on any advisory not listed there. When an upgrade fixes one, remove
 it from the list in the same PR.
+
+## Dependency updates
+
+[Dependabot](../.github/dependabot.yml) opens pull requests on Mondays: one with the minor
+and patch updates of the pnpm workspace, one with those of the uv workspace, one for GitHub
+Actions, one for the compose images, and a separate one for each major version. It waits
+until a release is a week old. Security updates don't wait; an administrator switches those
+on under Settings → Advanced Security.
+
+It doesn't cover everything. Move these by hand:
+
+- the base images and the uv version in the Dockerfiles, which are build arguments, and the
+  uv and pnpm versions the workflows install;
+- the copies of the Postgres and SeaweedFS digests outside `docker-compose.yml`: the
+  Storage and UI preview workflows, and the Helm chart's `values.yaml`;
+- the `overrides` in `pnpm-workspace.yaml`.
+
+Actions run from a fixed commit, with the version in a comment (`uses: owner/action@<sha> # v4`),
+because a tag can be moved to other code. Dependabot updates both. For a new action, use the
+commit its release tag points to; a unit test refuses a tag.
 
 ## Troubleshooting
 

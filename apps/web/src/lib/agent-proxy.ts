@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 
 import { localAgentUrl } from "./agent-target";
 import { IDENTITY_HEADER, authSecret, identityHeader, sessionFrom } from "./auth";
+import { refuseOtherSites } from "./request-origin";
 
 /**
  * Forwards a route group to this repo's API server (services/api/api/storage_routes.py)
@@ -54,6 +55,8 @@ export function agentProxy(prefix: string, { pipelineKeys = false }: { pipelineK
     req: NextRequest,
     { params }: { params: Promise<{ path?: string[] }> },
   ) {
+    const refused = refuseOtherSites(req);
+    if (refused) return refused;
     const key = pipelineKey(req);
     const user = authSecret() ? sessionFrom(req) : null;
     if (key !== null) {

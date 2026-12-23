@@ -9,15 +9,15 @@ import { StepsDefaultContext } from "@/components/workspace/agent-steps-view";
 import { AssistantNameContext } from "@/components/workspace/assistant-name";
 import { CurrentWorkspaceContext, RenameWorkspaceContext } from "@/components/workspace/current-workspace";
 import { setSavedStateScope } from "@/components/workspace/local-persistence";
-import { useGenerativeUIExamples } from "@/hooks";
+import { useChatRenderers } from "@/hooks";
 import { DEFAULT_ASSISTANT_NAME } from "@/lib/assistant-name";
 import { recordVisit } from "@/lib/workspace-choice";
 import { DEFAULT_SLUG, WORKSPACE_HEADER, setRequestWorkspace, type WorkspaceInfo } from "@/lib/workspace-request";
 
 import { CopilotChatConfigurationProvider, CopilotKit } from "@copilotkit/react-core/v2";
 
-function Demos() {
-  useGenerativeUIExamples();
+function ChatRenderers() {
+  useChatRenderers();
   return null;
 }
 
@@ -120,7 +120,7 @@ export function Home({
           <AssistantNameContext.Provider value={assistantName}>
             <StepsDefaultContext.Provider value={chatSteps}>
               <WorkspaceProvider>
-                <Demos />
+                <ChatRenderers />
                 <Workspace />
               </WorkspaceProvider>
             </StepsDefaultContext.Provider>

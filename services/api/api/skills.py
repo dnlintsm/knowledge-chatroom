@@ -35,6 +35,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from psycopg import AsyncConnection
+from psycopg.sql import SQL, Identifier
 from psycopg.types.json import Jsonb
 
 from .access import ForbiddenError, Principal, Role, at_least, is_uuid, iso
@@ -1391,7 +1393,7 @@ class SkillHub:
             cur = await conn.execute(
                 f"""
                 SELECT h.id, v.id, v.version, v.yanked_at IS NOT NULL AS yanked, v.yank_reason,
-                       i.version_id AS current, v.layout
+                       i.version_id AS current, v.layout, v.manifest
                 FROM hub_plugins h JOIN hub_plugin_versions v ON v.hub_plugin_id = h.id
                 LEFT JOIN plugin_installs i ON i.hub_plugin_id = h.id AND i.workspace_id = %s
                 WHERE h.name = %s {pinned}
@@ -1405,12 +1407,13 @@ class SkillHub:
                 if version is None
                 else f"{name} has no version {version}"
             )
-        hub_id, version_id, found, yanked, yank_reason, current, layout = row
+        hub_id, version_id, found, yanked, yank_reason, current, layout, manifest = row
         if yanked and current != version_id:
             why = f" ({yank_reason})" if yank_reason else ""
             raise HubError(f"{name} v{found} was yanked{why}, so it can't be installed")
         # A workspace skill of that name would hide the install (forking is what replaces one with the other).
-        existing = await self.skills.find(user_id, name) if layout == "skill" else None
+        now = {s.name: s for s in await self.skills.skills(user_id)}
+        existing = now.get(name) if layout == "skill" else None
         if existing and existing.source == "workspace":
             raise HubConflictError(
                 f"The workspace already has a skill named {name}; rename or remove it to install this one"
@@ -1425,11 +1428,41 @@ class SkillHub:
                               installed_at = now()""",
                 (self.ws, hub_id, version_id, user_id),
             )
+            # Modes are kept by name. One left from an earlier skill of a name this
+            # brings would turn it on, and a hub skill starts Manual. The skill in
+            # use keeps its modes where it stays: an update's own, a workspace
+            # skill, or another hub plugin's that comes later by name (hub_catalog).
+            cur = await conn.execute(
+                "SELECT name FROM hub_plugins WHERE name = ANY(%s::text[]) AND name >= %s",
+                ([s.plugin or s.name for s in now.values() if s.source == "hub"], name),
+            )
+            stay = {f"hub:{row[0]}" for row in await cur.fetchall()}
+            brings = manifest.get("skills", [name])
+            new = [
+                skill
+                for skill in brings
+                if not (
+                    (had := now.get(skill))
+                    and (had.source == "workspace" or plugin_id(had) in stay)
+                )
+            ]
+            # A skill this version drops takes its modes along, as when uninstalled:
+            # another plugin's of that name may show now.
+            dropped = [
+                s.name
+                for s in now.values()
+                if plugin_id(s) == f"hub:{name}" and s.name not in brings
+            ]
+            await self._clear_modes(conn, new + dropped)
             await self._audit(conn, user_id, "skill.install", {"name": name, "version": found})
         return {"name": name, "version": found}
 
     async def uninstall(self, user_id: str, name: str) -> bool:
         await self._open(user_id, "editor", "Removing skills needs editor access to the workspace")
+        # Not the ones a workspace skill hides (a fork, say): those modes are its own.
+        skills = [
+            s.name for s in await self.skills.skills(user_id) if plugin_id(s) == f"hub:{name}"
+        ]
         async with self.storage.pool.connection() as conn, conn.transaction():
             cur = await conn.execute(
                 """
@@ -1451,8 +1484,19 @@ class SkillHub:
                     DELETE FROM chat_plugin_settings WHERE workspace_id = %s AND plugin = %s""",
                     (self.ws, f"hub:{name}"),
                 )
+                await self._clear_modes(conn, skills)
                 await self._audit(conn, user_id, "skill.uninstall", {"name": name})
         return removed > 0
+
+    async def _clear_modes(self, conn: AsyncConnection, skills: builtins.list[str]) -> None:
+        """Drops everyone's modes for these skills in the workspace, at all three levels."""
+        for table in ("skill_settings", "chat_skill_settings"):
+            await conn.execute(
+                SQL("DELETE FROM {} WHERE workspace_id = %s AND skill = ANY(%s::text[])").format(
+                    Identifier(table)
+                ),
+                (self.ws, skills),
+            )
 
     async def fork(self, user_id: str, name: str) -> dict[str, Any]:
         """Copies the installed version (else the latest) into the workspace, replacing the install.
@@ -1561,7 +1605,8 @@ class SkillHub:
         """
         Deletes the workspace skill called `name`: every file in its folder, as
         the user (editors). SKILL.md goes last, so a failure part way leaves the
-        skill listed to try again.
+        skill listed to try again. Its modes go too, so a later skill of the
+        name starts from its own default.
         """
         await self._open(user_id, "editor", "Deleting skills needs editor access to the workspace")
         skill = await self.skills.find(user_id, name)
@@ -1576,6 +1621,8 @@ class SkillHub:
         )
         for file in files:
             await session.remove(file["path"])
+        async with self.storage.pool.connection() as conn, conn.transaction():
+            await self._clear_modes(conn, [name])
         return {"name": name, "deleted": len(files)}
 
     async def _write_folder(

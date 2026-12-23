@@ -168,6 +168,10 @@ def skill_options(
                     s.name: "on" if s.mode == "auto" else "user-invocable-only" for s in skills
                 },
                 "disableSkillShellExecution": True,
+                # The project settings are only for the skills: no CLAUDE.md or
+                # rules are read from the run folder or below, where a script or
+                # another member's file could have put them.
+                "claudeMdExcludes": ["**"],
             }
         ),
         "pre_tool_use": HookMatcher(matcher="Skill", hooks=[picked]),
