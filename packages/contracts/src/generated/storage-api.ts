@@ -2440,7 +2440,7 @@ export interface paths {
         /** The hub's memory packs */
         get: operations["listMemoryPacks"];
         put?: never;
-        /** Publish a place's own shared notes as a pack (its editors) */
+        /** Publish a place's own shared notes as a pack (workspace owners who edit the place) */
         post: operations["publishMemoryPack"];
         delete?: never;
         options?: never;
@@ -4317,6 +4317,8 @@ export interface operations {
                 versions?: string;
                 /** @description A version id from the history, to read that version. */
                 version?: string;
+                /** @description Present (any value) to force `Content-Disposition: attachment` on both direct responses and signed store links. */
+                download?: string;
             };
             header?: {
                 /** @description The ETag from an earlier read; a match answers 304. */
@@ -4337,6 +4339,8 @@ export interface operations {
                     ETag?: string;
                     "Last-Modified"?: string;
                     "X-File-Author"?: components["schemas"]["AuthorType"];
+                    /** @description Present as `attachment` when `download` is requested. */
+                    "Content-Disposition"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -9308,6 +9312,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         packs: components["schemas"]["PackListing"][];
+                        /** @description Owner at the root. */
+                        canPublish: boolean;
                         isAdmin: boolean;
                     };
                 };

@@ -66,6 +66,7 @@ test.describe("GET /api/rules", () => {
     const res = await GET(new NextRequest(URL_));
 
     expect(res.status).toBe(200);
-    expect(asked).toEqual([]); // the built-in mock answered
+    expect(asked).toEqual([]);
+    expect(await res.json()).toMatchObject({ sample: true }); // the built-in mock answered
   });
 });

@@ -55,7 +55,7 @@ shown in [Testing](testing.md).
 
 A run is an experiment with a report (`report.md`), so runs need server storage.
 `RULES_API_URL` configures the server-side rules provider; when
-unset, the built-in mock answers. Actions, and what may happen to the generated rules file,
+unset, the built-in mock answers and the file says its rules are a sample. Actions, and what may happen to the generated rules file,
 follow the user's role in the run. See [Architecture](architecture.md).
 
 With pgvector, semantic search downloads a local embedding model on first use
@@ -109,7 +109,8 @@ Read/Glob/Grep (`AGENT_WORKDIR=off` turns it off; see
 Skills are instructions; embedded shell commands are not executed. With
 `SKILL_SCRIPTS=on` (for both api-py and agent-py, which `pnpm dev` gives the same `.env`) the
 chat agent runs skills' scripts in the SDK's sandbox, which needs bubblewrap and socat
-(`apt-get install bubblewrap socat`; macOS has its own) on the agent host; see
+(`apt-get install bubblewrap socat`; macOS has its own) on the agent host. With both
+installed, `services/agent/tests/test_sandbox.py` runs real scripts in it; see
 [Skill scripts](architecture.md#skill-scripts). `HUB_ADMINS`
 (emails or login subjects, comma-separated) names who may verify hub skills and
 dismiss reports; without login the built-in user is an admin. See
