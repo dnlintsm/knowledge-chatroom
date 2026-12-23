@@ -21,6 +21,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { ModalDialog } from "@/components/ui/modal-dialog";
 import { useTheme } from "@/hooks/use-theme";
 import { cn } from "@/lib/utils";
 import { isLocale, languages } from "@/i18n/locale";
@@ -104,20 +105,12 @@ function SettingsDialog({ onClose, onOpenAdmin }: { onClose: () => void; onOpenA
   const workspace = useCurrentWorkspace();
   const memory = useMemory();
   const { sidebar } = useWorkbench();
-  const box = useRef<HTMLDialogElement>(null);
   const showsAdmin = account.login && storageMode === "server" && managesWorkspace(workspace, rootRole);
   const sections = SECTIONS.filter(
     ({ id }) => (id !== "memory" || memory.status !== "unavailable") && (id !== "workspace" || showsAdmin),
   );
   const [section, setSection] = useState<SectionId>("account");
   const shown = sections.find((s) => s.id === section) ?? sections[0];
-
-  // A native modal: the browser makes the rest of the page inert while it is open.
-  useEffect(() => {
-    const dialog = box.current;
-    if (dialog && !dialog.open) dialog.showModal();
-    return () => dialog?.close();
-  }, []);
 
   /** Closes Settings and shows a side panel view, where the rest of that setting lives. */
   const openView = (view: SidebarView) => {
@@ -126,19 +119,11 @@ function SettingsDialog({ onClose, onOpenAdmin }: { onClose: () => void; onOpenA
   };
 
   return (
-    <dialog
-      ref={box}
+    <ModalDialog
       aria-label={t("title")}
       data-testid="settings-dialog"
-      // Escape: the browser's cancel, which would close it behind React's back.
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onKeyDown={keepFocusInside}
-      // A click on the backdrop lands on the dialog itself; its content fills the box.
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-      className="mx-auto mt-[10vh] h-[min(560px,80vh)] w-[calc(100%-2rem)] max-w-2xl overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--background)] p-0 text-[var(--foreground)] shadow-xl outline-none backdrop:bg-black/30"
+      onClose={onClose}
+      className="mt-[10vh] h-[min(560px,80vh)] w-[calc(100%-2rem)] max-w-2xl"
     >
       <div className="flex h-full flex-col">
         <header className="flex shrink-0 items-center justify-between border-b border-[var(--border)] px-4 py-2.5">
@@ -189,28 +174,8 @@ function SettingsDialog({ onClose, onOpenAdmin }: { onClose: () => void; onOpenA
           </section>
         </div>
       </div>
-    </dialog>
+    </ModalDialog>
   );
-}
-
-const FOCUSABLE =
-  'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-/** Tab and Shift+Tab go round the dialog's own controls rather than out to the browser. */
-function keepFocusInside(e: React.KeyboardEvent<HTMLElement>) {
-  if (e.key !== "Tab") return;
-  const items = [...e.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
-  if (!items.length) return;
-  const first = items[0];
-  const last = items[items.length - 1];
-  const active = document.activeElement;
-  if (e.shiftKey && (active === first || active === e.currentTarget)) {
-    e.preventDefault();
-    last.focus();
-  } else if (!e.shiftKey && active === last) {
-    e.preventDefault();
-    first.focus();
-  }
 }
 
 /** A labelled setting: its name and a line about it on the left, its control on the right. */

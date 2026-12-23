@@ -142,6 +142,7 @@ test("workspace walkthrough", async ({ page }) => {
   // The chat pane can collapse via its header button and reopen from the title bar.
   await page.getByTestId("collapse-chat-pane").click();
   await expect(page.locator('[data-pane="chat"]')).toBeHidden();
+  await shot(page, "07b-chat-collapsed");
   await page.getByTestId("toggle-chat-pane").click();
   await expect(page.locator('[data-pane="chat"]')).toBeVisible();
 
@@ -253,7 +254,7 @@ test("change language without replacing the workspace or its drafts", async ({ p
   expect(errors).toEqual([]);
 });
 
-test("skills: modes, the / menu and the status bar", async ({ page }) => {
+test("skills: modes, the / menu and used-skill chips", async ({ page }) => {
   await openHome(page);
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
   const panel = page.getByTestId("skills-panel");
@@ -714,6 +715,10 @@ test("chats come back after the page reloads", async ({ page }) => {
   await row.hover();
   await row.getByRole("button", { name: `Delete ${question}` }).click();
   const confirmDialog = page.getByTestId("chat-delete-dialog");
+  await expect(confirmDialog).toBeVisible();
+  await shot(page, "28d-chat-delete-dialog");
+  // Clicking inside the dialog's own padding stays open rather than acting as a backdrop click.
+  await confirmDialog.click({ position: { x: 8, y: 8 } });
   await expect(confirmDialog).toBeVisible();
   // Tab and Shift+Tab wrap inside the modal; Escape dismisses it.
   const deleteConfirm = page.getByTestId("chat-delete-confirm");

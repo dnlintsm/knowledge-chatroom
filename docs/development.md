@@ -101,8 +101,8 @@ arguments and result); `CHAT_STEPS=detailed` on the UI makes that the default. S
 Built-in skills ship in the built-in plugins, `services/api/plugins/<plugin>/skills/`; with server storage, the API also serves
 workspace skills from `skills/<name>/SKILL.md` and skills installed from the hub. Users choose Auto, Manual, or Off, for
 themselves or one chat; editors of the workspace root set the default for everyone.
-Slash commands run only enabled skills; the status bar shows enabled and used
-skills. `AGENT_PY_WORKDIR` sets the chat agent's per-user working directory; with server
+Slash commands run only enabled skills; used skills appear beneath the answer.
+`AGENT_PY_WORKDIR` sets the chat agent's per-user working directory; with server
 storage it also holds a read-only copy of the user's files that Claude searches with
 Read/Glob/Grep (`AGENT_WORKDIR=off` turns it off; see
 [Working folder](architecture.md#working-folder)).
