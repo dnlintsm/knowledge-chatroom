@@ -302,6 +302,9 @@ It doesn't cover everything. Move these by hand:
   uv and pnpm versions the workflows install;
 - the copies of the Postgres and SeaweedFS digests outside `docker-compose.yml`: the
   Storage and UI preview workflows, and the Helm chart's `values.yaml`;
+- the Debian release in the Postgres tag (`pg16-bookworm`). A newer one brings another C
+  library, which can sort text differently, so an existing volume needs its text indexes
+  rebuilt (`REINDEX DATABASE`) and `ALTER DATABASE … REFRESH COLLATION VERSION`;
 - the `overrides` in `pnpm-workspace.yaml`;
 - `rxjs`, in the root and `apps/web`: the exact version `@ag-ui/client` depends on. A second
   copy gives the UI's chat runner an `Observable` that CopilotKit's types refuse.

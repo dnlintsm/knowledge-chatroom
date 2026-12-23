@@ -20,7 +20,7 @@ dependencies = [
     # Search by meaning with the local embedding model (semantic.py): running its
     # ONNX file, its tokenizer, and the download.
     "onnxruntime>=1.20",
-    "tokenizers>=0.20",
+    "tokenizers>=1.0.0",
     "huggingface-hub>=0.26",
     "numpy>=1.26",
     # Sorting as JavaScript's localeCompare does (collation.py), with CLDR's root table.

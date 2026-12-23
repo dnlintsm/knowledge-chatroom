@@ -90,7 +90,7 @@ class LocalEmbedder:
         # Imported only when used, so the server starts fast and tests don't need them.
         import onnxruntime
         from huggingface_hub import hf_hub_download
-        from tokenizers import Tokenizer
+        from tokenizers import Padding, Tokenizer, Truncation
 
         def fetch(name: str) -> str:
             return hf_hub_download(self.model, name, cache_dir=str(self.cache_dir))
@@ -100,21 +100,24 @@ class LocalEmbedder:
         with contextlib.suppress(Exception):
             config = json.loads(Path(fetch("tokenizer_config.json")).read_text())
         longest = config.get("model_max_length")
-        tokenizer.enable_truncation(
+        tokenizer.truncation = Truncation(
             longest if isinstance(longest, int) and 0 < longest <= 8192 else 512
         )
         pad = config.get("pad_token")
         pad = pad.get("content") if isinstance(pad, dict) else pad
-        pad_id = tokenizer.token_to_id(pad) if isinstance(pad, str) else None
-        tokenizer.enable_padding(
-            pad_id=pad_id or 0, pad_token=pad if pad_id is not None else "[PAD]"
+        # Only a compiled tokenizer looks up ids and encodes, and it keeps the settings it
+        # was compiled with. So it is compiled once to find the pad id, then again to pad.
+        pad_id = tokenizer.compile().token_to_id(pad) if isinstance(pad, str) else None
+        tokenizer.padding = Padding(
+            pad_id=pad_id or 0,
+            pad_token=pad if isinstance(pad, str) and pad_id is not None else "[PAD]",
         )
         options = onnxruntime.SessionOptions()
         options.log_severity_level = 3
         session = onnxruntime.InferenceSession(
             fetch(ONNX_FILE), options, providers=["CPUExecutionProvider"]
         )
-        return tokenizer, session
+        return tokenizer.compile(), session
 
     def _run(self, texts: list[str]) -> list[list[float]]:
         import numpy as np
