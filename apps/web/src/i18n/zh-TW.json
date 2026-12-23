@@ -1379,6 +1379,7 @@
     "waitForFiles": "等待檔案載入",
     "generateRulesHint": "為這項實驗產生 {path}",
     "rulesCreated": "已為這次執行產生 {path}。",
+    "sampleRulesCreated": "已建立 {path}，內容為範例規則，並非這項實驗的結果。尚未設定規則 API。",
     "rulesExist": "這次執行已有 {path}。",
     "rulesError": "規則 API 回傳 {status}",
     "deletedBy": "由 {name} 刪除",

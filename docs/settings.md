@@ -43,7 +43,7 @@ The Next.js UI (`apps/web`, with `packages/contracts`).
 | `OIDC_CLIENT_ID` | required | The app's client id at the OpenID Connect provider; with `AUTH_MODE=oidc` the app refuses to start without it. |
 | `OIDC_CLIENT_SECRET` | unset | The client secret for the provider; unset, the app signs in as a public client protected by PKCE only. |
 | `OIDC_ISSUER` | required | The OpenID Connect provider's URL; with `AUTH_MODE=oidc` the app refuses to start without it, and it must be https except on localhost. |
-| `RULES_API_URL` | unset | Rules API the server calls for Generate Rules (`GET <url>?run=<title>&experiment=<id>`); unset, the built-in mock answers. |
+| `RULES_API_URL` | unset | Rules API the server calls for Generate Rules (`GET <url>?run=<title>&experiment=<id>`); unset, the built-in mock answers, and the file says its rules are a sample. |
 | `STORAGE_TOKEN_SECONDS` | `3600` | Lifetime of the storage and memory tokens signed for a remote backend: whole seconds from 60 to 86400, else signing fails. api-py must have the same value. |
 | `UI_DEFAULT_LOCALE` | `en` | Default interface language, `en` or `zh-TW`. Invalid values fall back to English. A browser choice in Settings → Appearance takes priority across workspaces. [Translation coverage](i18n.md). |
 

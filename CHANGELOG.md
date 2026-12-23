@@ -153,6 +153,9 @@ default workspace.
   options and limits scripts need. On Linux a script now reads only its run folder and the system's programs, not the
   rest of the disk. If you have `SKILL_SCRIPTS=on` with an interpreter or data
   outside `/usr` (such as `/opt/node`), name it in the new `SKILL_SCRIPTS_ALLOW_READ`.
+- **Sample rules say they are a sample** (#298): without `RULES_API_URL`, Generate Rules writes
+  built-in example rules. The file, the notice and Claude's result now say they aren't results
+  from the experiment. Files generated before keep their text; delete one and generate it again.
 
 ### Fixed
 
