@@ -1,0 +1,7 @@
+# Merge into the gateway's existing config. Replace the upstream URL.
+mcp_servers:
+  catalog:
+    url: https://catalog.example.com/mcp
+    transport: http
+    allowed_tools:
+      - lookup_product

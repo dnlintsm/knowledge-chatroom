@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "catalog": {
+      "type": "http",
+      "url": "https://gateway.example.com/mcp",
+      "headers": {
+        "x-litellm-api-key": "Bearer ${CATALOG_GATEWAY_KEY}",
+        "x-mcp-servers": "catalog"
+      },
+      "ui": {
+        "label": "Search product catalog",
+        "chip": "Product catalog",
+        "icon": "database",
+        "mode": "manual",
+        "tools": []
+      }
+    }
+  }
+}

@@ -24,11 +24,11 @@ browser changes.
 **Python services** (`services/*`, `packages/knowledge`)
 
 ```bash
-uv run --locked --no-sync ruff check packages/knowledge services examples/python-agent
+uv run --locked --no-sync ruff check packages/knowledge services examples
 ```
 
 ```bash
-uv run --locked --no-sync ruff format --check packages/knowledge services examples/python-agent
+uv run --locked --no-sync ruff format --check packages/knowledge services examples
 ```
 
 ```bash
