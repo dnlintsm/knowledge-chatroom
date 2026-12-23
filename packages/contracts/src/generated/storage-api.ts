@@ -2440,7 +2440,7 @@ export interface paths {
         /** The hub's memory packs */
         get: operations["listMemoryPacks"];
         put?: never;
-        /** Publish a place's own shared notes as a pack (its editors) */
+        /** Publish a place's own shared notes as a pack (workspace owners who edit the place) */
         post: operations["publishMemoryPack"];
         delete?: never;
         options?: never;
@@ -9312,6 +9312,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         packs: components["schemas"]["PackListing"][];
+                        /** @description Owner at the root. */
+                        canPublish: boolean;
                         isAdmin: boolean;
                     };
                 };

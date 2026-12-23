@@ -66,6 +66,11 @@ default workspace.
 - Migration `039_guards_for_any_restricted_role.sql` runs on start: the triggers that guard
   experiments and their comments recognize a user's own queries by the role switch rather
   than by the name `knowledge_user`, so they also hold under `ROW_SECURITY_ROLE` (#362).
+- Migration `040_group_notes_in_workspace.sql` runs on start: a group's shared notes and
+  packs belong to the group's own workspace only (#294).
+- Only owners of the workspace publish memory packs, as for skills (#294); before, anyone
+  who edited a place could. An editor who published a pack can still yank its versions,
+  but adds new ones only as an owner. `GET /memory/packs` adds `canPublish`.
 - `knowledge_user`'s privileges are granted by `python -m api.migrate`, and by the server only
   when its database account owns the tables (#362). The server now checks them at start and
   refuses to serve storage (503, with the missing privileges in its log) instead of serving
@@ -140,6 +145,16 @@ default workspace.
   Auto. In the Plugins view each plugin server says whether it is approved, awaiting
   approval, or (in a workspace plugin) runs only once published and approved; `PluginServer`
   adds `approval` and `url`.
+
+### Fixed
+
+- **Skill modes go with the skill** (#294): deleting or uninstalling a skill clears its Auto,
+  Manual and Off choices for everyone, and installing from the hub clears any left under the
+  names it adds. Before, an Auto left from a deleted skill turned on a later hub skill of the
+  same name. Updating or forking an install keeps them, except for skills the update drops.
+- **Memory packs are audited** (#294): publishing, installing, uninstalling, forking,
+  verifying and yanking a pack each add an audit entry, as they do for skills
+  (`GET /access/audit?kind=pack`).
 
 ## 0.4.0
 
