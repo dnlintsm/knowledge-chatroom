@@ -18,6 +18,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
 from . import tokens
+from .identity import still_signed_in
 from .mcp_tokens import MAX_BODY_BYTES, mcp_tokens
 from .request_body import parse_body, parse_json, read_body
 from .run_report import js_json, js_order
@@ -83,7 +84,14 @@ async def mcp_tokens_route(request: Request) -> Response:
             for name in (tokens.STORAGE_HEADER, tokens.MEMORY_HEADER)
             if (value := _header(request, name)) is not None
         }
-        status, body = mcp_tokens(headers, given, request.app.state.settings.auth_secret)
+        secret: str | None = request.app.state.settings.auth_secret
+        # Identity tokens go to servers that can't ask whether the sign-in lasts.
+        run = headers.get(tokens.STORAGE_HEADER) if secret else None
+        claims = tokens.verify(run, secret, tokens.STORAGE_AUDIENCE) if secret and run else None
+        if claims and not await still_signed_in(request, claims):
+            status, body = 401, {"error": "Sign in first"}
+        else:
+            status, body = mcp_tokens(headers, given, secret)
     return _send(status, body, {"Cache-Control": "no-store"})
 
 
@@ -92,8 +100,10 @@ async def suggest_route(request: Request) -> Response:
     if request.method != "POST" or raw_path(request) != "/suggest":
         return not_served(request)
     secret: str | None = request.app.state.settings.auth_secret
-    if secret and not tokens.verify(_header(request, tokens.IDENTITY_HEADER), secret):
-        return _send(401, {"error": "Sign in first"})
+    if secret:
+        claims = tokens.verify(_header(request, tokens.IDENTITY_HEADER), secret)
+        if not claims or not await still_signed_in(request, claims):
+            return _send(401, {"error": "Sign in first"})
     # A run's input, so as large as a saved run may be and no larger.
     data = await read_body(request, MAX_RUN_BYTES)
     if data is None:

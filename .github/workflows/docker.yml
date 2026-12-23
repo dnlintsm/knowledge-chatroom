@@ -27,7 +27,7 @@ jobs:
       images: ${{ steps.affected.outputs.images }}
       compose: ${{ steps.affected.outputs.compose }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # The merge commit and its base parent, for the PR's diff.
           fetch-depth: 2
@@ -41,7 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Check the compose file
         run: docker compose --profile demo --profile python-agent --profile python-sample --profile papers config --quiet
       - name: Check it with skill scripts on
@@ -58,7 +58,7 @@ jobs:
         image: ${{ fromJSON(needs.changes.outputs.images) }}
     name: build (${{ matrix.image }})
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Build the ${{ matrix.image }} image
         env:
           IMAGE: ${{ matrix.image }}

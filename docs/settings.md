@@ -26,7 +26,7 @@ The Next.js UI (`apps/web`, with `packages/contracts`).
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `AGENT_URL` | `http://127.0.0.1:9300` | Chat backend: runs are posted to `<AGENT_URL>/agent/report`; `local` sends the chat to `LOCAL_AGENT_URL` instead (only the e2e mock agent serves that). |
-| `APP_URL` | the origin of the incoming request | Public address of the app, used for the sign-in redirect and secure cookies; with login in production the app refuses to start without it. |
+| `APP_URL` | the origin of the incoming request | Public address of the app, used for the sign-in redirect, secure cookies and to tell the app's own pages from other sites; with login in production the app refuses to start without it. |
 | `ASSISTANT_NAME` | `Claude` | Display name of the chat assistant shown in the workspace UI; blank or control-only values fall back to `Claude`, and values over 40 characters are truncated. Give agent-py the same value so the assistant uses the same name. |
 | `AUTH_ALLOW_HTTP` | unset | Only `true`, and only outside production, lets `OIDC_ISSUER` and `APP_URL` use plain http on hosts other than localhost. |
 | `AUTH_MODE` | oidc when AUTH_SECRET is set, otherwise local; a production build with neither refuses to start | Whether people sign in: `oidc` or `local`; any other value stops startup. Must be the same on api-py, agent-py and every MCP server. |

@@ -2358,6 +2358,33 @@ paths:
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
+  /workspaces/{id}/members/{userId}/sessions:
+    delete:
+      tags: [workspaces]
+      operationId: signOutWorkspaceMember
+      summary: Sign a member out everywhere (Owners)
+      description: |
+        Ends every sign-in of the member, in all their browsers and with the tokens made
+        from them. A sign-in is for the whole app, so this is so in their other workspaces
+        too. They stay a member and can sign in again.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Signed out.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EndedSessions" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
   /workspaces/{id}/lookup:
     get:
       tags: [workspaces]
@@ -3154,6 +3181,77 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+
+  /identity/sessions:
+    post:
+      tags: [server]
+      operationId: startLoginSession
+      summary: Keep a sign-in, once someone has signed in
+      description: |
+        The app calls this when a sign-in finishes, puts the id in its session cookie, and
+        names it in every token it signs for the user (the `sid` claim). A token that names a
+        sign-in is refused (401) once that has ended, whatever the token's own expiry. The
+        app's `X-Knowledge-User` token only.
+      security: [{user: []}]
+      responses:
+        "201":
+          description: Kept.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginSession" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "404":
+          description: "This server keeps no sign-ins: it has no database, or login is off."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /identity/session:
+    get:
+      tags: [server]
+      operationId: getLoginSession
+      summary: The sign-in the request was made with
+      security: [{user: []}]
+      responses:
+        "200":
+          description: It still stands.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginSession" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "404":
+          description: "This server keeps no sign-ins: it has no database, or login is off."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+    delete:
+      tags: [server]
+      operationId: endLoginSession
+      summary: Sign out
+      security: [{user: []}]
+      parameters:
+        - name: all
+          in: query
+          description: "`true` ends all of the user's sign-ins, not just this one."
+          schema: { type: string }
+      responses:
+        "200":
+          description: Ended.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EndedSessions" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "404":
+          description: "This server keeps no sign-ins: it has no database, or login is off."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
 
   /identity/mcp-tokens:
     post:
@@ -5256,6 +5354,19 @@ components:
         name: { type: string }
         role: { $ref: "#/components/schemas/WorkspaceRole" }
         status: { $ref: "#/components/schemas/WorkspaceStatus" }
+
+    LoginSession:
+      type: object
+      required: [id, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        expiresAt: { type: string, format: date-time }
+
+    EndedSessions:
+      type: object
+      required: [ended]
+      properties:
+        ended: { type: integer, description: How many sign-ins ended. }
 
     MemberRemoval:
       type: object

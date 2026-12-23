@@ -155,7 +155,8 @@ export class AgentChatStore implements ChatStore {
   }
 
   async save(user: ChatUser, id: string, run: NewRun) {
-    const res = await this.call(user, `/${encodeURIComponent(id)}/runs`, {
+    // Without the sign-in: a run that outlasts it is still the user's, and was let start by it.
+    const res = await this.call(user && { ...user, sid: undefined }, `/${encodeURIComponent(id)}/runs`, {
       method: "POST",
       body: JSON.stringify(run),
     });

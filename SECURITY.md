@@ -39,6 +39,12 @@ statements is a vulnerability; a consequence of one is not.
   (`X-Knowledge-User`) with a key derived from `AUTH_SECRET`, which only the UI and `services/api`
   hold. `services/agent` and MCP servers get the public key (`KNOWLEDGE_PUBLIC_KEY`) and can verify
   tokens but not make them. Never give `AUTH_SECRET` to anything else.
+- **Sign-ins are kept by `services/api`** (`login_sessions`), for a week at most. The
+  session cookie and every identity, storage and memory token made from it name one, and
+  `services/api` refuses them once it has ended: by signing out, here or everywhere, or by a
+  workspace Owner for a member. A sign-in is for the whole app, so an Owner's sign-out also
+  reaches the member's other workspaces, where it only means signing in again. Without a
+  database nothing is kept, and a cookie lasts until it expires.
 - **The object store** is private by default. With `S3_PUBLIC_URL` set, browsers fetch
   pictures, PDF, audio and video through short-lived signed links; everything else is served
   or downloaded through the app.
@@ -128,12 +134,16 @@ statements is a vulnerability; a consequence of one is not.
 - **Content Claude reads is not trusted.** Files, search results, papers, comments and tool
   output can contain instructions. Once a chat has read outside content, changes to memory go to
   the user's inbox for approval instead of being saved.
+- **Other sites can't make changes through a user's browser.** The UI refuses a change whose
+  `Sec-Fetch-Site` or `Origin` header names another site, or a sandboxed page, with login on
+  or off (`apps/web/src/lib/request-origin.ts`). Scripts send neither header and need a
+  session or a pipeline key as before.
 - **Files are untrusted too.** Stored HTML and SVG are served sandboxed, HTML previews in
   the editor run scripts automatically when opened (including files the assistant writes and
   tabs restored on reload) inside an opaque-origin iframe (`sandbox="allow-scripts"`, without
   `allow-same-origin`). The frame cannot read the app's DOM, cookies, storage or API
-  responses; with login on, the `SameSite=Lax` session cookie is not sent, and the proxy
-  refuses state-changing requests from opaque origins (`Origin: null`). Other non-media
+  responses; with login on, the `SameSite=Lax` session cookie is not sent, and its changes
+  are refused like another site's (it sends `Origin: null`). Other non-media
   files download, and markdown does not load images from other servers.
 - **An outside embedding API** (`EMBEDDING_BASE_URL`) receives passages of workspace files
   and, with memory on, the text of users' personal notes when Claude searches them. The
@@ -144,8 +154,11 @@ statements is a vulnerability; a consequence of one is not.
 
 These are tracked in the open and are not new reports:
 
-- Sessions are not revoked server-side before they expire, and state-changing requests
-  have no Origin check (issue #64).
+- Disabling someone at the login provider doesn't end their sign-in here. It lasts until it
+  expires, a week at most, or until an Owner signs them out.
+- An identity token already given to an MCP server or a remote agent backend verifies with
+  the public key until it expires, up to an hour, also after its sign-in has ended. Those
+  services don't ask `services/api`.
 - Skill scripts (`SKILL_SCRIPTS=on`) run sandboxed, with no network and only their run folder
   and the system's programs to read. CPU, memory and disk limits are the agent container's,
   shared by every user's scripts. Their sandbox needs a container without Docker's seccomp,

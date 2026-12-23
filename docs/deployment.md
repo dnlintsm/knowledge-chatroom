@@ -90,8 +90,17 @@ workspace: everyone after that sees a page saying they aren't in one yet (and ca
 their own, unless `WORKSPACE_CREATORS` limits who may) until an Owner or Admin adds them by
 their email. Owners see an **Admin** button next to Share: the workspace's members and when
 they were last active, workspace roles, groups and their members, and recent access
-changes. A removed role applies on the user's next request; their login session stays
-valid until it expires.
+changes. A removed role applies on the user's next request, and they stay signed in.
+
+A sign-in lasts a week. `api` keeps it in the database, so it can end sooner: people sign out
+in Settings, in one browser or everywhere, and an Owner signs a member out everywhere in
+**Admin**, for a lost laptop or someone who left. Disable a leaver at the login provider
+first, or they can sign in again.
+
+Using the app doesn't extend the week, and there is no shorter limit for an idle browser.
+Signing out ends the sign-in here, not at the login provider, so signing in again may ask for
+no password. To end everyone's sign-in at once, change `AUTH_SECRET` on the UI and `api`
+together, then give `agent` and the MCP servers the new `KNOWLEDGE_PUBLIC_KEY`.
 
 ## After deploying: settings that must agree
 
@@ -139,8 +148,9 @@ knowledge.example.com:8443 {
 ```
 
 Then set `APP_URL=https://knowledge.example.com` on the UI (session cookies become
-Secure, and the OIDC redirect URI is `$APP_URL/api/auth/callback`). For binary files,
-pick one:
+Secure, and the OIDC redirect URI is `$APP_URL/api/auth/callback`). Set it without login
+too when the proxy changes the `Host` header: the app refuses changes that don't come from
+its own address. For binary files, pick one:
 
 - **Keep the store private (simpler)**: leave `S3_PUBLIC_URL` unset on `api` and drop
   the second block. Images, PDFs and other binary files then stream through the app after
