@@ -16,7 +16,7 @@ work easier to find, understand, and reuse.
   can access. Suggestion chips under the chat offer next steps based on what is open
   and what Claude just did. Each answer's thinking and tool steps fold into one
   "Worked for 14s · 5 steps" line, which opens to show every step.
-- **Search papers** — pick **Search papers** in the chat's "+" menu to search OpenAlex
+- **Search papers** — pick **Plugins → Search papers** in the chat's "+" menu to search OpenAlex
   and arXiv, then save a paper to the workspace or ask about it from its card
   ([paper search server](services/papers-mcp/README.md)).
 - **Bring your own tools and models** — connect the agent to outside MCP servers,

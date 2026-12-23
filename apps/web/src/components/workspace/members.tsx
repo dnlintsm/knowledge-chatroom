@@ -3,21 +3,24 @@
 import { useTranslations } from "next-intl";
 import { useShowText, type ShownText } from "@/i18n/message-ref";
 import { useEffect, useId, useState } from "react";
-import { UserMinus } from "lucide-react";
+import { LogOut, UserMinus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { assignableRoles, canRemove, transferSteps, type MemberRole } from "@/lib/workspace-admin";
 import type { WorkspaceInfo } from "@/lib/workspace-request";
+import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
 import { workspacesApi } from "./add-member";
 import { Dialog } from "./create-workspace";
 import { apiFetch } from "./server-files";
 import { useWorkspace } from "./store";
+import { useWorkbench } from "./workbench";
 
 /**
  * A member's workspace role and removal, in the Admin panel's People tab
  * (docs/workspaces.md, "Screens"): a menu with only the roles the
  * viewer may set, "Make Owner" asking how to hand over, and Remove confirming
- * from the server's preview of what goes.
+ * from the server's preview of what goes. Owners can also sign someone out
+ * everywhere.
  */
 
 export interface MemberTarget {
@@ -268,6 +271,91 @@ interface Removal {
   collaborations: number;
   groups: { id: string; name: string }[];
   experiments: { id: string; title: string; nodeId: string | null }[];
+}
+
+/** Sign out everywhere, for Owners; Settings has it for oneself. */
+export function SignOutMember({
+  workspace,
+  viewer,
+  me,
+  target,
+  onDone,
+}: {
+  workspace: WorkspaceInfo;
+  viewer: MemberRole;
+  me: string;
+  target: MemberTarget;
+  /** Lists the panel again: its activity says who signed them out. */
+  onDone: () => Promise<void> | void;
+}) {
+  const ui = useTranslations("access");
+  const show = useShowText();
+  const { notify } = useWorkbench();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ShownText | null>(null);
+  if (viewer !== "owner" || target.id === me) return null;
+
+  const signOut = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { status, body } = await workspacesApi<components["schemas"]["EndedSessions"]>(
+        `/${encodeURIComponent(workspace.id)}/members/${encodeURIComponent(target.id)}/sessions`,
+        { method: "DELETE" },
+      );
+      if (status !== 200) {
+        setError(body.error ?? { ns: "access", key: "couldnTSignOut", values: { label: target.label, status } });
+        return;
+      }
+      setOpen(false);
+      notify({ ns: "access", key: "signedPersonOut", values: { label: target.label, count: body.ended } });
+      await onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={ui("signOutLabel", { label: target.label })}
+        title={ui("signOutTitle", { label: target.label })}
+        onClick={() => {
+          setError(null);
+          setOpen(true);
+        }}
+        className="flex size-6 items-center justify-center rounded text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
+      >
+        <LogOut className="size-3.5" />
+      </button>
+      {open && (
+        <Nested>
+          <Dialog label={ui("confirmSignOut", { label: target.label })} onClose={() => !busy && setOpen(false)}>
+            <div className="text-sm">
+              <p className="mb-3 text-[var(--muted-foreground)]">{ui("signOutHint")}</p>
+              {error && (
+                <p role="alert" className="mb-3 text-xs text-red-500">
+                  {show(error)}
+                </p>
+              )}
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)} disabled={busy}>
+                  {ui("cancel")}
+                </Button>
+                <Button type="button" size="sm" onClick={() => void signOut()} disabled={busy}>
+                  {busy ? ui("signingOut") : ui("signOutAction")}
+                </Button>
+              </div>
+            </div>
+          </Dialog>
+        </Nested>
+      )}
+    </>
+  );
 }
 
 /** Remove, for the members the viewer may remove; confirms from the server's preview. */

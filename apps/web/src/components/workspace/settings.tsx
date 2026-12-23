@@ -33,8 +33,8 @@ import { useAssistantName } from "./assistant-name";
 import { useCurrentWorkspace } from "./current-workspace";
 import { HideFilesSettings } from "./hide-rules-settings";
 import { useMemory, type MemoryMode } from "./memory";
-import { pluginGroups, resolveMode } from "./plugin-groups";
-import { ModeSelect, PluginServerLine, useSkills } from "./skills";
+import { pluginGroups, resolveMode, WORKSPACE_SKILLS } from "./plugin-groups";
+import { GroupSetting, ModeSelect, PluginServerLine, useSkills } from "./skills";
 import { useWorkspace } from "./store";
 import { useWorkbench } from "./workbench";
 import type { SidebarView } from "./layout";
@@ -267,7 +267,7 @@ const linkButton =
 
 function AccountSection() {
   const t = useTranslations("settings");
-  const { account } = useWorkspace();
+  const { account, storageMode } = useWorkspace();
   if (!account.login || !account.user) {
     return (
       <p className="text-[var(--muted-foreground)]">
@@ -294,6 +294,15 @@ function AccountSection() {
           <LogOut className="size-3.5" /> {t("logout")}
         </button>
       </form>
+      {/* Sign-ins are kept with the workspace's storage; without it there is only this one. */}
+      {storageMode === "server" && (
+        <form method="post" action="/api/auth/logout?everywhere=true" className="mt-4">
+          <button type="submit" className={linkButton}>
+            <LogOut className="size-3.5" /> {t("logoutEverywhere")}
+          </button>
+          <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t("logoutEverywhereHint")}</p>
+        </form>
+      )}
     </>
   );
 }
@@ -420,7 +429,7 @@ function SkillsSection({ onOpenPlugins }: { onOpenPlugins: () => void }) {
                     <Puzzle aria-hidden="true" className="size-3.5 shrink-0 text-[var(--muted-foreground)]" />
                     <span className="truncate">{plugin.title}</span>
                   </span>
-                  {pluginModes && <ModeSelect
+                  {pluginModes && plugin.id !== WORKSPACE_SKILLS && <ModeSelect
                     value={plugin.userMode}
                     inherit={plugin.workspaceMode ? p("defaultMode", { mode: p(plugin.workspaceMode) }) : p("own")}
                     onChange={(mode) => void setPluginMode(plugin.id, mode, "user")}
@@ -428,6 +437,7 @@ function SkillsSection({ onOpenPlugins }: { onOpenPlugins: () => void }) {
                     testId="settings-plugin-mode"
                   />}
                 </div>
+                {plugin.id === WORKSPACE_SKILLS && <GroupSetting plugin={plugin} scopes={["user"]} clear={pluginModes} />}
                 {plugin.servers.map((server) => (
                   <PluginServerLine key={server.name} server={server} plugin={plugin} />
                 ))}

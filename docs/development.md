@@ -156,7 +156,7 @@ hour), and only the storage API takes it. Servers must not connect to the databa
 or object store directly: the app's connection owns the tables, so row security
 doesn't apply to it, and presigned links skip every check.
 
-A `ui` block puts a server in the chat's "+" menu (#151), next to "Add attachments":
+A `ui` block puts a server under **Plugins** in the chat's "+" menu (#151):
 
 ```json
 "papers": {"url": "http://localhost:9200/mcp", "forwardIdentity": true, "storageAccess": true,
@@ -264,13 +264,14 @@ production run.
 
 `pnpm audit` checks the whole workspace. Patched transitive versions are pinned in
 `pnpm-workspace.yaml` (`overrides`, which apply to every package), and the UI's
-`@ag-ui/core` is a direct dependency pinned to 1.0.2, so CopilotKit's peers resolve to the
+`@ag-ui/core` is a direct dependency pinned to 1.0.5, so CopilotKit's peers resolve to the
 same version as the UI's `@ag-ui/client`:
 
 | Where | What |
 | --- | --- |
 | `pnpm-workspace.yaml` `overrides` | `@hono/node-server`, `body-parser`, `follow-redirects`, `graphql-scalars`, `katex`, `parse5`, `sharp` and `undici` |
-| Root `package.json` | `@ag-ui/core` 1.0.2, the version of the UI's `@ag-ui/client` |
+| `apps/web/package.json` | `@ag-ui/core` 1.0.5, the version of the UI's `@ag-ui/client` |
+| Root `package.json` | `zod` 3, the UI's version. `@ag-ui/client` takes Zod as a peer, and without it the unit tests would get a second copy of the client, built on Zod 4 |
 
 When updating these dependencies, recheck the overrides and run the build and tests
 before removing any. The `undici`, `graphql-scalars` and `parse5` overrides cross an upstream
@@ -310,7 +311,9 @@ It doesn't cover everything. Move these by hand:
   uv and pnpm versions the workflows install;
 - the copies of the Postgres and SeaweedFS digests outside `docker-compose.yml`: the
   Storage and UI preview workflows, and the Helm chart's `values.yaml`;
-- the `overrides` in `pnpm-workspace.yaml`.
+- the `overrides` in `pnpm-workspace.yaml`;
+- `rxjs`, in the root and `apps/web`: the exact version `@ag-ui/client` depends on. A second
+  copy gives the UI's chat runner an `Observable` that CopilotKit's types refuse.
 
 Actions run from a fixed commit, with the version in a comment (`uses: owner/action@<sha> # v4`),
 because a tag can be moved to other code. Dependabot updates both. For a new action, use the
