@@ -95,9 +95,8 @@ default workspace.
   can be undone from the notice or in Settings.
 - **MCP server rules and template**: [docs/mcp-servers.md](docs/mcp-servers.md) says when
   a tool belongs in a first-party server, a team server behind the LiteLLM gateway or a
-  vendor's, and the rules every server meets
-  (who is calling, tool schemas and annotations, paged results, writes that name what they
-  replace). `services/mcp-template` is a server that follows them, with a test for each:
+  vendor's, and the rules every server meets (who is calling, tool schemas and annotations,
+  paged results, writes that name what they replace). `services/mcp-template` is a server that follows them, with a test for each:
   copy it to start a new one. `knowledge_chatroom.storage` gains `read()`, which returns a
   file's ETag, and `write(if_match=..., create_only=...)`, which raises `Conflict` instead
   of overwriting a newer version.
