@@ -18,6 +18,7 @@ export interface Layout {
   previewWidth: "wide" | "narrow";
   sideOpen: boolean;
   sideWidth: number;
+  chatOpen: boolean;
   chatWidth: number;
   /** Which view the explorer pane shows (picked on the icon rail). */
   view: SidebarView;
@@ -29,6 +30,7 @@ export const DEFAULT_LAYOUT: Layout = {
   previewWidth: "wide",
   sideOpen: true,
   sideWidth: 260,
+  chatOpen: true,
   chatWidth: 420,
   view: "files",
   mobilePane: "editor",
@@ -42,7 +44,7 @@ export const PANE_WIDTHS: Record<ResizablePane, { min: number; max: number }> = 
 };
 
 /** What survives a reload; the view and the phone pane start fresh. */
-export const PERSISTED_KEYS = ["sideOpen", "sideWidth", "chatWidth", "previewWidth"] as const;
+export const PERSISTED_KEYS = ["sideOpen", "sideWidth", "chatOpen", "chatWidth", "previewWidth"] as const;
 
 export type LayoutCommand =
   | { type: "setPreviewWidth"; width: Layout["previewWidth"] }
@@ -62,16 +64,18 @@ export type LayoutCommand =
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
 /**
- * The editor and, on a wide screen, the chat are always open; only the
- * explorer can be hidden. Hiding the chat on a phone moves to the editor.
+ * The editor is always open; the explorer and chat can be collapsed on wide
+ * screens. Hiding the chat on a phone moves to the editor.
  */
 export function isPaneOpen(layout: Layout, pane: PaneId): boolean {
   if (pane === "explorer") return layout.sideOpen;
+  if (pane === "chat") return layout.chatOpen;
   return true;
 }
 
 function setOpen(layout: Layout, pane: PaneId, open: boolean): Layout {
   if (pane === "explorer") return { ...layout, sideOpen: open };
+  if (pane === "chat") return { ...layout, chatOpen: open };
   return layout;
 }
 
@@ -113,6 +117,7 @@ export function reduceLayout(layout: Layout, command: LayoutCommand): Layout {
         next = { ...next, previewWidth: saved.previewWidth };
       }
       if (typeof saved.sideOpen === "boolean") next = { ...next, sideOpen: saved.sideOpen };
+      if (typeof saved.chatOpen === "boolean") next = { ...next, chatOpen: saved.chatOpen };
       if (typeof saved.sideWidth === "number" && Number.isFinite(saved.sideWidth)) {
         next = reduceLayout(next, { type: "resize", pane: "explorer", width: saved.sideWidth });
       }

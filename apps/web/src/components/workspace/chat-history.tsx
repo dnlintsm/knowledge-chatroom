@@ -4,7 +4,9 @@ import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Archive, ArchiveRestore, Check, Pencil, Trash2, X } from "lucide-react";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
+import { Button } from "@/components/ui/button";
 import { ago, cn } from "@/lib/utils";
+import { Dialog } from "./create-workspace";
 import { apiFetch } from "./server-files";
 
 /**
@@ -48,6 +50,8 @@ export function ChatHistory({ onOpen }: { onOpen: () => void }) {
   const [error, setError] = useState<"loadFailed" | "changeFailed" | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState<Thread | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   /** The first page, or with `cursor` the next one added below. */
   const load = useCallback(async (cursor?: string) => {
@@ -80,12 +84,17 @@ export function ChatHistory({ onOpen }: { onOpen: () => void }) {
     change(() => call(`/threads/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ agentId: AGENT, name }) }));
   const setArchived = (id: string, archived: boolean) =>
     change(() => call(`/threads/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ agentId: AGENT, archived }) }));
-  const remove = (thread: Thread) => {
-    if (!window.confirm(t("confirmDelete", { name: thread.name ?? t("untitled") }))) return;
-    void change(async () => {
-      await call(`/threads/${encodeURIComponent(thread.id)}`, { method: "DELETE", body: JSON.stringify({ agentId: AGENT }) });
-      if (thread.id === activeId) config?.startNewThread();
-    });
+  const confirmRemove = async (thread: Thread) => {
+    setDeleteBusy(true);
+    try {
+      await change(async () => {
+        await call(`/threads/${encodeURIComponent(thread.id)}`, { method: "DELETE", body: JSON.stringify({ agentId: AGENT }) });
+        if (thread.id === activeId) config?.startNewThread();
+      });
+    } finally {
+      setDeleteBusy(false);
+      setDeleting(null);
+    }
   };
 
   const iconButton =
@@ -193,7 +202,7 @@ export function ChatHistory({ onOpen }: { onOpen: () => void }) {
                 >
                   {thread.archived ? <ArchiveRestore className="size-3.5" /> : <Archive className="size-3.5" />}
                 </button>
-                <button type="button" title={t("delete")} aria-label={t("deleteNamed", { name })} onClick={() => remove(thread)} className={iconButton}>
+                <button type="button" title={t("delete")} aria-label={t("deleteNamed", { name })} onClick={() => setDeleting(thread)} className={iconButton}>
                   <Trash2 className="size-3.5" />
                 </button>
               </span>
@@ -212,6 +221,30 @@ export function ChatHistory({ onOpen }: { onOpen: () => void }) {
           </li>
         )}
       </ul>
+      {deleting && (
+        <Dialog label={t("deleteTitle")} onClose={() => !deleteBusy && setDeleting(null)}>
+          <div className="space-y-4 text-sm" data-testid="chat-delete-dialog">
+            <p className="text-[var(--muted-foreground)]">
+              {t("confirmDelete", { name: deleting.name ?? t("untitled") })}
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="ghost" size="sm" disabled={deleteBusy} onClick={() => setDeleting(null)}>
+                {t("cancel")}
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={deleteBusy}
+                data-testid="chat-delete-confirm"
+                onClick={() => void confirmRemove(deleting)}
+              >
+                {t("delete")}
+              </Button>
+            </div>
+          </div>
+        </Dialog>
+      )}
     </div>
   );
 }

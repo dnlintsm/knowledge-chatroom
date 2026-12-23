@@ -139,8 +139,11 @@ test("workspace walkthrough", async ({ page }) => {
   // Hidden while showing the history, the chat reopens on the conversation.
   await page.getByRole("button", { name: "Chat history" }).click();
 
-  // The chat has no toggle: it stays open beside the editor.
-  await expect(page.getByRole("button", { name: /^(Hide|Show) chat$/ })).toHaveCount(0);
+  // The chat pane can collapse via its header button and reopen from the title bar.
+  await page.getByTestId("collapse-chat-pane").click();
+  await expect(page.locator('[data-pane="chat"]')).toBeHidden();
+  await page.getByTestId("toggle-chat-pane").click();
+  await expect(page.locator('[data-pane="chat"]')).toBeVisible();
 
   // The app name at the top-left goes home to the Runs view, which needs server storage.
   await page.getByRole("link", { name: "Knowledge Chatroom" }).click();
@@ -267,7 +270,7 @@ test("skills: modes, the / menu and the status bar", async ({ page }) => {
   const writeSkill = panel.locator('[data-skill="write-skill"]');
   await expect(writeSkill.locator("option:checked")).toHaveText("Manual (default)");
   await expect(writeSkill.getByRole("option", { name: "Auto", exact: true })).toBeDisabled();
-  await expect(page.getByTestId("skill-status")).toContainText("3 auto · 1 manual skills");
+  await expect(page.getByTestId("skill-status")).toHaveCount(0);
 
   // The papers plugin: its skill, and the papers server's tools in the "+" menu.
   const papers = panel.locator('[data-plugin="builtin:papers"]');
@@ -280,7 +283,6 @@ test("skills: modes, the / menu and the status bar", async ({ page }) => {
   // Off takes it out of the / menu; back to the default brings it back.
   await mode.selectOption("off");
   await expect(tldr.getByTestId("skill-note")).toHaveText("Your choice");
-  await expect(page.getByTestId("skill-status")).toContainText("2 auto · 1 manual skills");
   await page.getByTestId("copilot-chat-textarea").fill("/");
   await expect(page.getByTestId("skill-menu")).not.toContainText("/tldr");
   // A skill whose plugin has another name says which plugin it comes in.
@@ -310,16 +312,15 @@ test("skills: modes, the / menu and the status bar", async ({ page }) => {
   await page.getByTestId("copilot-chat-textarea").pressSequentially("RF power");
   await page.getByTestId("copilot-send-button").click();
   await expect(page.getByTestId("skill-used")).toHaveText("/tldr", reply);
-  await expect(page.getByTestId("skill-status")).toContainText("Used:");
+  await expect(page.getByTestId("skill-activity")).toContainText("Used:");
   await expect(page.getByTestId("copilot-assistant-message").last()).toContainText("TL;DR", reply);
   await shot(page, "05c-skill-status");
 });
 
-test("skills: defaults for everyone, your choice, and one chat's own", async ({ page }) => {
+test("skills: defaults for everyone and your choice", async ({ page }) => {
   await openHome(page);
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
   const tldr = page.getByTestId("skills-panel").locator('[data-skill="tldr"]');
-  const status = page.getByTestId("skill-status");
 
   // An editor sets Manual for everyone, behind "⋯"; with no choice of your own, you get it too.
   const mode = tldr.getByTestId("skill-user-mode");
@@ -334,40 +335,11 @@ test("skills: defaults for everyone, your choice, and one chat's own", async ({ 
   await mode.selectOption("auto");
   await expect(tldr.getByTestId("skill-note")).toHaveText("Your choice");
   await expect(tldr).toContainText("You have your own choice, so you keep Auto.");
-  await expect(status).toContainText("3 auto · 1 manual skills");
   await shot(page, "05d-skill-defaults");
 
-  // Off in this chat only: the / command no longer runs it here.
-  await page.getByTestId("chat-skills-toggle").click();
-  const chat = page.getByTestId("chat-skills").locator('[data-skill="tldr"]');
-  await expect(chat.getByTestId("skill-chat-mode")).toHaveValue("");
-  await chat.getByTestId("skill-chat-mode").selectOption("off");
-  await expect(page.getByTestId("chat-skills-toggle")).toHaveText("This chat · 1 changed");
-  await expect(status).toContainText("2 auto · 1 manual skills");
-  await shot(page, "05e-skill-this-chat");
-  await page.getByTestId("chat-skills-toggle").click();
-  // Auto uses the personal choice, with the chat override still visible.
-  const filters = page.getByRole("group", { name: "Filter plugins" });
-  await filters.getByRole("button", { name: "Auto" }).click();
-  await expect(tldr).toContainText("This chat: Off");
-  await filters.getByRole("button", { name: "All" }).click();
-  await expect(mode).toHaveValue("auto");
-
-  if (process.env.E2E_MODE !== "live") {
-    // The mock agent runs /tldr only where it is on for the run's chat, so
-    // this also checks that the chat's choices reach its runs.
-    await page.getByTestId("copilot-chat-textarea").fill("/tldr RF power");
-    await page.getByTestId("copilot-send-button").click();
-    await expect(page.getByTestId("copilot-assistant-message").last()).toContainText("mock agent", reply);
-    await expect(page.getByTestId("skill-used")).toHaveCount(0);
-  }
-
-  // Back to yours, and the skills go back to how they were.
-  await page.getByTestId("chat-skills-toggle").click();
-  await chat.getByTestId("skill-chat-mode").selectOption("");
+  // Back to workspace default, and the skill goes back to how it was.
   await mode.selectOption("");
   await tldr.getByTestId("skill-workspace-mode").selectOption("");
-  await expect(page.getByTestId("chat-skills-toggle")).toHaveText("This chat");
   await expect(mode.locator("option:checked")).toHaveText("Auto (default)");
   await expect(tldr.getByTestId("skill-note")).toHaveCount(0);
 });
@@ -592,7 +564,6 @@ test("Claude remembers across chats, and you see, undo and edit it", async ({ pa
   await send(page, "Remember that I like tables.");
   await expect(page.getByTestId("copilot-assistant-message").last()).toContainText("mock agent", reply);
   await expect(chip).toHaveCount(0);
-  await expect(page.getByTestId("skill-status")).toContainText("auto ·");
   await shot(page, "29c-memory-incognito");
   await page.getByTestId("memory-status").locator("summary").click();
   await page.getByTestId("memory-incognito").click();
@@ -608,7 +579,6 @@ test("Claude remembers across chats, and you see, undo and edit it", async ({ pa
   await expect(item).toContainText("Change");
   await page.getByRole("button", { name: "Recent changes by Claude" }).click();
   await expect(page.getByTestId("memory-activity-item").first()).toContainText("reply-style");
-  await expect(page.getByTestId("skill-status")).toContainText("auto ·");
   await shot(page, "29d-memory-inbox");
   await item.getByRole("button", { name: "Accept reply-style" }).click();
   await expect(item).toHaveCount(0);
@@ -689,6 +659,11 @@ test("chats come back after the page reloads", async ({ page }) => {
   await expect(page.getByTestId("copilot-assistant-message").first()).toBeVisible(reply);
   await expect(page.getByTestId("copilot-suggestion").first()).toBeVisible(reply);
 
+  // Starting a new chat clears follow-ups and restores the first-round suggestions.
+  await page.getByRole("button", { name: "New chat" }).click();
+  await expect(page.getByTestId("chat-empty")).toBeVisible();
+  await expect(page.getByTestId("copilot-suggestion").filter({ hasText: "Draft a note" })).toBeVisible();
+
   // A reload starts a new chat; the last one waits in the history, named after the question.
   await page.reload();
   await expect(page.getByTestId("copilot-chat-textarea")).toBeVisible();
@@ -702,7 +677,31 @@ test("chats come back after the page reloads", async ({ page }) => {
   await expect(page.getByTestId("copilot-chat-textarea")).toBeVisible();
   await expect(page.getByText(question)).toBeVisible();
   await expect(page.getByTestId("copilot-assistant-message").first()).toBeVisible();
+  await expect(page.getByTestId("copilot-suggestion").first()).toBeVisible(reply);
   await shot(page, "28b-chat-reopened");
+
+  // Deleting a chat from history uses the custom confirmation dialog instead of window.confirm.
+  let nativeDialog = false;
+  page.on("dialog", () => {
+    nativeDialog = true;
+  });
+  await page.getByRole("button", { name: "Chat history" }).click();
+  const row = page.getByTestId("chat-history").getByRole("option", { name: question });
+  await row.hover();
+  await row.getByRole("button", { name: `Delete ${question}` }).click();
+  const confirmDialog = page.getByTestId("chat-delete-dialog");
+  await expect(confirmDialog).toBeVisible();
+  await confirmDialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirmDialog).toHaveCount(0);
+  await expect(row).toBeVisible();
+
+  await row.hover();
+  await row.getByRole("button", { name: `Delete ${question}` }).click();
+  await expect(confirmDialog).toBeVisible();
+  await page.getByTestId("chat-delete-confirm").click();
+  await expect(confirmDialog).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+  expect(nativeDialog).toBe(false);
 });
 
 test("long chats show recent turns while keeping the whole conversation for the agent", async ({ page, request }) => {
@@ -1582,11 +1581,14 @@ test("chat composer uses the advertised model and stops a streamed reply", async
     default: "claude-sonnet-5", models: ["claude-sonnet-5", "claude-test-model"],
   } }));
   await openHome(page);
-  await page.getByTestId("chat-model").selectOption("claude-test-model");
+  const modelPicker = page.getByTestId("chat-model");
+  await modelPicker.click();
+  await expect(modelPicker).toBeFocused();
+  await modelPicker.selectOption("claude-test-model");
   await send(page, "Preview a streamed response");
   const stop = page.getByRole("button", { name: "Stop generating", exact: true });
   await expect(stop).toBeVisible();
-  await expect(page.getByTestId("chat-model")).toBeDisabled();
+  await expect(modelPicker).toBeDisabled();
   const answer = page.getByTestId("copilot-assistant-message").last();
   await expect(answer).toContainText("mock agent");
   await expect(fileRef(page, "welcome.md")).toBeVisible();
@@ -1595,9 +1597,19 @@ test("chat composer uses the advertised model and stops a streamed reply", async
   await expect(page.getByRole("button", { name: "Send message", exact: true })).toBeVisible();
   await expect(answer).toContainText("mock agent");
   await expect(answer.getByRole("button", { name: "Sources 1", exact: true })).toBeVisible();
-  await expect(page.getByTestId("chat-model")).toBeEnabled();
+  await expect(modelPicker).toBeEnabled();
   const lastRun = await (await request.get(`${process.env.LOCAL_AGENT_URL}/last-run`)).json();
   expect(lastRun.forwardedProps.knowledge_chatroom.model).toBe("claude-test-model");
+
+  // Collapsing the chat pane gives the editor full width, and the title bar toggle reopens it intact.
+  const chatPane = page.locator('[data-pane="chat"]');
+  await page.getByTestId("collapse-chat-pane").click();
+  await expect(chatPane).toBeHidden();
+  await expect(page.getByTestId("toggle-chat-pane")).toHaveAttribute("aria-pressed", "false");
+  await page.getByTestId("toggle-chat-pane").click();
+  await expect(chatPane).toBeVisible();
+  await expect(page.getByTestId("toggle-chat-pane")).toHaveAttribute("aria-pressed", "true");
+  await expect(answer).toContainText("mock agent");
 });
 
 test("each chat run tells the agent who the user is and where (docs/remote-agent.md)", async ({ page, request }) => {

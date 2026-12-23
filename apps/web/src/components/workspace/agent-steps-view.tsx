@@ -31,7 +31,7 @@ import { browserStorage } from "@/lib/browser-storage";
 import { cn } from "@/lib/utils";
 import { ChatAnswer } from "./chat-answer";
 import { ChatMemoryActivity, useMemory } from "./memory";
-import { useSkills } from "./skills";
+import { ChatSkillActivity } from "./skills";
 import {
   StepTimes,
   currentActivity,
@@ -243,16 +243,7 @@ function StepsBlock({ messages, children, state, setState }: MessageGroupWrapper
 }
 
 function ChatTurnActivity() {
-  const t = useTranslations("chat");
-  const { turn } = useSkills();
-  return (
-    <>
-      {turn.used.map((use) => (
-        <p key={use.skill} className="my-1 text-xs text-muted-foreground">{t.rich("usedSkill", { skill: use.skill, code: (text) => <code>{text}</code> })}</p>
-      ))}
-      <ChatMemoryActivity reads />
-    </>
-  );
+  return <ChatMemoryActivity reads />;
 }
 
 // ---- The step renderers ------------------------------------------------------
@@ -267,7 +258,6 @@ export function StepAssistantMessage(props: CopilotChatAssistantMessageProps) {
   const t = useTranslations("chat");
   const view = useStepsView();
   const { turn: memory } = useMemory();
-  const { turn: skills } = useSkills();
   // CopilotKit memoizes old message rows, so their message-list prop may predate this turn.
   const { agent } = useAgent({ updates: [] });
   const messages = agent.messages;
@@ -310,9 +300,10 @@ export function StepAssistantMessage(props: CopilotChatAssistantMessageProps) {
               </ChatAnswer>
             )}
             {toolCallsView}
-            {current && !hasSteps && (skills.used.length > 0 || memory.events.some((event) => event.kind === "read")) && (
+            {current && !hasSteps && memory.events.some((event) => event.kind === "read") && (
               <details className="mt-1.5 text-label text-[var(--muted-foreground)]"><summary className="cursor-pointer">{t("activity")}</summary><ChatTurnActivity /></details>
             )}
+            {current && <ChatSkillActivity />}
             {current && <ChatMemoryActivity />}
             {!text && toolbarVisible && toolbar}
           </div>

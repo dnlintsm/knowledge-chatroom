@@ -10,19 +10,27 @@ const popoverMenuPanelClass =
  * so it opens without script; Escape closes it and returns focus to the
  * trigger. The menu is placed against the nearest positioned ancestor.
  */
-function PopoverMenu({ trigger, triggerClassName, className, children, onKeyDown, ...props }:
+function PopoverMenu({ trigger, triggerClassName, className, children, onKeyDown, onClick, ...props }:
   Omit<React.DetailsHTMLAttributes<HTMLDetailsElement>, "children"> & {
     trigger: React.ReactNode;
     triggerClassName?: string;
     children: React.ReactNode;
   }) {
   return (
-    <details className={className} {...props} onKeyDown={(event) => {
-      onKeyDown?.(event);
-      if (event.key !== "Escape" || !event.currentTarget.open) return;
-      event.currentTarget.open = false;
-      event.currentTarget.querySelector("summary")?.focus();
-    }}>
+    <details
+      className={className}
+      {...props}
+      onClick={(event) => {
+        onClick?.(event);
+        event.stopPropagation();
+      }}
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        if (event.key !== "Escape" || !event.currentTarget.open) return;
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector("summary")?.focus();
+      }}
+    >
       <summary className={cn("list-none whitespace-nowrap [&::-webkit-details-marker]:hidden", triggerClassName)}>{trigger}</summary>
       <div className={cn("absolute inset-x-2 bottom-[calc(100%+.375rem)] z-31 grid", popoverMenuPanelClass)}>
         {children}

@@ -1,9 +1,22 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useMemo, useRef, useSyncExternalStore } from "react";
-import { useAgent, useConfigureSuggestions, useCopilotKit, UseAgentUpdate } from "@copilotkit/react-core/v2";
-import { FOLLOW_UP_INSTRUCTIONS, firstRoundSuggestions } from "./chat-suggestions";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import {
+  useAgent,
+  useConfigureSuggestions,
+  useCopilotChatConfiguration,
+  useCopilotKit,
+  useSuggestions,
+  UseAgentUpdate,
+} from "@copilotkit/react-core/v2";
+import {
+  FOLLOW_UP_INSTRUCTIONS,
+  firstRoundSuggestions,
+  messagesSignature,
+  nextSuggestionSync,
+  type SuggestionThreadState,
+} from "./chat-suggestions";
 import { findReport } from "./runs";
 import { useWorkspace } from "./store";
 import { isTextFile } from "./types";
@@ -43,8 +56,14 @@ export function useChatSuggestions() {
   );
 
   const followUps = useRuntimeHasAgent(SUGGESTER);
-  const { agent } = useAgent({ updates: [UseAgentUpdate.OnMessagesChanged] });
-  const started = agent.messages.length > 0;
+  const chatConfig = useCopilotChatConfiguration();
+  const threadId = chatConfig?.threadId;
+  const explicitThread = chatConfig?.hasExplicitThreadId ?? false;
+  const { agent } = useAgent({ updates: [UseAgentUpdate.OnMessagesChanged, UseAgentUpdate.OnRunStatusChanged] });
+  const { clearSuggestions, reloadSuggestions } = useSuggestions();
+  const messageCount = agent.messages.length;
+  const signature = messagesSignature(agent.messages);
+  const started = messageCount > 0;
   // Any change to a chip config reloads every config, the suggester's
   // included, so once the chat has started the first round stops following
   // the open file (it isn't shown then anyway).
@@ -67,4 +86,19 @@ export function useChatSuggestions() {
       : null,
     [followUps],
   );
+
+  const syncState = useRef<SuggestionThreadState | null>(null);
+  useEffect(() => {
+    const result = nextSuggestionSync(syncState.current, {
+      threadId,
+      explicitThread,
+      messageCount,
+      signature,
+      isRunning: agent.isRunning,
+      agentThreadId: agent.threadId,
+    });
+    syncState.current = result.state;
+    if (result.action === "clear") clearSuggestions();
+    else if (result.action === "reload") reloadSuggestions();
+  }, [threadId, explicitThread, messageCount, signature, agent.isRunning, agent.threadId, clearSuggestions, reloadSuggestions]);
 }
