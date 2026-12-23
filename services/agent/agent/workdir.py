@@ -107,6 +107,7 @@ LAST_USED = ".claude/last-used"
 # A run folder's name (skills.run_folder), and one on its way out.
 _RUN_FOLDER = re.compile(r"[0-9a-f]{16}")
 _REMOVING = ".removing-"
+_TMP = Path("/tmp")
 DEFAULT_IDLE_HOURS = 24.0
 # Claude Code sessions idle out after 30 minutes; a folder is never removed sooner than this.
 MIN_IDLE_HOURS = 1.0
@@ -129,6 +130,17 @@ def idle_seconds_from_env(env: Mapping[str, str]) -> float | None:
     return max(hours, MIN_IDLE_HOURS) * 3600
 
 
+def run_tmp(cwd: Path) -> Path:
+    """
+    The temp folder of runs with scripts in this run folder (TMPDIR for their commands).
+    Claude Code's default, /tmp/claude-<uid>, is one folder for every user's runs, and it
+    goes back to that for a path over about 30 characters (sockets go in there). So this
+    is right under /tmp, not in the run folder.
+    """
+    name = hashlib.sha256(str(cwd).encode()).hexdigest()[:16]
+    return _TMP / f"agent-{name}"
+
+
 def mark_used(cwd: Path) -> None:
     """Notes that a run is starting in this run folder (see remove_idle)."""
     mark = cwd / LAST_USED
@@ -147,7 +159,8 @@ async def remove_idle(
     mark yet: it gets one now, and goes after the same wait.
     """
     now = time.time() if now is None else now
-    doomed: list[Path] = []
+    # Temp folders a server left when it stopped mid-removal.
+    doomed: list[Path] = list(_TMP.glob(f"{_REMOVING}agent-*"))
     # Check `in_use`, verify idle age, and rename expired folders without
     # yielding so a run starting concurrently on the event loop cannot activate
     # a folder between the `in_use` check and the rename. Only the recursive
@@ -181,6 +194,17 @@ async def remove_idle(
         _locks.pop(child.resolve(), None)
         doomed.append(gone)
         removed += 1
+        # Its scripts' temp folder too, and as soon: a new run would use the same one.
+        temp = run_tmp(child)
+        gone = _TMP / f"{_REMOVING}{temp.name}-{uuid.uuid4().hex}"
+        try:
+            temp.rename(gone)
+        except FileNotFoundError:
+            continue  # none of its runs had scripts
+        except OSError as err:
+            logger.warning("[workdir] couldn't remove the temp folder %s: %s", temp, err)
+            continue
+        doomed.append(gone)
     for folder in doomed:
         await asyncio.to_thread(shutil.rmtree, folder, True)
     return removed

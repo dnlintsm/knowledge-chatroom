@@ -12,6 +12,10 @@ ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.11.32
 FROM ${UV_IMAGE} AS uv
 
 FROM ${PYTHON_IMAGE}
+# What Claude Code's sandbox runs skills' scripts with (SKILL_SCRIPTS=on, agent/scripts.py).
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends bubblewrap socat \
+  && rm -rf /var/lib/apt/lists/*
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app

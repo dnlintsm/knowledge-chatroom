@@ -1,0 +1,27 @@
+# Skills' scripts on, with the pod settings their sandbox needs
+# (docs/kubernetes.md#skill-scripts).
+auth:
+  mode: local
+secrets:
+  values:
+    DATABASE_URL: postgres://app:test@db:5432/app
+ingress:
+  enabled: false
+shared:
+  skillScripts: "on"
+agent:
+  hostUsers: false
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: [ALL]
+    procMount: Unmasked
+    seccompProfile:
+      type: Unconfined
+    appArmorProfile:
+      type: Unconfined
+  resources:
+    limits:
+      cpu: "2"
+      memory: 4Gi
+      ephemeral-storage: 5Gi

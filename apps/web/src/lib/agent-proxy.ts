@@ -54,6 +54,14 @@ export function agentProxy(prefix: string, { pipelineKeys = false }: { pipelineK
     req: NextRequest,
     { params }: { params: Promise<{ path?: string[] }> },
   ) {
+    // Sandboxed iframes (such as HTML previews) send Origin: null; block them from
+    // mutating workspace state even when AUTH_MODE=local has no session cookie.
+    if (
+      req.headers.get("origin") === "null" &&
+      !["GET", "HEAD", "OPTIONS"].includes(req.method)
+    ) {
+      return Response.json({ error: "Sandboxed frames cannot change workspace data" }, { status: 403 });
+    }
     const key = pipelineKey(req);
     const user = authSecret() ? sessionFrom(req) : null;
     if (key !== null) {

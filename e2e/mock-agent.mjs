@@ -465,7 +465,7 @@ async function handleMemory(req, res, url) {
     return json({ proposed: lines.length, skipped: 0, how: "text" });
   }
   if (section === "packs") {
-    if (req.method === "GET" && !name) return json({ packs, isAdmin: false });
+    if (req.method === "GET" && !name) return json({ packs, canPublish: true, isAdmin: false });
     const pack = packs.find((p) => p.name === name);
     if (!pack) return json({ error: `No pack ${name}` }, 404);
     if (req.method === "GET") {

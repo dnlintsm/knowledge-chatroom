@@ -713,6 +713,7 @@
     "alreadyExistsHere": "這裡已有 {trimmed}",
     "newNameFor": "{path} 的新名稱",
     "writtenBy": "由 {assistantName} 撰寫",
+    "downloadPath": "下載 {path}",
     "rename": "重新命名 {path}",
     "renameAction": "重新命名",
     "delete": "刪除 {path}",

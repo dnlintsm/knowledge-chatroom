@@ -109,7 +109,8 @@ Read/Glob/Grep (`AGENT_WORKDIR=off` turns it off; see
 Skills are instructions; embedded shell commands are not executed. With
 `SKILL_SCRIPTS=on` (for both api-py and agent-py, which `pnpm dev` gives the same `.env`) the
 chat agent runs skills' scripts in the SDK's sandbox, which needs bubblewrap and socat
-(`apt-get install bubblewrap socat`; macOS has its own) on the agent host; see
+(`apt-get install bubblewrap socat`; macOS has its own) on the agent host. With both
+installed, `services/agent/tests/test_sandbox.py` runs real scripts in it; see
 [Skill scripts](architecture.md#skill-scripts). `HUB_ADMINS`
 (emails or login subjects, comma-separated) names who may verify hub skills and
 dismiss reports; without login the built-in user is an admin. See
