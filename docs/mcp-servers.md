@@ -158,7 +158,7 @@ uv run --locked pytest -q
 And from the repository root, the lint and type checks that cover every service:
 
 ```bash
-uv run --locked --no-sync ruff check packages/knowledge services examples/python-agent
+uv run --locked --no-sync ruff check packages/knowledge services examples
 uv run --locked --no-sync pyrefly check --error-stale-baseline
 node scripts/settings-check.mjs
 ```
