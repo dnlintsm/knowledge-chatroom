@@ -93,6 +93,13 @@ default workspace.
   you are, hidden ones too, and a click hides or shows a type. A folder in Files has "Hide
   this folder", which says which folders and how many files it hides before you confirm, and
   can be undone from the notice or in Settings.
+- **MCP server rules and template**: [docs/mcp-servers.md](docs/mcp-servers.md) says when
+  a tool belongs in a first-party server, a team server behind the LiteLLM gateway or a
+  vendor's, and the rules every server meets (who is calling, tool schemas and annotations,
+  paged results, writes that name what they replace). `services/mcp-template` is a server that follows them, with a test for each:
+  copy it to start a new one. `knowledge_chatroom.storage` gains `read()`, which returns a
+  file's ETag, and `write(if_match=..., create_only=...)`, which raises `Conflict` instead
+  of overwriting a newer version.
 - **Questions in the chat** (#397): Claude can ask you before it goes on. When a choice
   changes the result and the workspace doesn't settle it, Claude opens a card in the chat
   with up to four questions, each with a few choices and a box for your own answer. Its turn

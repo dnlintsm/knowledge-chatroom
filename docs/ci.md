@@ -51,7 +51,7 @@ they can affect ([issue #192](https://github.com/dnlintsm/knowledge-chatroom/iss
 | --- | :-: | :-: | :-: | :-: | :-: |
 | `docs/**`, root `README.md`, `CHANGELOG.md`, `LICENSE` | | | | | |
 | `infra/helm/**`, `.github/workflows/helm.yml` | | | | | |
-| `services/lab-tools/**`, `services/papers-mcp/**`, `examples/python-agent/**`, `pyrefly-baseline.json` | | ✓ | | | |
+| `services/lab-tools/**`, `services/mcp-template/**`, `services/papers-mcp/**`, `examples/python-agent/**`, `pyrefly-baseline.json` | | ✓ | | | |
 | `services/api/**` | | ✓ | | ✓ | |
 | `services/agent/**` | | ✓ | | ✓ | ✓ |
 | `packages/knowledge/**`, `pyproject.toml`, `uv.lock`, `.python-version` | | ✓ | | ✓ | ✓ |
