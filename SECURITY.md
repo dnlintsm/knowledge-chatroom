@@ -128,12 +128,16 @@ statements is a vulnerability; a consequence of one is not.
 - **Content Claude reads is not trusted.** Files, search results, papers, comments and tool
   output can contain instructions. Once a chat has read outside content, changes to memory go to
   the user's inbox for approval instead of being saved.
+- **Other sites can't make changes through a user's browser.** The UI refuses a change whose
+  `Sec-Fetch-Site` or `Origin` header names another site, or a sandboxed page, with login on
+  or off (`apps/web/src/lib/request-origin.ts`). Scripts send neither header and need a
+  session or a pipeline key as before.
 - **Files are untrusted too.** Stored HTML and SVG are served sandboxed, HTML previews in
   the editor run scripts automatically when opened (including files the assistant writes and
   tabs restored on reload) inside an opaque-origin iframe (`sandbox="allow-scripts"`, without
   `allow-same-origin`). The frame cannot read the app's DOM, cookies, storage or API
-  responses; with login on, the `SameSite=Lax` session cookie is not sent, and the proxy
-  refuses state-changing requests from opaque origins (`Origin: null`). Other non-media
+  responses; with login on, the `SameSite=Lax` session cookie is not sent, and its changes
+  are refused like another site's (it sends `Origin: null`). Other non-media
   files download, and markdown does not load images from other servers.
 - **An outside embedding API** (`EMBEDDING_BASE_URL`) receives passages of workspace files
   and, with memory on, the text of users' personal notes when Claude searches them. The
@@ -144,8 +148,7 @@ statements is a vulnerability; a consequence of one is not.
 
 These are tracked in the open and are not new reports:
 
-- Sessions are not revoked server-side before they expire, and state-changing requests
-  have no Origin check (issue #64).
+- Sessions are not revoked server-side before they expire (issue #64).
 - Skill scripts (`SKILL_SCRIPTS=on`) run sandboxed, with no network and only their run folder
   and the system's programs to read. CPU, memory and disk limits are the agent container's,
   shared by every user's scripts. Their sandbox needs a container without Docker's seccomp,

@@ -139,8 +139,9 @@ knowledge.example.com:8443 {
 ```
 
 Then set `APP_URL=https://knowledge.example.com` on the UI (session cookies become
-Secure, and the OIDC redirect URI is `$APP_URL/api/auth/callback`). For binary files,
-pick one:
+Secure, and the OIDC redirect URI is `$APP_URL/api/auth/callback`). Set it without login
+too when the proxy changes the `Host` header: the app refuses changes that don't come from
+its own address. For binary files, pick one:
 
 - **Keep the store private (simpler)**: leave `S3_PUBLIC_URL` unset on `api` and drop
   the second block. Images, PDFs and other binary files then stream through the app after

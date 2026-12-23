@@ -21,6 +21,7 @@ import { ChatRunner, runOwner } from "@/lib/chat-runner";
 import { AutoChatStore } from "@/lib/chat-store";
 import { workspaceFromHeaders } from "@/lib/workspace-request";
 import { requestWithHeaders } from "@/lib/request-forwarding";
+import { refuseOtherSites } from "@/lib/request-origin";
 import type { NextRequest } from "next/server";
 
 // Claude Agent SDK: the agent runs as its own server and speaks AG-UI directly
@@ -102,6 +103,8 @@ const handler = handle(app);
 // from the user's own chats in that workspace (src/lib/chat-routes.ts), and
 // only a run's own user may stop it.
 async function withUser(req: NextRequest) {
+  const refused = refuseOtherSites(req);
+  if (refused) return refused;
   const headers = new Headers(req.headers);
   headers.delete(IDENTITY_HEADER);
   headers.delete(STORAGE_HEADER);

@@ -2,12 +2,15 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { SESSION_COOKIE, clearCookie } from "@/lib/auth";
+import { refuseOtherSites } from "@/lib/request-origin";
 
 /**
  * Signs out of this app. The login provider may still remember the user, so
  * this shows a page instead of sending them straight back into a sign-in.
  */
 export async function POST(req: NextRequest) {
+  const refused = refuseOtherSites(req);
+  if (refused) return refused;
   const locale = await getLocale();
   const t = await getTranslations("entry");
   const res = new NextResponse(
