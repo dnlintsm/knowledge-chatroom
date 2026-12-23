@@ -723,7 +723,9 @@ test("Generate Rules writes the run's rules once and opens them; its author can 
   await generate.dblclick();
   const preview = page.getByTestId("file-preview");
   await expect(preview).toContainText("General rules: etch-2026-10-01");
-  await expect(page.getByTestId("notices")).toContainText("Generated models/general_rules.md");
+  // No rules API here, so the file and the notice say these are the built-in sample.
+  await expect(preview).toContainText("Sample output. These are built-in example rules");
+  await expect(page.getByTestId("notices")).toContainText("Created models/general_rules.md with sample rules");
   await expect(actions.getByRole("button", { name: "Open Rules" })).toBeVisible();
   const row = page.getByRole("treeitem", { name: /general_rules\.md/ });
   await expect(row).toHaveAttribute("title", "models/general_rules.md");
@@ -802,6 +804,15 @@ test("action tool results stay in English with a Traditional Chinese interface",
   await send(page, "Please generate the rules");
   await expect(page.getByTestId("notices")).toContainText("產生規則 失敗：規則 API 回傳 503");
   expect(await failed).toEqual({ error: "The rules API answered 503" });
+
+  // The built-in sample says it is one, to the user and to Claude.
+  await expect(page.getByText("Generated the run's general rules")).toBeVisible(reply);
+  await page.unroute("**/api/rules?*");
+  await page.waitForTimeout(700); // the same action right after counts as a double click (REPEAT_MS)
+  const sampled = nextResult();
+  await send(page, "Please generate the rules once more");
+  expect(await sampled).toEqual({ ok: true, id: "generate-rules", note: expect.stringContaining("not results from this experiment") });
+  await expect(page.getByTestId("notices")).toContainText("內容為範例規則");
 });
 
 test("Claude runs actions and switches runs through the workbench", async ({ page, request }) => {

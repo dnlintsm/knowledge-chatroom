@@ -180,6 +180,7 @@ def test_the_session_gets_the_runs_skills_in_the_users_folder(client, claude, ag
     assert json.loads(options.settings) == {
         "skillOverrides": {"demo": "on", "quiet": "on", "later": "user-invocable-only"},
         "disableSkillShellExecution": True,
+        "claudeMdExcludes": ["**"],
     }
     assert (Path(options.cwd) / ".claude" / "skills" / "demo" / "SKILL.md").read_bytes() == SKILL_MD
     assert any(m.matcher == "Skill" for m in options.hooks["PreToolUse"])

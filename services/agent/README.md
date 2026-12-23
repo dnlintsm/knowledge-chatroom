@@ -61,7 +61,8 @@ for a gateway) in this server's environment.
 | `AGENT_WORKDIR_MAX_MB`, `AGENT_WORKDIR_MAX_FILE_MB` | The copy's size caps (default 500 and 25): smallest files first, larger ones left out. |
 | `AGENT_WORKDIR_IDLE_HOURS` | A user's run folder is removed after this long without a run (default 24, at least 1; `0`: never). |
 | `SKILL_SCRIPTS` | `on`: skills' scripts run, in Claude Code's sandbox (needs bubblewrap and socat). Set it on api-py too. |
-| `SKILL_SCRIPTS_DENY_READ` | More absolute paths scripts can't read, comma-separated. |
+| `SKILL_SCRIPTS_ALLOW_READ` | Absolute paths scripts may read besides their run folder and the system's programs, comma-separated. |
+| `SKILL_SCRIPTS_DENY_READ` | Absolute paths scripts can't read even inside those, comma-separated. |
 | `AGENT_PY_HOST`, `AGENT_PY_PORT` | Where it listens (default `127.0.0.1:9300`). Keep it on a private network: only the Next.js server calls it. |
 
 ## How it works
@@ -113,16 +114,17 @@ for a gateway) in this server's environment.
   is removed and the run has none of this.
 - `agent/scripts.py` and `agent/keyproxy.py`: skills' scripts. With `SKILL_SCRIPTS=on`, a run whose skills include one with scripts
   (`needsExecution`) gets Bash in Claude Code's sandbox: no network, writes only in the
-  user's run folder (not its skills or the files Claude Code reads as instructions),
-  this checkout or `/app`, its home, `AGENT_PY_WORKDIR`'s other folders, the usual secret
-  mounts and `SKILL_SCRIPTS_DENY_READ` (comma-separated absolute paths) unreadable. The
+  user's run folder (not its skills or the files Claude Code reads as instructions), reads
+  only there, in the system's program folders and in `SKILL_SCRIPTS_ALLOW_READ`. This
+  checkout or `/app`, its home, `AGENT_PY_WORKDIR`'s other folders, the usual secret
+  mounts and `SKILL_SCRIPTS_DENY_READ` stay unreadable inside those too. The
   Python SDK only adds to the environment Claude Code inherits, so every variable but
   the basics (`PATH` without the virtualenv, `HOME`, the locale, the model settings) is
   passed empty, and the run gets a stand-in API key that only a proxy inside agent-py
   accepts, on 127.0.0.1, which sends requests on to Anthropic with the real key. The host
-  needs bubblewrap and socat (and, in a container, permission to create user
-  namespaces) plus the interpreters the skills use; a run with scripts fails when the
-  sandbox can't start.
+  needs bubblewrap and socat, which the image has (and, in a container, permission to
+  create namespaces: [Deployment](../../docs/deployment.md#skill-scripts)) plus the
+  interpreters the skills use; a command fails when the sandbox can't start.
 - `agent/memory.py`: the user's memory in the chat. With the run's `X-Knowledge-Memory` token (the app
   sends one per run; memory needs `MEMORY=on` on the API server), each run asks
   `/memory/agent` for the memory section of the system prompt and the `memory_*` and

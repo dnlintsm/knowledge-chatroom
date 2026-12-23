@@ -4716,11 +4716,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [packs, isAdmin]
+                required: [packs, canPublish, isAdmin]
                 properties:
                   packs:
                     type: array
                     items: { $ref: "#/components/schemas/PackListing" }
+                  canPublish: { type: boolean, description: Owner at the root. }
                   isAdmin: { type: boolean }
         "401": { $ref: "#/components/responses/SignIn" }
         "404": { $ref: "#/components/responses/MemoryNotFound" }
@@ -4729,7 +4730,7 @@ paths:
     post:
       tags: [memory]
       operationId: publishMemoryPack
-      summary: "Publish a place's own shared notes as a pack (its editors)"
+      summary: "Publish a place's own shared notes as a pack (workspace owners who edit the place)"
       security: [{}, {user: []}]
       requestBody:
         required: true

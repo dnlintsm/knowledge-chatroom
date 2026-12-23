@@ -19,7 +19,8 @@ Environment:
     AGENT_WORKDIR_IDLE_HOURS        remove a user's working folder after this long without a run
                                     (default 24, at least 1; 0: never)
     SKILL_SCRIPTS                   on: skills' scripts run, in Claude Code's sandbox (scripts.py)
-    SKILL_SCRIPTS_DENY_READ         more absolute paths scripts can't read (comma-separated)
+    SKILL_SCRIPTS_ALLOW_READ        more absolute paths scripts may read (comma-separated)
+    SKILL_SCRIPTS_DENY_READ         absolute paths scripts can't read even inside those
     AGENT_PY_HOST / AGENT_PY_PORT   where to listen (default 127.0.0.1:9300)
 """
 

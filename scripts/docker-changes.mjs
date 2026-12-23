@@ -13,7 +13,7 @@
 // - api: the uv workspace, packages/knowledge, services/api (with its
 //   migrations and built-in plugins).
 // - agent, lab-tools, papers-mcp: the uv workspace, packages/knowledge, their service.
-// `compose` is the `docker compose config` check of docker-compose.yml.
+// `compose` is the `docker compose config` check of the compose files.
 //
 // The no-rule fallback only covers paths no rule matches. A file under a directory
 // that already has a rule (say apps/web/** or a skipped e2e/**) follows that rule,
@@ -50,7 +50,9 @@ export const RULES = [
   // Build context and compose.
   [".dockerignore", TARGETS],
   ["Dockerfile", NODE],
-  ["docker-compose.yml", ["compose"]],
+  // The agent image's sandbox test runs with both files' options.
+  ["docker-compose.yml", ["agent", "compose"]],
+  ["docker-compose.scripts.yml", ["agent", "compose"]],
   // The Helm chart reads no image build and is not part of compose.
   ["infra/helm/**", []],
   ["infra/**", ["compose"]],

@@ -66,6 +66,11 @@ default workspace.
 - Migration `039_guards_for_any_restricted_role.sql` runs on start: the triggers that guard
   experiments and their comments recognize a user's own queries by the role switch rather
   than by the name `knowledge_user`, so they also hold under `ROW_SECURITY_ROLE` (#362).
+- Migration `040_group_notes_in_workspace.sql` runs on start: a group's shared notes and
+  packs belong to the group's own workspace only (#294).
+- Only owners of the workspace publish memory packs, as for skills (#294); before, anyone
+  who edited a place could. An editor who published a pack can still yank its versions,
+  but adds new ones only as an owner. `GET /memory/packs` adds `canPublish`.
 - `knowledge_user`'s privileges are granted by `python -m api.migrate`, and by the server only
   when its database account owns the tables (#362). The server now checks them at start and
   refuses to serve storage (503, with the missing privileges in its log) instead of serving
@@ -143,10 +148,30 @@ default workspace.
 
 ### Changed
 
+- **Skill scripts work in the agent image, and read less** (#290, #302). The image now has
+  bubblewrap and socat; `docker-compose.scripts.yml` and `docs/kubernetes.md` have the container
+  options and limits scripts need. On Linux a script now reads only its run folder and the system's programs, not the
+  rest of the disk. If you have `SKILL_SCRIPTS=on` with an interpreter or data
+  outside `/usr` (such as `/opt/node`), name it in the new `SKILL_SCRIPTS_ALLOW_READ`.
+- **Sample rules say they are a sample** (#298): without `RULES_API_URL`, Generate Rules writes
+  built-in example rules. The file, the notice and Claude's result now say they aren't results
+  from the experiment. Files generated before keep their text; delete one and generate it again.
 - **The starter's leftovers are gone** (#300): the Task board and Claude's `openTaskBoard` and
   `toggleTheme` tools are removed. Todos on a board were kept with its chat and no longer show;
   copy any you need before upgrading. Theme stays in the title bar and in Settings, and Claude
   can still draw pie and bar charts. The browser tab shows the app's own name and icon.
+
+### Fixed
+
+- **Skill modes go with the skill** (#294): deleting or uninstalling a skill clears its Auto,
+  Manual and Off choices for everyone, and installing from the hub clears any left under the
+  names it adds. Before, an Auto left from a deleted skill turned on a later hub skill of the
+  same name. Updating or forking an install keeps them, except for skills the update drops.
+- **Memory packs are audited** (#294): publishing, installing, uninstalling, forking,
+  verifying and yanking a pack each add an audit entry, as they do for skills
+  (`GET /access/audit?kind=pack`).
+- Skill scripts of different users shared one temp folder, and a `CLAUDE.md` a script left in a
+  subfolder was read as instructions (#290).
 
 ## 0.4.0
 

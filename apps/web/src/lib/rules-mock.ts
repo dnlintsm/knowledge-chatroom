@@ -2,10 +2,12 @@
  * Stand-in for the real rules API until it exists: fixed rules for any run,
  * in the shape src/components/workspace/rules.ts expects. Served at
  * /api/mock/rules, and used directly by /api/rules when RULES_API_URL is unset.
+ * `sample` makes the file it becomes, and the notice, say it is a sample.
  */
 export function mockRules(run: string) {
   return {
     run,
+    sample: true,
     generatedAt: "2026-10-08T00:00:00.000Z",
     rules: [
       {

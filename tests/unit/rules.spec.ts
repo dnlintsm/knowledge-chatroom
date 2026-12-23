@@ -36,6 +36,16 @@ test("turns the API's JSON into a fixed markdown table", () => {
   expect(rulesToMarkdown(mockRules("runs/a"))).toBe(rulesToMarkdown(mockRules("runs/a")));
 });
 
+test("marks the built-in sample as one, and nothing else", () => {
+  const sample = rulesToMarkdown(parseRulesResponse(mockRules("runs/a")));
+  expect(sample).toContain("> **Sample output.** These are built-in example rules, not results from this experiment.");
+  expect(sample).not.toContain("Generated from the rules API");
+  const real = parseRulesResponse({ ...mockRules("runs/a"), sample: undefined });
+  expect(real).not.toHaveProperty("sample");
+  expect(rulesToMarkdown(real)).toContain("Generated from the rules API for `runs/a`");
+  expect(rulesToMarkdown(real)).not.toContain("Sample output");
+});
+
 test("says so when there are no rules", () => {
   expect(rulesToMarkdown({ run: "runs/a", generatedAt: "t", rules: [] })).toContain("returned no rules");
 });
