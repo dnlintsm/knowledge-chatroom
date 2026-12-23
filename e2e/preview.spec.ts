@@ -287,6 +287,14 @@ test("skills: modes, the / menu and the status bar", async ({ page }) => {
   await expect(page.getByTestId("skill-menu")).toContainText("/tldr");
   await expect(page.getByTestId("skill-menu")).toContainText("[what to focus on]");
   await shot(page, "05b-skill-menu");
+  // Clicking inside the input keeps the / menu open; clicking outside dismisses it.
+  await page.getByTestId("copilot-chat-textarea").click();
+  await expect(page.getByTestId("skill-menu")).toBeVisible();
+  await page.locator('[data-pane="chat"] header span').first().click();
+  await expect(page.getByTestId("skill-menu")).toBeHidden();
+  await page.getByTestId("copilot-chat-textarea").fill("");
+  await page.getByTestId("copilot-chat-textarea").fill("/t");
+  await expect(page.getByTestId("skill-menu")).toContainText("/tldr");
   await page.getByTestId("copilot-chat-textarea").press("Enter");
   await expect(page.getByTestId("copilot-chat-textarea")).toHaveValue("/tldr ");
   await expect(page.getByTestId("skill-menu")).toBeHidden();
@@ -509,6 +517,17 @@ test("plugins: without skills here, the + menu's servers still show", async ({ p
   const papers = page.getByTestId("skills-panel").locator('[data-plugin="builtin:papers"]');
   await expect(papers.getByTestId("plugin-server")).toContainText('in the + menu as "Papers"');
   await expect(papers.getByTestId("skill-row")).toHaveCount(0);
+});
+
+test("plugins: the + menu shows an empty state when no toggleable tools are configured", async ({ page }) => {
+  await page.route("**/api/tools", (route) => route.fulfill({ json: { tools: [] } }));
+  await openHome(page);
+  await page.getByTestId("copilot-add-menu-button").click();
+  await expect(page.getByTestId("chat-add-menu")).toBeVisible();
+  await page.getByTestId("add-menu-plugins").click();
+  await expect(page.getByTestId("add-menu-plugins-empty")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("chat-add-menu-plugins")).toBeHidden();
 });
 
 test("Claude remembers across chats, and you see, undo and edit it", async ({ page }) => {
@@ -1417,6 +1436,8 @@ test("paper search: the + menu, the Papers chip and paper cards", async ({ page,
   await openHome(page);
   // The "+" menu groups MCP tool servers under its Plugins view.
   await page.getByTestId("copilot-add-menu-button").click();
+  await expect(page.getByTestId("chat-add-menu")).toBeVisible();
+  await shot(page, "33a-plus-menu-root");
   await page.getByTestId("add-menu-plugins").click();
   await expect(page.getByRole("menuitemcheckbox", { name: "Search papers" })).toBeVisible();
   await shot(page, "33-plus-menu-papers");

@@ -22,6 +22,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
+import { PopoverMenuItem, popoverMenuPanelClass } from "@/components/ui/popover-menu";
 import { cn } from "@/lib/utils";
 import { addMenuEntries } from "./chat-add-menu-model";
 import { toolIcon, useToolMenu } from "./tool-menu";
@@ -46,9 +47,6 @@ export function ChatAddMenuProvider({
 }
 
 type MenuPage = "root" | "plugins";
-
-const menuItemClass =
-  "flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-start text-body text-[var(--foreground)] cursor-pointer hover:bg-brand-tint focus-visible:bg-brand-tint focus-visible:outline-none [&_svg]:size-3.5 [&_svg]:shrink-0";
 
 function focusableMenuItems(container: HTMLElement | null): HTMLButtonElement[] {
   if (!container) return [];
@@ -141,7 +139,8 @@ export function ChatAddMenuButton({
     });
   }, [open, page]);
 
-  const handleMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+  const handleContainerKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!open) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -175,7 +174,18 @@ export function ChatAddMenuButton({
   void _ignoredToolsMenu;
 
   return (
-    <div ref={containerRef} className="relative">
+    <div
+      ref={containerRef}
+      className="relative"
+      onKeyDown={handleContainerKeyDown}
+      onBlur={(event) => {
+        if (!open) return;
+        const next = event.relatedTarget as Node | null;
+        if (next && !containerRef.current?.contains(next)) {
+          closeMenu(false);
+        }
+      }}
+    >
       <IconButton
         {...buttonProps}
         ref={triggerRef}
@@ -209,17 +219,18 @@ export function ChatAddMenuButton({
           aria-label={page === "root" ? t("addMenu") : t("addMenuPlugins")}
           data-testid={page === "root" ? "chat-add-menu" : "chat-add-menu-plugins"}
           onClick={(event) => event.stopPropagation()}
-          onKeyDown={handleMenuKeyDown}
-          className="absolute left-0 bottom-[calc(100%+.375rem)] z-31 grid w-56 max-w-[calc(100vw-2rem)] rounded-[.625rem] border border-[var(--border)] bg-[var(--card)] p-1 shadow-[0_.375rem_1.125rem_#0002]"
+          className={cn(
+            "absolute left-0 bottom-[calc(100%+.375rem)] z-31 grid w-56 max-w-[calc(100vw-2rem)]",
+            popoverMenuPanelClass,
+          )}
         >
           {page === "root" ? (
             <>
               {hasAttachment && onAddFile && (
-                <button
-                  type="button"
+                <PopoverMenuItem
                   role="menuitem"
                   data-testid="add-menu-attachment"
-                  className={menuItemClass}
+                  className="w-full justify-between"
                   onClick={() => {
                     closeMenu(false);
                     onAddFile();
@@ -229,7 +240,7 @@ export function ChatAddMenuButton({
                     <Paperclip aria-hidden="true" />
                     <span className="truncate">{t("chatInputToolbarAddButtonLabel")}</span>
                   </span>
-                </button>
+                </PopoverMenuItem>
               )}
 
               {hasAttachment && secondaryEntries.length > 0 && (
@@ -239,13 +250,12 @@ export function ChatAddMenuButton({
               {secondaryEntries.map((entry) => {
                 if (entry === "plugins") {
                   return (
-                    <button
+                    <PopoverMenuItem
                       key="plugins"
-                      type="button"
                       role="menuitem"
                       aria-haspopup="menu"
                       data-testid="add-menu-plugins"
-                      className={menuItemClass}
+                      className="w-full justify-between"
                       onClick={() => {
                         pendingFocusRef.current = "first";
                         setPage("plugins");
@@ -273,18 +283,17 @@ export function ChatAddMenuButton({
                         )}
                         <ChevronRight aria-hidden="true" className="text-[var(--muted-foreground)]" />
                       </span>
-                    </button>
+                    </PopoverMenuItem>
                   );
                 }
 
                 if (entry === "slash") {
                   return (
-                    <button
+                    <PopoverMenuItem
                       key="slash"
-                      type="button"
                       role="menuitem"
                       data-testid="add-menu-slash"
-                      className={menuItemClass}
+                      className="w-full justify-between"
                       onClick={() => {
                         closeMenu(false);
                         actions?.onOpenSlash();
@@ -297,7 +306,7 @@ export function ChatAddMenuButton({
                       <kbd className="shrink-0 rounded border border-[var(--border)] px-1.25 font-[family-name:var(--font-code)] text-label text-[var(--muted-foreground)]">
                         /
                       </kbd>
-                    </button>
+                    </PopoverMenuItem>
                   );
                 }
 
@@ -306,12 +315,11 @@ export function ChatAddMenuButton({
             </>
           ) : (
             <>
-              <div className="flex items-center border-b border-[var(--border)] pb-1 mb-1">
-                <button
-                  type="button"
+              <div className="mb-1 flex items-center border-b border-[var(--border)] pb-1">
+                <PopoverMenuItem
                   data-testid="add-menu-back"
                   aria-label={t("addMenuBack")}
-                  className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-start text-label font-semibold text-[var(--muted-foreground)] cursor-pointer hover:bg-brand-tint hover:text-[var(--foreground)] focus-visible:bg-brand-tint focus-visible:text-[var(--foreground)] focus-visible:outline-none [&_svg]:size-3.5 [&_svg]:shrink-0"
+                  className="w-full gap-1.5 px-1.5 py-1 text-label font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:text-[var(--foreground)]"
                   onClick={() => {
                     pendingFocusRef.current = "plugins";
                     setPage("root");
@@ -319,7 +327,7 @@ export function ChatAddMenuButton({
                 >
                   <ChevronLeft aria-hidden="true" />
                   <span className="truncate">{t("addMenuPlugins")}</span>
-                </button>
+                </PopoverMenuItem>
               </div>
 
               {tools.menu.length > 0 ? (
@@ -327,13 +335,12 @@ export function ChatAddMenuButton({
                   const Icon = toolIcon(item.icon);
                   const on = tools.chips.includes(item.server);
                   return (
-                    <button
+                    <PopoverMenuItem
                       key={item.server}
-                      type="button"
                       role="menuitemcheckbox"
                       aria-checked={on}
                       data-plugin-tool={item.server}
-                      className={menuItemClass}
+                      className="w-full justify-between"
                       onClick={() => tools.setChip(item.server, !on)}
                     >
                       <span className="flex min-w-0 items-center gap-2">
@@ -356,7 +363,7 @@ export function ChatAddMenuButton({
                           )}
                         />
                       </span>
-                    </button>
+                    </PopoverMenuItem>
                   );
                 })
               ) : (
@@ -370,11 +377,10 @@ export function ChatAddMenuButton({
 
               <div role="separator" className="my-1 border-t border-[var(--border)]" />
 
-              <button
-                type="button"
+              <PopoverMenuItem
                 role="menuitem"
                 data-testid="add-menu-manage-plugins"
-                className={cn(menuItemClass, "text-[var(--muted-foreground)] hover:text-[var(--foreground)]")}
+                className="w-full justify-between text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                 onClick={() => {
                   closeMenu(false);
                   sidebar.show("skills");
@@ -382,7 +388,7 @@ export function ChatAddMenuButton({
               >
                 <span className="truncate">{t("managePlugins")}</span>
                 <ExternalLink aria-hidden="true" />
-              </button>
+              </PopoverMenuItem>
             </>
           )}
         </div>
