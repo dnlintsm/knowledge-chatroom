@@ -1,0 +1,11 @@
+# Use with the repository's docker-compose.yml, from the repository root.
+services:
+  api:
+    environment:
+      MCP_SERVERS: /etc/chatroom/mcp.json
+      CATALOG_GATEWAY_KEY: ${CATALOG_GATEWAY_KEY:?Set the catalog virtual key}
+    volumes:
+      - ./examples/litellm-mcp/mcp.json:/etc/chatroom/mcp.json:ro
+  agent-py:
+    environment:
+      CATALOG_GATEWAY_KEY: ${CATALOG_GATEWAY_KEY:?Set the catalog virtual key}
