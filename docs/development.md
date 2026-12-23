@@ -310,7 +310,9 @@ It doesn't cover everything. Move these by hand:
   uv and pnpm versions the workflows install;
 - the copies of the Postgres and SeaweedFS digests outside `docker-compose.yml`: the
   Storage and UI preview workflows, and the Helm chart's `values.yaml`;
-- the `overrides` in `pnpm-workspace.yaml`.
+- the `overrides` in `pnpm-workspace.yaml`;
+- `rxjs`, in the root and `apps/web`: the exact version `@ag-ui/client` depends on. A second
+  copy gives the UI's chat runner an `Observable` that CopilotKit's types refuse.
 
 Actions run from a fixed commit, with the version in a comment (`uses: owner/action@<sha> # v4`),
 because a tag can be moved to other code. Dependabot updates both. For a new action, use the

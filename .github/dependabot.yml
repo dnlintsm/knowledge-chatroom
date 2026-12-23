@@ -27,6 +27,10 @@ updates:
       # CopilotKit declares a Zod 3 range (docs/development.md, "Dependency security").
       - dependency-name: zod
         update-types: ["version-update:semver-major"]
+      # Must be the exact version @ag-ui/client pins: with two copies, our Observable is not
+      # the one CopilotKit's types name. It moves by hand with the copilotkit group.
+      - dependency-name: rxjs
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
 
   # The uv workspace: every pyproject.toml and uv.lock.
   - package-ecosystem: uv
