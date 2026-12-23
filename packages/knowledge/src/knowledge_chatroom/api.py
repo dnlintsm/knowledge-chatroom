@@ -85,9 +85,17 @@ class Error(BaseModel):
     """
     On a 409 proposing a conclusion: your open proposal for that file, which it would replace.
     """
-    reason: Literal["invalid", "key-revoked", "pipeline-revoked", "key-expired", "owner-left", "workspace-archived"] | None = (
-        None
-    )
+    reason: (
+        Literal[
+            "invalid",
+            "key-revoked",
+            "pipeline-revoked",
+            "key-expired",
+            "owner-left",
+            "workspace-archived",
+        ]
+        | None
+    ) = None
     """
     On a 401 for a pipeline key: why it can't act now. owner-left lasts until an Owner
     or Admin hands the pipeline over; workspace-archived until the workspace is
