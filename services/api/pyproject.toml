@@ -10,7 +10,7 @@ dependencies = [
     # Calls to the model and embedding APIs.
     "httpx>=0.27",
     # Postgres.
-    "psycopg[binary,pool]>=3.2",
+    "psycopg[binary,pool]>=3.3.10",
     # Signing and checking identity tokens (tokens.py).
     "cryptography>=51.0.1",
     # The S3-compatible blob store (blobs.py).
