@@ -8,8 +8,8 @@
         "x-mcp-servers": "catalog"
       },
       "ui": {
-        "label": "查詢產品目錄",
-        "chip": "產品目錄",
+        "label": "Search product catalog",
+        "chip": "Product catalog",
         "icon": "database",
         "mode": "manual",
         "tools": []

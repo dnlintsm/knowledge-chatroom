@@ -117,7 +117,7 @@ dismiss reports; without login the built-in user is an admin. See
 
 ## Outside MCP servers
 
-For a shared gateway, see the [LiteLLM template and publishing guide (繁體中文)](../examples/litellm-mcp/README.md).
+For a shared gateway, see the [LiteLLM template and publishing guide](../examples/litellm-mcp/README.md).
 
 `MCP_SERVERS`, set on the API server, connects the agent's chat runs (through
 `GET /plugins/run`) to MCP servers beside its own tools, for example
