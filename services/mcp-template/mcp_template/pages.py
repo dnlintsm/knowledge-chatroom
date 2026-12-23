@@ -12,17 +12,31 @@ MAX_LINES = 400
 MAX_CHARS = 40_000
 
 
+class LineTooLong(ValueError):
+    """A line no page can hold; the message is meant for Claude."""
+
+
 def page(text: str, offset: int, limit: int) -> tuple[list[str], int | None, int]:
     """Lines `offset` onward, at most `limit` and MAX_CHARS; the next page's offset (None at
-    the end) and the file's line count. A line longer than MAX_CHARS is cut, so a page always
-    moves on."""
-    lines = text.splitlines()
+    the end) and the file's line count.
+
+    Only "\\n" ends a line, so the lines of every page joined with "\\n" are exactly the
+    file: a "\\r" stays on its line, and a file that ends in "\\n" has an empty last line. A
+    line longer than MAX_CHARS raises LineTooLong, since a cut one would look whole and be
+    lost when the file is written back.
+    """
+    lines = text.split("\n")
     taken: list[str] = []
     size = 0
-    for line in lines[offset : offset + min(limit, MAX_LINES)]:
-        if taken and size + len(line) > MAX_CHARS:
-            break
-        taken.append(line[:MAX_CHARS])
-        size += len(taken[-1])
+    for number, line in enumerate(lines[offset : offset + min(limit, MAX_LINES)], offset):
+        if size + len(line) > MAX_CHARS:
+            if taken:
+                break
+            raise LineTooLong(
+                f"Line {number} has {len(line)} characters, too long to read here (at most "
+                f"{MAX_CHARS}). Don't replace this file: the rest of the line would be lost."
+            )
+        taken.append(line)
+        size += len(line)
     end = offset + len(taken)
     return taken, (end if end < len(lines) else None), len(lines)

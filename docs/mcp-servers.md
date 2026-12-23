@@ -134,7 +134,10 @@ A tool writes with Claude's rights, never more:
   this when given a `node`.
 - A write names what it replaces. Pass the ETag from `storage.read` as `if_match`, or
   `create_only=True` for a new file. On `storage.Conflict` nothing was written: tell Claude
-  to read again. Never overwrite blindly.
+  to read again. Never overwrite blindly: take only an ETag a read returned, since `*`
+  matches any version.
+- A tool that replaces whole files needs a read that loses nothing. Refuse what can't be
+  returned in full (a line too long for a page) instead of cutting it.
 - No tool deletes files, accepts proposals, shares, or changes who has access.
 
 ### Running

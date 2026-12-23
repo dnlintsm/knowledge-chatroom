@@ -119,8 +119,11 @@ def write(
     only when no file is there; either way Conflict means nothing was written. A
     proposal ignores both: its reviewer sees what it would change before accepting.
     """
-    if if_match and create_only:
+    if if_match is not None and create_only:
         raise ValueError("Pass if_match or create_only, not both")
+    if if_match is not None and not if_match.strip():
+        # Sent without the header, this would overwrite whatever is there.
+        raise ValueError("if_match is empty: pass the ETag read() returned")
     propose = bool(node) and not experiment
     query: dict[str, str] = {k: v for k, v in (("node", node), ("experiment", experiment)) if v}
     if propose:
@@ -133,7 +136,7 @@ def write(
     headers = {"Content-Type": mime}
     if token:
         headers[STORAGE_HEADER] = token
-    if if_match:
+    if if_match is not None:
         headers["If-Match"] = if_match
     elif create_only:
         headers["If-None-Match"] = "*"

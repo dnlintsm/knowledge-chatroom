@@ -106,6 +106,14 @@ def test_a_read_names_its_version_and_a_write_sends_it_back(serve):
         storage.write(api.url, "a.md", b"x", "text/markdown", "tok", if_match=sha, create_only=True)
 
 
+@pytest.mark.parametrize("etag", ["", " "])
+def test_an_empty_version_is_refused_not_written_without_a_condition(serve, etag):
+    api = serve(lambda path: (200, {}, b""))
+    with pytest.raises(ValueError, match="if_match is empty"):
+        storage.write(api.url, "a.md", b"x", "text/markdown", "tok", if_match=etag)
+    assert api.seen == []
+
+
 def test_a_write_over_another_version_is_a_conflict(serve):
     api = serve(lambda path: (412, {"Content-Type": "application/json"}, b'{"changed": true}'))
     with pytest.raises(storage.Conflict, match="changed or was removed since it was read"):

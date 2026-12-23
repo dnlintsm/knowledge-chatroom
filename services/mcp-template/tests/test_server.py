@@ -101,13 +101,30 @@ def test_reads_come_in_pages_with_their_version(workspace):
     assert (last.lines, last.next_offset) == (["line 8", "line 9"], None)
 
 
-def test_a_page_stays_under_the_character_cap_and_always_moves_on():
-    long = "x" * (pages.MAX_CHARS + 10)
-    lines, next_offset, _ = pages.page(f"{long}\nshort", 0, 10)
-    assert lines == ["x" * pages.MAX_CHARS] and next_offset == 1
+def test_a_page_stays_under_the_character_cap():
     half = "y" * (pages.MAX_CHARS // 2 + 1)
     lines, next_offset, _ = pages.page(f"{half}\n{half}\n{half}", 0, 10)
     assert len(lines) == 1 and next_offset == 1
+
+
+def test_a_line_too_long_for_a_page_is_refused_not_cut(workspace):
+    """A cut line would look whole, and writing the file back would lose the rest of it."""
+    workspace.state["text"] = "short\n" + "x" * (pages.MAX_CHARS + 1)
+    first = run(server.read_lines("a.md", ctx()))
+    assert (first.lines, first.next_offset) == (["short"], 1)
+    with pytest.raises(ToolError, match="Line 1 .* too long"):
+        run(server.read_lines("a.md", ctx(), offset=1))
+
+
+@pytest.mark.parametrize("text", ["", "a", "a\n", "a\r\nb\r\n", "a\n\n\nb", "a\x0cb\u2028c\nd"])
+def test_the_pages_joined_are_exactly_the_file(text):
+    """write_text replaces the whole file, so a read may not lose a line ending or a character."""
+    read: list[str] = []
+    offset: int | None = 0
+    while offset is not None:
+        lines, offset, _ = pages.page(text, offset, 1)
+        read += lines
+    assert "\n".join(read) == text
 
 
 def test_storage_refusals_reach_claude_as_tool_errors(workspace, monkeypatch):
@@ -128,6 +145,19 @@ def test_a_write_names_what_it_replaces(workspace):
     (_, replace), (_, create) = workspace.calls
     assert (replace["if_match"], replace["create_only"]) == (SHA, False)
     assert (create["if_match"], create["create_only"]) == (None, True)
+
+
+@pytest.mark.parametrize("etag", ["", " ", "*", '""', "abc", f"{SHA}, *"])
+def test_only_a_version_read_lines_gave_can_be_replaced(workspace, etag):
+    """An empty If-Match is no condition and `*` matches any version: both overwrite blindly."""
+
+    async def call():
+        async with Client(server.mcp) as client:
+            arguments = {"path": "a.md", "text": "new", "etag": etag}
+            return await client.call_tool("write_text", arguments)
+
+    assert run(call()).is_error
+    assert workspace.calls == []
 
 
 def test_a_write_over_a_newer_version_saves_nothing_and_says_so(workspace):

@@ -51,6 +51,9 @@ except identity.LoginConfigError as err:
 STORAGE_URL = os.environ.get("KNOWLEDGE_STORAGE_URL", "http://127.0.0.1:8000")
 # Longest text write_text takes in one call.
 MAX_WRITE_CHARS = 100_000
+# The one form of etag write_text takes: a file's sha256, as read_lines returns it. An empty
+# If-Match is no condition and "*" matches any version, so either would overwrite blindly.
+ETAG = r'^"?[0-9a-f]{64}"?$'
 
 INSTRUCTIONS = """Read and write text files in the user's workspace.
 Use read_lines to read a file a page at a time; it returns the file's etag. To change a file,
@@ -90,7 +93,7 @@ class FilePage(BaseModel):
     path: str
     etag: str | None = Field(description="This version of the file: pass it to write_text.")
     offset: int = Field(description="Line number (from 0) of the first line here.")
-    lines: list[str]
+    lines: list[str] = Field(description="Joined with newlines, every page's lines are the file.")
     next_offset: int | None = Field(description="Where the next page starts; null at the end.")
     total_lines: int
 
@@ -156,7 +159,10 @@ async def read_lines(
     found = await _run(
         lambda: storage.read(STORAGE_URL, path, token, node=node, experiment=experiment)
     )
-    lines, next_offset, total = pages.page(found.text, offset, limit)
+    try:
+        lines, next_offset, total = pages.page(found.text, offset, limit)
+    except pages.LineTooLong as err:
+        raise ToolError(str(err)) from err
     return FilePage(
         path=path,
         etag=found.etag,
@@ -174,7 +180,10 @@ async def write_text(
     ctx: Context,
     etag: Annotated[
         str | None,
-        Field(description="The etag read_lines returned; leave it out only for a new file."),
+        Field(
+            pattern=ETAG,
+            description="The etag read_lines returned; leave it out only for a new file.",
+        ),
     ] = None,
     node: Node = None,
     experiment: Experiment = None,
