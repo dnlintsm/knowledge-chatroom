@@ -76,6 +76,9 @@ default workspace.
   refuses to serve storage (503, with the missing privileges in its log) instead of serving
   queries that fail. A deployment where `DATABASE_URL`'s account isn't the tables' owner and
   `rowSecurity` was `"on"` runs `python -m api.migrate` with the owner's account once.
+- Changes sent from another site's page are refused (403), with login on or off. Behind a
+  proxy that changes the `Host` header, set `APP_URL` to the address people open. Scripts
+  are not affected.
 
 ### Added
 
