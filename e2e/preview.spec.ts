@@ -317,7 +317,7 @@ test("skills: modes, the / menu and the status bar", async ({ page }) => {
   await shot(page, "05c-skill-status");
 });
 
-test("skills: defaults for everyone and your choice", async ({ page }) => {
+test("skills: defaults for everyone, your choice, and one chat's own", async ({ page }) => {
   await openHome(page);
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
   const tldr = page.getByTestId("skills-panel").locator('[data-skill="tldr"]');
@@ -337,9 +337,33 @@ test("skills: defaults for everyone and your choice", async ({ page }) => {
   await expect(tldr).toContainText("You have your own choice, so you keep Auto.");
   await shot(page, "05d-skill-defaults");
 
-  // Back to workspace default, and the skill goes back to how it was.
+  // Off in this chat only (behind "⋯"): the / command no longer runs it here.
+  const chatMode = tldr.getByTestId("skill-chat-mode");
+  await expect(chatMode).toHaveValue("");
+  await chatMode.selectOption("off");
+  await expect(tldr.getByTestId("skill-note")).toHaveText("This chat: Off");
+  await shot(page, "05e-skill-this-chat");
+  // Auto uses the personal choice, with the chat override still visible.
+  const filters = page.getByRole("group", { name: "Filter plugins" });
+  await filters.getByRole("button", { name: "Auto" }).click();
+  await expect(tldr).toContainText("This chat: Off");
+  await filters.getByRole("button", { name: "All" }).click();
+  await expect(mode).toHaveValue("auto");
+
+  if (process.env.E2E_MODE !== "live") {
+    // The mock agent runs /tldr only where it is on for the run's chat, so
+    // this also checks that the chat's choices reach its runs.
+    await page.getByTestId("copilot-chat-textarea").fill("/tldr RF power");
+    await page.getByTestId("copilot-send-button").click();
+    await expect(page.getByTestId("copilot-assistant-message").last()).toContainText("mock agent", reply);
+    await expect(page.getByTestId("skill-used")).toHaveCount(0);
+  }
+
+  // Back to yours and workspace default, and the skill goes back to how it was.
+  await chatMode.selectOption("");
   await mode.selectOption("");
   await tldr.getByTestId("skill-workspace-mode").selectOption("");
+  await expect(chatMode).toHaveValue("");
   await expect(mode.locator("option:checked")).toHaveText("Auto (default)");
   await expect(tldr.getByTestId("skill-note")).toHaveCount(0);
 });
@@ -680,7 +704,7 @@ test("chats come back after the page reloads", async ({ page }) => {
   await expect(page.getByTestId("copilot-suggestion").first()).toBeVisible(reply);
   await shot(page, "28b-chat-reopened");
 
-  // Deleting a chat from history uses the custom confirmation dialog instead of window.confirm.
+  // Deleting a chat from history uses the custom native modal dialog instead of window.confirm.
   let nativeDialog = false;
   page.on("dialog", () => {
     nativeDialog = true;
@@ -691,14 +715,22 @@ test("chats come back after the page reloads", async ({ page }) => {
   await row.getByRole("button", { name: `Delete ${question}` }).click();
   const confirmDialog = page.getByTestId("chat-delete-dialog");
   await expect(confirmDialog).toBeVisible();
-  await confirmDialog.getByRole("button", { name: "Cancel" }).click();
+  // Tab and Shift+Tab wrap inside the modal; Escape dismisses it.
+  const deleteConfirm = page.getByTestId("chat-delete-confirm");
+  const closeDialog = confirmDialog.getByRole("button", { name: "Close" });
+  await deleteConfirm.focus();
+  await page.keyboard.press("Tab");
+  await expect(closeDialog).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(deleteConfirm).toBeFocused();
+  await page.keyboard.press("Escape");
   await expect(confirmDialog).toHaveCount(0);
   await expect(row).toBeVisible();
 
   await row.hover();
   await row.getByRole("button", { name: `Delete ${question}` }).click();
   await expect(confirmDialog).toBeVisible();
-  await page.getByTestId("chat-delete-confirm").click();
+  await deleteConfirm.click();
   await expect(confirmDialog).toHaveCount(0);
   await expect(row).toHaveCount(0);
   expect(nativeDialog).toBe(false);

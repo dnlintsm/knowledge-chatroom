@@ -53,9 +53,9 @@ type Schema = components["schemas"];
  *   of the workspace also set the default for everyone; the hub and .zip
  *   import/export are in skill-hub.tsx;
  * - typing "/" in the chat opens a menu of the skills you can run by name;
- * - under the chat input, a status bar says which skills are on and which
- *   ones the current turn used (the agent sends a "skill_used" event for
- *   each), and opens this chat's own choices.
+ * - each skill row in the Plugins panel opens per-chat choices behind "⋯", and
+ *   skills used in a turn render beneath the answer (the agent sends a
+ *   "skill_used" event for each).
  * The API server keeps the modes (/api/skills, /api/plugins); the most specific of
  * chat › you › everyone › the skill's default applies, and at each level a
  * skill's own choice wins over its plugin's.
@@ -397,6 +397,7 @@ function EveryoneMode({ children, yours }: { children: ReactNode; yours: string 
 /** One skill in two lines: its mode for you, then what it does. The rest is behind "⋯". */
 function SkillRow({ skill, notify }: { skill: SkillInfo; notify: (notice: Notice) => void }) {
   const t = useTranslations("plugins");
+  const chatT = useTranslations("chat");
   const { canSetDefaults, setMode, plugins } = useSkills();
   const ws = useWorkspace();
   const assistantName = useAssistantName();
@@ -426,6 +427,9 @@ function SkillRow({ skill, notify }: { skill: SkillInfo; notify: (notice: Notice
   ].filter((note) => note !== null);
   if (!notes.length && origin) notes.push(origin);
   const barred = MODES.filter((mode) => !allows(skill, mode));
+  const chatInherit = plugin?.chatMode
+    ? chatT("pluginChoice", { mode: t(resolveMode(skill, ["chat"], plugin)) })
+    : chatT("yourChoice", { mode: t(yours) });
   return (
     <div data-testid="skill-row" data-skill={skill.name} className="border-b border-[var(--border)] px-3 py-1.5 last:border-b-0">
       <div className="flex items-center gap-1.5">
@@ -467,6 +471,20 @@ function SkillRow({ skill, notify }: { skill: SkillInfo; notify: (notice: Notice
             {skill.hub && <TrustBadges {...skill.hub} />}
           </p>
           {barred.length > 0 && <p className={quiet}>{t("barred", { modes: barred.map((mode) => t(mode)).join(", ") })}</p>}
+          <div>
+            <label className="flex flex-wrap items-center gap-1.5">
+              {chatT("thisChat")}
+              <ModeSelect
+                skill={skill}
+                value={skill.chatMode}
+                inherit={chatInherit}
+                onChange={(mode) => void setMode(skill.name, mode, "chat")}
+                label={chatT("skillMode", { name: skill.name })}
+                testId="skill-chat-mode"
+              />
+            </label>
+            <p className={cn("mt-0.5", quiet)}>{chatT("inheritHint")}</p>
+          </div>
           {canSetDefaults && (
             <EveryoneMode yours={skill.userMode !== null || plugin?.userMode || inChat !== yours ? t("yoursStays", { mode: t(inChat) }) : null}>
               <ModeSelect
@@ -953,7 +971,7 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
   );
 }
 
-// Chat input: the "/" menu and the status bar.
+// Chat input: the "/" menu and composer layout.
 
 interface SlashMenu {
   /** Handles a key while the menu is open; true when it used it. */

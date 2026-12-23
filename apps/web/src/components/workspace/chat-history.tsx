@@ -1,12 +1,11 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Archive, ArchiveRestore, Check, Pencil, Trash2, X } from "lucide-react";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { Button } from "@/components/ui/button";
 import { ago, cn } from "@/lib/utils";
-import { Dialog } from "./create-workspace";
 import { apiFetch } from "./server-files";
 
 /**
@@ -222,29 +221,109 @@ export function ChatHistory({ onOpen }: { onOpen: () => void }) {
         )}
       </ul>
       {deleting && (
-        <Dialog label={t("deleteTitle")} onClose={() => !deleteBusy && setDeleting(null)}>
-          <div className="space-y-4 text-sm" data-testid="chat-delete-dialog">
-            <p className="text-[var(--muted-foreground)]">
-              {t("confirmDelete", { name: deleting.name ?? t("untitled") })}
-            </p>
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="ghost" size="sm" disabled={deleteBusy} onClick={() => setDeleting(null)}>
-                {t("cancel")}
-              </Button>
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                disabled={deleteBusy}
-                data-testid="chat-delete-confirm"
-                onClick={() => void confirmRemove(deleting)}
-              >
-                {t("delete")}
-              </Button>
-            </div>
-          </div>
-        </Dialog>
+        <ChatDeleteDialog
+          name={deleting.name ?? t("untitled")}
+          busy={deleteBusy}
+          onCancel={() => setDeleting(null)}
+          onConfirm={() => void confirmRemove(deleting)}
+        />
       )}
     </div>
+  );
+}
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** Tab and Shift+Tab wrap inside the modal instead of leaving for the workspace behind it. */
+function keepFocusInside(event: KeyboardEvent<HTMLDialogElement>) {
+  if (event.key !== "Tab") return;
+  const items = [...event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  if (event.shiftKey && (active === first || active === event.currentTarget)) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && active === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
+/** Native modal delete confirmation: keeps background inert, traps Tab, closes on Escape/backdrop, returns focus. */
+function ChatDeleteDialog({
+  name,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  name: string;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const t = useTranslations("chat");
+  const entry = useTranslations("entry");
+  const titleId = useId();
+  const box = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    const dialog = box.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => {
+      dialog?.close();
+      previous?.focus?.();
+    };
+  }, []);
+
+  return (
+    <dialog
+      ref={box}
+      aria-labelledby={titleId}
+      data-testid="chat-delete-dialog"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!busy) onCancel();
+      }}
+      onKeyDown={keepFocusInside}
+      onMouseDown={(event) => event.target === event.currentTarget && !busy && onCancel()}
+      className="mx-auto mt-[12vh] w-[calc(100%-2rem)] max-w-md rounded-lg border border-[var(--border)] bg-[var(--background)] p-4 text-[var(--foreground)] shadow-xl outline-none backdrop:bg-black/30"
+    >
+      <header className="mb-3 flex items-center justify-between">
+        <h2 id={titleId} className="text-sm font-semibold">{t("deleteTitle")}</h2>
+        <button
+          type="button"
+          aria-label={entry("close")}
+          disabled={busy}
+          onClick={onCancel}
+          className="flex size-6 items-center justify-center rounded text-[var(--muted-foreground)] hover:bg-[var(--secondary)] cursor-pointer disabled:opacity-50"
+        >
+          <X className="size-4" />
+        </button>
+      </header>
+      <div className="space-y-4 text-sm">
+        <p className="text-[var(--muted-foreground)]">
+          {t("confirmDelete", { name })}
+        </p>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
+            {t("cancel")}
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            disabled={busy}
+            data-testid="chat-delete-confirm"
+            onClick={onConfirm}
+          >
+            {t("delete")}
+          </Button>
+        </div>
+      </div>
+    </dialog>
   );
 }
