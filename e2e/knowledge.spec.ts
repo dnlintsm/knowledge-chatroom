@@ -102,7 +102,7 @@ test("knowledge tree", async ({ page }) => {
   await expect(tree.getByRole("treeitem", { name: /recipe\.md/ })).toHaveCount(0);
 });
 
-test("experiments", async ({ page, request }) => {
+async function openProcess(page: Page) {
   await page.goto("/");
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
   await showPlaces(page);
@@ -125,6 +125,25 @@ test("experiments", async ({ page, request }) => {
   await node("Main etch").click();
   await expect(location).toContainText("Main etch");
   await showFiles(page);
+  return { tree, node, location };
+}
+
+test("process similarity", async ({ page }) => {
+  await openProcess(page);
+  await page.getByRole("button", { name: "Similarity", exact: true }).click();
+  const search = page.getByRole("button", { name: "Find similar" });
+  await page.getByRole("switch", { name: "Dimension A" }).click();
+  await page.getByRole("switch", { name: "Dimension B" }).click();
+  await expect(search).toBeDisabled();
+  await page.getByRole("switch", { name: "Dimension C" }).click();
+  await search.click();
+  await expect(page.getByText(/^Sample process/)).toHaveCount(10, { timeout: 20000 });
+  await expect(page.getByRole("button", { name: "Refresh results" })).toBeVisible();
+  await shot(page, "19a-process-similarity");
+});
+
+test("experiments", async ({ page, request }) => {
+  const { tree, node, location } = await openProcess(page);
   await page.getByRole("button", { name: "New file", exact: true }).click();
   await page.getByRole("textbox", { name: "New file path" }).press("Enter");
   await page.getByTestId("file-editor").fill("# Main etch recipe\n\nRF power: 300 W\nPressure: 30 mTorr");

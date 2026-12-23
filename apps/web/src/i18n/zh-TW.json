@@ -734,7 +734,24 @@
     "chartNoData": "沒有資料",
     "chartValue": "數值"
   },
+  "similarity": {
+    "title": "相似製程",
+    "demo": "示範模式 · 模擬排名",
+    "dimensions": "比對維度",
+    "required": "請至少選擇一個維度。",
+    "top": "顯示前幾名",
+    "refresh": "重新整理結果",
+    "reconnect": "重新連線",
+    "find": "尋找相似製程",
+    "error": "無法載入相似度結果。",
+    "busy": "正在背景搜尋，稍後可回來查看結果。",
+    "failed": "搜尋失敗，請重試。",
+    "ranking": "排名",
+    "empty": "找不到相似製程。",
+    "updated": "更新時間 {time}"
+  },
   "files": {
+    "similarity": "相似度",
     "sidebarViews": "側欄檢視",
     "isBeingRenamedSoTheUpload": "正在重新命名 {path}，已略過上傳。",
     "newFile": "新增檔案",

@@ -164,3 +164,13 @@ These are tracked in the open and are not new reports:
   shared by every user's scripts. Their sandbox needs a container without Docker's seccomp,
   AppArmor and `/proc` restrictions, so a kernel flaw is easier to reach from there. Leave
   scripts off unless you trust everyone who can publish or edit a skill.
+
+### Process similarity
+
+When enabled, the API sends the four source names and search settings to a trusted
+[provider](docs/similarity.md). Enable it only for a catalog whose ranked process
+names may be disclosed to **every viewer of the source**, including viewers without
+access to the targets. Rankings are shared within a workspace. The API resolves
+links against the caller's visible tree on each read. A name alone conveys no
+access, and the response does not distinguish a missing target from a hidden one.
+Agent storage tokens and pipeline keys cannot use this endpoint.

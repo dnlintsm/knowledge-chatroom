@@ -258,6 +258,20 @@ class NamedNode(BaseModel):
     name: str
 
 
+class Result(BaseModel):
+    rank: int
+    name: str
+    nodeId: str | None
+
+
+class Similarity(BaseModel):
+    labels: list[str]
+    mock: bool
+    status: Literal["idle", "queued", "running", "completed", "failed"]
+    updatedAt: str | None
+    results: list[Result]
+
+
 type ExperimentStatus = Literal["draft", "shared", "archived"]
 """
 Who sees it. A draft only its maintainer and collaborators; shared or archived everyone who can view its node.

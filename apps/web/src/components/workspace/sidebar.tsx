@@ -1,5 +1,6 @@
 "use client";
 
+import { SimilarityEntry } from "./similarity-panel";
 import { useTranslations } from "next-intl";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
@@ -240,6 +241,7 @@ export function SidePanel({ view }: { view: SidebarView }) {
         </header>
       )}
       {view === "files" && !loading && <PlaceSwitcher />}
+      {view === "files" && !loading && <SimilarityEntry />}
       <input
         ref={inputRef}
         type="file"
