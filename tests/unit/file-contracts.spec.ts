@@ -151,7 +151,7 @@ test("corrupt persisted structures cannot replace valid data without retaining t
 });
 
 test("bad tab payloads are isolated while valid root and legacy tabs remain compatible", () => {
-  const root = { tabs: ["::tasks"], active: "::tasks" };
+  const root = { tabs: ["::runs"], active: "::runs" };
   const value = JSON.stringify({ "": root, bad: { tabs: "wrong", active: null } });
   expect(readPlaceUi({ getItem: () => value, setItem: () => {}, removeItem: () => {} })).toEqual({ "": root });
 });

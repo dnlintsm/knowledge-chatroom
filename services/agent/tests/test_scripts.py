@@ -12,8 +12,9 @@ from test_skills import AgentServer, events, run_input
 
 from agent.app import create_app, make_adapter
 from agent.keyproxy import KeyProxy, KeyRoute
-from agent.scripts import Scripts, script_options, scripts_from_env
+from agent.scripts import SYSTEM_READ, Scripts, script_options, scripts_from_env
 from agent.skills import RunSkill
+from agent.workdir import run_tmp
 
 ROUTE = KeyRoute("http://127.0.0.1:1", "sk-ant-run-x")
 SCRIPTED = [RunSkill("one", "auto", "builtin", needs_execution=True)]
@@ -23,9 +24,14 @@ def test_scripts_are_on_only_with_skill_scripts_on():
     assert scripts_from_env({}) is None
     assert scripts_from_env({"SKILL_SCRIPTS": "yes"}) is None
     on = scripts_from_env(
-        {"SKILL_SCRIPTS": "on", "SKILL_SCRIPTS_DENY_READ": "/srv/keys, relative, /opt/creds"}
+        {
+            "SKILL_SCRIPTS": "on",
+            "SKILL_SCRIPTS_DENY_READ": "/srv/keys, relative, /opt/creds",
+            "SKILL_SCRIPTS_ALLOW_READ": "/opt/node,relative",
+        }
     )
     assert on is not None and on.deny_read == ("/srv/keys", "/opt/creds")
+    assert on.allow_read == ("/opt/node",)
 
 
 def test_script_options_only_for_a_run_with_scripts_and_a_key_route(tmp_path: Path):
@@ -41,7 +47,7 @@ def test_script_options_only_for_a_run_with_scripts_and_a_key_route(tmp_path: Pa
 def test_script_runs_are_sandboxed_and_hold_no_secrets(tmp_path: Path):
     app, runs = tmp_path / "app", tmp_path / "runs"
     cwd = runs / "abc"
-    scripts = Scripts(app_root=app, deny_read=("/srv/keys",))
+    scripts = Scripts(app_root=app, deny_read=("/srv/keys",), allow_read=("/opt/node",))
     inherited = {
         "ANTHROPIC_API_KEY": "sk-real",
         "ANTHROPIC_AUTH_TOKEN": "tok",
@@ -53,7 +59,7 @@ def test_script_runs_are_sandboxed_and_hold_no_secrets(tmp_path: Path):
         "PATH": f"{app / '.venv' / 'bin'}:/usr/local/bin:/usr/bin",
         "LANG": "C.UTF-8",
     }
-    options = script_options(scripts, cwd, SCRIPTED, ROUTE, runs, inherited)
+    options = script_options(scripts, cwd, SCRIPTED, ROUTE, runs, inherited, "linux")
     assert options is not None
     env = options["env"]
     assert env["ANTHROPIC_API_KEY"] == "sk-ant-run-x"
@@ -74,7 +80,9 @@ def test_script_runs_are_sandboxed_and_hold_no_secrets(tmp_path: Path):
     sandbox = options["sandbox"]
     assert sandbox["enabled"] and sandbox["failIfUnavailable"]
     assert sandbox["allowUnsandboxedCommands"] is False
-    assert sandbox["network"] == {"allowedDomains": []}
+    assert sandbox["network"] == {"allowedDomains": [], "strictAllowlist": True}
+    # Not the temp folder every user's runs would share.
+    assert env["CLAUDE_CODE_TMPDIR"] == str(run_tmp(cwd)) != str(run_tmp(runs / "def"))
     fs = sandbox["filesystem"]
     assert fs["denyWrite"] == [
         str(cwd / ".claude"),
@@ -85,7 +93,7 @@ def test_script_runs_are_sandboxed_and_hold_no_secrets(tmp_path: Path):
         str(cwd / ".workspace-manifest.json"),
         str(cwd / "run-inputs"),
     ]
-    assert fs["denyRead"] == [
+    closed = [
         str(app.resolve()),
         str(runs.resolve()),
         str(Path.home().resolve()),
@@ -94,7 +102,13 @@ def test_script_runs_are_sandboxed_and_hold_no_secrets(tmp_path: Path):
         "/etc/secrets",
         "/srv/keys",
     ]
-    assert fs["allowRead"] == [str(cwd)]
+    # Everything is closed but the run folder, the system's programs and what's named.
+    assert fs["denyRead"] == ["/", *closed]
+    assert fs["allowRead"] == [str(cwd), *SYSTEM_READ, "/opt/node"]
+    # macOS (development) has no allow-list.
+    mac = script_options(scripts, cwd, SCRIPTED, ROUTE, runs, inherited, "darwin")
+    assert mac is not None
+    assert mac["sandbox"]["filesystem"]["denyRead"] == closed
 
 
 class Upstream:
@@ -194,7 +208,7 @@ def test_a_run_with_a_scripted_skill_gets_sandboxed_bash(claude, tmp_path, monke
         assert options.env["ANTHROPIC_API_KEY"].startswith("sk-ant-run-")
         assert options.env["DATABASE_URL"] == ""
         assert options.sandbox["failIfUnavailable"] is True
-        assert options.sandbox["filesystem"]["allowRead"] == [options.cwd]
+        assert options.sandbox["filesystem"]["allowRead"][0] == options.cwd
         # The stand-in reaches the proxy, which refuses any other key.
         base = options.env["ANTHROPIC_BASE_URL"]
         assert httpx.post(f"{base}/v1/messages", headers={"x-api-key": "nope"}).status_code == 401

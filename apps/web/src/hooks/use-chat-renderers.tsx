@@ -1,9 +1,5 @@
-import { z } from "zod";
-import { useTheme } from "@/hooks/use-theme";
-
 import {
   useComponent,
-  useFrontendTool,
   useDefaultRenderTool,
 } from "@copilotkit/react-core/v2";
 
@@ -18,20 +14,18 @@ import {
 import { ToolReasoning } from "@/components/tool-rendering";
 import { renderPaperTool } from "@/components/workspace/paper-cards";
 
-export const useGenerativeUIExamples = () => {
-  const { theme, setTheme } = useTheme();
-
-  // Controlled Generative UI (frontend-defined chart components)
+/** What the chat draws besides text: charts Claude can show, and every tool call as a step. */
+export const useChatRenderers = () => {
   useComponent({
     name: "pieChart",
-    description: "Controlled Generative UI that displays data as a pie chart.",
+    description: "Show data in the chat as a pie chart.",
     parameters: PieChartProps,
     render: PieChart,
   });
 
   useComponent({
     name: "barChart",
-    description: "Controlled Generative UI that displays data as a bar chart.",
+    description: "Show data in the chat as a bar chart.",
     parameters: BarChartProps,
     render: BarChart,
   });
@@ -43,18 +37,4 @@ export const useGenerativeUIExamples = () => {
       return renderPaperTool({ name, status, parameters, result }) ?? <ToolReasoning name={name} status={status} args={parameters} result={result} />;
     },
   });
-
-  // Frontend Tools (direct frontend state manipulation)
-  useFrontendTool(
-    {
-      name: "toggleTheme",
-      description: "Frontend tool for toggling the theme of the app.",
-      parameters: z.object({}),
-      handler: async () => {
-        const isDark = document.documentElement.classList.contains("dark");
-        setTheme(isDark ? "light" : "dark");
-      },
-    },
-    [theme, setTheme],
-  );
 };

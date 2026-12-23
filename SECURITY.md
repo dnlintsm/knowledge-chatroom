@@ -76,7 +76,9 @@ statements is a vulnerability; a consequence of one is not.
   with access. Claude can't restrict, lift or take over a node, or ask who has access.
 - **A hub admin** (`HUB_ADMINS`) verifies and yanks skills published to the hub. Skills are
   instructions Claude follows, and with `SKILL_SCRIPTS=on` they include scripts that run in
-  the agent's sandbox, so publishing and installing a skill is a trusted act. Hub admins also
+  the agent's sandbox, so publishing and installing a skill is a trusted act. Memory packs,
+  notes Claude reads, are verified and yanked the same way. Only a workspace's owners publish
+  either; its editors install skills, and a place's editors install packs there. Hub admins also
   approve the MCP servers a hub plugin brings, for the whole deployment (see below).
 - **A deployment admin** (`PLATFORM_ADMINS`) sees the workspace inventory and can recover an
   Owner. Whoever can set environment variables or reach the database can do anything.
@@ -147,6 +149,8 @@ statements is a vulnerability; a consequence of one is not.
 These are tracked in the open and are not new reports:
 
 - Sessions are not revoked server-side before they expire (issue #64).
-- Skill scripts are confined by a deny-list for reads and have no resource limits
-  (issue #290). Leave `SKILL_SCRIPTS` off unless you trust everyone who can publish or edit
-  a skill.
+- Skill scripts (`SKILL_SCRIPTS=on`) run sandboxed, with no network and only their run folder
+  and the system's programs to read. CPU, memory and disk limits are the agent container's,
+  shared by every user's scripts. Their sandbox needs a container without Docker's seccomp,
+  AppArmor and `/proc` restrictions, so a kernel flaw is easier to reach from there. Leave
+  scripts off unless you trust everyone who can publish or edit a skill.
