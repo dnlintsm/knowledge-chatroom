@@ -267,7 +267,7 @@ const linkButton =
 
 function AccountSection() {
   const t = useTranslations("settings");
-  const { account } = useWorkspace();
+  const { account, storageMode } = useWorkspace();
   if (!account.login || !account.user) {
     return (
       <p className="text-[var(--muted-foreground)]">
@@ -294,6 +294,15 @@ function AccountSection() {
           <LogOut className="size-3.5" /> {t("logout")}
         </button>
       </form>
+      {/* Sign-ins are kept with the workspace's storage; without it there is only this one. */}
+      {storageMode === "server" && (
+        <form method="post" action="/api/auth/logout?everywhere=true" className="mt-4">
+          <button type="submit" className={linkButton}>
+            <LogOut className="size-3.5" /> {t("logoutEverywhere")}
+          </button>
+          <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t("logoutEverywhereHint")}</p>
+        </form>
+      )}
     </>
   );
 }

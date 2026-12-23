@@ -992,3 +992,136 @@ async def test_plugins_on_the_hub(skills_api):
         400,
         {"error": "empty has no skills to publish: add skills/<name>/SKILL.md"},
     )
+
+
+@needs_storage
+async def test_a_skills_modes_go_with_it(skills_api, database):
+    """A mode left from an earlier skill never applies to a later one of the same name."""
+    api = skills_api
+
+    async def modes(name: str) -> tuple | None:
+        listed = (await api.get("/skills?thread=t1", headers=ALICE)).json()["skills"]
+        found = next((s for s in listed if s["name"] == name), None)
+        return found and (
+            found["source"],
+            found["mode"],
+            found["workspaceMode"],
+            found["userMode"],
+            found["chatMode"],
+        )
+
+    async def turn_on(name: str) -> None:
+        for scope in ("workspace", "user", "chat"):
+            given = {"mode": "auto", "scope": scope, "thread": "t1"}
+            assert (await api.put(f"/skills/{name}", headers=ALICE, json=given)).status_code == 200
+
+    async def write(name: str) -> None:
+        path = f"/files/skills/{name}/SKILL.md"
+        assert (await api.put(path, headers=ALICE, content=md(name))).status_code == 200
+
+    fresh = ("hub", "manual", None, None, None)
+    on = ("auto", "auto", "auto", "auto")
+
+    # Deleting a skill drops its modes, and no other skill's.
+    await write("report")
+    await write("other")
+    assert (await api.post("/hub", headers=ALICE, json={"skill": "report"})).status_code == 201
+    await turn_on("report")
+    await turn_on("other")
+    assert (await api.delete("/skills/report", headers=ALICE)).status_code == 200
+    async with await psycopg.AsyncConnection.connect(database) as conn:
+        cur = await conn.execute(
+            "SELECT skill FROM skill_settings UNION ALL SELECT skill FROM chat_skill_settings"
+        )
+        assert {skill for (skill,) in await cur.fetchall()} == {"other"}
+    assert (await api.put("/hub/report/install", headers=ALICE, json={})).status_code == 200
+    assert await modes("report") == fresh
+
+    # Uninstalling does too; installing again (an update, say) keeps them.
+    await turn_on("report")
+    assert (await api.put("/hub/report/install", headers=ALICE, json={})).status_code == 200
+    assert await modes("report") == ("hub", *on)
+    assert (await api.delete("/hub/report/install", headers=ALICE)).status_code == 200
+    assert (await api.put("/hub/report/install", headers=ALICE, json={})).status_code == 200
+    assert await modes("report") == fresh
+
+    # A fork is the same skill, now the workspace's: it keeps them.
+    await turn_on("report")
+    assert (await api.post("/hub/report/fork", headers=ALICE)).status_code == 201
+    assert await modes("report") == ("workspace", *on)
+
+    # Deleted file by file, its modes stay behind; an install doesn't take them on.
+    assert (await api.delete("/files/skills/report/SKILL.md", headers=ALICE)).status_code == 200
+    assert (await api.put("/hub/report/install", headers=ALICE, json={})).status_code == 200
+    assert await modes("report") == fresh
+    assert await modes("other") == ("workspace", *on)
+
+
+@needs_storage
+async def test_an_install_leaves_the_modes_of_a_skill_that_hides_its_own(skills_api):
+    api = skills_api
+
+    async def publish(kit: str, *skills: str) -> None:
+        manifest = json.dumps({"name": kit, "description": "Weighs"}).encode()
+        files = {f"{kit}/.claude-plugin/plugin.json": manifest}
+        files |= {f"{kit}/skills/{skill}/SKILL.md": md(skill) for skill in skills}
+        imported = await api.post("/skills/import", headers=ALICE, content=zipped(files))
+        assert imported.status_code == 201, imported.text
+        assert (await api.post("/hub", headers=ALICE, json={"plugin": kit})).status_code == 201
+        for path in files:
+            assert (await api.delete(f"/files/plugins/{path}", headers=ALICE)).status_code == 200
+
+    # Two hub plugins with a skill of one name: the later plugin's is the one in use.
+    await publish("a-kit", "weigh")
+    await publish("z-kit", "weigh", "tare")
+
+    async def weigh(name: str = "weigh") -> tuple:
+        listed = (await api.get("/skills", headers=ALICE)).json()["skills"]
+        return next((s["plugin"], s["userMode"]) for s in listed if s["name"] == name)
+
+    async def install(kit: str) -> None:
+        put = await api.put(f"/hub/{kit}/install", headers=ALICE, json={})
+        assert put.status_code == 200, put.text
+
+    async def uninstall(kit: str) -> None:
+        assert (await api.delete(f"/hub/{kit}/install", headers=ALICE)).status_code == 200
+
+    async def turn_off() -> None:
+        off = await api.put("/skills/weigh", headers=ALICE, json={"mode": "off"})
+        assert off.json()["userMode"] == "off"
+
+    await install("z-kit")
+    await turn_off()
+    await install("a-kit")
+    assert await weigh() == ("hub:z-kit", "off")
+    await uninstall("a-kit")
+    assert await weigh() == ("hub:z-kit", "off")
+    # Installed the other way round, z-kit's replaces a-kit's, so it starts afresh.
+    await uninstall("z-kit")
+    await install("a-kit")
+    await turn_off()
+    await install("z-kit")
+    assert await weigh() == ("hub:z-kit", None)
+    await uninstall("z-kit")
+
+    # A workspace skill hides a hub plugin's.
+    own = await api.put("/files/skills/weigh/SKILL.md", headers=ALICE, content=md("weigh"))
+    assert own.status_code == 200
+    await turn_off()
+    await install("z-kit")
+    assert await weigh() == ("workspace:skills", "off")
+    await uninstall("z-kit")
+    assert await weigh() == ("workspace:skills", "off")
+
+    # An update that drops a skill leaves its modes to no one: a-kit's shows now, and starts afresh.
+    assert (await api.delete("/files/skills/weigh/SKILL.md", headers=ALICE)).status_code == 200
+    await install("z-kit")
+    for name in ("weigh", "tare"):
+        on = await api.put(f"/skills/{name}", headers=ALICE, json={"mode": "auto"})
+        assert on.json()["userMode"] == "auto"
+        assert await weigh(name) == ("hub:z-kit", "auto")
+    await publish("z-kit", "measure", "tare")
+    await install("z-kit")
+    assert await weigh() == ("hub:a-kit", None)
+    assert await weigh("measure") == ("hub:z-kit", None)
+    assert await weigh("tare") == ("hub:z-kit", "auto")

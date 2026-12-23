@@ -8,6 +8,9 @@ without a valid one is refused. On the storage API a valid X-Knowledge-Storage
 token wins: Claude acting for its user through the outside service it names
 (`via`). The port must stay private either way; the header is only as
 trustworthy as the network in front of it.
+
+A token may name the sign-in it came from (`sid`, login_sessions.py). It is
+then good only while that sign-in lasts, whatever its own expiry says.
 """
 
 from __future__ import annotations
@@ -69,7 +72,7 @@ async def identify(
     if storage_header is not None:
         claims = tokens.verify(storage_header, secret, tokens.STORAGE_AUDIENCE)
         via = claims.get("via") if claims else None
-        if not claims or not isinstance(via, str) or not via:
+        if not claims or not isinstance(via, str) or not via or await ended(access, claims):
             return None
         return Principal(
             user_id=await _user_for(access, claims),
@@ -79,10 +82,34 @@ async def identify(
         )
     header = request.headers.get(tokens.IDENTITY_HEADER)
     claims = tokens.verify(header, secret) if header is not None else None
-    if not claims:
+    if not claims or await ended(access, claims):
         return None
     # The app's own token: its email (or the lack of one) is the provider's word.
-    return Principal(user_id=await _user_for(access, claims, from_app=True))
+    return Principal(
+        user_id=await _user_for(access, claims, from_app=True), session=claims.get("sid")
+    )
+
+
+async def ended(access: AccessService, claims: dict[str, Any]) -> bool:
+    """
+    Whether the sign-in a token names is over. One that names none is good
+    until it expires: the app checked the sign-in itself (saving a run that
+    outlasts it).
+    """
+    if "sid" not in claims:
+        return False
+    return await access.session_expiry(claims["sid"], claims["sub"]) is None
+
+
+async def still_signed_in(request: Request, claims: dict[str, Any]) -> bool:
+    """
+    `ended`, for the routes that work without storage: whether the sign-in
+    behind a verified token lasts. While the database can't be asked, no.
+    """
+    state = request.app.state
+    if "sid" not in claims or not state.settings.database_url:
+        return True
+    return await state.storage_ready() and not await ended(state.storage.access, claims)
 
 
 def token_ws(claims: dict[str, Any]) -> str:
@@ -142,8 +169,10 @@ class MemoryGrant:
 
 async def memory_grant(
     access: AccessService, secret: str | None, claims: dict[str, Any]
-) -> MemoryGrant:
-    """The grant for claims memory_claims read."""
+) -> MemoryGrant | None:
+    """The grant for claims memory_claims read; None when their sign-in has ended."""
+    if secret and await ended(access, claims):
+        return None
     node = claims.get("node")
     user = await _user_for(access, claims) if secret else await access.local_user_id()
     return MemoryGrant(

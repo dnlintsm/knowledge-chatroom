@@ -133,6 +133,25 @@ uv run python -m api.app          # http://127.0.0.1:8000
 With Docker, the demo's `api` service builds `services/api/Dockerfile` and runs
 beside `agent-py`.
 
+## Rules kept from JavaScript
+
+The API began as a TypeScript server, and some of its rules are still JavaScript's. They are
+this API's own behaviour now, kept on purpose: stored data was made with them, or callers
+get answers shaped by them. `tests/test_javascript_rules.py` and `tests/test_request_body.py`
+hold them in place.
+
+| Rule | Where | What depends on it |
+| --- | --- | --- |
+| Numbers in a body are doubles, and are written as JavaScript writes them | `request_body.py`, `run_report.py` | Runs' stored parameters and results, and the front matter of their reports |
+| Text lengths and cuts count UTF-16 units; trimming takes JavaScript's white space | `text_index.py`, `paths.py` | The search chunks already indexed, and every length limit the UI also checks |
+| Lists of files and skills sort as `localeCompare` does | `collation.py` | Hub versions' fingerprints: another order would make an unchanged skill a new version |
+| A name or number of another type is read as `String()` and `Number()` read it | `memory.py`, `skills_routes.py` | Error messages, and `version` given as text |
+| Upload parts are files, fields or skipped as busboy decided | `uploads.py` | `POST /experiments/upload` clients, such as scripts that send `application/octet-stream` |
+| An empty body, an array and a leading byte order mark differ by route | `request_body.py`, `memory_routes.py`, `skills_routes.py` | The 400 answers in the conformance suite |
+
+New code needs none of this unless it touches that data. Changing a rule means moving what
+depends on it in the same pull request.
+
 ## Tests
 
 ```bash

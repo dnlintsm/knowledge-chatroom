@@ -17,7 +17,6 @@ import {
   FilePlus,
   FlaskConical,
   ListFilter,
-  ListTodo,
   Network,
   Pencil,
   Plus,
@@ -82,7 +81,6 @@ import {
   isBuiltInTab,
   NEW_SKILL_TAB,
   RUNS_TAB,
-  TASKS_TAB,
   type WorkspaceFile,
 } from "./types";
 
@@ -278,15 +276,6 @@ export function SidePanel({ view }: { view: SidebarView }) {
         )}
       </div>
       {view === "files" && !loading && <ActionsBlock />}
-      {view !== "runs" && (
-        <button
-          type="button"
-          onClick={() => open(TASKS_TAB)}
-          className="flex shrink-0 items-center gap-2 border-t border-[var(--border)] px-3 py-2 text-[13px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer"
-        >
-          <ListTodo className="size-4" /> {t("tasks")}
-        </button>
-      )}
     </section>
   );
 }

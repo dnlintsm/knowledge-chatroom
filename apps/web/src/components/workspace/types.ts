@@ -61,9 +61,8 @@ export class FileChangedError extends Error {
   }
 }
 
-/** A tab in the middle pane: a file path, or the built-in task board. */
+/** A tab in the middle pane: a file path, or one of the built-in tabs below. */
 export type TabId = string;
-export const TASKS_TAB: TabId = "::tasks";
 /** The current experiment's hypothesis, params and results. */
 export const EXPERIMENT_TAB: TabId = "::experiment";
 /** Proposed changes to this place's files, waiting for review. */
@@ -85,7 +84,6 @@ export const skillNameFromTab = (tab: TabId | null): string | null =>
       : null;
 /** Tabs that aren't files. */
 export const isBuiltInTab = (tab: TabId) =>
-  tab === TASKS_TAB ||
   tab === EXPERIMENT_TAB ||
   tab === REVIEW_TAB ||
   tab === RUNS_TAB ||

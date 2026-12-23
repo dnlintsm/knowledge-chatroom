@@ -799,7 +799,12 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     const pack = `conformance-pack-${stamp}`;
     await call("POST", "/memory/packs", { headers: alice, json: { scope: "workspace", name: pack, description: "The suite's notes" }, expect: 200 });
     await call("POST", "/memory/packs", { headers: alice, json: { scope: "workspace", description: "No name" }, expect: 400 });
-    await call("GET", "/memory/packs", { headers: alice, expect: 200 });
+    // Publishing is for owners of the workspace, which the list says.
+    await call("POST", "/memory/packs", { headers: bob, json: { scope: "workspace", name: `${pack}-bob`, description: "Not an owner" }, expect: 400 });
+    for (const [headers, canPublish] of [[alice, true], [bob, false]] as const) {
+      const packs = await call<{ canPublish: boolean }>("GET", "/memory/packs", { headers, expect: 200 });
+      assert.equal(packs.data.canPublish, canPublish);
+    }
     await call("GET", `/memory/packs?q=${pack}`, { headers: alice, expect: 200 });
     await call("GET", `/memory/packs/${pack}`, { headers: alice, expect: 200 });
     await call("GET", `/memory/packs/${pack}?version=one`, { headers: alice, expect: 400 });
@@ -859,6 +864,39 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("DELETE", `/access/grants/${grant.id}`, { headers: alice, expect: 200 });
     await call("DELETE", `/access/groups/${group.id}`, { headers: alice, expect: 200 });
     await call("DELETE", "/access/groups/00000000-0000-0000-0000-000000000000", { headers: alice, expect: 404 });
+  });
+
+  step("sign-ins: kept, named by tokens, and ended by the user or an Owner", async () => {
+    const bob = { sub: "conformance|bob", name: "bob", email: "bob@example.com" };
+    /** What the app sends for Bob signed in as `sid`; without one, as it asks for a new sign-in. */
+    const as = (sid?: string) => ({ "X-Knowledge-User": signIdentityToken({ ...bob, ...(sid ? { sid } : {}), exp: now() + 600 }, SECRET!) });
+    const signIn = async () => (await call<{ id: string }>("POST", "/identity/sessions", { headers: as(), expect: 201 })).data.id;
+    const [first, second, third] = [await signIn(), await signIn(), await signIn()];
+
+    const seen = await call<{ id: string }>("GET", "/identity/session", { headers: as(first), expect: 200 });
+    assert.equal(seen.data.id, first);
+    const out = await call<{ ended: number }>("DELETE", "/identity/session", { headers: as(first), expect: 200 });
+    assert.equal(out.data.ended, 1);
+    await call("GET", "/identity/session", { headers: as(first), expect: 401 });
+    await call("GET", "/workspaces", { headers: as(first), expect: 401 });
+    await call("GET", "/workspaces", { headers: as(second), expect: 200 });
+    const all = await call<{ ended: number }>("DELETE", "/identity/session?all=true", { headers: as(second), expect: 200 });
+    assert.equal(all.data.ended, 2);
+    await call("GET", "/workspaces", { headers: as(third), expect: 401 });
+    await call("POST", "/identity/sessions", { expect: 401 });
+    await call("DELETE", "/identity/session", { headers: as(), expect: 401 });
+
+    // An Owner ends a member's.
+    const { data } = await call<{ workspaces: { id: string; slug: string }[] }>("GET", "/workspaces", { headers: alice, expect: 200 });
+    const members = `/workspaces/${data.workspaces.find((w) => w.slug === "default")!.id}/members`;
+    const { data: listed } = await call<{ members: { id: string; name: string | null }[] }>("GET", members, { headers: alice, expect: 200 });
+    const bobId = listed.members.find((m) => m.name === "bob")!.id;
+    const fourth = await signIn();
+    await call("DELETE", `${members}/${bobId}/sessions`, { headers: as(fourth), expect: 403 });
+    const ended = await call<{ ended: number }>("DELETE", `${members}/${bobId}/sessions`, { headers: alice, expect: 200 });
+    assert.equal(ended.data.ended, 1);
+    await call("GET", "/workspaces", { headers: as(fourth), expect: 401 });
+    await call("DELETE", `${members}/00000000-0000-4000-8000-000000000000/sessions`, { headers: alice, expect: 404 });
   });
 
   step("server: health, identity key and follow-up suggestions", async () => {

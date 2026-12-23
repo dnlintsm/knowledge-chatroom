@@ -41,16 +41,18 @@ export default async function WorkspacePage({
 }) {
   const { slug } = await params;
   const user = authSecret() ? readSession((await cookies()).get(SESSION_COOKIE)?.value) : null;
-  if (authSecret() && !user) {
+  const signIn = async () => {
     const here = `/w/${encodeURIComponent(slug)}${queryString(await searchParams)}`;
     redirect(`/api/auth/login?returnTo=${encodeURIComponent(here)}`);
-  }
+  };
+  if (authSecret() && !user) await signIn();
   // How much of each turn's steps the chat shows until a user picks.
   const chatSteps = stepsModeFrom(process.env.CHAT_STEPS);
   const assistantName = assistantNameFrom(process.env.ASSISTANT_NAME);
   const userKey = user?.sub ?? "local";
 
   const found = await findWorkspace(user, slug);
+  if (found.status === "signedOut") return signIn();
   if (found.status === "found") {
     return <Home chatSteps={chatSteps} assistantName={assistantName} workspace={found.workspace} userKey={userKey} />;
   }

@@ -180,6 +180,7 @@ def test_the_session_gets_the_runs_skills_in_the_users_folder(client, claude, ag
     assert json.loads(options.settings) == {
         "skillOverrides": {"demo": "on", "quiet": "on", "later": "user-invocable-only"},
         "disableSkillShellExecution": True,
+        "claudeMdExcludes": ["**"],
     }
     assert (Path(options.cwd) / ".claude" / "skills" / "demo" / "SKILL.md").read_bytes() == SKILL_MD
     assert any(m.matcher == "Skill" for m in options.hooks["PreToolUse"])
@@ -252,8 +253,8 @@ def test_without_the_agent_server_the_run_goes_on_without_skills(claude, tmp_pat
 # The chat always sends its browser tools (apps/web/src/components/workspace/agent-bridge.tsx).
 BROWSER_TOOLS = [
     {
-        "name": "openTaskBoard",
-        "description": "Open the task board",
+        "name": "openWorkspaceFile",
+        "description": "Open a file",
         "parameters": {"type": "object", "properties": {}},
     }
 ]

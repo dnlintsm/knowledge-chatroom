@@ -19,7 +19,8 @@ import {
  * Login, for deployments that set AUTH_SECRET (the API server must have the
  * same value). Users sign in with any OpenID Connect provider (Keycloak,
  * Authentik, Google, Entra ID, ...), and the app keeps who they are in a
- * signed cookie. Every request it forwards to the API server carries a
+ * signed cookie, which names the sign-in the API server keeps
+ * (src/lib/login-sessions.ts). Every request it forwards to the API server carries a
  * short-lived signed X-Knowledge-User header (packages/contracts/src/identity-token.ts makes
  * it, services/api/api/identity.py checks it), so the server knows whose
  * access rules apply.
@@ -43,6 +44,12 @@ export interface SessionUser {
   sub: string;
   email?: string;
   name?: string;
+  /**
+   * The sign-in the API server keeps (src/lib/login-sessions.ts), which goes
+   * into every token made for this user. "" when it kept none: a server that
+   * has since got a database refuses it, so the user signs in again.
+   */
+  sid?: string;
 }
 
 /**
@@ -86,9 +93,9 @@ function unseal<T extends { exp: number }>(kind: string, token: string | undefin
 export function readSession(cookie: string | undefined): SessionUser | null {
   const secret = authSecret();
   if (!secret) return null;
-  const data = unseal<SessionUser & { exp: number }>("s1", cookie, secret);
-  return data && typeof data.sub === "string" && data.sub
-    ? { sub: data.sub, email: data.email, name: data.name }
+  const data = unseal<SessionUser & { exp: number }>("s2", cookie, secret);
+  return data && typeof data.sub === "string" && data.sub && typeof data.sid === "string"
+    ? { sub: data.sub, email: data.email, name: data.name, sid: data.sid }
     : null;
 }
 
@@ -148,7 +155,7 @@ export function readIdentityHeader(value: string | undefined): SessionUser | nul
   if (!secret) return null;
   const data = readIdentityToken(value, secret);
   return data && typeof data.sub === "string" && data.sub && data.aud === undefined
-    ? { sub: data.sub, email: data.email, name: data.name }
+    ? { sub: data.sub, email: data.email, name: data.name, ...(data.sid === undefined ? {} : { sid: data.sid }) }
     : null;
 }
 
@@ -164,11 +171,15 @@ const cookieOptions = (req: NextRequest, maxAge: number, path = "/") => ({
   maxAge,
 });
 
-export const sessionCookie = (req: NextRequest, user: SessionUser) => ({
-  name: SESSION_COOKIE,
-  value: seal("s1", { ...user, exp: now() + SESSION_SECONDS }, authSecret()!),
-  ...cookieOptions(req, SESSION_SECONDS),
-});
+/** The cookie of a finished sign-in; `kept` is null when the API server keeps none. */
+export function sessionCookie(req: NextRequest, user: SessionUser, kept: { id: string; exp: number } | null = null) {
+  const exp = kept?.exp ?? now() + SESSION_SECONDS;
+  return {
+    name: SESSION_COOKIE,
+    value: seal("s2", { ...user, sid: kept?.id ?? "", exp }, authSecret()!),
+    ...cookieOptions(req, exp - now()),
+  };
+}
 
 // The login cookie only goes to /api/auth, where the callback reads it.
 export const loginCookie = (req: NextRequest, data: LoginState) => ({

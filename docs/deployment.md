@@ -90,8 +90,17 @@ workspace: everyone after that sees a page saying they aren't in one yet (and ca
 their own, unless `WORKSPACE_CREATORS` limits who may) until an Owner or Admin adds them by
 their email. Owners see an **Admin** button next to Share: the workspace's members and when
 they were last active, workspace roles, groups and their members, and recent access
-changes. A removed role applies on the user's next request; their login session stays
-valid until it expires.
+changes. A removed role applies on the user's next request, and they stay signed in.
+
+A sign-in lasts a week. `api` keeps it in the database, so it can end sooner: people sign out
+in Settings, in one browser or everywhere, and an Owner signs a member out everywhere in
+**Admin**, for a lost laptop or someone who left. Disable a leaver at the login provider
+first, or they can sign in again.
+
+Using the app doesn't extend the week, and there is no shorter limit for an idle browser.
+Signing out ends the sign-in here, not at the login provider, so signing in again may ask for
+no password. To end everyone's sign-in at once, change `AUTH_SECRET` on the UI and `api`
+together, then give `agent` and the MCP servers the new `KNOWLEDGE_PUBLIC_KEY`.
 
 ## After deploying: settings that must agree
 
@@ -139,8 +148,9 @@ knowledge.example.com:8443 {
 ```
 
 Then set `APP_URL=https://knowledge.example.com` on the UI (session cookies become
-Secure, and the OIDC redirect URI is `$APP_URL/api/auth/callback`). For binary files,
-pick one:
+Secure, and the OIDC redirect URI is `$APP_URL/api/auth/callback`). Set it without login
+too when the proxy changes the `Host` header: the app refuses changes that don't come from
+its own address. For binary files, pick one:
 
 - **Keep the store private (simpler)**: leave `S3_PUBLIC_URL` unset on `api` and drop
   the second block. Images, PDFs and other binary files then stream through the app after
@@ -311,11 +321,49 @@ Run one `agent`, or give every replica the same two volumes and route a chat to 
 them at a time: a run only waits for another run of the same user when both are in the
 same process.
 
+### Skill scripts
+
 Skill scripts are off unless the chat agent has `SKILL_SCRIPTS=on`: `agent` runs them
 (`agent/scripts.py`), and `api` needs the same setting so the skill pages say they
-run. Turning them on needs bubblewrap and socat on `agent`'s host (and, in a container,
-permission to create user namespaces; the `agent` image and the compose demo have
-neither) plus whatever interpreters the skills use, such as Node.js for the built-in
-`analysis` skill; a run with scripts fails when the sandbox can't start. Scripts can read the rest of the host's filesystem,
-so list any credential files outside the usual secret mounts in
-`SKILL_SCRIPTS_DENY_READ`. See [Skill scripts](architecture.md#skill-scripts).
+run. A script can do only what [Skill scripts](architecture.md#skill-scripts) lists, and
+a command fails when its sandbox can't start; it never runs without one.
+
+`agent` needs:
+
+- **bubblewrap and socat.** The `agent` image has them; on a host, install both packages.
+- **The interpreters the skills use.** The image has Python, which the built-in `analysis`
+  skill needs, and the usual shell tools. Build your own image on it for others.
+- **In a container, permission to create namespaces.** Container runtimes refuse it by
+  default. `docker-compose.scripts.yml` turns scripts on for the demo with the options it takes:
+
+  ```bash
+  docker compose -f docker-compose.yml -f docker-compose.scripts.yml --profile demo up --build
+  ```
+
+  With `docker run`, they are `--security-opt seccomp=unconfined --security-opt
+  apparmor=unconfined --security-opt systempaths=unconfined`, and keep `--cap-drop ALL
+  --security-opt no-new-privileges` beside them. They open more of the host's kernel to the
+  agent's container, so give them to that container only. For Kubernetes, see
+  [Skill scripts there](kubernetes.md#skill-scripts).
+- **On Ubuntu 23.10 and later, two settings on the host.** Allow user namespaces, and on
+  releases that load a profile for bubblewrap (26.04 does), turn that profile off. It applies
+  to the container's bubblewrap too, even with `apparmor=unconfined`, and takes away what the
+  sandbox needs to start; commands then fail with "nested userns is capability-restricted".
+
+  ```bash
+  sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+  sudo ln -s /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/
+  sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+  ```
+
+  Put the `sysctl` in `/etc/sysctl.d/` to keep it after a restart. Both open something for
+  every program on that host, so use a host (or a node pool) of the agent's own when others
+  run untrusted programs there.
+- **A memory and CPU limit on the container.** The sandbox has none, so a script can use
+  whatever the agent can. The compose file sets 4 GB and 2 CPUs (`AGENT_MEMORY_LIMIT`,
+  `AGENT_CPU_LIMIT`) for the agent and its scripts together. A script can also fill the
+  disk under `AGENT_PY_WORKDIR` and `/tmp`: put a size on those volumes.
+
+Scripts read their run folder and the system's programs, nothing else. Name an interpreter
+or data folder outside `/usr` (such as `/opt/node`) in `SKILL_SCRIPTS_ALLOW_READ`. Paths in
+`SKILL_SCRIPTS_DENY_READ` stay closed inside what is open.

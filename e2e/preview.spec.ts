@@ -124,10 +124,9 @@ test("workspace walkthrough", async ({ page }) => {
   await page.getByRole("treeitem", { name: /summarize/ }).click();
   await shot(page, "05-skills");
 
-  await page.getByRole("button", { name: "Task board" }).click();
-  await expect(page.getByRole("button", { name: "Add a task" })).toBeVisible();
-  await page.getByRole("button", { name: "Add a task" }).click();
-  await shot(page, "06-task-board");
+  // The app's own name and icon in the browser tab.
+  await expect(page).toHaveTitle("Knowledge Chatroom");
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", /^\/icon\.svg/);
 
   // Past chats live in the chat pane now, not on the left icon rail.
   await expect(page.getByRole("button", { name: "Chats", exact: true })).toHaveCount(0);

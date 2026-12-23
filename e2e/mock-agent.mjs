@@ -44,7 +44,7 @@
  *
  * With STORAGE_URL set (the real agent server, run with DATABASE_URL), the
  * storage routes /files, /nodes, /access, /experiments, /runs, /search, /proposals, /chats,
- * /skills, /hub, /plugins, /memory, /workspaces, /platform, /pipelines and /comments are forwarded there, so the preview can show server storage and the knowledge
+ * /skills, /hub, /plugins, /memory, /workspaces, /platform, /pipelines, /comments and /identity are forwarded there, so the preview can show server storage and the knowledge
  * tree without an API key.
  */
 
@@ -465,7 +465,7 @@ async function handleMemory(req, res, url) {
     return json({ proposed: lines.length, skipped: 0, how: "text" });
   }
   if (section === "packs") {
-    if (req.method === "GET" && !name) return json({ packs, isAdmin: false });
+    if (req.method === "GET" && !name) return json({ packs, canPublish: true, isAdmin: false });
     const pack = packs.find((p) => p.name === name);
     if (!pack) return json({ error: `No pack ${name}` }, 404);
     if (req.method === "GET") {
@@ -584,7 +584,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (STORAGE_URL && /^\/(files|nodes|access|experiments|runs|search|proposals|chats|skills|hub|plugins|memory|workspaces|platform|pipelines|comments)(\/|$)/.test(pathname)) {
+  if (STORAGE_URL && /^\/(files|nodes|access|experiments|runs|search|proposals|chats|skills|hub|plugins|memory|workspaces|platform|pipelines|comments|identity)(\/|$)/.test(pathname)) {
     forward(req, res);
     return;
   }

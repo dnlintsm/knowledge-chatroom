@@ -26,6 +26,18 @@ class Workspace(BaseModel):
     status: WorkspaceStatus
 
 
+class LoginSession(BaseModel):
+    id: UUID
+    expiresAt: AwareDatetime
+
+
+class EndedSessions(BaseModel):
+    ended: int
+    """
+    How many sign-ins ended.
+    """
+
+
 class MemberRemovalGroup(BaseModel):
     id: str
     name: str
@@ -2283,6 +2295,10 @@ class SetSharedMemoryModeResponse(BaseModel):
 
 class ListMemoryPacksResponse(BaseModel):
     packs: list[PackListing]
+    canPublish: bool
+    """
+    Owner at the root.
+    """
     isAdmin: bool
 
 

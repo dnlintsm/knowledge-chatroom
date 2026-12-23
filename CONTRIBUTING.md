@@ -76,6 +76,9 @@ cd packages/knowledge && uv run --locked datamodel-codegen
   A setting gets a row in [docs/settings.md](docs/settings.md), which `pnpm check:web`
   compares with the code, and an entry in `.env.example` when people are meant to set it.
   The changelog is written at release time.
+- **The reason for a design choice** goes where people will look for it: the discussion on the
+  issue, and one or two lines in the guide under `docs/` when someone changing the code
+  needs to know it. There is no separate decision log.
 - **A setting that is removed or renamed** adds a row to `MIGRATIONS` in
   `scripts/env-upgrade-plan.mjs`, so `pnpm env:upgrade` can carry people over.
 

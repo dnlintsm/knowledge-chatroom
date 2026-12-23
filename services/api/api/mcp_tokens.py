@@ -12,7 +12,7 @@ trades the run's own tokens for them here:
       `via` "remote" as the app makes them, answers {tokens: {<name>: {<kind>: token}}}
 
 Each token made reaches no further than the one it came from: the same user
-(and chat), expiring no later. Tokens made for an outside service (`via`
+(and chat), expiring no later and ending with the same sign-in. Tokens made for an outside service (`via`
 "mcp:...") can't be traded. Without login there are no identity or storage
 tokens, and memory tokens are the unsigned local form.
 """
@@ -160,8 +160,8 @@ def mcp_tokens(
     )
     # The run's workspace stays with every token made from its own.
     ws = {"ws": storage["ws"]}
-    # { sub, email, name } from the storage token: missing ones are left out, as undefined is.
-    user = {k: storage[k] for k in ("sub", "email", "name") if k in storage}
+    # { sub, email, name, sid } from the storage token: missing ones are left out, as undefined is.
+    user = {k: storage[k] for k in ("sub", "email", "name", "sid") if k in storage}
 
     for name, kinds in wanted.items():
         via = f"mcp:{name}"

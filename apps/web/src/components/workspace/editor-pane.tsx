@@ -4,9 +4,8 @@ import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
 import { useTranslations } from "next-intl";
 
 import { useEffect, useRef, useState } from "react";
-import { Bot, Brain, Code, Download, Eye, FileDiff, FlaskConical, ListTodo, Lock, Pencil, Sparkles, Table2, TriangleAlert, X } from "lucide-react";
+import { Bot, Brain, Code, Download, Eye, FileDiff, FlaskConical, Lock, Pencil, Sparkles, Table2, TriangleAlert, X } from "lucide-react";
 import { defaultRehypePlugins, defaultRemarkPlugins, Streamdown } from "streamdown";
-import { ExampleCanvas } from "@/components/example-canvas";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { Spinner } from "@/components/ui/spinner";
@@ -43,12 +42,10 @@ import {
   REVIEW_TAB,
   RUNS_TAB,
   skillNameFromTab,
-  TASKS_TAB,
   type WorkspaceFile,
 } from "./types";
 
 const BUILT_IN_TABS = {
-  [TASKS_TAB]: { label: "taskBoard", icon: ListTodo },
   [EXPERIMENT_TAB]: { label: "experiment", icon: FlaskConical },
   [REVIEW_TAB]: { label: "proposedChanges", icon: FileDiff },
   [RUNS_TAB]: { label: "experiments", icon: Table2 },
@@ -259,8 +256,6 @@ export function EditorPane() {
       <div className="@container min-h-0 flex-1 overflow-auto">
         {unopened ? (
           <LinkNoAccess link={unopened} />
-        ) : active === TASKS_TAB ? (
-          <ExampleCanvas />
         ) : active === EXPERIMENT_TAB ? (
           <ExperimentPanel />
         ) : active === REVIEW_TAB ? (
