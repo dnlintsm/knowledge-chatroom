@@ -309,7 +309,7 @@ class MemoryService:
                 f"You have {MAX_NOTES} memories, the most there can be: delete or merge some first"
             )
 
-    async def list(self) -> list[dict[str, Any]]:
+    async def list(self) -> builtins.list[dict[str, Any]]:
         """The user's notes, the ones in use first, then archived ones, newest first."""
         async with self.scoped() as conn:
             rows = await _rows(

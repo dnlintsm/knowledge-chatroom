@@ -2570,7 +2570,7 @@ class FilesSession:
         place = {"experiment": self.experiment_id} if self.experiment_id else {"node": self.node_id}
         return self.session._audit(action, {**place, **target})
 
-    async def list(self) -> list[dict[str, Any]]:
+    async def list(self) -> builtins.list[dict[str, Any]]:
         async with self.session.scoped() as conn:
             return await self.service.list(conn)
 
