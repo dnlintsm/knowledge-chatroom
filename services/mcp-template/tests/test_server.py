@@ -1,0 +1,205 @@
+"""The template's rules, each as a test a server copied from it keeps (docs/mcp-servers.md)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from types import SimpleNamespace
+
+import pytest
+from mcp import Client
+from mcp.server.mcpserver.exceptions import ToolError
+
+from knowledge_chatroom import identity, storage
+from mcp_template import pages, server
+
+# The chatroom's public key for AUTH_SECRET "0123456789abcdef0123456789abcdef", and a
+# token its agent signed with it for the server named "lab" (the same values as
+# services/lab-tools/tests and tests/unit/identity-token.spec.ts).
+PUBLIC_KEY = identity.public_key("Z1iN8KqPV0u2Dk95GsXXFlHQE05RT15l2-1TzD3XDI8")
+FOR_LAB = (
+    "v2.eyJzdWIiOiJ0ZXN0fGFsaWNlIiwiZW1haWwiOiJhbGljZUBleGFtcGxlLmNvbSIsIm5hbWUiOiJBbGljZSIsImV4cCI6NDEwMjQ0NDgwMCwiYXVkIjoibWNwOmxhYiJ9"
+    ".3PaC2ATVNb3697brWOY91ggVm8HHdIqlYHdGdcVL1N_sUN7V51VIjmgr5HzvZMfJU7jD9Qxn4QBYjl1VuGm0DA"
+)
+SHA = '"2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"'
+
+
+def ctx(**headers: str) -> SimpleNamespace:
+    return SimpleNamespace(headers=headers)
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+@pytest.fixture
+def login(monkeypatch):
+    """Login on, with this server named "lab" so FOR_LAB is meant for it."""
+    monkeypatch.setattr(server, "LOGIN", identity.Login(required=True, key=PUBLIC_KEY))
+    monkeypatch.setattr(server, "SERVER_NAME", "lab")
+
+
+@pytest.fixture
+def workspace(monkeypatch):
+    """A storage API stand-in: records what each call sends, answers as the test sets."""
+    calls: list[tuple[str, dict]] = []
+    state = {"text": "a\nb\nc", "etag": SHA, "error": None}
+
+    def read(base_url, path, token, node=None, experiment=None, timeout=30):
+        calls.append(("read", {"path": path, "token": token, "node": node}))
+        return storage.TextFile(state["text"], state["etag"])
+
+    def write(base_url, path, data, mime, token, **kwargs):
+        calls.append(("write", {"path": path, "token": token, "data": data, **kwargs}))
+        if state["error"]:
+            raise state["error"]
+        return bool(kwargs.get("node")) and not kwargs.get("experiment")
+
+    monkeypatch.setattr(server.storage, "read", read)
+    monkeypatch.setattr(server.storage, "write", write)
+    return SimpleNamespace(calls=calls, state=state)
+
+
+# --- who is calling ----------------------------------------------------------------
+
+
+def test_every_call_must_prove_its_user(login):
+    assert server.whoami(ctx(**{identity.HEADER: FOR_LAB})).sub == "test|alice"
+    with pytest.raises(ToolError, match="Unknown caller"):
+        server.whoami(ctx())
+
+
+def test_a_token_signed_for_another_server_is_refused(login, monkeypatch):
+    """A server accepts only tokens meant for it, so one server can't replay a user to another."""
+    monkeypatch.setattr(server, "SERVER_NAME", "template")
+    with pytest.raises(ToolError, match="Unknown caller"):
+        server.whoami(ctx(**{identity.HEADER: FOR_LAB}))
+
+
+def test_workspace_tools_need_the_storage_token_with_login(login, workspace):
+    with pytest.raises(ToolError, match="storageAccess"):
+        run(server.read_lines("a.md", ctx(**{identity.HEADER: FOR_LAB})))
+    assert workspace.calls == []
+    signed = ctx(**{identity.HEADER: FOR_LAB, storage.STORAGE_HEADER: "tok"})
+    run(server.read_lines("a.md", signed))
+    assert workspace.calls[0][1]["token"] == "tok"
+
+
+# --- reading -----------------------------------------------------------------------
+
+
+def test_reads_come_in_pages_with_their_version(workspace):
+    workspace.state["text"] = "\n".join(f"line {i}" for i in range(10))
+    first = run(server.read_lines("a.md", ctx(), limit=4))
+    assert (first.lines, first.next_offset, first.total_lines, first.etag) == (
+        ["line 0", "line 1", "line 2", "line 3"],
+        4,
+        10,
+        SHA,
+    )
+    last = run(server.read_lines("a.md", ctx(), offset=8, limit=4))
+    assert (last.lines, last.next_offset) == (["line 8", "line 9"], None)
+
+
+def test_a_page_stays_under_the_character_cap():
+    half = "y" * (pages.MAX_CHARS // 2 + 1)
+    lines, next_offset, _ = pages.page(f"{half}\n{half}\n{half}", 0, 10)
+    assert len(lines) == 1 and next_offset == 1
+
+
+def test_a_line_too_long_for_a_page_is_refused_not_cut(workspace):
+    """A cut line would look whole, and writing the file back would lose the rest of it."""
+    workspace.state["text"] = "short\n" + "x" * (pages.MAX_CHARS + 1)
+    first = run(server.read_lines("a.md", ctx()))
+    assert (first.lines, first.next_offset) == (["short"], 1)
+    with pytest.raises(ToolError, match="Line 1 .* too long"):
+        run(server.read_lines("a.md", ctx(), offset=1))
+
+
+@pytest.mark.parametrize("text", ["", "a", "a\n", "a\r\nb\r\n", "a\n\n\nb", "a\x0cb\u2028c\nd"])
+def test_the_pages_joined_are_exactly_the_file(text):
+    """write_text replaces the whole file, so a read may not lose a line ending or a character."""
+    read: list[str] = []
+    offset: int | None = 0
+    while offset is not None:
+        lines, offset, _ = pages.page(text, offset, 1)
+        read += lines
+    assert "\n".join(read) == text
+
+
+def test_storage_refusals_reach_claude_as_tool_errors(workspace, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise storage.WorkspaceError("Couldn't read a.md (404): Not found")
+
+    monkeypatch.setattr(server.storage, "read", refuse)
+    with pytest.raises(ToolError, match=r"\(404\): Not found"):
+        run(server.read_lines("a.md", ctx()))
+
+
+# --- writing -----------------------------------------------------------------------
+
+
+def test_a_write_names_what_it_replaces(workspace):
+    run(server.write_text("a.md", "new", ctx(), etag=SHA))
+    run(server.write_text("b.md", "new", ctx()))
+    (_, replace), (_, create) = workspace.calls
+    assert (replace["if_match"], replace["create_only"]) == (SHA, False)
+    assert (create["if_match"], create["create_only"]) == (None, True)
+
+
+@pytest.mark.parametrize("etag", ["", " ", "*", '""', "abc", f"{SHA}, *"])
+def test_only_a_version_read_lines_gave_can_be_replaced(workspace, etag):
+    """An empty If-Match is no condition and `*` matches any version: both overwrite blindly."""
+
+    async def call():
+        async with Client(server.mcp) as client:
+            arguments = {"path": "a.md", "text": "new", "etag": etag}
+            return await client.call_tool("write_text", arguments)
+
+    assert run(call()).is_error
+    assert workspace.calls == []
+
+
+def test_a_write_over_a_newer_version_saves_nothing_and_says_so(workspace):
+    workspace.state["error"] = storage.Conflict("a.md changed or was removed since it was read")
+    with pytest.raises(ToolError, match="changed or was removed"):
+        run(server.write_text("a.md", "new", ctx(), etag=SHA))
+
+
+def test_a_write_in_a_knowledge_node_is_a_proposal(workspace):
+    saved = run(server.write_text("a.md", "new", ctx(), etag=SHA, node="n1", note="typo"))
+    assert saved.proposed is True
+    assert workspace.calls[0][1]["node"] == "n1" and workspace.calls[0][1]["note"] == "typo"
+    assert run(server.write_text("a.md", "new", ctx(), etag=SHA, experiment="x1")).proposed is False
+
+
+# --- the contract with Claude and the chat -------------------------------------------
+
+
+def test_tool_list_is_the_contract():
+    tools = {tool.name: tool for tool in asyncio.run(server.mcp.list_tools())}
+    assert set(tools) == {"whoami", "read_lines", "write_text"}
+    for name in ("whoami", "read_lines"):
+        assert tools[name].annotations.read_only_hint is True
+    writes = tools["write_text"].annotations
+    assert (writes.read_only_hint, writes.destructive_hint) == (False, True)
+    assert all(tools[name].annotations.open_world_hint is False for name in tools)
+    limit = tools["read_lines"].input_schema["properties"]["limit"]
+    assert (limit["minimum"], limit["maximum"]) == (1, pages.MAX_LINES)
+    text = tools["write_text"].input_schema["properties"]["text"]
+    assert text["maxLength"] == server.MAX_WRITE_CHARS
+    assert {"etag", "lines", "next_offset"} <= set(tools["read_lines"].output_schema["properties"])
+    assert all(tools[name].description for name in tools)
+
+
+def test_results_go_out_as_structured_content_and_json_text(workspace):
+    """Through the MCP protocol, as the chatroom's agent calls it."""
+
+    async def call():
+        async with Client(server.mcp) as client:
+            return await client.call_tool("read_lines", {"path": "a.md", "limit": 2})
+
+    result = run(call())
+    assert not result.is_error
+    assert result.structured_content["lines"] == ["a", "b"]
+    assert json.loads(result.content[0].text) == result.structured_content

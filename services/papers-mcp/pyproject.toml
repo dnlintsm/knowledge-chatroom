@@ -8,7 +8,7 @@ dependencies = [
     # The MCP server (papers_mcp/server.py). mcp 2 renamed FastMCP to MCPServer.
     "mcp>=2.2,<3",
     # Text out of open-access PDFs for read_paper.
-    "pypdf>=5",
+    "pypdf>=7.4.0",
 ]
 
 [dependency-groups]

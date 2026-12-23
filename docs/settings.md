@@ -26,7 +26,7 @@ The Next.js UI (`apps/web`, with `packages/contracts`).
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `AGENT_URL` | `http://127.0.0.1:9300` | Chat backend: runs are posted to `<AGENT_URL>/agent/report`; `local` sends the chat to `LOCAL_AGENT_URL` instead (only the e2e mock agent serves that). |
-| `APP_URL` | the origin of the incoming request | Public address of the app, used for the sign-in redirect and secure cookies; with login in production the app refuses to start without it. |
+| `APP_URL` | the origin of the incoming request | Public address of the app, used for the sign-in redirect, secure cookies and to tell the app's own pages from other sites; with login in production the app refuses to start without it. |
 | `ASSISTANT_NAME` | `Claude` | Display name of the chat assistant shown in the workspace UI; blank or control-only values fall back to `Claude`, and values over 40 characters are truncated. Give agent-py the same value so the assistant uses the same name. |
 | `AUTH_ALLOW_HTTP` | unset | Only `true`, and only outside production, lets `OIDC_ISSUER` and `APP_URL` use plain http on hosts other than localhost. |
 | `AUTH_MODE` | oidc when AUTH_SECRET is set, otherwise local; a production build with neither refuses to start | Whether people sign in: `oidc` or `local`; any other value stops startup. Must be the same on api-py, agent-py and every MCP server. |
@@ -43,7 +43,7 @@ The Next.js UI (`apps/web`, with `packages/contracts`).
 | `OIDC_CLIENT_ID` | required | The app's client id at the OpenID Connect provider; with `AUTH_MODE=oidc` the app refuses to start without it. |
 | `OIDC_CLIENT_SECRET` | unset | The client secret for the provider; unset, the app signs in as a public client protected by PKCE only. |
 | `OIDC_ISSUER` | required | The OpenID Connect provider's URL; with `AUTH_MODE=oidc` the app refuses to start without it, and it must be https except on localhost. |
-| `RULES_API_URL` | unset | Rules API the server calls for Generate Rules (`GET <url>?run=<title>&experiment=<id>`); unset, the built-in mock answers. |
+| `RULES_API_URL` | unset | Rules API the server calls for Generate Rules (`GET <url>?run=<title>&experiment=<id>`); unset, the built-in mock answers, and the file says its rules are a sample. |
 | `STORAGE_TOKEN_SECONDS` | `3600` | Lifetime of the storage and memory tokens signed for a remote backend: whole seconds from 60 to 86400, else signing fails. api-py must have the same value. |
 | `UI_DEFAULT_LOCALE` | `en` | Default interface language, `en` or `zh-TW`. Invalid values fall back to English. A browser choice in Settings → Appearance takes priority across workspaces. [Translation coverage](i18n.md). |
 
@@ -131,7 +131,8 @@ The chat agent (`services/agent`).
 | `LOCAL_AGENT_URL` | `http://localhost:8000` | Base URL of api-py, where storage, skills and memory calls go. |
 | `LOG_LEVEL` | `INFO` | Python logging level name for the process. |
 | `SKILL_SCRIPTS` | unset | Exactly `on` lets skills' scripts run with Bash in Claude Code's sandbox; set the same value on api-py. |
-| `SKILL_SCRIPTS_DENY_READ` | unset | Comma-separated absolute paths that scripts also may not read; read only when `SKILL_SCRIPTS=on`. |
+| `SKILL_SCRIPTS_ALLOW_READ` | unset | Comma-separated absolute paths that scripts may read besides their run folder and the system's programs; read only when `SKILL_SCRIPTS=on`. |
+| `SKILL_SCRIPTS_DENY_READ` | unset | Comma-separated absolute paths that scripts may not read, also inside the ones they may; read only when `SKILL_SCRIPTS=on`. |
 
 ## papers-mcp
 
@@ -168,6 +169,21 @@ The sample MCP server (`services/lab-tools`).
 | `LAB_TOOLS_NAME` | `lab` | The server's name; must match its name in `MCP_SERVERS`, since forwarded users are signed for it. |
 | `LAB_TOOLS_PORT` | `9100` | Port the server listens on. |
 
+## mcp-template
+
+The MCP server template (`services/mcp-template`); a server copied from it renames the
+`MCP_TEMPLATE_*` settings.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `AUTH_MODE` | required | `oidc` (login) or `local` (no login); startup is refused unless this, `KNOWLEDGE_PUBLIC_KEY` or `AUTH_SECRET` is set; same value as api-py. |
+| `AUTH_SECRET` | unset | Only its presence is read: with no `AUTH_MODE` and no key it counts as login on, so every call is refused. |
+| `KNOWLEDGE_PUBLIC_KEY` | unset | api-py's public key (its `GET /identity/public-key`) that checks the signed caller; set with login, refused with `AUTH_MODE=local`. |
+| `KNOWLEDGE_STORAGE_URL` | `http://127.0.0.1:8000` | Base URL of api-py, whose storage API `read_lines` and `write_text` go through. |
+| `MCP_TEMPLATE_HOST` | `127.0.0.1` | Address the server listens on. |
+| `MCP_TEMPLATE_NAME` | `template` | The server's name; must match its name in `MCP_SERVERS`, since forwarded users are signed for it. |
+| `MCP_TEMPLATE_PORT` | `9600` | Port the server listens on. |
+
 ## Scripts, tests and CI
 
 Read only by the developer scripts, the test runners, the mock servers in `e2e/`, or
@@ -192,6 +208,7 @@ Read only by the developer scripts, the test runners, the mock servers in `e2e/`
 | `MOCK_MODEL_PORT` | `9500` | Port the scripted model server (`e2e/mock-anthropic.mjs`) listens on; the Playwright config sets it from `E2E_MODEL_PORT`. |
 | `OIDC_PORT` | `9400` | Port the mock sign-in provider (`e2e/mock-oidc.mjs`) listens on; the Playwright config sets it from `E2E_OIDC_PORT`. |
 | `PLAYWRIGHT_CHROMIUM_PATH` | unset | Path of an installed Chromium for Playwright to launch instead of its downloaded browser. |
+| `SANDBOX_TESTS` | unset | `required` makes `services/agent/tests/test_sandbox.py` fail, not skip, where Claude Code's sandbox can't start. |
 | `S3_BUCKET` | `knowledge-conformance` | Bucket `pnpm test:conformance` gives api-py when none is set. |
 | `S3_ENDPOINT` | required | Object store address: `pnpm test:conformance` and the e2e storage modes refuse to run without it. |
 | `STORAGE_URL` | unset | The mock agent forwards storage routes to this api-py; the conformance suites test the API at it and skip without it and `AUTH_SECRET`. |
@@ -199,7 +216,9 @@ Read only by the developer scripts, the test runners, the mock servers in `e2e/`
 
 `docker-compose.yml` also hands these from `.env` to the containers that read them, as
 described in the tables above: `ANTHROPIC_BASE_URL`, `ASSISTANT_NAME`, `CHAT_MODELS`, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, `CLAUDE_MODEL`, `EMBEDDING_API_KEY`, `EMBEDDING_BASE_URL`, `EMBEDDING_DIMENSIONS`, `EMBEDDING_MODEL`, `MCP_SERVERS`, `MEMORY`, `MEMORY_IDLE_MINUTES`, `MEMORY_LEARN`, `MEMORY_MODEL`, `OPENALEX_API_KEY`, `OPENALEX_MAILTO`, `SEARCH_MIN_SIMILARITY`, `SUGGESTIONS_MODEL`, `UI_DEFAULT_LOCALE`. Its own default
-for the app's `AGENT_URL` is `http://agent-py:9300`.
+for the app's `AGENT_URL` is `http://agent-py:9300`. `docker-compose.scripts.yml` adds
+`SKILL_SCRIPTS_ALLOW_READ` and `SKILL_SCRIPTS_DENY_READ`, and takes `AGENT_MEMORY_LIMIT` (`4g`)
+and `AGENT_CPU_LIMIT` (`2`), the agent container's limits.
 
 GitHub Actions sets these itself and the scripts only read them: `CI`, `GITHUB_EVENT_NAME`,
 `GITHUB_JOB`, `GITHUB_OUTPUT`, `GITHUB_RUN_ID`, `GITHUB_STEP_SUMMARY`, `RUNNER_TEMP`.
@@ -213,7 +232,7 @@ something else.
 - **agent, runs with skills' scripts** (`SKILL_SCRIPTS=on` and a skill that ships scripts): the environment Claude Code gets is rebuilt (`services/agent/agent/scripts.py`):
   - Kept as they are: `PATH` (minus folders scripts cannot read), `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LANGUAGE`, `LC_*`, `TZ`, `TERM`, `TMPDIR`, `ANTHROPIC_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_*_MODEL`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`.
   - Every other variable of the server is passed as an empty string.
-  - Set for the child: `ANTHROPIC_BASE_URL` (the key proxy on 127.0.0.1), `ANTHROPIC_API_KEY` (a stand-in only the proxy accepts), `NO_PROXY` and `no_proxy` (`127.0.0.1,localhost`).
+  - Set for the child: `CLAUDE_CODE_TMPDIR` (a temp folder for this run folder alone), `ANTHROPIC_BASE_URL` (the key proxy on 127.0.0.1), `ANTHROPIC_API_KEY` (a stand-in only the proxy accepts), `NO_PROXY` and `no_proxy` (`127.0.0.1,localhost`).
 - **agent, runs without scripts**: Claude Code inherits the server's environment unchanged, so `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` and the Claude Code context settings above are read by Claude Code itself, not by this repo's code.
 - **api blob store**: with no `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY`, boto3 finds credentials its own way (AWS environment variables, profile, instance role); the repo's code reads none of those.
 - **papers-mcp**: `HTTPS_PROXY` is honoured by Python's urllib, not read by the repo's code.

@@ -19,6 +19,7 @@ export const PROCESSES = [
   { heading: "agent", kind: "py", sources: ["services/agent/agent"] },
   { heading: "papers-mcp", kind: "py", sources: ["services/papers-mcp/papers_mcp"] },
   { heading: "lab-tools", kind: "py", sources: ["services/lab-tools/lab_tools"] },
+  { heading: "mcp-template", kind: "py", sources: ["services/mcp-template/mcp_template"] },
 ];
 // Read on behalf of whichever Python process imports it: each of its settings
 // must be in at least one Python process's table.
@@ -30,6 +31,7 @@ export const NOT_SETTINGS = new Set([
   "NEXT_RUNTIME", // set by Next.js
   "PATH", // the system's, extended for skill scripts
   "NO_PROXY", // the system's, extended for the model key proxy
+  "CLAUDE_CODE_TMPDIR", // set for Claude Code in runs with skills' scripts
 ]);
 
 const SKIPPED_DIRS = new Set(["node_modules", ".next", "__pycache__", "generated", "tests"]);

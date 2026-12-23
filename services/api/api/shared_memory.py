@@ -16,6 +16,7 @@ What a chat run uses (for_run, texts, search) serves /memory/agent
 
 from __future__ import annotations
 
+import builtins
 import re
 from typing import Any, LiteralString
 
@@ -205,7 +206,7 @@ class SharedMemoryService:
         )
         return await self._label(rows)
 
-    async def _label(self, rows: list[dict[str, Any]]) -> Rows:
+    async def _label(self, rows: builtins.list[dict[str, Any]]) -> Rows:
         nodes = list(dict.fromkeys(r["node_id"] for r in rows if r["node_id"]))
         groups = list(dict.fromkeys(r["group_id"] for r in rows if r["group_id"]))
         names: dict[str, str] = {}

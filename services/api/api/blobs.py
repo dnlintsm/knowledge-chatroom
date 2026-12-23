@@ -26,6 +26,11 @@ def sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def attachment_disposition(filename: str) -> str:
+    """A Content-Disposition header value that forces a browser download under `filename`."""
+    return f"attachment; filename*=UTF-8''{quote(filename, safe=_URI_COMPONENT_SAFE)}"
+
+
 @dataclass(frozen=True)
 class S3Settings:
     """The S3_* settings."""
@@ -151,18 +156,25 @@ class BlobStore:
 
         return await asyncio.to_thread(run)
 
-    async def download_url(self, sha256: str, mime: str, filename: str) -> str | None:
+    async def download_url(
+        self, sha256: str, mime: str, filename: str, *, attachment: bool = False
+    ) -> str | None:
         """A short-lived link browsers can download the blob from, or None when the store isn't public."""
         public = self._public
         if public is None:
             return None
+        disposition = (
+            attachment_disposition(filename)
+            if attachment or not shown_inline(mime)
+            else f"inline; filename*=UTF-8''{quote(filename, safe=_URI_COMPONENT_SAFE)}"
+        )
         params = {
             "Bucket": self.bucket,
             "Key": self.key(sha256),
             "ResponseContentType": mime,
-            # Shown in place only for types that can't act as a page (paths.shown_inline).
-            "ResponseContentDisposition": f"{'inline' if shown_inline(mime) else 'attachment'}; "
-            f"filename*=UTF-8''{quote(filename, safe=_URI_COMPONENT_SAFE)}",
+            # Shown in place only for types that can't act as a page (paths.shown_inline),
+            # unless the caller explicitly asked for a download.
+            "ResponseContentDisposition": disposition,
         }
         # Signing is local (no request), so it needn't leave the event loop.
         return public.generate_presigned_url(

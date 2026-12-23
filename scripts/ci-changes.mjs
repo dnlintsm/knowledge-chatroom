@@ -34,6 +34,7 @@ export const RULES = [
   [".github/workflows/helm.yml", []],
   // Python services the E2E suites never start (the mock agent stands in for them).
   ["services/lab-tools/**", ["python"]],
+  ["services/mcp-template/**", ["python"]],
   ["services/papers-mcp/**", ["python"]],
   ["examples/python-agent/**", ["python"]],
   // The migrations and built-in plugins api serves reach every suite: the mock

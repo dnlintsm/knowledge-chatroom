@@ -9,7 +9,7 @@
 members = ["services/*", "packages/knowledge"]
 
 [dependency-groups]
-dev = ["ruff==0.17.4", "pyrefly==1.4.1", "coverage==7.17.2"]
+dev = ["ruff==0.17.7", "pyrefly==1.5.3", "coverage==7.18.0"]
 security = ["pip-audit==2.10.1"]
 
 [tool.ruff]
@@ -21,7 +21,7 @@ extend-exclude = ["packages/knowledge/src/knowledge_chatroom/api.py"]
 select = ["E4", "E7", "E9", "F", "I", "B", "UP", "SIM", "RUF100"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["knowledge_chatroom", "agent", "api", "lab_tools", "papers_mcp"]
+known-first-party = ["knowledge_chatroom", "agent", "api", "lab_tools", "mcp_template", "papers_mcp"]
 
 [tool.pyrefly]
 python-version = "3.14"
@@ -32,6 +32,7 @@ project-includes = [
     "services/agent/agent",
     "services/api/api",
     "services/lab-tools/lab_tools",
+    "services/mcp-template/mcp_template",
     "services/papers-mcp/papers_mcp",
 ]
 project-excludes = ["packages/knowledge/src/knowledge_chatroom/api.py"]
@@ -40,6 +41,7 @@ search-path = [
     "services/agent",
     "services/api",
     "services/lab-tools",
+    "services/mcp-template",
     "services/papers-mcp",
 ]
 baseline = "pyrefly-baseline.json"
@@ -52,6 +54,7 @@ source = [
     "services/agent/agent",
     "services/api/api",
     "services/lab-tools/lab_tools",
+    "services/mcp-template/mcp_template",
     "services/papers-mcp/papers_mcp",
 ]
 omit = ["*/knowledge_chatroom/api.py"]

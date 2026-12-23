@@ -122,7 +122,7 @@ class FileService:
             )
         return "f.workspace_id = %s AND f.node_id = %s", (self.ws, self.node_id)
 
-    async def list(self, conn: AsyncConnection) -> list[dict[str, Any]]:
+    async def list(self, conn: AsyncConnection) -> builtins.list[dict[str, Any]]:
         here, args = self._here()
         cur = await conn.execute(
             f"{_INFO} WHERE {here} AND f.deleted_at IS NULL ORDER BY f.path",  # pyrefly: ignore[bad-argument-type]

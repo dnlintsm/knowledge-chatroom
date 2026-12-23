@@ -57,10 +57,20 @@ in MCP plugins), or Auto (your effective settings before chat overrides). With s
 skills and servers in total, search by name, slash command, description, argument hint or
 server label. Filters leave drafts and pending reviews visible.
 
+Each row shows a skill's name, its mode for you, and one line of what it does; **⋯** has the
+rest: where it comes from, the default for everyone, and Export, Publish, Fork or Delete.
+Plugins with servers or several skills, and `plugins/` folders, keep a header of their own under
+"Tools and packages". The other skills are listed under "Workflows", or, from eight skills on,
+under "Workspace skills" and "Built-in and hub skills"; the groups then fold, and the
+browser remembers which are folded for each workspace.
+
 A mode can be chosen at three levels, and the most specific one applies: **for everyone**
-(set in the Plugins view by editors and owners of the workspace root), **yours** (the Plugins
-view's Auto / Manual / Off, with "Use default" to go back), and **this chat** (the "This chat"
-button under the input). Anyone who can read a skill can use it; adding or changing one
+(set behind ⋯ in the Plugins view by editors and owners of the workspace root), **yours** (the
+mode on the row, with "(default)" to go back), and **this chat** (the "This chat"
+button under the input). Modes are kept by the skill's name, and go when the skill is deleted or
+uninstalled. Installing from the hub also clears any left under the names it adds, so a hub skill
+starts Manual; updating an install (except for skills it drops) and forking it keep them.
+Anyone who can read a skill can use it; adding or changing one
 takes edit access to the workspace's `skills/` (or `plugins/`) folder. When Claude writes a skill, or
 any file under `plugins/`, it becomes a proposed change that someone with edit access accepts, and
 Claude never turns skills on or off.
@@ -89,11 +99,18 @@ host must have; the run fails rather than run a command unsandboxed):
 - **No network**: commands can't reach the internet, other hosts or the agent's own ports.
 - **Files**: writes only in the user's run folder, and not to its skills, its workspace copy
   (below) or the files the SDK reads as instructions there (`CLAUDE.md`, `CLAUDE.local.md`,
-  `.mcp.json`). The agent's own
-  folder (code, `.env`), its home (including the SDK's chat history), other users' run folders
-  and the usual secret mounts (`/run/secrets`, `/var/run/secrets`, `/etc/secrets`) can't be
-  read; `SKILL_SCRIPTS_DENY_READ` (comma-separated absolute paths) adds more. Other processes,
-  the agent's included, aren't visible.
+  `.mcp.json`), and in a temp folder that only runs in that folder share. Reads are limited to
+  those, the system's programs and libraries (`/usr`, `/bin`, `/lib` and a few files in `/etc`)
+  and what `SKILL_SCRIPTS_ALLOW_READ` names (comma-separated absolute paths). The agent's own
+  folder (code, `.env`), its home (including the SDK's chat history), other users' run folders,
+  the usual secret mounts (`/run/secrets`, `/var/run/secrets`, `/etc/secrets`) and
+  `SKILL_SCRIPTS_DENY_READ` stay closed even inside those. Other processes,
+  the agent's included, aren't visible. On macOS, which is for development, only this last
+  list is closed and the rest of the disk can be read.
+- **No instructions**: a `CLAUDE.md` or rules file a script leaves in a subfolder is not read
+  (`claudeMdExcludes`).
+- **No limits of its own**: CPU, memory and disk are the container's
+  ([Deployment](deployment.md#skill-scripts)).
 - **No secrets**: the run's environment keeps only basics such as `PATH`, `HOME`, the locale and
   the model, so no `DATABASE_URL`, `AUTH_SECRET`, S3 or proxy settings. The SDK itself needs an
   API key, and its commands would inherit it, so the run gets a stand-in key that only a proxy
@@ -237,7 +254,10 @@ and servers: across levels the chat's wins, then yours, then everyone's, and at 
 skill's own choice wins over its plugin's. With no choice anywhere, a skill has its default
 and a server its `ui.mode` (Auto without one). For a server, Auto means its tools are in
 every run, Manual only in chats where its chip is on, and Off in no run and not in the "+"
-menu. `GET /plugins/run` (below) leaves out what is off.
+menu. `GET /plugins/run` (below) leaves out what is off. The workspace's own
+`skills/` folder (`workspace:skills`) has no switch in the UI, so nobody turns off all of the
+team's skills by accident. One set before still applies, and the Plugins view and Settings
+show it with a way to clear it.
 
 A workspace's own plugins are its `plugins/<name>/` folders, in the same layout (`workspace:<name>`;
 the name `skills` is the `skills/` folder's). Their skills are `skills/<name>/` inside them; a
@@ -418,7 +438,9 @@ Generate Rules gets JSON from `GET /api/rules?run=<title>&experiment=<id>` (the 
 and experiment id). The Next.js server forwards that to `RULES_API_URL` (`GET
 <url>?run=<title>&experiment=<id>`), so the API's address stays off the browser. Without
 `RULES_API_URL` it answers with a built-in mock (`apps/web/src/lib/rules-mock.ts`), which is also served
-at `/api/mock/rules`. The answer looks like this:
+at `/api/mock/rules`. The mock's answer has `"sample": true`, so the file opens with a **Sample output**
+note, the notice says the rules aren't results from the experiment, and so does what Claude gets back.
+The answer looks like this:
 
 ```json
 { "run": "etch-2026-10-01", "generatedAt": "2026-10-08T00:00:00.000Z",
@@ -447,7 +469,7 @@ switcher, file references in answers, and Claude's open-file tools.
 | `panes.isOpen / show / hide / toggle(pane)` | `"explorer"`, `"editor"` or `"chat"`; on phones `show` switches to that pane |
 | `panes.resize / resetSize(pane, width)` | splitter drags, clamped to each pane's range |
 | `sidebar.select / show(view)` | the icon rail (`select` on the active view collapses the panel) |
-| `editor.open(path, lines?)` | opens a file or the task board, optionally at cited lines |
+| `editor.open(path, lines?)` | opens a file or a built-in tab, optionally at cited lines |
 | `chat.newThread() / focus()` | starts an empty conversation / puts the cursor in the chat |
 | `notify(message, level)` | a short notice in the corner |
 
@@ -640,7 +662,7 @@ Code's memory files and `SKILL.md`.
   sub-groups). `shared_memory_rank` decides who reads and edits each place from the
   grants: anyone with a grant in the workspace reads its notes and editors of the
   workspace root edit them; a node's readers and editors likewise; a group's members
-  (and workspace owners) read and edit its notes. A run gets the workspace's notes, its
+  (and workspace owners) read and edit its notes, in the group's own workspace only. A run gets the workspace's notes, its
   user's groups' and those of the node the user is in and the nodes above it (the
   browser's place in `forwardedProps`). Each note is Auto (in the prompt's index),
   Manual (only `memory_search` finds it) or Off, for everyone (set by its editors) and
@@ -652,7 +674,7 @@ Code's memory files and `SKILL.md`.
   snapshot, checked before it goes): directly where they edit, else as a proposal.
 - Memory packs (`021_memory_packs.sql`, `services/api/api/memory_packs.py`): a place's
   own shared notes published to the hub (one per deployment, like skills) as immutable,
-  numbered versions. Whoever publishes a name first owns it; unchanged notes add no
+  numbered versions, by an owner of the workspace who edits the place. Whoever publishes a name first owns it; unchanged notes add no
   version, and each version is scanned like a skill. A place's editors
   install a pack pinned to a version: its notes become the place's shared notes with
   `pack_install_id` set, Manual for everyone, and read-only (the API and Claude's
@@ -660,7 +682,8 @@ Code's memory files and `SKILL.md`.
   notes in place and keeps their modes; uninstalling deletes them; forking clears
   `pack_install_id` so they become the place's own. Hub admins (`HUB_ADMINS`) verify
   versions; the publisher or an admin yanks one, which keeps existing installs but blocks
-  new ones. The Memory view lists installs, and the hub opens in the middle pane.
+  new ones. Each of these is in the audit log (`pack.publish`, `pack.install`, ...), with
+  the place it was done in. The Memory view lists installs, and the hub opens in the middle pane.
 - Import (`services/api/api/memory_import.py`, `POST /memory/import`): notes with front matter
   (this app's `.zip` export, Claude Code memory files) are read as they are; other text,
   such as ChatGPT's or Claude's memory pasted in, goes to `MEMORY_MODEL`, which sorts it
@@ -832,7 +855,8 @@ For local setup, see [Development](development.md).
   set `APP_URL` (required in production; https unless on localhost). `AUTH_MODE=local` runs
   without login; a production server with neither refuses to start rather than guess
   (`packages/contracts/src/auth-mode.ts`). Users then sign in before the workspace
-  opens; the app keeps them in a signed cookie and signs each request it forwards to the agent
+  opens; `api` keeps the sign-in (`services/api/api/login_sessions.py`), the app names it in a signed
+  cookie and signs each request it forwards to the agent
   (`X-Knowledge-User`, valid for five minutes), so the agent port must stay private. The first
   person to sign in owns the workspace and shares nodes from the title bar's Share button
   (people show up there once they have signed in). Workspace owners also get an **Admin**

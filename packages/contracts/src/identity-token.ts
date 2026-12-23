@@ -7,7 +7,7 @@
  * verify with the public key alone, so they can't sign for anyone. The old
  * `v1` HMAC format was accepted for one release (0.2.0) and is gone.
  *
- * The payload is base64url JSON {sub, email?, name?, exp, aud?, via?}; `exp`
+ * The payload is base64url JSON {sub, email?, name?, sid?, exp, aud?, via?}; `exp`
  * is in seconds since the epoch.
  *
  * Storage tokens (X-Knowledge-Storage) are the same tokens with aud "storage"
@@ -43,6 +43,8 @@ export interface IdentityClaims {
   /** Memory tokens: the chat and the knowledge node the run is in. */
   thread?: string;
   node?: string | null;
+  /** The sign-in the token came from: the API server refuses the token once that has ended. */
+  sid?: string;
   /** Storage and memory tokens: the workspace they are bound to; without it, the default one. */
   ws?: string;
 }

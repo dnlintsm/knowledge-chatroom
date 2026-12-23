@@ -17,8 +17,8 @@
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "openapi-typescript": "7.13.0",
-    "tsx": "4.23.15",
+    "tsx": "4.23.16",
     "typescript": "^5.9.3",
-    "yaml": "2.8.1"
+    "yaml": "2.9.1"
   }
 }

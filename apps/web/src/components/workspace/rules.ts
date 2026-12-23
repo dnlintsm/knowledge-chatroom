@@ -22,7 +22,14 @@ export interface RulesResponse {
   run: string;
   generatedAt: string;
   rules: Rule[];
+  /** Built-in examples (src/lib/rules-mock.ts), not rules found for this run. */
+  sample?: boolean;
 }
+
+/** What Claude is told when the file it generated holds the sample. */
+export const SAMPLE_RULES_NOTE =
+  `${RULES_FILE} holds built-in sample rules, not results from this experiment, because no real rules API ` +
+  "is configured. Say so, and don't draw conclusions from them.";
 
 const isString = (v: unknown): v is string => typeof v === "string";
 
@@ -48,7 +55,7 @@ export function parseRulesResponse(json: unknown): RulesResponse {
     }
     return { id: r.id, title: r.title, condition: r.condition, action: r.action, confidence: r.confidence };
   });
-  return { run: data.run, generatedAt: data.generatedAt, rules };
+  return { run: data.run, generatedAt: data.generatedAt, rules, ...(data.sample === true && { sample: true }) };
 }
 
 /** Table cells: one line, no column breaks. */
@@ -62,7 +69,10 @@ export function rulesToMarkdown(data: RulesResponse): string {
   const lines = [
     `# General rules: ${name}`,
     "",
-    `Generated from the rules API for \`${data.run}\` (${data.generatedAt}).`,
+    data.sample
+      ? "> **Sample output.** These are built-in example rules, not results from this experiment. " +
+        "Set `RULES_API_URL` to a real rules API to generate its rules."
+      : `Generated from the rules API for \`${data.run}\` (${data.generatedAt}).`,
     "",
   ];
   if (!data.rules.length) {

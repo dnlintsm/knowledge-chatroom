@@ -7,6 +7,7 @@ import { Streamdown } from "streamdown";
 import { cn } from "@/lib/utils";
 import { useWorkbench } from "./workbench";
 import { useAssistantName } from "./assistant-name";
+import { withDownloadParam } from "./download";
 import { codeLanguage, fileName, type PreviewKind, type WorkspaceFile } from "./types";
 
 /**
@@ -170,18 +171,7 @@ export function NoPreview({ file }: { file: WorkspaceFile }) {
   );
 }
 
-/** HTML rendered in a sandbox: no scripts, forms or access to this app. */
-export function HtmlPreview({ file }: { file: WorkspaceFile }) {
-  return (
-    <iframe
-      data-testid="html-preview"
-      title={file.path}
-      sandbox=""
-      srcDoc={file.content}
-      className="block h-full w-full border-0 bg-white"
-    />
-  );
-}
+export { HtmlPreview } from "./html-preview";
 
 /** Source with syntax highlighting, as a fenced block in the markdown renderer. */
 export function CodePreview({ file }: { file: WorkspaceFile }) {
@@ -248,7 +238,7 @@ function OpenLink({ file, url }: { file: WorkspaceFile; url: string }) {
 function DownloadLink({ file, url }: { file: WorkspaceFile; url: string }) {
   const ui = useTranslations("files");
   return (
-    <a href={url} download={fileName(file.path)} className={linkClass}>
+    <a href={withDownloadParam(url)} download={fileName(file.path)} className={linkClass}>
       <Download className="size-3" /> {ui("download")}
     </a>
   );

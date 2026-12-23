@@ -35,6 +35,11 @@ cd services/papers-mcp        # or services/lab-tools, packages/knowledge
 uv run pytest -q
 ```
 
+`services/agent/tests/test_sandbox.py` runs skills' scripts for real, in Claude Code's
+sandbox with a scripted model. It needs Linux with bubblewrap and socat and skips without
+them, unless `SANDBOX_TESTS=required`. CI sets that, in the `python` check and again inside
+the agent image, with the options in `docker-compose.scripts.yml`.
+
 The CI run also reports coverage of handwritten Python source in the job log
 and GitHub Actions job summary. It has no percentage gate yet; use the report to
 identify important untested behavior.

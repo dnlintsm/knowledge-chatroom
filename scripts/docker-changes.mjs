@@ -12,8 +12,8 @@
 // - app (Dockerfile): the pnpm manifests, packages/contracts, apps/web.
 // - api: the uv workspace, packages/knowledge, services/api (with its
 //   migrations and built-in plugins).
-// - agent, lab-tools, papers-mcp: the uv workspace, packages/knowledge, their service.
-// `compose` is the `docker compose config` check of docker-compose.yml.
+// - agent, lab-tools, mcp-template, papers-mcp: the uv workspace, packages/knowledge, their service.
+// `compose` is the `docker compose config` check of the compose files.
 //
 // The no-rule fallback only covers paths no rule matches. A file under a directory
 // that already has a rule (say apps/web/** or a skipped e2e/**) follows that rule,
@@ -23,11 +23,11 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { matches } from "./ci-changes.mjs";
 
-export const IMAGES = ["app", "api", "agent", "lab-tools", "papers-mcp"];
+export const IMAGES = ["app", "api", "agent", "lab-tools", "mcp-template", "papers-mcp"];
 export const TARGETS = [...IMAGES, "compose"];
 
 const NODE = ["app"];
-const PYTHON = ["api", "agent", "lab-tools", "papers-mcp"];
+const PYTHON = ["api", "agent", "lab-tools", "mcp-template", "papers-mcp"];
 
 // [path pattern, targets]. Patterns: `dir/**` (anything below), or an exact path.
 export const RULES = [
@@ -50,7 +50,9 @@ export const RULES = [
   // Build context and compose.
   [".dockerignore", TARGETS],
   ["Dockerfile", NODE],
-  ["docker-compose.yml", ["compose"]],
+  // The agent image's sandbox test runs with both files' options.
+  ["docker-compose.yml", ["agent", "compose"]],
+  ["docker-compose.scripts.yml", ["agent", "compose"]],
   // The Helm chart reads no image build and is not part of compose.
   ["infra/helm/**", []],
   ["infra/**", ["compose"]],
@@ -66,6 +68,7 @@ export const RULES = [
   ["services/api/**", ["api"]],
   ["services/agent/**", ["agent"]],
   ["services/lab-tools/**", ["lab-tools"]],
+  ["services/mcp-template/**", ["mcp-template"]],
   ["services/papers-mcp/**", ["papers-mcp"]],
 ];
 

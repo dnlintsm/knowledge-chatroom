@@ -7,7 +7,7 @@ dependencies = [
     "knowledge-chatroom",
     # The AG-UI adapter for the Claude Agent SDK (docs/remote-agent.md).
     "ag-ui-claude-sdk==0.2.3",
-    "claude-agent-sdk>=0.2.180,<0.3",
+    "claude-agent-sdk>=0.2.195,<0.3",
     "fastapi>=0.115",
     "uvicorn>=0.30",
     # The storage API client (workspace.py).

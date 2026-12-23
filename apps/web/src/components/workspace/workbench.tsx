@@ -60,7 +60,7 @@ export interface Workbench {
   };
   editor: {
     setPreviewWidth(width: Layout["previewWidth"]): void;
-    /** Opens a file (or the task board) in the middle pane, at `lines` if given. */
+    /** Opens a file (or a built-in tab) in the middle pane, at `lines` if given. */
     open(tab: TabId, lines?: LineRange): void;
   };
   chat: {

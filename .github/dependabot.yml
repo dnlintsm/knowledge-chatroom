@@ -1,0 +1,76 @@
+# Weekly pull requests for updates (docs/development.md, "Dependency updates"). The audit
+# workflows (js-audit.yml, python-audit.yml) report advisories between them.
+#
+# Minor and patch updates come as one pull request per ecosystem, a major version as one of
+# its own. A release waits a week first, so one that is withdrawn never gets here.
+version: 2
+updates:
+  # The pnpm workspace: every package.json and pnpm-lock.yaml.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    assignees: [dont-nest-line]
+    groups:
+      # CopilotKit's peers must resolve to the UI's own @ag-ui versions, so they move together.
+      copilotkit:
+        patterns: ["@copilotkit/*", "@ag-ui/*"]
+      npm-minor:
+        patterns: ["*"]
+        exclude-patterns: ["@copilotkit/*", "@ag-ui/*"]
+        update-types: [minor, patch]
+    ignore:
+      # CopilotKit declares a Zod 3 range (docs/development.md, "Dependency security").
+      - dependency-name: zod
+        update-types: ["version-update:semver-major"]
+      # Must be the exact version @ag-ui/client pins: with two copies, our Observable is not
+      # the one CopilotKit's types name. It moves by hand with the copilotkit group.
+      - dependency-name: rxjs
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+
+  # The uv workspace: every pyproject.toml and uv.lock.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    assignees: [dont-nest-line]
+    groups:
+      python-minor:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # Each action is pinned to a commit, with its version in the comment beside it.
+  - package-ecosystem: github-actions
+    directories: [/, "/.github/actions/*"]
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    assignees: [dont-nest-line]
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Postgres and SeaweedFS, pinned by digest. The Dockerfiles take their base images from
+  # build arguments, which Dependabot doesn't read.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    assignees: [dont-nest-line]
+    ignore:
+      # A new Postgres major can't open the old one's data: that is a migration, not an update.
+      - dependency-name: pgvector/pgvector
+        update-types: ["version-update:semver-major"]

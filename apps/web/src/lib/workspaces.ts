@@ -15,11 +15,13 @@ import { DEFAULT_SLUG, WORKSPACE_HEADER, type WorkspaceInfo } from "./workspace-
  * - unavailable: the server has no workspaces (`none`: the e2e mock, or api-py
  *   without storage, answers 404), or can't be reached right now (`down`).
  *   Only `none` opens a page without a workspace (opensWithoutWorkspace).
+ * - signedOut: the user's sign-in has ended (src/lib/login-sessions.ts).
  */
 export type WorkspaceLookup =
   | { status: "found"; workspace: WorkspaceInfo }
   | { status: "missing"; mine: WorkspaceInfo[]; canCreate: boolean }
-  | { status: "unavailable"; reason: "none" | "down" };
+  | { status: "unavailable"; reason: "none" | "down" }
+  | { status: "signedOut" };
 
 const ROLES = new Set(["owner", "admin", "member"]);
 
@@ -41,7 +43,7 @@ function parseWorkspaces(body: unknown): WorkspaceInfo[] | null {
 export async function listWorkspaces(
   user: SessionUser | null,
   base = localAgentUrl(),
-): Promise<{ workspaces: WorkspaceInfo[]; canCreate: boolean } | { unavailable: "none" | "down" }> {
+): Promise<{ workspaces: WorkspaceInfo[]; canCreate: boolean } | { unavailable: "none" | "down" | "signedOut" }> {
   const headers = new Headers();
   if (user && authSecret()) headers.set(IDENTITY_HEADER, identityHeader(user));
   let res: Response;
@@ -53,6 +55,11 @@ export async function listWorkspaces(
   if (res.status === 404 || res.status === 405) {
     await res.body?.cancel();
     return { unavailable: "none" };
+  }
+  // Not a wrong AUTH_SECRET: signing in again asks the API server too, and says so.
+  if (res.status === 401 && user) {
+    await res.body?.cancel();
+    return { unavailable: "signedOut" };
   }
   const body: unknown = res.ok ? await res.json().catch(() => null) : null;
   if (!res.ok) await res.body?.cancel();
@@ -75,7 +82,11 @@ export function opensWithoutWorkspace(found: WorkspaceLookup, slug: string): boo
 /** The workspace `/w/<slug>` names for `user`. */
 export async function findWorkspace(user: SessionUser | null, slug: string, base?: string): Promise<WorkspaceLookup> {
   const listed = await listWorkspaces(user, base);
-  if ("unavailable" in listed) return { status: "unavailable", reason: listed.unavailable };
+  if ("unavailable" in listed) {
+    return listed.unavailable === "signedOut"
+      ? { status: "signedOut" }
+      : { status: "unavailable", reason: listed.unavailable };
+  }
   const wanted = slug.toLowerCase();
   const workspace = listed.workspaces.find((w) => w.slug === wanted);
   return workspace
