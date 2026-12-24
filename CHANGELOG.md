@@ -1,13 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
-The legacy workspace fallback ends in this release, 0.5.0 (#345), as 0.3.0 and 0.4.0
-announced: requests and tokens name their workspace, and signing in joins nobody to the
-default workspace.
+Skills and MCP servers come together as plugins, which a workspace can write, import and
+share on the hub, and Skill Studio is a place to write skills as process SOPs. The app speaks
+English and Traditional Chinese, Claude can ask you questions in a card, and long chats
+reopen faster. A sign-in can be ended, and there is a Helm chart for Kubernetes. The legacy
+workspace fallback ends in this release (#345), as 0.3.0 and 0.4.0 announced: requests and
+tokens name their workspace, and signing in joins nobody to the default workspace. Thirteen
+database migrations run on start.
 
 ### Upgrading from 0.4.0
 
+- Back up the database and the bucket first. Thirteen migrations run when the API server
+  starts, `032_sign_in_bootstrap_only.sql` to `043_similarity_result_time.sql` (two are
+  numbered 034). The ones that need something from you are described below.
+- Upgrade `api` first, or `api`, `agent` and the UI together: the new `agent` gets each run's
+  skills and MCP servers from it (#360), and the new UI a chat's saved message ids (#356).
 - Requests that name no workspace are refused (400, "Name a workspace"). The app always
   names one; a script or client of your own that calls the storage, memory, skills or
   pipelines routes must send `X-Knowledge-Workspace: <workspace id>` (or
@@ -42,6 +51,14 @@ default workspace.
   headers or `env`, since `agent` still fills those in. A deployment that set
   `MCP_SERVERS` on `agent` alone must move it to `api`. A remote backend that read its own
   copy can keep doing so, or switch to `GET /plugins/run` (docs/remote-agent.md, step 8).
+- Migrations `033_chat_snapshot_messages.sql` and `034_skill_draft_trials.sql` run on start:
+  they add tables for saved chat messages and for trying a skill draft in one chat. Existing
+  chats keep working as they are.
+- Some older chats show a copy of Claude's workspace note inside your own messages. New ones
+  don't (#354). To clean the old ones, run `python -m api.repair_chat_history`, which only
+  counts them until you add `--apply`; see
+  [Repair older saved chat messages](docs/deployment.md#repair-older-saved-chat-messages)
+  for the order to do it in (#355).
 - Migration `034_plugin_settings.sql` runs on start: it adds the tables that keep plugin
   modes (for everyone, for each user, and for each chat). Nothing changes until someone sets
   one. With server storage, the "+" chips a browser kept for a chat move to the server the
@@ -82,6 +99,20 @@ default workspace.
 - Migration `041_login_sessions.sql` runs on start, and everyone signs in once more:
   sign-ins are kept in the database now, and cookies from before name none. Upgrade `api`
   before or together with the UI; until both are new, a sign-in may have to be repeated.
+- Migrations `042_similarity.sql` and `043_similarity_result_time.sql` run on start: they add
+  the table that queues and keeps process similarity rankings (#441). It stays empty until
+  `SIMILARITY_PROVIDER` is set.
+- The run routes 0.4.0 deprecated (`POST /experiments/runs`, `/experiments/{id}/finish`,
+  `/reads` and `/inputs`), and an Experiment's `state`, `results` and `provenance`, stay one
+  more release. 0.4.0 said this one would remove them; 0.6.0 will.
+- The compose file and the chart's bundled database move to Postgres 16.16 with pgvector 1.0.0,
+  still on Debian 12 (#421). An existing volume works as it is and keeps the pgvector 0.8
+  extension until you run `ALTER EXTENSION vector UPDATE` in it.
+- If you set `MCP_SERVER_URL`: an MCP app's widget can now reach only the origins its server
+  lists in `_meta.ui.csp` (#434).
+- `pnpm env:check` lists six new optional settings: `ASSISTANT_NAME`, `MIGRATION_DATABASE_URL`,
+  `ROW_SECURITY_ROLE`, `SIMILARITY_PROVIDER`, `SKILL_SCRIPTS_ALLOW_READ` and
+  `UI_DEFAULT_LOCALE`; `pnpm env:upgrade` appends them commented out. No setting was removed.
 
 ### Added
 
@@ -93,7 +124,35 @@ default workspace.
   you are, hidden ones too, and a click hides or shows a type. A folder in Files has "Hide
   this folder", which says which folders and how many files it hides before you confirm, and
   can be undone from the notice or in Settings.
-- **MCP server rules and template**: [docs/mcp-servers.md](docs/mcp-servers.md) says when
+- **English and Traditional Chinese** (#399): Settings, Appearance has a Language choice, kept
+  in this browser. It changes the page in place, with your open file and drafts as they were.
+  `UI_DEFAULT_LOCALE` (`en` or `zh-TW`) sets the default for everyone else. What people and
+  Claude wrote isn't translated, nor are some error details from the API
+  ([Interface language](docs/i18n.md)).
+- **Skill Studio** (#367): a skill opens in a tab beside the chat as a process SOP (when to
+  use it, inputs, steps, output), as a diff or as the raw `SKILL.md`. Start from the current
+  chat, a template or questions from Claude, and ask Claude to change one section. **Try draft**
+  runs your own draft in one chat before an editor approves it
+  (`GET /skills/{name}/detail`, `PUT|DELETE /skills/{name}/try`).
+- **Similar processes** (#441), off until `SIMILARITY_PROVIDER` is set: on a process node, Files
+  has **Similarity**, which ranks the 5 to 50 most similar processes by the dimensions you
+  choose. The search runs in the background, and its ranking is kept for 24 hours. `mock` gives
+  sample names; real rankings need a Python module of your own. Everyone who can open the
+  process sees the same names, also ones outside their access, so turn it on only where that is
+  fine. See [Process similarity](docs/similarity.md) (`GET|POST /nodes/{id}/similarity`).
+- **Your own name for the assistant** (#357): `ASSISTANT_NAME`, the same on the UI and `agent`,
+  replaces "Claude" in the app and tells Claude its name.
+- **Hidden files** (#371, #379): Files has **Hide technical files**, off at first, which hides
+  logs, `.jsonl` files and dotfiles and says how many are hidden. Settings, Appearance changes
+  which file types and folders it hides, for you in this workspace.
+- **Download** (#400): the open file and each file in Files can be downloaded, with edits you
+  haven't saved yet.
+- **Search and filters in Plugins** (#387): from six skills and servers on, a search box, and
+  filters for MCP, Skills and Auto.
+- **LiteLLM gateway example** (#419): `examples/litellm-mcp` puts a team's MCP server behind a
+  LiteLLM gateway, with a guide to publishing it as a plugin. It hasn't been run against a live
+  gateway.
+- **MCP server rules and template** (#439): [docs/mcp-servers.md](docs/mcp-servers.md) says when
   a tool belongs in a first-party server, a team server behind the LiteLLM gateway or a
   vendor's, and the rules every server meets (who is calling, tool schemas and annotations,
   paged results, writes that name what they replace). `services/mcp-template` is a server that follows them, with a test for each:
@@ -169,6 +228,24 @@ default workspace.
 
 ### Changed
 
+- **Long chats open faster** (#352): a chat shows its latest 12 turns, with **Show earlier
+  messages** for more, and its history loads in batches. A chat's messages are stored once
+  instead of again with every turn.
+- **HTML previews run their scripts** (#400), in a sandbox that can't reach the app, your
+  sign-in or the API. See [SECURITY.md](SECURITY.md).
+- **Previews use the pane's width** (#386): Markdown up to 1440 px, code and tables all of it. A
+  button beside Preview / Edit switches to a narrow reading column, which this browser remembers.
+- **A shorter "+" menu** (#420): attachments, Plugins and slash commands, with the plugins to
+  switch on one step in. Saving a workflow as a skill is `/write-skill` or the Plugins view.
+- **The chat can be hidden** (#444) on a wide screen, from its header or the title bar, to give
+  the editor its room. A running chat goes on, and this browser remembers the choice.
+- **No skills line under the composer** (#444): the skills a turn used show under its answer, and
+  a skill's mode for this chat is behind "⋯" on its row in Plugins.
+- **Detailed steps open for the latest turn only** (#378); earlier turns fold to one line. A
+  block you open or close stays that way.
+- **Less in the title bar and around messages** (#348, #353): the theme switch moved to the
+  account menu, the active icon in the rail folds the sidebar, and the copy button is smaller
+  and sits beside the message.
 - **Skill scripts work in the agent image, and read less** (#290, #302). The image now has
   bubblewrap and socat; `docker-compose.scripts.yml` and `docs/kubernetes.md` have the container
   options and limits scripts need. On Linux a script now reads only its run folder and the system's programs, not the
@@ -196,8 +273,31 @@ default workspace.
 - **Memory packs are audited** (#294): publishing, installing, uninstalling, forking,
   verifying and yanking a pack each add an audit entry, as they do for skills
   (`GET /access/audit?kind=pack`).
+- A chat keeps your messages as you wrote them, without the workspace note Claude gets with
+  them (#354).
+- Skill Studio keeps the spaces and line breaks you type (#385).
+- Pressing Enter to confirm a Chinese, Japanese or Korean candidate no longer saves a file's or
+  node's name early (#401).
+- The model picker opens with a click; it needed the button held down (#444).
+- Suggested questions follow the chat you switch to, instead of staying from the last one (#444).
+- Deleting a chat asks in the app's own dialog instead of the browser's (#444).
+- Listing memory packs reads only each pack's latest version (#391).
 - Skill scripts of different users shared one temp folder, and a `CLAUDE.md` a script left in a
   subfolder was read as instructions (#290).
+
+### Dependencies
+
+- `next` 16.5.2, with its December security fixes, CopilotKit 1.93.0 and AG-UI 1.0.5 (#434),
+  and fixed releases of the packages the JavaScript and Python audits flagged (#388, #393, #412).
+- Major versions: `cryptography` 51, `tokenizers` 1.0, `lucide-react` 1.93, `diff` 9 and
+  TypeScript 6 (#426, #429, #437, #433, #435). `psycopg` is 3.3.10 or later (#427), and the
+  bundled SeaweedFS is 4.58 (#422).
+- Dependabot opens grouped updates every week, and CI's actions are pinned by commit (#412).
+
+### Known limitations
+
+- The memory learner reads only the recent part of a long chat (#295).
+- A version of a hub plugin or memory pack can be yanked, not unpublished (#294).
 
 ## 0.4.0
 

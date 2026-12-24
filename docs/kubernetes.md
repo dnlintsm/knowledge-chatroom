@@ -20,7 +20,7 @@ No registry hosts the images. Build them from a release tag and push them to you
 
 ```bash
 REGISTRY=registry.example.com/knowledge
-TAG=0.4.0
+TAG=0.5.0
 docker build --target app -t $REGISTRY/knowledge-chatroom-app:$TAG .
 docker build -f services/api/Dockerfile -t $REGISTRY/knowledge-chatroom-api:$TAG .
 docker build -f services/agent/Dockerfile -t $REGISTRY/knowledge-chatroom-agent:$TAG .
@@ -28,13 +28,12 @@ docker push --all-tags $REGISTRY/knowledge-chatroom-app   # and the other two
 ```
 
 Then set `image.registry`, and `image.tag` too. The tag defaults to the chart's `appVersion`,
-the last release (0.4.0). A release bumps `appVersion` along with its other version files.
+the last release (0.5.0). A release bumps `appVersion` along with its other version files.
 
-[Separate schema and data accounts](#separate-schema-and-data-accounts) need an `api` image
-newer than 0.4.0, because `MIGRATION_DATABASE_URL` and `ROW_SECURITY_ROLE` came after it.
-Until 0.5.0 is released, build from `main` and set its tag. With `migrationSecret` or
-`database.rowSecurityRole` set, the chart refuses to render without an explicit tag, and
-refuses any tag below 0.5.0.
+[Separate schema and data accounts](#separate-schema-and-data-accounts) need `api`
+0.5.0 or later, which added `MIGRATION_DATABASE_URL` and `ROW_SECURITY_ROLE`. With
+`migrationSecret` or `database.rowSecurityRole` set, the chart refuses any tag below 0.5.0.
+
 Each service's `image.repository` can be changed, and so can its `image.registry` and `image.tag`.
 `imagePullSecrets` applies to every pod. `NEXT_PUBLIC_*` values are fixed when the UI
 image is built, as in Docker.

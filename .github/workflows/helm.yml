@@ -74,7 +74,7 @@ jobs:
           refuses "postgresql.auth.password is required" --set auth.mode=local --set postgresql.enabled=true
           split=(--set auth.mode=local --set secrets.values.DATABASE_URL=postgres://x
             --set migrationSecret.MIGRATION_DATABASE_URL=postgres://y)
-          refuses "need an api image newer than" "${split[@]}"
+          helm template ci "$CHART" "${split[@]}" > /dev/null
           refuses "need api 0.5.0 or later, not 0.4.0" "${split[@]}" --set image.tag=0.4.0
           refuses "need api 0.5.0 or later, not v0.4.1" --set auth.mode=local \
             --set secrets.values.DATABASE_URL=postgres://x --set database.rowSecurityRole=app_rw --set api.image.tag=v0.4.1
