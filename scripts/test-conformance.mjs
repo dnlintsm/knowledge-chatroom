@@ -63,6 +63,7 @@ const api = spawn("uv", ["run", "--locked", "python", "-m", "api.app"], {
     MEMORY_LEARN: "off",
     // workspaces.test.ts sends pipeline keys.
     PIPELINES: "on",
+    SIMILARITY_PROVIDER: "mock",
   },
   stdio: ["ignore", "inherit", "inherit"],
 });

@@ -572,3 +572,24 @@ async def test_every_run_says_what_it_ran_as(api):
         "ranAs": {"kind": "agent", "via": "remote"},
         "authorizedBy": {"kind": "storage-token", "via": "remote"},
     }
+
+
+@needs_services
+async def test_similarity_requires_an_enabled_provider_and_a_human_viewer(database, monkeypatch):
+    monkeypatch.delenv("SIMILARITY_PROVIDER", raising=False)
+    async with Client(database, SECRET, pipelines=True) as (client, _):
+        await join(client, ALICE)
+        node = None
+        for name in ("Tech", "Module", "Loop", "Process"):
+            node = await make_node(client, name, node)
+        url = f"/nodes/{node}/similarity"
+        for method in ("GET", "POST"):
+            assert (await client.request(method, url, headers=ALICE)).status_code == 404
+
+    monkeypatch.setenv("SIMILARITY_PROVIDER", "mock")
+    async with Client(database, SECRET, pipelines=True) as (client, _):
+        pipeline = key((await make(client))["key"]["secret"])
+        assert (await client.get(f"/nodes/{node}", headers=pipeline)).status_code == 200
+        assert (await client.get(url, headers=ALICE)).status_code == 200
+        for method in ("GET", "POST"):
+            assert (await client.request(method, url, headers=pipeline)).status_code == 403

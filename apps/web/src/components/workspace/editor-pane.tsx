@@ -4,7 +4,7 @@ import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
 import { useTranslations } from "next-intl";
 
 import { useEffect, useRef, useState } from "react";
-import { Bot, Brain, Code, Download, Eye, FileDiff, FlaskConical, Lock, Pencil, Sparkles, Table2, TriangleAlert, X } from "lucide-react";
+import { Bot, Brain, Code, Download, Eye, FileDiff, FlaskConical, ListOrdered, Lock, Pencil, Sparkles, Table2, TriangleAlert, X } from "lucide-react";
 import { defaultRehypePlugins, defaultRemarkPlugins, Streamdown } from "streamdown";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
@@ -18,6 +18,7 @@ import { FileIcon } from "./file-icon";
 import { leaveUnopenedLink, noAccessText, useUnopenedLink, type UnopenedLink } from "./link-access";
 import { useListScope } from "./list-scope";
 import { Centered, CodePreview, HtmlPreview, MediaPreview, NoPreview, PreviewWidthButton } from "./file-previews";
+import { SimilarityPanel } from "./similarity-panel";
 import { MemoryEditor } from "./memory";
 import { fileError } from "./file-error";
 import { fileMessage, type FileMessage } from "@/i18n/message-ref";
@@ -41,6 +42,7 @@ import {
   previewKind,
   REVIEW_TAB,
   RUNS_TAB,
+  SIMILARITY_TAB,
   skillNameFromTab,
   type WorkspaceFile,
 } from "./types";
@@ -49,6 +51,7 @@ const BUILT_IN_TABS = {
   [EXPERIMENT_TAB]: { label: "experiment", icon: FlaskConical },
   [REVIEW_TAB]: { label: "proposedChanges", icon: FileDiff },
   [RUNS_TAB]: { label: "experiments", icon: Table2 },
+  [SIMILARITY_TAB]: { label: "similarity", icon: ListOrdered },
   [MEMORY_TAB]: { label: "memory", icon: Brain },
 } as const;
 
@@ -260,6 +263,8 @@ export function EditorPane() {
           <ExperimentPanel />
         ) : active === REVIEW_TAB ? (
           <ReviewPanel />
+        ) : active === SIMILARITY_TAB ? (
+          <SimilarityPanel key={ws.node} />
         ) : active === RUNS_TAB ? (
           <RunsPanel />
         ) : active === MEMORY_TAB ? (

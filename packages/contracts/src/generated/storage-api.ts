@@ -96,6 +96,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/nodes/{id}/similarity": {
+        parameters: {
+            query?: {
+                /** @description Four switches in label order. At least one must be on. */
+                dimensions?: string;
+                topN?: 5 | 10 | 20 | 50;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Read the current process ranking or background status */
+        get: operations["getSimilarity"];
+        put?: never;
+        /** Start or reuse a process ranking */
+        post: operations["submitSimilarity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/nodes/{id}": {
         parameters: {
             query?: never;
@@ -2988,6 +3012,18 @@ export interface components {
             user: components["schemas"]["Collaborator"];
             at: components["schemas"]["Timestamp"];
         };
+        Similarity: {
+            labels: string[];
+            mock: boolean;
+            /** @enum {string} */
+            status: "idle" | "queued" | "running" | "completed" | "failed";
+            updatedAt: string | null;
+            results: {
+                rank: number;
+                name: string;
+                nodeId: string | null;
+            }[];
+        };
         Tree: {
             types: components["schemas"]["NodeType"][];
             rootRole: components["schemas"]["RoleOrNull"];
@@ -4633,6 +4669,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["KnowledgeNode"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    getSimilarity: {
+        parameters: {
+            query?: {
+                /** @description Four switches in label order. At least one must be on. */
+                dimensions?: string;
+                topN?: 5 | 10 | 20 | 50;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ranking state for these settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Similarity"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    submitSimilarity: {
+        parameters: {
+            query?: {
+                /** @description Four switches in label order. At least one must be on. */
+                dimensions?: string;
+                topN?: 5 | 10 | 20 | 50;
+                refresh?: boolean;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ranking state for these settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Similarity"];
                 };
             };
             400: components["responses"]["BadRequest"];

@@ -69,6 +69,7 @@ export const EXPERIMENT_TAB: TabId = "::experiment";
 export const REVIEW_TAB: TabId = "::review";
 /** The runs here and below, side by side. */
 export const RUNS_TAB: TabId = "::runs";
+export const SIMILARITY_TAB: TabId = "::similarity";
 /** One of your memory notes, to read and edit (memory.tsx). */
 export const MEMORY_TAB: TabId = "::memory";
 /** Skill Studio tab: blank onboarding (::skill) or a specific skill (::skill:<name>). */
@@ -87,6 +88,7 @@ export const isBuiltInTab = (tab: TabId) =>
   tab === EXPERIMENT_TAB ||
   tab === REVIEW_TAB ||
   tab === RUNS_TAB ||
+  tab === SIMILARITY_TAB ||
   tab === MEMORY_TAB ||
   isSkillTab(tab);
 

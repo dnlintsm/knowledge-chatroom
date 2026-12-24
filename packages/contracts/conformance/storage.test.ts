@@ -312,6 +312,17 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("POST", "/nodes", { headers: alice, json: { name: 1 }, expect: 400 });
     await call("GET", "/nodes", { headers: alice, expect: 200 });
     await call("GET", `/nodes/${mod.id}`, { headers: alice, expect: 200 });
+    for (const method of ["GET", "POST"] as const) {
+      await call(method, `/nodes/${mod.id}/similarity`, { headers: alice, expect: 404 });
+    }
+    const loop = (await call<Schema["KnowledgeNode"]>("POST", "/nodes", { headers: alice, json: { parentId: mod.id, name: "Loop" }, expect: 201 })).data;
+    const source = (await call<Schema["KnowledgeNode"]>("POST", "/nodes", { headers: alice, json: { parentId: loop.id, name: "Process" }, expect: 201 })).data;
+    const ranking = `/nodes/${source.id}/similarity`;
+    await call("GET", ranking, { headers: alice, expect: 200 });
+    await call("GET", ranking, { headers: storageToken("conformance|alice"), expect: 403 });
+    await call("POST", ranking + "?dimensions=0000", { headers: alice, expect: 400 });
+    await call("POST", ranking + "?dimensions=0101&topN=5", { headers: alice, expect: 200 });
+    await call("DELETE", `/nodes/${loop.id}`, { headers: alice, expect: 200 });
     await call("PATCH", `/nodes/${mod.id}`, { headers: alice, json: { name: "Module X" }, expect: 200 });
     await call("GET", "/nodes/00000000-0000-0000-0000-000000000000", { headers: alice, expect: 404 });
   });

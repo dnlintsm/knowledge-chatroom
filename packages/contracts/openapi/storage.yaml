@@ -338,6 +338,53 @@ paths:
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
+  /nodes/{id}/similarity:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - name: dimensions
+        in: query
+        description: Four switches in label order. At least one must be on.
+        schema: { type: string, default: "1100" }
+      - name: topN
+        in: query
+        schema: { type: integer, enum: [5, 10, 20, 50], default: 10 }
+    get:
+      tags: [nodes]
+      operationId: getSimilarity
+      summary: Read the current process ranking or background status
+      responses:
+        "200":
+          description: Ranking state for these settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Similarity" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+    post:
+      tags: [nodes]
+      operationId: submitSimilarity
+      summary: Start or reuse a process ranking
+      parameters:
+        - name: refresh
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Ranking state for these settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Similarity" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
   /nodes/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -5796,6 +5843,25 @@ components:
         user: { $ref: "#/components/schemas/Collaborator" }
         at: { $ref: "#/components/schemas/Timestamp" }
 
+    Similarity:
+      type: object
+      required: [labels, mock, status, updatedAt, results]
+      properties:
+        labels:
+          type: array
+          items: { type: string }
+        mock: { type: boolean }
+        status: { type: string, enum: [idle, queued, running, completed, failed] }
+        updatedAt: { type: [string, "null"] }
+        results:
+          type: array
+          items:
+            type: object
+            required: [rank, name, nodeId]
+            properties:
+              rank: { type: integer }
+              name: { type: string }
+              nodeId: { type: [string, "null"] }
     Tree:
       type: object
       required: [types, rootRole, nodes]
