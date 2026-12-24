@@ -81,7 +81,7 @@ const papersServer = JSON.stringify({
 const storageServers = withStorage
   ? [{
       // With login, Alice runs the deployment (the workspace inventory).
-      command: `cd services/api && ${mode === "python-storage" ? scripted : ""}${mode === "storage" ? ` MCP_SERVERS='${papersServer}'` : ""} API_PY_PORT=${STORAGE_PORT} SKILL_SCRIPTS=on MEMORY=on MEMORY_LEARN=off PIPELINES=on${withLogin ? " PLATFORM_ADMINS=alice@example.com" : ""} uv run --locked python -m api.app`,
+      command: `cd services/api && ${mode === "python-storage" ? scripted : ""}${mode === "storage" ? ` MCP_SERVERS='${papersServer}'` : ""} API_PY_PORT=${STORAGE_PORT} SIMILARITY_PROVIDER=mock SKILL_SCRIPTS=on MEMORY=on MEMORY_LEARN=off PIPELINES=on${withLogin ? " PLATFORM_ADMINS=alice@example.com" : ""} uv run --locked python -m api.app`,
       url: `http://localhost:${STORAGE_PORT}/health`,
     }]
   : [];

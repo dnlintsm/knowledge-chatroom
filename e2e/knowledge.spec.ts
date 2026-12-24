@@ -102,7 +102,7 @@ test("knowledge tree", async ({ page }) => {
   await expect(tree.getByRole("treeitem", { name: /recipe\.md/ })).toHaveCount(0);
 });
 
-test("experiments", async ({ page, request }) => {
+async function openProcess(page: Page) {
   await page.goto("/");
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
   await showPlaces(page);
@@ -125,6 +125,46 @@ test("experiments", async ({ page, request }) => {
   await node("Main etch").click();
   await expect(location).toContainText("Main etch");
   await showFiles(page);
+  return { tree, node, location };
+}
+
+test("process similarity", async ({ page }) => {
+  await openProcess(page);
+  await page.getByRole("button", { name: "Similarity", exact: true }).click();
+  const search = page.getByRole("button", { name: "Find similar" });
+  await page.getByRole("switch", { name: "Dimension A" }).click();
+  await page.getByRole("switch", { name: "Dimension B" }).click();
+  await expect(search).toBeDisabled();
+  await page.getByRole("switch", { name: "Dimension C" }).click();
+  const finished = page.waitForResponse(async response =>
+    response.url().includes("/similarity?") && response.ok() && (await response.json()).status === "completed",
+  );
+  await search.click();
+  await expect(page.getByText(/^Sample process/)).toHaveCount(10, { timeout: 20000 });
+  await expect(page.getByRole("button", { name: "Refresh results" })).toBeVisible();
+  await shot(page, "19a-process-similarity");
+
+  // Keep the ranking and its original, workspace-formatted timestamp after a failed refresh.
+  const updated = page.getByText(/^Updated /);
+  const { updatedAt } = await (await finished).json();
+  const original = await page.evaluate(iso => new Intl.DateTimeFormat("en", {
+    dateStyle: "medium", timeStyle: "short",
+  }).format(new Date(iso)), updatedAt);
+  await expect(updated).toHaveText(`Updated ${original}`);
+  await page.route("**/nodes/*/similarity?*", async route => {
+    const response = await route.fetch({ method: "GET" });
+    const cached = await response.json();
+    await route.fulfill({ json: { ...cached, status: "failed" } });
+  });
+  await page.getByRole("button", { name: "Refresh results" }).click();
+  await expect(page.getByText(/Refresh failed/)).toBeVisible();
+  await expect(page.getByText(/^Sample process/)).toHaveCount(10);
+  await expect(updated).toHaveText(`Updated ${original}`);
+  await shot(page, "19b-process-similarity-refresh-failed");
+});
+
+test("experiments", async ({ page, request }) => {
+  const { tree, node, location } = await openProcess(page);
   await page.getByRole("button", { name: "New file", exact: true }).click();
   await page.getByRole("textbox", { name: "New file path" }).press("Enter");
   await page.getByTestId("file-editor").fill("# Main etch recipe\n\nRF power: 300 W\nPressure: 30 mTorr");

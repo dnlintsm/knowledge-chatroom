@@ -732,7 +732,25 @@
     "chartNoData": "No data available",
     "chartValue": "Value"
   },
+  "similarity": {
+    "title": "Similar processes",
+    "demo": "Demo · Sample rankings",
+    "dimensions": "Comparison dimensions",
+    "required": "Select at least one dimension.",
+    "top": "Top",
+    "refresh": "Refresh results",
+    "reconnect": "Reconnect",
+    "find": "Find similar",
+    "error": "Could not load similarity results.",
+    "busy": "Search running in the background. You can return later.",
+    "refreshFailed": "Refresh failed. Showing the last successful ranking.",
+    "failed": "Search failed. Try again.",
+    "ranking": "Ranking",
+    "empty": "No similar processes found.",
+    "updated": "Updated {time}"
+  },
   "files": {
+    "similarity": "Similarity",
     "sidebarViews": "Sidebar views",
     "isBeingRenamedSoTheUpload": "{path} is being renamed, so the upload was skipped.",
     "newFile": "New file",

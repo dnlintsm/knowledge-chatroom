@@ -275,6 +275,8 @@ def agent_refusal(request: Request) -> str | None:
         and re.fullmatch(r"[^/]+/runs", sub)
     ):
         return RUNS_DELETED_REFUSED
+    if section == "nodes" and re.fullmatch(r"[^/]+/similarity", sub):
+        return "Process rankings are available only to signed-in users"
     if section == "nodes" and re.fullmatch(r"[^/]+/(access|restriction|takeover)", sub):
         return "Claude doesn't manage access"
     if method in ("GET", "HEAD"):
@@ -782,6 +784,22 @@ async def handle_nodes(request: Request, session: Session) -> Response:
             return json_response(201, await session.create_node(parent_id, body["name"]))  # pyrefly: ignore[bad-argument-type]
         return error(405, "Method not allowed")
 
+    if sub == "similarity":
+        service = request.app.state.similarity
+        if not service:
+            return error(404, "Not found")
+        if method not in ("GET", "POST"):
+            return error(405, "Method not allowed")
+        params = request.query_params
+        result = await service.query(
+            session,
+            node_id,
+            params.get("dimensions", "1100"),
+            params.get("topN", "10"),
+            method == "POST",
+            params.get("refresh") == "true",
+        )
+        return JSONResponse(result, headers={"Cache-Control": "private, no-store"})
     if sub == "access":
         if method != "GET":
             return error(405, "Method not allowed")

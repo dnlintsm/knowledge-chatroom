@@ -55,6 +55,7 @@ services:
       dockerfile: services/api/Dockerfile
     environment:
       AUTH_MODE: local
+      SIMILARITY_PROVIDER: ${SIMILARITY_PROVIDER:-}
       DATABASE_URL: postgres://knowledge:knowledge@postgres:5432/knowledge
       # The same store as the agent: the API serves /files.
       S3_ENDPOINT: http://s3:8333
