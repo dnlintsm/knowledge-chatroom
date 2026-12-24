@@ -184,3 +184,30 @@ async def test_refresh_preserves_valid_results_and_original_expiry(manual_jobs, 
     replaced = (await client.get(url, headers=ALICE)).json()
     assert replaced["status"] == "completed" and replaced["results"] == []
     assert replaced["updatedAt"] > original["updatedAt"]
+
+
+@pytest.mark.anyio
+@pytest.mark.skipif(not URL, reason="Needs Postgres")
+async def test_cleanup_expires_retired_jobs_but_preserves_active_and_recent_work(manual_jobs):
+    _, service, pool, _ = manual_jobs
+    async with pool.connection() as conn:
+        await conn.execute("""
+            INSERT INTO similarity_jobs (cache_key, workspace_id, node_id, provider, input, status, updated_at)
+            SELECT sample.id, j.workspace_id, j.node_id,
+                   CASE WHEN sample.retired THEN 'old' ELSE j.provider END,
+                   j.input, sample.state, now() - sample.age
+            FROM similarity_jobs j CROSS JOIN (VALUES
+                ('old-queued', true, 'queued', interval '25 hours'),
+                ('old-running', true, 'running', interval '25 hours'),
+                ('recent', true, 'queued', interval '23 hours'),
+                ('active', false, 'queued', interval '25 hours'),
+                ('recoverable', false, 'running', interval '25 hours'),
+                ('expired', false, 'completed', interval '25 hours'),
+                ('failed', false, 'failed', interval '25 hours')
+            ) AS sample(id, retired, state, age)
+        """)
+    await service.cleanup(pool)
+    async with pool.connection() as conn:
+        rows = await (await conn.execute("SELECT cache_key FROM similarity_jobs")).fetchall()
+    assert len(rows) == 4
+    assert {"recent", "active", "recoverable"} <= {row[0] for row in rows}

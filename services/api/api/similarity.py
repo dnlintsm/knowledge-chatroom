@@ -164,15 +164,24 @@ class Similarity:
             raise
         return True
 
+    async def cleanup(self, pool: AsyncConnectionPool) -> None:
+        # Allow old and new provider versions to overlap during a rolling deployment.
+        async with pool.connection() as conn:
+            await conn.execute(
+                """
+                DELETE FROM similarity_jobs
+                WHERE updated_at < now() - interval '24 hours'
+                  AND (status IN ('failed', 'completed') OR provider <> %s)
+                """,
+                (self.version,),
+            )
+
     async def worker(self, pool: AsyncConnectionPool) -> None:
         while True:
             try:
                 if await self.run_one(pool):
                     continue
-                async with pool.connection() as conn:
-                    await conn.execute(
-                        "DELETE FROM similarity_jobs WHERE status IN ('failed','completed') AND updated_at < now()-interval '24 hours'"
-                    )
+                await self.cleanup(pool)
             except Exception:
                 logger.warning("Similarity queue unavailable")
             await asyncio.sleep(3)

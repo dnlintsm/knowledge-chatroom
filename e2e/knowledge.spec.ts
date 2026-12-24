@@ -160,6 +160,7 @@ test("process similarity", async ({ page }) => {
   await expect(page.getByText(/Refresh failed/)).toBeVisible();
   await expect(page.getByText(/^Sample process/)).toHaveCount(10);
   await expect(updated).toHaveText(`Updated ${original}`);
+  await shot(page, "19b-process-similarity-refresh-failed");
 });
 
 test("experiments", async ({ page, request }) => {

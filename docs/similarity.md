@@ -49,6 +49,10 @@ ranking for up to 24 hours after its last successful update. The API field
 Retries never extend this deadline. The browser remembers switches and
 limit per node in this tab and polls every five seconds while active.
 
+When idle, the worker also removes jobs for other provider versions after 24
+hours without an update. This grace period allows versions to overlap during
+a rolling deployment. With similarity disabled, no worker runs cleanup.
+
 Each API process runs one background worker. PostgreSQL coordinates claims across
 replicas. Use nonblocking I/O, handle any upstream polling inside the provider,
 and make calls safe to repeat. The worker times out after 30 minutes. On orderly shutdown the
