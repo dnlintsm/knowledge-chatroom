@@ -745,6 +745,7 @@
     "find": "Find similar",
     "error": "Could not load similarity results.",
     "busy": "Search running in the background. You can return later.",
+    "refreshFailed": "Refresh failed. Showing the last successful ranking.",
     "failed": "Search failed. Try again.",
     "ranking": "Ranking",
     "empty": "No similar processes found.",

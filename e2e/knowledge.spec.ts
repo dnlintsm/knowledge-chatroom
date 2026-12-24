@@ -136,10 +136,30 @@ test("process similarity", async ({ page }) => {
   await page.getByRole("switch", { name: "Dimension B" }).click();
   await expect(search).toBeDisabled();
   await page.getByRole("switch", { name: "Dimension C" }).click();
+  const finished = page.waitForResponse(async response =>
+    response.url().includes("/similarity?") && response.ok() && (await response.json()).status === "completed",
+  );
   await search.click();
   await expect(page.getByText(/^Sample process/)).toHaveCount(10, { timeout: 20000 });
   await expect(page.getByRole("button", { name: "Refresh results" })).toBeVisible();
   await shot(page, "19a-process-similarity");
+
+  // Keep the ranking and its original, workspace-formatted timestamp after a failed refresh.
+  const updated = page.getByText(/^Updated /);
+  const { updatedAt } = await (await finished).json();
+  const original = await page.evaluate(iso => new Intl.DateTimeFormat("en", {
+    dateStyle: "medium", timeStyle: "short",
+  }).format(new Date(iso)), updatedAt);
+  await expect(updated).toHaveText(`Updated ${original}`);
+  await page.route("**/nodes/*/similarity?*", async route => {
+    const response = await route.fetch({ method: "GET" });
+    const cached = await response.json();
+    await route.fulfill({ json: { ...cached, status: "failed" } });
+  });
+  await page.getByRole("button", { name: "Refresh results" }).click();
+  await expect(page.getByText(/Refresh failed/)).toBeVisible();
+  await expect(page.getByText(/^Sample process/)).toHaveCount(10);
+  await expect(updated).toHaveText(`Updated ${original}`);
 });
 
 test("experiments", async ({ page, request }) => {

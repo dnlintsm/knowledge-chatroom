@@ -89,3 +89,98 @@ async def test_shared_ranking(database, monkeypatch):
         assert (await client.post(url + "?refresh=true", headers=ALICE)).json()[
             "status"
         ] == "queued"
+
+
+@pytest.fixture
+async def manual_jobs(database, monkeypatch):
+    """Drive claims explicitly so the background loop cannot race state assertions."""
+    from support import SECRET, Client
+
+    async def paused(self, pool):
+        await asyncio.Event().wait()
+
+    monkeypatch.setenv("SIMILARITY_PROVIDER", "mock")
+    monkeypatch.setattr("api.similarity.Similarity.worker", paused)
+    async with Client(database, SECRET) as (client, app):
+        await join(client, ALICE)
+        parent = None
+        for name in ("T", "M", "L", "P"):
+            response = await client.post(
+                "/nodes", headers=ALICE, json={"parentId": parent, "name": name}
+            )
+            parent = response.json()["id"]
+        url = f"/nodes/{parent}/similarity"
+        initial = (await client.post(url, headers=ALICE)).json()
+        assert initial["status"] == "queued" and initial["updatedAt"] is None
+        yield client, app.state.similarity, app.state.pool, url
+
+
+@pytest.mark.anyio
+@pytest.mark.skipif(not URL, reason="Needs Postgres")
+@pytest.mark.parametrize("new_lease", [False, True])
+async def test_cancel_releases_only_own_claim(manual_jobs, monkeypatch, new_lease):
+    client, service, pool, url = manual_jobs
+    started = asyncio.Event()
+
+    async def blocked(**kwargs):
+        started.set()
+        await asyncio.Event().wait()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Mock, "search", staticmethod(blocked))
+        task = asyncio.create_task(service.run_one(pool))
+        await asyncio.wait_for(started.wait(), 5)
+        if new_lease:
+            async with pool.connection() as conn:
+                await conn.execute(
+                    "UPDATE similarity_jobs SET updated_at=updated_at+interval '1 second'"
+                )
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    state = (await client.get(url, headers=ALICE)).json()
+    assert state["status"] == ("running" if new_lease else "queued")
+    if not new_lease:
+        assert await service.run_one(pool)
+        assert (await client.get(url, headers=ALICE)).json()["status"] == "completed"
+
+
+@pytest.mark.anyio
+@pytest.mark.skipif(not URL, reason="Needs Postgres")
+async def test_refresh_preserves_valid_results_and_original_expiry(manual_jobs, monkeypatch):
+    client, service, pool, url = manual_jobs
+    assert await service.run_one(pool)
+    original = (await client.get(url, headers=ALICE)).json()
+    assert original["updatedAt"] and original["results"]
+    queued = (await client.post(url + "?refresh=true", headers=ALICE)).json()
+    assert queued == dict(original, status="queued")
+
+    async def failing(**kwargs):
+        running = (await client.get(url, headers=ALICE)).json()
+        observed.append(running)
+        raise TimeoutError
+
+    observed = []
+    monkeypatch.setattr(Mock, "search", staticmethod(failing))
+    assert await service.run_one(pool)
+    assert observed == [dict(original, status="running")]
+    failed = (await client.get(url, headers=ALICE)).json()
+    assert failed == dict(original, status="failed")
+
+    async with pool.connection() as conn:
+        await conn.execute(
+            "UPDATE similarity_jobs SET results_updated_at=now()-interval '25 hours'"
+        )
+    expired = (await client.get(url, headers=ALICE)).json()
+    assert expired == dict(failed, updatedAt=None, results=[])
+
+    async def empty(**kwargs):
+        return []
+
+    monkeypatch.setattr(Mock, "search", staticmethod(empty))
+    await client.post(url, headers=ALICE)
+    assert await service.run_one(pool)
+    replaced = (await client.get(url, headers=ALICE)).json()
+    assert replaced["status"] == "completed" and replaced["results"] == []
+    assert replaced["updatedAt"] > original["updatedAt"]

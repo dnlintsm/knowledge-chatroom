@@ -1,7 +1,7 @@
 # Process similarity
 
-Set `SIMILARITY_PROVIDER=mock` on the Python API and restart it with migration
-042 applied. In Files at a **tech → module → loop → process** node, choose
+Set `SIMILARITY_PROVIDER=mock` on the Python API and restart it with migrations
+042 and 043 applied. In Files at a **tech → module → loop → process** node, choose
 **Similarity** below the path. Switch on at least one dimension, choose 5, 10,
 20 or 50 results and click **Find similar**. The mock uses deterministic sample
 names. Unset the variable to disable searches and hide the entry.
@@ -43,12 +43,16 @@ GET and POST `/nodes/{id}/similarity?dimensions=1100&topN=10` use the same
 workspace, source ID and names, provider version, switches and limit as the job
 key. GET reads state. POST queues missing work or retries failures. Add
 `&refresh=true` to POST to replace a completed ranking. Active jobs are reused.
-Completed results expire after 24 hours. The browser remembers switches and
+During a refresh and after a failed refresh, readers can still see the previous
+ranking for up to 24 hours after its last successful update. The API field
+`updatedAt` gives that time or is null when no valid ranking is available.
+Retries never extend this deadline. The browser remembers switches and
 limit per node in this tab and polls every five seconds while active.
 
 Each API process runs one background worker. PostgreSQL coordinates claims across
 replicas. Use nonblocking I/O, handle any upstream polling inside the provider,
-and make calls safe to repeat. The worker times out after 30 minutes. A worker
-can reclaim an interrupted job after 31 minutes. Provider failures return a
+and make calls safe to repeat. The worker times out after 30 minutes. On orderly shutdown the
+worker requeues its active job. After a crash or failed cleanup a worker can
+reclaim the job 31 minutes after the last claim. Provider failures return a
 generic failed state. Search inputs and matching paths are stored in the API
 database, so apply the same database controls as for other workspace data.

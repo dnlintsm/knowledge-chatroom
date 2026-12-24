@@ -72,17 +72,22 @@ class Similarity:
                     """
                     INSERT INTO similarity_jobs AS j (cache_key,workspace_id,node_id,provider,input,status)
                     VALUES (%s,%s,%s,%s,%s,'queued')
-                    ON CONFLICT (cache_key) DO UPDATE SET status='queued', results=NULL, updated_at=now()
+                    ON CONFLICT (cache_key) DO UPDATE SET status='queued', updated_at=now()
                     WHERE j.status='failed' OR (j.status='completed' AND
-                      (%s OR j.updated_at < now()-interval '24 hours'))""",
+                      (%s OR j.results_updated_at < now()-interval '24 hours'))""",
                     (key, session.ws, node, self.version, Jsonb(payload), refresh),
                 )
             row = await (
                 await conn.execute(
                     """
-                SELECT status, results, updated_at FROM similarity_jobs
+                SELECT status, results,
+                       CASE WHEN results_updated_at >= now()-interval '24 hours'
+                            THEN results_updated_at END
+                FROM similarity_jobs
                 WHERE cache_key=%s AND workspace_id=%s
-                AND (status IN ('queued','running') OR updated_at >= now()-interval '24 hours')""",
+                AND (status IN ('queued','running') OR
+                     (status='failed' AND updated_at >= now()-interval '24 hours') OR
+                     results_updated_at >= now()-interval '24 hours')""",
                     (key, session.ws),
                 )
             ).fetchone()
@@ -93,44 +98,70 @@ class Similarity:
             "updatedAt": iso(row[2]) if row else None,
             "results": [],
         }
-        if row and row[0] == "completed":
+        if row and row[2] is not None:
             answer["results"] = rankings(row[1], (await session.tree())["nodes"])
         return answer
 
     async def run_one(self, pool: AsyncConnectionPool) -> bool:
         # updated_at is the lease token. A late result cannot overwrite a newer claim.
-        async with pool.connection() as conn:
-            row = await (
+        row = None
+        try:
+            async with pool.connection() as conn:
+                row = await (
+                    await conn.execute(
+                        """
+                    UPDATE similarity_jobs SET status='running', updated_at=clock_timestamp()
+                    WHERE cache_key=(SELECT cache_key FROM similarity_jobs
+                        WHERE provider=%s AND (status='queued' OR
+                          (status='running' AND updated_at < now()-interval '31 minutes'))
+                        ORDER BY updated_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+                    RETURNING cache_key,input,updated_at""",
+                        (self.version,),
+                    )
+                ).fetchone()
+            if not row:
+                return False
+            key, payload, lease = row
+            try:
+                async with asyncio.timeout(1800):
+                    found = await self.provider.search(**payload)
+                results = clean_results(found, payload["top_n"])
+                status = "completed"
+            except Exception:
+                # Provider exceptions may include sensitive upstream response data.
+                logger.warning("Similarity provider failed")
+                results, status = None, "failed"
+            async with pool.connection() as conn:
                 await conn.execute(
                     """
-                UPDATE similarity_jobs SET status='running', updated_at=clock_timestamp()
-                WHERE cache_key=(SELECT cache_key FROM similarity_jobs
-                    WHERE provider=%s AND (status='queued' OR
-                      (status='running' AND updated_at < now()-interval '31 minutes'))
-                    ORDER BY updated_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-                RETURNING cache_key,input,updated_at""",
-                    (self.version,),
+                    UPDATE similarity_jobs SET results=COALESCE(%s, results),
+                        results_updated_at=CASE WHEN %s THEN now() ELSE results_updated_at END,
+                        status=%s, updated_at=now()
+                    WHERE cache_key=%s AND updated_at=%s""",
+                    (
+                        Jsonb(results) if results is not None else None,
+                        results is not None,
+                        status,
+                        key,
+                        lease,
+                    ),
                 )
-            ).fetchone()
-        if not row:
-            return False
-        key, payload, lease = row
-        try:
-            async with asyncio.timeout(1800):
-                found = await self.provider.search(**payload)
-            results = clean_results(found, payload["top_n"])
-            status = "completed"
-        except Exception:
-            # Provider exceptions may include sensitive upstream response data.
-            logger.warning("Similarity provider failed")
-            results, status = [], "failed"
-        async with pool.connection() as conn:
-            await conn.execute(
-                """
-                UPDATE similarity_jobs SET results=%s,status=%s,updated_at=now()
-                WHERE cache_key=%s AND updated_at=%s""",
-                (Jsonb(results), status, key, lease),
-            )
+        except asyncio.CancelledError:
+            # Shutdown waits for the worker before closing the pool. Only release our own claim.
+            if row:
+                try:
+                    async with pool.connection() as conn:
+                        await conn.execute(
+                            """
+                            UPDATE similarity_jobs SET status='queued', updated_at=now()
+                            WHERE cache_key=%s AND status='running' AND updated_at=%s""",
+                            (row[0], row[2]),
+                        )
+                except Exception:
+                    logger.warning(
+                        "Could not release similarity job. Lease recovery will retry it."
+                    )
+            raise
         return True
 
     async def worker(self, pool: AsyncConnectionPool) -> None:

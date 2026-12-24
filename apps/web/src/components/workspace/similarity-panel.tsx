@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { ArrowUpRight, ListOrdered, RefreshCw } from "lucide-react";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
+import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { apiFetch } from "./server-files";
@@ -38,6 +39,7 @@ export function SimilarityEntry() {
 
 export function SimilarityPanel() {
   const t = useTranslations("similarity");
+  const fmt = useWorkspaceFormat();
   const { node, nodes, lineage, enterNode } = useWorkspace();
   const key = `similarity-settings:${node}`;
   const [settings, setSettings] = useState(() => {
@@ -56,6 +58,7 @@ export function SimilarityPanel() {
   const [action, setAction] = useState({ submit: false, refresh: false });
   const data = current?.settings === settings ? current.data : undefined;
   const valid = mask.includes("1");
+  const hasRanking = Boolean(data?.updatedAt);
   const busy = data?.status === "queued" || data?.status === "running";
   const path = lineage.map(n => n.name).join(" / ");
 
@@ -127,11 +130,12 @@ export function SimilarityPanel() {
             {[5, 10, 20, 50].map(n => <option key={n}>{n}</option>)}
           </select></label>
           <Button disabled={!valid || busy || (!data && !error)} onClick={() => {
-            setCurrent(undefined);
+            // Keep the last successful ranking on screen while the POST is pending.
+            if (data) setCurrent({ settings, data: { ...data, status: "queued" } });
             setError(false);
-            setAction({ submit: !error, refresh: data?.status === "completed" });
+            setAction({ submit: !error, refresh: hasRanking });
           }}>
-            {data?.status === "completed" ? <><RefreshCw className="size-4" /> {t("refresh")}</> : error ? t("reconnect") : t("find")}
+            {hasRanking ? <><RefreshCw className="size-4" /> {t("refresh")}</> : error ? t("reconnect") : t("find")}
           </Button>
         </div>
       </fieldset>
@@ -139,11 +143,11 @@ export function SimilarityPanel() {
         {error && t("error")}
         {valid && !error && !data && <Spinner />}
         {busy && <p className="flex items-center gap-2"><Spinner /> {t("busy")}</p>}
-        {data?.status === "failed" && t("failed")}
-        {data?.status === "completed" && <>
+        {data?.status === "failed" && t(hasRanking ? "refreshFailed" : "failed")}
+        {data?.updatedAt && <>
           <div className="mb-2 flex flex-wrap justify-between gap-2 text-xs">
             <strong>{t("ranking")}</strong>
-            {data.updatedAt && <span>{t("updated", { time: new Date(data.updatedAt).toLocaleString() })}</span>}
+            <span>{t("updated", { time: fmt.when(data.updatedAt) })}</span>
           </div>
           {!data.results.length && <p>{t("empty")}</p>}
           <ol className="divide-y divide-[var(--border)]">
