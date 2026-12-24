@@ -227,8 +227,11 @@ database migrations run on start.
 - **Previews use the pane's width** (#386): Markdown up to 1440 px, code and tables all of it. A
   button beside Preview / Edit switches to a narrow reading column, which this browser remembers.
 - **A shorter "+" menu** (#420): attachments, Plugins and slash commands, with the plugins to
-  switch on one step in. "Skills in this chat" is under the composer, as before, and saving a
-  workflow as a skill is `/write-skill` or the Plugins view.
+  switch on one step in. Saving a workflow as a skill is `/write-skill` or the Plugins view.
+- **The chat can be hidden** (#444) on a wide screen, from its header or the title bar, to give
+  the editor its room. A running chat goes on, and this browser remembers the choice.
+- **No skills line under the composer** (#444): the skills a turn used show under its answer, and
+  a skill's mode for this chat is behind "⋯" on its row in Plugins.
 - **Detailed steps open for the latest turn only** (#378); earlier turns fold to one line. A
   block you open or close stays that way.
 - **Less in the title bar and around messages** (#348, #353): the theme switch moved to the
@@ -266,6 +269,9 @@ database migrations run on start.
 - Skill Studio keeps the spaces and line breaks you type (#385).
 - Pressing Enter to confirm a Chinese, Japanese or Korean candidate no longer saves a file's or
   node's name early (#401).
+- The model picker opens with a click; it needed the button held down (#444).
+- Suggested questions follow the chat you switch to, instead of staying from the last one (#444).
+- Deleting a chat asks in the app's own dialog instead of the browser's (#444).
 - Listing memory packs reads only each pack's latest version (#391).
 - Skill scripts of different users shared one temp folder, and a `CLAUDE.md` a script left in a
   subfolder was read as instructions (#290).
