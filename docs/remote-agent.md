@@ -241,7 +241,7 @@ An outside MCP server's memory token (`memoryAccess`, `via` `mcp:<name>`) gets o
    the system prompt, as `services/agent/agent/prompt.py` does, and number lines in file content your
    tools return, the same way. Links to working-folder copies or other places show greyed out.
 7. **Optional**: report each skill a run uses as an AG-UI `CUSTOM` event named `skill_used`
-   (`{skill, source, trigger}`), as this repo's agent does, to show it under the chat input,
+   (`{skill, source, trigger}`), as this repo's agent does, to show it beneath the answer,
    and give the model the user's memory with the run's `X-Knowledge-Memory` token (above).
 8. **Honour tool chips.** The chat's "+" menu lists the MCP servers in this repo's
    `MCP_SERVERS` that have a `ui` block (`GET /tools` on `LOCAL_AGENT_URL`), and

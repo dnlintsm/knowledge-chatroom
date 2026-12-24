@@ -70,6 +70,7 @@ instead of hand-rolling raw `<button>`, `<input>`, or popover markup:
 | `Chip`, `chipVariants` | `chip.tsx` | Read-only context tags (`context`), inline labels (`label`), or clickable prompt suggestions (`suggestion`, using `chipVariants` on `<button>`). |
 | `SegmentedControl`, `SegmentedControlItem` | `segmented-control.tsx` | Switching between views of one surface (`role="group"` with required `aria-label`). |
 | `PopoverMenu`, `PopoverMenuItem`, `closePopoverMenu` | `popover-menu.tsx` | Short action menus built on `<details>` with built-in Escape close and focus return. |
+| `ModalDialog` | `modal-dialog.tsx` | Native modal `<dialog>` (`showModal()`) with inert background, Tab focus trap, Escape/backdrop close, and focus return. |
 | `Input` | `input.tsx` | Standard single-line text and search inputs. |
 | `Checkbox` | `checkbox.tsx` | Accessible boolean selection (Radix primitive). |
 | `Card` (`CardHeader`, `CardTitle`, `CardDescription`, `CardContent`, `CardFooter`) | `card.tsx` | Bordered surface grouping. |
@@ -90,8 +91,6 @@ Higher-level structures to extract incrementally as upcoming work touches them:
 - **Filter bar**: conditional search input + quick filter pills.
 - **Compact list row**: dense 1–2 line row with status badge, primary toggle,
   and overflow `⋯` menu.
-- **Modal dialog**: wait until a second native `<dialog>` is needed
-  (`settings.tsx` is currently the only one).
 
 Preview screenshots in CI already cover visual verification across states, so a
 separate `/dev/ui` showcase route is not required.
@@ -106,14 +105,15 @@ separate `/dev/ui` showcase route is not required.
     All three panes stay mounted, so switching panes preserves local state and
     does not run unmount cleanup—keep this in mind when adding `useEffect` hooks
     or keyboard listeners to a pane.
-- **Modals**: prefer native `<dialog>` opened via `showModal()` (see
-  `SettingsDialog` in
-  [`apps/web/src/components/workspace/settings.tsx`](../../apps/web/src/components/workspace/settings.tsx)):
+- **Modals**: prefer the shared [`ModalDialog`](../../apps/web/src/components/ui/modal-dialog.tsx)
+  (native `<dialog>` opened via `showModal()`, used by `SettingsDialog` and
+  `ChatDeleteDialog`):
   - Intercept `onCancel` (`e.preventDefault(); onClose();`) so Escape stays in
     sync with React state.
   - Keep keyboard focus inside the dialog and return focus to the trigger when
     closed.
-  - Close on backdrop click (`e.target === e.currentTarget`).
+  - Close on backdrop click (`e.target === e.currentTarget`), keeping `p-0` on
+    `<dialog>` so inner padding never triggers a backdrop close.
 - **Keyboard, focus, and IME**:
   - Use `aria-pressed` on toggle buttons and `aria-current` on active navigation
     items.

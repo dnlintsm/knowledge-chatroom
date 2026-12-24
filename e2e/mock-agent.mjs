@@ -19,7 +19,7 @@
  *
  * A message starting with "/<skill>" runs that skill: the run reports it with
  * a "skill_used" event (as the real agent does), so the preview shows the
- * skills status bar. Without STORAGE_URL, /skills answers with the built-in
+ * skill activity chip. Without STORAGE_URL, /skills answers with the built-in
  * skills and keeps their modes in memory, and GET /plugins/run hands a remote
  * backend's run (services/agent) the skills it gets, with a SKILL.md each.
  *

@@ -63,7 +63,9 @@ export function ChatModelPicker({ disabled }: { disabled: boolean }) {
   const optionLabel = (id: string, i: number) => labels.indexOf(labels[i]) === labels.lastIndexOf(labels[i]) ? labels[i] : id;
   return (
     // A real <select> under a styled label: the native list stays accessible.
-    <label title={selected}
+    // Stop click propagation so CopilotChatInput's container handler doesn't
+    // focus the textarea on mouseup and immediately close the native dropdown.
+    <label title={selected} onClick={(event) => event.stopPropagation()}
       className="relative inline-flex min-w-0 items-center gap-0.75 rounded p-1 text-label text-brand-text focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-brand has-disabled:opacity-55 [&_svg]:size-3.5 [&_svg]:shrink-0">
       <span aria-hidden="true" className="min-w-0 truncate">{modelLabel(selected)}</span><ChevronDown aria-hidden="true" />
       <select aria-label={t("model")} data-testid="chat-model" value={selected} disabled={disabled}
