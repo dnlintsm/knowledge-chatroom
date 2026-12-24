@@ -7,14 +7,14 @@ share on the hub, and Skill Studio is a place to write skills as process SOPs. T
 English and Traditional Chinese, Claude can ask you questions in a card, and long chats
 reopen faster. A sign-in can be ended, and there is a Helm chart for Kubernetes. The legacy
 workspace fallback ends in this release (#345), as 0.3.0 and 0.4.0 announced: requests and
-tokens name their workspace, and signing in joins nobody to the default workspace. Eleven
+tokens name their workspace, and signing in joins nobody to the default workspace. Thirteen
 database migrations run on start.
 
 ### Upgrading from 0.4.0
 
-- Back up the database and the bucket first. Eleven migrations run when the API server
-  starts, `032_sign_in_bootstrap_only.sql` to `041_login_sessions.sql` (two are numbered
-  034). The ones that need something from you are described below.
+- Back up the database and the bucket first. Thirteen migrations run when the API server
+  starts, `032_sign_in_bootstrap_only.sql` to `043_similarity_result_time.sql` (two are
+  numbered 034). The ones that need something from you are described below.
 - Upgrade `api` first, or `api`, `agent` and the UI together: the new `agent` gets each run's
   skills and MCP servers from it (#360), and the new UI a chat's saved message ids (#356).
 - Requests that name no workspace are refused (400, "Name a workspace"). The app always
@@ -99,6 +99,9 @@ database migrations run on start.
 - Migration `041_login_sessions.sql` runs on start, and everyone signs in once more:
   sign-ins are kept in the database now, and cookies from before name none. Upgrade `api`
   before or together with the UI; until both are new, a sign-in may have to be repeated.
+- Migrations `042_similarity.sql` and `043_similarity_result_time.sql` run on start: they add
+  the table that queues and keeps process similarity rankings (#441). It stays empty until
+  `SIMILARITY_PROVIDER` is set.
 - The run routes 0.4.0 deprecated (`POST /experiments/runs`, `/experiments/{id}/finish`,
   `/reads` and `/inputs`), and an Experiment's `state`, `results` and `provenance`, stay one
   more release. 0.4.0 said this one would remove them; 0.6.0 will.
@@ -107,9 +110,9 @@ database migrations run on start.
   extension until you run `ALTER EXTENSION vector UPDATE` in it.
 - If you set `MCP_SERVER_URL`: an MCP app's widget can now reach only the origins its server
   lists in `_meta.ui.csp` (#434).
-- `pnpm env:check` lists five new optional settings: `ASSISTANT_NAME`, `MIGRATION_DATABASE_URL`,
-  `ROW_SECURITY_ROLE`, `SKILL_SCRIPTS_ALLOW_READ` and `UI_DEFAULT_LOCALE`; `pnpm env:upgrade`
-  appends them commented out. No setting was removed.
+- `pnpm env:check` lists six new optional settings: `ASSISTANT_NAME`, `MIGRATION_DATABASE_URL`,
+  `ROW_SECURITY_ROLE`, `SIMILARITY_PROVIDER`, `SKILL_SCRIPTS_ALLOW_READ` and
+  `UI_DEFAULT_LOCALE`; `pnpm env:upgrade` appends them commented out. No setting was removed.
 
 ### Added
 
@@ -131,6 +134,12 @@ database migrations run on start.
   chat, a template or questions from Claude, and ask Claude to change one section. **Try draft**
   runs your own draft in one chat before an editor approves it
   (`GET /skills/{name}/detail`, `PUT|DELETE /skills/{name}/try`).
+- **Similar processes** (#441), off until `SIMILARITY_PROVIDER` is set: on a process node, Files
+  has **Similarity**, which ranks the 5 to 50 most similar processes by the dimensions you
+  choose. The search runs in the background, and its ranking is kept for 24 hours. `mock` gives
+  sample names; real rankings need a Python module of your own. Everyone who can open the
+  process sees the same names, also ones outside their access, so turn it on only where that is
+  fine. See [Process similarity](docs/similarity.md) (`GET|POST /nodes/{id}/similarity`).
 - **Your own name for the assistant** (#357): `ASSISTANT_NAME`, the same on the UI and `agent`,
   replaces "Claude" in the app and tells Claude its name.
 - **Hidden files** (#371, #379): Files has **Hide technical files**, off at first, which hides
