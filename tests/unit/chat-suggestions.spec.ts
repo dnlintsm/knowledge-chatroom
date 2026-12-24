@@ -3,6 +3,8 @@ import { test, expect } from "@playwright/test";
 import {
   FOLLOW_UP_INSTRUCTIONS,
   firstRoundSuggestions,
+  messagesSignature,
+  nextSuggestionSync,
   type SuggestionPlace,
 } from "../../apps/web/src/components/workspace/chat-suggestions";
 
@@ -135,4 +137,109 @@ test("only suggestion titles follow the interface language", () => {
   const chips = firstRoundSuggestions(chinese, place);
   expect(chips.map((chip) => chip.title)).toEqual(["摘要整理 分析.md", "草擬筆記", "分析報告", "搜尋相似實驗"]);
   expect(chips.map((chip) => chip.message)).toEqual(firstRoundSuggestions(english, place).map((chip) => chip.message));
+});
+
+test("starting a new chat clears stale follow-ups and reloads first-round suggestions once reset", () => {
+  const sigA = messagesSignature([{ id: "u1" }, { id: "a1" }]);
+  const sigEmpty = messagesSignature([]);
+
+  const initial = nextSuggestionSync(null, {
+    threadId: "t1",
+    explicitThread: false,
+    messageCount: 2,
+    signature: sigA,
+    isRunning: false,
+    agentThreadId: "t1",
+  });
+  expect(initial.action).toBe("none");
+
+  // New chat clicked before agent.setMessages([]) completes: clear stale chips immediately.
+  const switching = nextSuggestionSync(initial.state, {
+    threadId: "t2",
+    explicitThread: false,
+    messageCount: 2,
+    signature: sigA,
+    isRunning: false,
+    agentThreadId: "t2",
+  });
+  expect(switching.action).toBe("clear");
+
+  // Once messages clear to 0, reload brings back first-round suggestions once.
+  const cleared = nextSuggestionSync(switching.state, {
+    threadId: "t2",
+    explicitThread: false,
+    messageCount: 0,
+    signature: sigEmpty,
+    isRunning: false,
+    agentThreadId: "t2",
+  });
+  expect(cleared.action).toBe("reload");
+
+  // Subsequent renders in the same thread do not reload again.
+  const steady = nextSuggestionSync(cleared.state, {
+    threadId: "t2",
+    explicitThread: false,
+    messageCount: 0,
+    signature: sigEmpty,
+    isRunning: false,
+    agentThreadId: "t2",
+  });
+  expect(steady.action).toBe("none");
+});
+
+test("reopening a historical thread waits for replay and then reloads suggestions", () => {
+  const sigA = messagesSignature([{ id: "u1" }, { id: "a1" }]);
+  const sigB = messagesSignature([{ id: "u2" }, { id: "a2" }]);
+
+  const initial = nextSuggestionSync(null, {
+    threadId: "t1",
+    explicitThread: true,
+    messageCount: 2,
+    signature: sigA,
+    isRunning: false,
+    agentThreadId: "t1",
+  });
+
+  // Switching to t2 while agent.messages still holds t1's messages must clear, not reload on t1's messages.
+  const beforeReplay = nextSuggestionSync(initial.state, {
+    threadId: "t2",
+    explicitThread: true,
+    messageCount: 2,
+    signature: sigA,
+    isRunning: false,
+    agentThreadId: "t2",
+  });
+  expect(beforeReplay.action).toBe("clear");
+
+  // During replay (isRunning = true), stay quiet.
+  const replaying = nextSuggestionSync(beforeReplay.state, {
+    threadId: "t2",
+    explicitThread: true,
+    messageCount: 2,
+    signature: sigB,
+    isRunning: true,
+    agentThreadId: "t2",
+  });
+  expect(replaying.action).toBe("none");
+
+  // Once replay finishes with t2's messages, reload follow-up suggestions once.
+  const replayed = nextSuggestionSync(replaying.state, {
+    threadId: "t2",
+    explicitThread: true,
+    messageCount: 2,
+    signature: sigB,
+    isRunning: false,
+    agentThreadId: "t2",
+  });
+  expect(replayed.action).toBe("reload");
+
+  const steady = nextSuggestionSync(replayed.state, {
+    threadId: "t2",
+    explicitThread: true,
+    messageCount: 2,
+    signature: sigB,
+    isRunning: false,
+    agentThreadId: "t2",
+  });
+  expect(steady.action).toBe("none");
 });

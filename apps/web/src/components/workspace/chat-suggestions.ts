@@ -74,3 +74,75 @@ export function firstRoundSuggestions(t: ChatTranslator, place: SuggestionPlace)
 export const FOLLOW_UP_INSTRUCTIONS =
   "Suggest the next steps the user is most likely to want after the assistant's last reply, " +
   "about the files, experiment, report or other experiments in front of them.";
+
+export interface SuggestionThreadState {
+  threadId: string | undefined;
+  reloaded: boolean;
+  lastSignature: string;
+  staleSignature: string | null;
+}
+
+export type SuggestionSyncAction = "none" | "clear" | "reload";
+
+export function messagesSignature(messages: ReadonlyArray<{ id?: string }>): string {
+  return `${messages.length}:${messages[0]?.id ?? ""}:${messages.at(-1)?.id ?? ""}`;
+}
+
+/**
+ * Decides whether a thread change or finished history replay should clear stale
+ * suggestions or reload them for the active conversation. CopilotKit reloads
+ * suggestions after live runs, not after startNewThread() or history replay.
+ */
+export function nextSuggestionSync(
+  prev: SuggestionThreadState | null,
+  next: {
+    threadId: string | undefined;
+    explicitThread: boolean;
+    messageCount: number;
+    signature: string;
+    isRunning: boolean;
+    agentThreadId: string | undefined;
+  },
+): { state: SuggestionThreadState; action: SuggestionSyncAction } {
+  if (prev === null) {
+    return {
+      state: {
+        threadId: next.threadId,
+        reloaded: true,
+        lastSignature: next.signature,
+        staleSignature: null,
+      },
+      action: "none",
+    };
+  }
+
+  const threadChanged = next.threadId !== prev.threadId;
+  const base: SuggestionThreadState = threadChanged
+    ? {
+        threadId: next.threadId,
+        reloaded: false,
+        lastSignature: next.signature,
+        staleSignature: prev.lastSignature,
+      }
+    : { ...prev, lastSignature: next.signature };
+
+  if (next.isRunning) {
+    return { state: base, action: threadChanged ? "clear" : "none" };
+  }
+
+  if (next.threadId && next.agentThreadId && next.agentThreadId !== next.threadId) {
+    return { state: base, action: threadChanged ? "clear" : "none" };
+  }
+
+  if (!base.reloaded) {
+    if (!next.explicitThread && next.messageCount === 0) {
+      return { state: { ...base, reloaded: true, staleSignature: null }, action: "reload" };
+    }
+    if (next.explicitThread && next.messageCount > 0 && next.signature !== base.staleSignature) {
+      return { state: { ...base, reloaded: true, staleSignature: null }, action: "reload" };
+    }
+    return { state: base, action: threadChanged ? "clear" : "none" };
+  }
+
+  return { state: base, action: "none" };
+}

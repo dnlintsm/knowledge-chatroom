@@ -53,9 +53,9 @@ type Schema = components["schemas"];
  *   of the workspace also set the default for everyone; the hub and .zip
  *   import/export are in skill-hub.tsx;
  * - typing "/" in the chat opens a menu of the skills you can run by name;
- * - under the chat input, a status bar says which skills are on and which
- *   ones the current turn used (the agent sends a "skill_used" event for
- *   each), and opens this chat's own choices.
+ * - each skill row in the Plugins panel opens per-chat choices behind "⋯", and
+ *   skills used in a turn render beneath the answer (the agent sends a
+ *   "skill_used" event for each).
  * The API server keeps the modes (/api/skills, /api/plugins); the most specific of
  * chat › you › everyone › the skill's default applies, and at each level a
  * skill's own choice wins over its plugin's.
@@ -397,6 +397,7 @@ function EveryoneMode({ children, yours }: { children: ReactNode; yours: string 
 /** One skill in two lines: its mode for you, then what it does. The rest is behind "⋯". */
 function SkillRow({ skill, notify }: { skill: SkillInfo; notify: (notice: Notice) => void }) {
   const t = useTranslations("plugins");
+  const chatT = useTranslations("chat");
   const { canSetDefaults, setMode, plugins } = useSkills();
   const ws = useWorkspace();
   const assistantName = useAssistantName();
@@ -426,6 +427,9 @@ function SkillRow({ skill, notify }: { skill: SkillInfo; notify: (notice: Notice
   ].filter((note) => note !== null);
   if (!notes.length && origin) notes.push(origin);
   const barred = MODES.filter((mode) => !allows(skill, mode));
+  const chatInherit = plugin?.chatMode
+    ? chatT("pluginChoice", { mode: t(resolveMode(skill, ["chat"], plugin)) })
+    : chatT("yourChoice", { mode: t(yours) });
   return (
     <div data-testid="skill-row" data-skill={skill.name} className="border-b border-[var(--border)] px-3 py-1.5 last:border-b-0">
       <div className="flex items-center gap-1.5">
@@ -467,6 +471,20 @@ function SkillRow({ skill, notify }: { skill: SkillInfo; notify: (notice: Notice
             {skill.hub && <TrustBadges {...skill.hub} />}
           </p>
           {barred.length > 0 && <p className={quiet}>{t("barred", { modes: barred.map((mode) => t(mode)).join(", ") })}</p>}
+          <div>
+            <label className="flex flex-wrap items-center gap-1.5">
+              {chatT("thisChat")}
+              <ModeSelect
+                skill={skill}
+                value={skill.chatMode}
+                inherit={chatInherit}
+                onChange={(mode) => void setMode(skill.name, mode, "chat")}
+                label={chatT("skillMode", { name: skill.name })}
+                testId="skill-chat-mode"
+              />
+            </label>
+            <p className={cn("mt-0.5", quiet)}>{chatT("inheritHint")}</p>
+          </div>
           {canSetDefaults && (
             <EveryoneMode yours={skill.userMode !== null || plugin?.userMode || inChat !== yours ? t("yoursStays", { mode: t(inChat) }) : null}>
               <ModeSelect
@@ -953,7 +971,7 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
   );
 }
 
-// Chat input: the "/" menu and the status bar.
+// Chat input: the "/" menu and composer layout.
 
 interface SlashMenu {
   /** Handles a key while the menu is open; true when it used it. */
@@ -1001,11 +1019,10 @@ const copilotInputLayout = [
 /** The composer keeps CopilotKit's submission and attachment handlers and adds the workspace actions. */
 export function SkillChatInput(props: ChatInputProps) {
   const t = useTranslations("chat");
-  const { skills, plugins, status, turn } = useSkills();
+  const { skills, plugins, status } = useSkills();
   const { chat } = useWorkbench();
   const value = props.value ?? "";
   const [picker, setPicker] = useState(false);
-  const [settings, setSettings] = useState(false);
   // The menu shows while the first word is still a /command being typed.
   const query = picker ? "" : /^\/([a-z0-9-]*)$/i.exec(value)?.[1]?.toLowerCase() ?? null;
   const matches = useMemo(() => {
@@ -1065,7 +1082,6 @@ export function SkillChatInput(props: ChatInputProps) {
     registerComposer(onChange ? (text) => {
       setPicker(false);
       setDismissed(null);
-      setSettings(false);
       onChange(text);
     } : null);
     return () => registerComposer(null);
@@ -1079,7 +1095,6 @@ export function SkillChatInput(props: ChatInputProps) {
       onAddFile,
       hasSlashCommands,
       onOpenSlash: () => {
-        setSettings(false);
         setPicker(true);
         chat.focus();
       },
@@ -1168,7 +1183,6 @@ export function SkillChatInput(props: ChatInputProps) {
             }}
             disclaimer={() => null}
           />
-          {status === "ready" && <SkillStatusBar skills={skills} turn={turn} open={settings} setOpen={setSettings} />}
         </div>
       </ChatAddMenuProvider>
     </SlashContext.Provider>
@@ -1190,83 +1204,34 @@ function PluginTag({ skill, plugins }: { skill: SkillInfo; plugins: PluginInfo[]
   );
 }
 
-/** One line under the input: the skills that are on, then what this turn used; and this chat's own choices. */
-function SkillStatusBar({ skills, turn, open, setOpen }: { skills: SkillInfo[]; turn: Turn; open: boolean; setOpen: (open: boolean) => void }) {
+/** Skills invoked in the current turn, shown beneath the answer as clickable chips. */
+export function ChatSkillActivity() {
   const t = useTranslations("chat");
-  const modes = useTranslations("plugins");
-  function chatInherit(skill: SkillInfo, plugin: PluginModes | undefined) {
-    if (plugin?.chatMode) return t("pluginChoice", { mode: modes(resolveMode(skill, ["chat"], plugin)) });
-    return t("yourChoice", { mode: modes(resolveMode(skill, ["user", "workspace"], plugin)) });
-  }
-  const { setMode, plugins } = useSkills();
+  const { status, turn } = useSkills();
   const { editor } = useWorkbench();
   const assistantName = useAssistantName();
-  const auto = skills.filter((s) => s.mode === "auto").length;
-  const manual = skills.filter((s) => s.mode === "manual").length;
-  const changed = skills.filter((s) => s.chatMode !== null).length;
+  if (status !== "ready" || turn.used.length === 0) return null;
   return (
-    <div className="relative mx-auto max-w-3xl">
-      {open && (
-        <div
-          data-testid="chat-skills"
-          className="absolute inset-x-4 bottom-[calc(100%+4rem)] z-30 mb-1 max-h-72 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--card)] p-2 text-xs shadow-lg @3xl:inset-x-0"
-        >
-          <p className="px-1 pb-1.5 text-[var(--muted-foreground)]">
-            {t("inheritHint")}
-          </p>
-          {skills.map((skill) => (
-            <div key={skill.name} data-skill={skill.name} className="flex items-center gap-2 px-1 py-1">
-              <span className="min-w-0 flex-1 truncate font-medium">{skill.name}</span>
-              <ModeSelect
-                skill={skill}
-                value={skill.chatMode}
-                inherit={chatInherit(skill, plugins.find((p) => p.id === skill.plugin))}
-                onChange={(mode) => void setMode(skill.name, mode, "chat")}
-                label={t("skillMode", { name: skill.name })}
-                testId="skill-chat-mode"
-              />
-            </div>
-          ))}
-        </div>
-      )}
-      <div
-        data-testid="skill-status"
-        className="pointer-events-auto flex flex-wrap items-center gap-1.5 border-t border-[var(--border)] px-2 pt-0.75 pb-1.25 text-xs text-[var(--muted-foreground)]"
-      >
-        <Sparkles className="size-3 shrink-0 text-amber-500" />
-        {turn.used.length > 0 ? (
-          <>
-            <span>{t(turn.running ? "using" : "used")}</span>
-            {turn.used.map((use) => (
-              <button
-                key={use.skill}
-                type="button"
-                data-testid="skill-used"
-                title={use.trigger === "slash" ? t("ran") : t("skillChosen", { assistantName })}
-                onClick={() => editor.open(skillTab(use.skill))}
-                className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[var(--accent-foreground)] hover:opacity-85 cursor-pointer"
-              >
-                {use.trigger === "slash" ? "/" : ""}
-                {use.skill}
-                {use.trigger === "model" && <span className="opacity-70"> · {t("auto")}</span>}
-              </button>
-            ))}
-          </>
-        ) : (
-          <span title={t("skillHint", { assistantName })}>
-            {turn.running ? t("noSkills") : t("skillCount", { auto, manual })}
-          </span>
-        )}
+    <div
+      data-testid="skill-activity"
+      className="mt-1.5 flex flex-wrap items-center gap-1.5 rounded-lg bg-surface-raised px-2 py-1.5 text-label text-[var(--muted-foreground)]"
+    >
+      <Sparkles className="size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
+      <span>{t(turn.running ? "using" : "used")}</span>
+      {turn.used.map((use) => (
         <button
+          key={use.skill}
           type="button"
-          data-testid="chat-skills-toggle"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-          className="ml-auto rounded px-1.5 py-0.5 hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
+          data-testid="skill-used"
+          title={use.trigger === "slash" ? t("ran") : t("skillChosen", { assistantName })}
+          onClick={() => editor.open(skillTab(use.skill))}
+          className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[var(--accent-foreground)] hover:opacity-85 cursor-pointer"
         >
-          {changed > 0 ? t("changed", { changed }) : t("thisChat")}
+          {use.trigger === "slash" ? "/" : ""}
+          {use.skill}
+          {use.trigger === "model" && <span className="opacity-70"> · {t("auto")}</span>}
         </button>
-      </div>
+      ))}
     </div>
   );
 }
