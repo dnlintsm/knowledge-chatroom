@@ -66,8 +66,8 @@ browser remembers which are folded for each workspace.
 
 A mode can be chosen at three levels, and the most specific one applies: **for everyone**
 (set behind ⋯ in the Plugins view by editors and owners of the workspace root), **yours** (the
-mode on the row, with "(default)" to go back), and **this chat** (the "This chat"
-button under the input). Modes are kept by the skill's name, and go when the skill is deleted or
+mode on the row, with "(default)" to go back), and **this chat** (behind ⋯ on the skill's
+row in the Plugins view). Modes are kept by the skill's name, and go when the skill is deleted or
 uninstalled. Installing from the hub also clears any left under the names it adds, so a hub skill
 starts Manual; updating an install (except for skills it drops) and forking it keep them.
 Anyone who can read a skill can use it; adding or changing one

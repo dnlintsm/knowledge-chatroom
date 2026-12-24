@@ -1,9 +1,11 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Archive, ArchiveRestore, Check, Pencil, Trash2, X } from "lucide-react";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
+import { Button } from "@/components/ui/button";
+import { ModalDialog } from "@/components/ui/modal-dialog";
 import { ago, cn } from "@/lib/utils";
 import { apiFetch } from "./server-files";
 
@@ -48,6 +50,8 @@ export function ChatHistory({ onOpen }: { onOpen: () => void }) {
   const [error, setError] = useState<"loadFailed" | "changeFailed" | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState<Thread | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   /** The first page, or with `cursor` the next one added below. */
   const load = useCallback(async (cursor?: string) => {
@@ -80,12 +84,17 @@ export function ChatHistory({ onOpen }: { onOpen: () => void }) {
     change(() => call(`/threads/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ agentId: AGENT, name }) }));
   const setArchived = (id: string, archived: boolean) =>
     change(() => call(`/threads/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ agentId: AGENT, archived }) }));
-  const remove = (thread: Thread) => {
-    if (!window.confirm(t("confirmDelete", { name: thread.name ?? t("untitled") }))) return;
-    void change(async () => {
-      await call(`/threads/${encodeURIComponent(thread.id)}`, { method: "DELETE", body: JSON.stringify({ agentId: AGENT }) });
-      if (thread.id === activeId) config?.startNewThread();
-    });
+  const confirmRemove = async (thread: Thread) => {
+    setDeleteBusy(true);
+    try {
+      await change(async () => {
+        await call(`/threads/${encodeURIComponent(thread.id)}`, { method: "DELETE", body: JSON.stringify({ agentId: AGENT }) });
+        if (thread.id === activeId) config?.startNewThread();
+      });
+    } finally {
+      setDeleteBusy(false);
+      setDeleting(null);
+    }
   };
 
   const iconButton =
@@ -193,7 +202,7 @@ export function ChatHistory({ onOpen }: { onOpen: () => void }) {
                 >
                   {thread.archived ? <ArchiveRestore className="size-3.5" /> : <Archive className="size-3.5" />}
                 </button>
-                <button type="button" title={t("delete")} aria-label={t("deleteNamed", { name })} onClick={() => remove(thread)} className={iconButton}>
+                <button type="button" title={t("delete")} aria-label={t("deleteNamed", { name })} onClick={() => setDeleting(thread)} className={iconButton}>
                   <Trash2 className="size-3.5" />
                 </button>
               </span>
@@ -212,6 +221,76 @@ export function ChatHistory({ onOpen }: { onOpen: () => void }) {
           </li>
         )}
       </ul>
+      {deleting && (
+        <ChatDeleteDialog
+          name={deleting.name ?? t("untitled")}
+          busy={deleteBusy}
+          onCancel={() => setDeleting(null)}
+          onConfirm={() => void confirmRemove(deleting)}
+        />
+      )}
     </div>
+  );
+}
+
+/** Native modal delete confirmation with inner padding wrapper so padding clicks stay inside. */
+function ChatDeleteDialog({
+  name,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  name: string;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const t = useTranslations("chat");
+  const entry = useTranslations("entry");
+  const titleId = useId();
+
+  return (
+    <ModalDialog
+      aria-labelledby={titleId}
+      data-testid="chat-delete-dialog"
+      dismissible={!busy}
+      onClose={onCancel}
+      className="mt-[12vh] w-[calc(100%-2rem)] max-w-md"
+    >
+      <div className="p-4">
+        <header className="mb-3 flex items-center justify-between">
+          <h2 id={titleId} className="text-sm font-semibold">{t("deleteTitle")}</h2>
+          <button
+            type="button"
+            aria-label={entry("close")}
+            disabled={busy}
+            onClick={onCancel}
+            className="flex size-6 items-center justify-center rounded text-[var(--muted-foreground)] hover:bg-[var(--secondary)] cursor-pointer disabled:opacity-50"
+          >
+            <X className="size-4" />
+          </button>
+        </header>
+        <div className="space-y-4 text-sm">
+          <p className="text-[var(--muted-foreground)]">
+            {t("confirmDelete", { name })}
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
+              {t("cancel")}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={busy}
+              data-testid="chat-delete-confirm"
+              onClick={onConfirm}
+            >
+              {t("delete")}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </ModalDialog>
   );
 }

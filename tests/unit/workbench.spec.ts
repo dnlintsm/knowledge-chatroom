@@ -18,10 +18,11 @@ import {
 const run = (...commands: LayoutCommand[]) => commands.reduce(reduceLayout, DEFAULT_LAYOUT);
 
 test("shows, hides and toggles panes", () => {
-  // The chat stays open beside the editor; hiding it only matters on a phone.
-  expect(isPaneOpen(run({ type: "hide", pane: "chat" }), "chat")).toBe(true);
-  expect(isPaneOpen(run({ type: "toggle", pane: "chat" }), "chat")).toBe(true);
-  expect(run({ type: "hide", pane: "chat" })).toEqual(DEFAULT_LAYOUT);
+  // Both explorer and chat can collapse and reopen on wide screens.
+  const hiddenChat = run({ type: "hide", pane: "chat" });
+  expect(isPaneOpen(hiddenChat, "chat")).toBe(false);
+  expect(isPaneOpen(reduceLayout(hiddenChat, { type: "toggle", pane: "chat" }), "chat")).toBe(true);
+  expect(isPaneOpen(run({ type: "toggle", pane: "chat" }), "chat")).toBe(false);
   expect(isPaneOpen(run({ type: "toggle", pane: "explorer" }), "explorer")).toBe(false);
   // The editor is the main pane and can't be hidden.
   expect(run({ type: "hide", pane: "editor" })).toEqual(DEFAULT_LAYOUT);
@@ -102,12 +103,10 @@ test("preview width survives reload and ignores missing or invalid saved values"
 });
 
 test("restores only well-formed saved values", () => {
-  const saved = persistedLayout({ ...DEFAULT_LAYOUT, sideOpen: false, sideWidth: 300 });
-  expect(saved).toEqual({ sideOpen: false, sideWidth: 300, chatWidth: 420, previewWidth: "wide" });
-  expect(run({ type: "restore", saved })).toMatchObject({ sideOpen: false, sideWidth: 300 });
-  // A chat hidden before the chat toggle was removed comes back open.
-  expect(isPaneOpen(run({ type: "restore", saved: { chatOpen: false } }), "chat")).toBe(true);
-  expect(run({ type: "restore", saved: { chatOpen: false } })).toEqual(DEFAULT_LAYOUT);
+  const saved = persistedLayout({ ...DEFAULT_LAYOUT, sideOpen: false, sideWidth: 300, chatOpen: false });
+  expect(saved).toEqual({ sideOpen: false, sideWidth: 300, chatOpen: false, chatWidth: 420, previewWidth: "wide" });
+  expect(run({ type: "restore", saved })).toMatchObject({ sideOpen: false, sideWidth: 300, chatOpen: false });
+  expect(isPaneOpen(run({ type: "restore", saved: { chatOpen: false } }), "chat")).toBe(false);
 
   // Junk and edge cases in restore
   const junk: Layout = run({
@@ -142,6 +141,7 @@ test("restores only well-formed saved values", () => {
     saved: { sideOpen: false },
   });
   expect(partial.sideOpen).toBe(false);
+  expect(partial.chatOpen).toBe(true);
   expect(partial.sideWidth).toBe(DEFAULT_LAYOUT.sideWidth);
   expect(partial.chatWidth).toBe(DEFAULT_LAYOUT.chatWidth);
 });
@@ -162,6 +162,7 @@ test("reduces complex sequences of layout commands deterministically", () => {
   expect(complexLayout).toEqual({
     sideOpen: true,
     sideWidth: DEFAULT_LAYOUT.sideWidth,
+    chatOpen: true,
     chatWidth: 600,
     previewWidth: "wide",
     view: "knowledge",
@@ -173,6 +174,7 @@ test("persistedLayout extracts only the persisted keys", () => {
   const customLayout: Layout = {
     sideOpen: false,
     sideWidth: 220,
+    chatOpen: false,
     chatWidth: 500,
     previewWidth: "narrow",
     view: "memory",
@@ -182,6 +184,7 @@ test("persistedLayout extracts only the persisted keys", () => {
   expect(persisted).toEqual({
     sideOpen: false,
     sideWidth: 220,
+    chatOpen: false,
     chatWidth: 500,
     previewWidth: "narrow",
   });

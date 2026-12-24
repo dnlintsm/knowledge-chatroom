@@ -12,10 +12,13 @@ import {
   HardDrive,
   MessagesSquare,
   Moon,
+  PanelRightClose,
+  PanelRightOpen,
   PanelsTopLeft,
   Sun,
 } from "lucide-react";
 import { useTheme } from "@/hooks/use-theme";
+import { IconButton } from "@/components/ui/icon-button";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { ActionsProvider } from "./actions";
@@ -50,7 +53,7 @@ export { useWorkbench, type Workbench } from "./workbench";
 /**
  * IDE-style workspace: icon rail + side panel (files, skills, uploads,
  * artifacts) | editor/preview | Claude chat (with its history). Side and chat panes resize
- * by dragging, and the side pane collapses via the rail; sizes are remembered.
+ * by dragging, and both can collapse to give the editor more room; sizes are remembered.
  * Below 1024px one pane shows at a time with a bottom switcher. All of it is
  * driven through the workbench contract (workbench.tsx).
  */
@@ -118,18 +121,21 @@ function WorkspaceLayout() {
           <EditorPane />
         </div>
 
-        <Splitter
-          label={t("resize")}
-          onDragStart={() => (dragStart.current = layout.chatWidth)}
-          onDrag={(dx) => panes.resize("chat", dragStart.current - dx)}
-          onReset={() => panes.resetSize("chat")}
-        />
+        {layout.chatOpen && (
+          <Splitter
+            label={t("resize")}
+            onDragStart={() => (dragStart.current = layout.chatWidth)}
+            onDrag={(dx) => panes.resize("chat", dragStart.current - dx)}
+            onReset={() => panes.resetSize("chat")}
+          />
+        )}
         <div
           data-pane="chat"
           style={{ width: layout.chatWidth }}
           className={cn(
             "min-w-0 shrink-0",
             mobilePane === "chat" ? "max-lg:!w-auto max-lg:flex-1" : "max-lg:hidden",
+            !layout.chatOpen && "lg:hidden",
           )}
         >
           <ChatPane />
@@ -155,9 +161,29 @@ function TitleBar() {
       <div className="ml-auto flex items-center gap-0.5">
         <ShareButton />
         <AdminButton />
+        <ChatPaneToggle />
         {account.login && account.user ? <AccountMenu /> : <ThemeToggle />}
       </div>
     </header>
+  );
+}
+
+/** Desktop toggle in the title bar so the chat pane can be collapsed and reopened. */
+function ChatPaneToggle() {
+  const t = useTranslations("chat");
+  const { layout, panes } = useWorkbench();
+  const label = layout.chatOpen ? t("hideChat") : t("showChat");
+  return (
+    <IconButton
+      data-testid="toggle-chat-pane"
+      title={label}
+      aria-label={label}
+      aria-pressed={layout.chatOpen}
+      className="max-lg:hidden"
+      onClick={() => panes.toggle("chat")}
+    >
+      {layout.chatOpen ? <PanelRightClose /> : <PanelRightOpen />}
+    </IconButton>
   );
 }
 

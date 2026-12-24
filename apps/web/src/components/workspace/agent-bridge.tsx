@@ -289,7 +289,7 @@ export function useWorkspaceAgent() {
   useFrontendTool({
     name: "hidePane",
     description:
-      "Hide the explorer pane on the left. The editor and the chat always stay open.",
+      "Hide the explorer pane on the left. The editor stays open; users can collapse or reopen the chat pane themselves.",
     parameters: z.object({ pane: z.enum(["explorer"]) }),
     handler: async ({ pane }) => {
       latestWorkbench.current.panes.hide(pane);
