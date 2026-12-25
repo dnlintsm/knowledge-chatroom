@@ -175,7 +175,8 @@ interface OpenRun {
   before: ReadonlySet<string>;
   toolCalls: Set<string>;
   answered: Set<string>;
-  assistantMessages: Set<string>;
+  /** Text messages opened with a role other than assistant: their text is no reply. */
+  otherRoles: Set<string>;
 }
 
 export interface TurnTracker {
@@ -233,7 +234,7 @@ export function createTurnTracker(knownMessageIds: Iterable<string> = []): TurnT
       current.runs.push(summary);
     }
     last = summary;
-    return { summary, before: new Set(messageIds), toolCalls: new Set(), answered: new Set(), assistantMessages: new Set() };
+    return { summary, before: new Set(messageIds), toolCalls: new Set(), answered: new Set(), otherRoles: new Set() };
   };
 
   const toolCall = (run: OpenRun, id: unknown) => {
@@ -316,10 +317,10 @@ export function createTurnTracker(knownMessageIds: Iterable<string> = []): TurnT
       case "TEXT_MESSAGE_CONTENT": {
         const id = text(event.messageId);
         if (id) messageIds.add(id);
-        if (event.type !== "TEXT_MESSAGE_CONTENT" && id && (event.role === undefined || event.role === "assistant")) {
-          run.assistantMessages.add(id);
+        if (event.type !== "TEXT_MESSAGE_CONTENT" && id && event.role !== undefined && event.role !== "assistant") {
+          run.otherRoles.add(id);
         }
-        if (event.type !== "TEXT_MESSAGE_START" && !blank(event.delta) && (!id || run.assistantMessages.has(id))) {
+        if (event.type !== "TEXT_MESSAGE_START" && !blank(event.delta) && !(id && run.otherRoles.has(id))) {
           run.summary.text = true;
         }
         break;

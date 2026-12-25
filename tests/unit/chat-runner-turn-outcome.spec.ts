@@ -552,4 +552,17 @@ test("turns are read the same from any agent's events: a run without RUN_STARTED
   ]);
   expect(turns[2].runs.map((run) => [run.end, run.interruptIds])).toEqual([["interrupt", ["i1"]], ["open", []]]);
   expect(turns[2].text).toBe(false);
+
+  // Text counts as a reply unless its message was opened with another role.
+  const run = (...events: OutcomeEvent[]) =>
+    summarizeTurns([
+      { type: "RUN_STARTED", threadId: "t", runId: "r", input: input("t", "r", [{ id: "u", role: "user", content: "Hi" }]) },
+      ...events,
+      { type: "RUN_FINISHED", threadId: "t", runId: "r", outcome: { type: "success" } },
+    ])[0].status;
+  expect(run({ type: "TEXT_MESSAGE_CONTENT", messageId: "a", delta: "Mid-message" })).toBe("completed");
+  expect(run({ type: "TEXT_MESSAGE_CHUNK", messageId: "a", role: "assistant", delta: "Chunk" })).toBe("completed");
+  expect(
+    run({ type: "TEXT_MESSAGE_START", messageId: "s", role: "system" }, { type: "TEXT_MESSAGE_CONTENT", messageId: "s", delta: "A note" }),
+  ).toBe("empty");
 });
