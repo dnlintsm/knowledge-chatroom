@@ -202,7 +202,9 @@ An outside MCP server's memory token (`memoryAccess`, `via` `mcp:<name>`) gets o
 
 1. **Serve the route.** Accept `POST /agent/report` and stream AG-UI events: `RUN_STARTED`
    first, then `RUN_FINISHED`, or `RUN_ERROR` with a message the chat can show. On a failure
-   answer with `RUN_ERROR`, not a broken stream.
+   answer with `RUN_ERROR`, not a broken stream. The error belongs in `RUN_ERROR` alone:
+   leave what was streamed of an answer as it was, and don't send the error as an
+   assistant message or in `MESSAGES_SNAPSHOT`, which the chat shows and saves as the answer.
 2. **Check the user.** With login on, refuse runs without a valid `X-Knowledge-User`, or
    with `user` null.
 3. **Pass the browser's tools through.** Offer every tool in `tools` to the model. When the

@@ -89,7 +89,7 @@ from .skills import (
     skill_options,
     slash_command,
 )
-from .transcript import TranscriptEvents
+from .transcript import TranscriptEvents, without_error_notes
 from .workdir import (
     CONFINED_TOOLS,
     Limits,
@@ -750,6 +750,16 @@ class ChatroomAdapter(ClaudeAgentAdapter):
             task = asyncio.ensure_future(_record(storage, body))
             self._recording.add(task)
             task.add_done_callback(self._recording.discard)
+
+    def _stream_claude_sdk(
+        self, message_stream: Any, *args: Any, **kwargs: Any
+    ) -> AsyncIterator[BaseEvent]:
+        """
+        The run's events for the engine's messages, without the note the engine
+        writes when its API call failed (transcript.py): that is the run's
+        RUN_ERROR, never an answer in the chat or in MESSAGES_SNAPSHOT.
+        """
+        return super()._stream_claude_sdk(without_error_notes(message_stream), *args, **kwargs)
 
     def prepare(
         self, input_data: RunAgentInput, skills: Sequence[RunSkill] = ()

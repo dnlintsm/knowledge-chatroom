@@ -150,7 +150,9 @@ class FakeClaude:
             await self._released.wait()
         if turn.kind == "api_error":
             # Claude Code puts the error in an answer of its own, then in the result.
-            yield AssistantMessage(content=[TextBlock(text=turn.error)], model="<synthetic>")
+            yield AssistantMessage(
+                content=[TextBlock(text=turn.error)], model="<synthetic>", error="server_error"
+            )
             yield result(turn.error, is_error=True, api_error_status=turn.status)
             return
         if turn.kind in ("empty", "stalled"):
