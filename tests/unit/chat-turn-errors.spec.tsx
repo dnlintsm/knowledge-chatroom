@@ -550,7 +550,9 @@ test("ChatRunner replay does not charge a pre-RUN_STARTED turn 2 error to the pr
   const state = attachTracker(browserAgent, tracker, () => browserAgent.threadId);
   await browserAgent.replayUnverified(replayedEvents);
 
-  expect([...tracker.failedTurns()]).toEqual([]);
+  // The runner opens the failed run with the message it added, so the error is
+  // the second turn's own and the first turn stays untouched.
+  expect([...tracker.failedTurns()]).toEqual(["u2"]);
   const placements = resolveTurnErrorPlacements(
     browserAgent.messages,
     tracker.failedTurns(),
@@ -559,7 +561,8 @@ test("ChatRunner replay does not charge a pre-RUN_STARTED turn 2 error to the pr
   );
   expect(placements.byMessageId.has("a1")).toBe(false);
   expect(placements.byMessageId.size).toBe(0);
-  expect(placements.byUserId.size).toBe(0);
+  expect(placements.byUserId.get("u2")).toBe("failed");
+  expect(placements.byUserId.size).toBe(1);
   expect(placements.byStepsKey.size).toBe(0);
   expect(placements.orphan).toBeNull();
   state.unsubscribe();
@@ -650,7 +653,7 @@ test("verified AG-UI replay of a failed turn followed by a successful turn works
   state.unsubscribe();
 });
 
-test("standalone pre-RUN_STARTED failure saved by ChatRunner replays as an orphan on an empty thread", async () => {
+test("standalone pre-RUN_STARTED failure saved by ChatRunner replays on its own user message, not as an orphan", async () => {
   const store = new MemoryChatStore();
   const runner = new ChatRunner(store);
   const threadId = "t-orphan";
@@ -673,14 +676,17 @@ test("standalone pre-RUN_STARTED failure saved by ChatRunner replays as an orpha
   const state = attachTracker(browserAgent, tracker, () => browserAgent.threadId);
   await browserAgent.replayUnverified(replayed);
 
-  expect(browserAgent.messages).toEqual([]);
+  // The saved run starts with RUN_STARTED and the user message, so the thread
+  // is not empty when reopened and the failure has a turn to sit on.
+  expect(browserAgent.messages).toEqual([user("u1", "Hi")]);
   const placements = resolveTurnErrorPlacements(
     browserAgent.messages,
     tracker.failedTurns(),
     state.isRunning(),
     tracker.hasOrphanError(),
   );
-  expect(placements.orphan).toBe("failed");
+  expect(placements.byUserId.get("u1")).toBe("failed");
+  expect(placements.orphan).toBeNull();
   state.unsubscribe();
 });
 
