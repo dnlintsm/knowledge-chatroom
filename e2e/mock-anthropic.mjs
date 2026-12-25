@@ -19,6 +19,27 @@
  * `POST /v1/messages/count_tokens` answers a small count, `GET /health` ok,
  * and `GET /last-request` the last chat turn's request (one with tools), so
  * tests can check what the engine sent (system prompt, tools, workspace note).
+ *
+ * Failure injection, for tests of a turn that goes wrong. Off unless the
+ * user's own words in the newest message (the last text block of the last user
+ * turn; not the workspace note, not a tool result) hold the marker
+ * `[[mock-failure:<mode>]]`. Nothing else turns it on, and only chat turns
+ * (requests with tools) look for it. Claude Code sends a message whose turn
+ * failed again in front of the next one, which is why only the newest counts:
+ * the next message without the marker is answered as usual. mock-agent.mjs
+ * takes the same marker and modes.
+ *
+ * - `[[mock-failure:start]]`: the request is refused before any output, with
+ *   HTTP 400 and an `invalid_request_error` (a status Claude Code does not
+ *   retry, so the turn fails at once);
+ * - `[[mock-failure:interrupted]]`: PARTIAL is streamed, then the stream ends
+ *   with an `error` event (`api_error`). Claude Code then asks once more
+ *   without streaming, which is refused with HTTP 400;
+ * - `[[mock-failure:cancel]]`: PARTIAL is streamed, then nothing more: the
+ *   response stays open until the caller closes it (Stop in the chat);
+ * - `[[mock-failure:empty]]`: the turn ends normally (`end_turn`) with no
+ *   content at all. Claude Code asks once more by itself, gets the same, and
+ *   ends its turn without any text.
  */
 
 import http from "node:http";
@@ -45,6 +66,10 @@ const QUESTIONS = {
 };
 /** A line of the tldr skill's SKILL.md (mock-agent.mjs), which Claude Code puts in the turn. */
 const TLDR_MARKER = "Reply with one TL;DR line";
+/** What the `interrupted` and `cancel` failures stream before they go wrong. */
+const PARTIAL = "This answer stops before it is";
+/** The failure a user's message asks for (see the top of the file). */
+const FAILURE = /\[\[mock-failure:(start|interrupted|cancel|empty)\]\]/;
 
 /** The last request with tools (a chat turn), for GET /last-request. */
 let lastRequest = null;
@@ -59,6 +84,28 @@ const textOf = (content) =>
 /** The `path` in a tool's JSON answer (which may come JSON-encoded again). */
 function pathIn(text) {
   return /\\?"path\\?"\s*:\s*\\?"([^"\\]+)/.exec(text)?.[1] ?? null;
+}
+
+/** The user's own words in a turn: not the workspace note, which quotes the open file. */
+const wordsOf = (turn) => textOf(turn?.content).replace(/<workspace>[\s\S]*?<\/workspace>/g, "");
+
+/**
+ * The failure the newest message of a chat turn asks for, or null (the usual case).
+ *
+ * Claude Code keeps a message whose turn failed in the session, and sends it
+ * again in front of the next one, in the same user turn. So only the turn's
+ * last text block counts (its reminders aside): the message that failed does
+ * not fail the one after it.
+ */
+function failureOf(request) {
+  if (!request.tools?.length || request.tool_choice?.name === "copilotkitSuggest") return null;
+  const turn = [...(request.messages ?? [])].reverse().find((m) => m.role === "user");
+  const blocks = Array.isArray(turn?.content) ? turn.content : [{ type: "text", text: turn?.content }];
+  if (blocks.some((block) => block?.type === "tool_result")) return null;
+  const newest = blocks
+    .filter((block) => block?.type === "text" && typeof block.text === "string" && !block.text.startsWith("<system-reminder>"))
+    .pop();
+  return FAILURE.exec(wordsOf({ content: newest?.text ?? "" }))?.[1] ?? null;
 }
 
 /** What the scripted model answers: text, or one tool call. */
@@ -80,8 +127,7 @@ function answer(request) {
     const path = parts.map(pathIn).find(Boolean);
     return { text: path ? `Saved ${path} and opened it.` : "Done." };
   }
-  // The user's own words: not the workspace note, which quotes the open file.
-  const text = textOf(turn?.content).replace(/<workspace>[\s\S]*?<\/workspace>/g, "");
+  const text = wordsOf(turn);
   const write = (request.tools ?? []).find((tool) => /(^|__)writeWorkspaceFile$/.test(tool.name));
   if (write && text.includes("artifacts/")) return { tool: { name: write.name, input: ARTIFACT } };
   const ask = (request.tools ?? []).find((tool) => /(^|__)askUser$/.test(tool.name));
@@ -90,8 +136,8 @@ function answer(request) {
   return { text: REPLY };
 }
 
-function stream(res, request) {
-  const { text, tool } = answer(request);
+function stream(res, request, failure = null) {
+  const { text, tool } = failure ? { text: PARTIAL } : answer(request);
   res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
   const send = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
   send("message_start", {
@@ -106,6 +152,12 @@ function stream(res, request) {
       usage: { input_tokens: 100, output_tokens: 1 },
     },
   });
+  if (failure === "empty") {
+    send("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 0 } });
+    send("message_stop", {});
+    res.end();
+    return;
+  }
   if (tool) {
     send("content_block_start", {
       index: 0,
@@ -116,6 +168,13 @@ function stream(res, request) {
     send("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
     for (const word of text.split(/(?<= )/)) send("content_block_delta", { index: 0, delta: { type: "text_delta", text: word } });
   }
+  if (failure === "interrupted") {
+    send("error", { error: { type: "api_error", message: "Mock failure: the stream was interrupted." } });
+    res.end();
+    return;
+  }
+  // Left open: the caller closing the request is what ends it.
+  if (failure === "cancel") return;
   send("content_block_stop", { index: 0 });
   send("message_delta", { delta: { stop_reason: tool ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 20 } });
   send("message_stop", {});
@@ -145,8 +204,16 @@ const server = http.createServer(async (req, res) => {
   if (pathname === "/v1/messages/count_tokens") return json(res, 200, { input_tokens: 100 });
   // Claude Code also makes side requests without tools (titles and the like).
   if (request.tools?.length) lastRequest = request;
+  const failure = failureOf(request);
+  const refuse = (message) => json(res, 400, { type: "error", error: { type: "invalid_request_error", message } });
+  if (failure === "start") return refuse("Mock failure: the request was refused before any output.");
+  if (failure && request.stream === true) return stream(res, request, failure);
+  // After a stream that broke, Claude Code asks once more without streaming: that fails too.
+  if (failure === "interrupted") return refuse("Mock failure: the stream was interrupted.");
+  // Left open, like the stream.
+  if (failure === "cancel") return;
   if (request.stream !== true) {
-    const { text, tool } = answer(request);
+    const { text, tool } = failure === "empty" ? {} : answer(request);
     return json(res, 200, {
       id: `msg_${randomUUID().replace(/-/g, "")}`,
       type: "message",
@@ -154,7 +221,9 @@ const server = http.createServer(async (req, res) => {
       model: request.model,
       content: tool
         ? [{ type: "tool_use", id: `toolu_${randomUUID()}`, name: tool.name, input: tool.input }]
-        : [{ type: "text", text: text ?? "" }],
+        : failure === "empty"
+          ? []
+          : [{ type: "text", text: text ?? "" }],
       stop_reason: tool ? "tool_use" : "end_turn",
       stop_sequence: null,
       usage: { input_tokens: 100, output_tokens: 20 },

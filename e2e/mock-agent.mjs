@@ -42,6 +42,26 @@
  * (AGENT_URL, docs/remote-agent.md), and `GET /last-run` returns the input of
  * the last chat run, so tests can check what the app sent.
  *
+ * Failure injection, for tests of a run that goes wrong. Off unless the run's
+ * last message is the user's and holds the marker `[[mock-failure:<mode>]]`;
+ * nothing else turns it on, and the marker in an earlier message of the chat
+ * does nothing, so the next message without it is answered as usual. Each mode
+ * sends what the real agent (services/agent) sends in that case, and
+ * mock-anthropic.mjs takes the same marker and modes:
+ *
+ * - `[[mock-failure:start]]`: the run fails before any output: RUN_STARTED,
+ *   then RUN_ERROR (message FAILURE_DETAIL, code "529");
+ * - `[[mock-failure:interrupted]]`: the start of an answer (PARTIAL_REPLY) is
+ *   streamed, then the run fails: TEXT_MESSAGE_END and the same RUN_ERROR;
+ * - `[[mock-failure:cancel]]`: PARTIAL_REPLY is streamed, then nothing more,
+ *   not even TEXT_MESSAGE_END: the response stays open until the caller closes
+ *   it (Stop in the chat);
+ * - `[[mock-failure:empty]]`: the run ends normally with no text at all:
+ *   RUN_STARTED, then RUN_FINISHED.
+ *
+ * FAILURE_DETAIL stands for an engine's raw error text, which the chat should
+ * never show as it is.
+ *
  * With STORAGE_URL set (the real agent server, run with DATABASE_URL), the
  * storage routes /files, /nodes, /access, /experiments, /runs, /search, /proposals, /chats,
  * /skills, /hub, /plugins, /memory, /workspaces, /platform, /pipelines, /comments and /identity are forwarded there, so the preview can show server storage and the knowledge
@@ -123,6 +143,13 @@ const STEPS = [
   { thinking: "It's marked Next. I'll check whether any note already covers it." },
   { tool: "mcp__copilotkit__search_files", args: { query: "Pragmatic Programmer" }, result: "No matches." },
 ];
+
+/** The failure a user's message asks for (see the top of the file). */
+const FAILURE = /\[\[mock-failure:(start|interrupted|cancel|empty)\]\]/;
+/** What a failed run's RUN_ERROR says, as the real agent passes on the engine's own words. */
+const FAILURE_DETAIL = "API Error: 529 Overloaded (mock-failure)";
+/** What the `interrupted` and `cancel` failures stream before they go wrong. */
+const PARTIAL_REPLY = "This answer stops before it is";
 
 const ARTIFACT_PATH = "artifacts/welcome-summary.md";
 const ARTIFACT = `# Summary
@@ -678,6 +705,31 @@ const server = http.createServer(async (req, res) => {
   const messages = input.messages ?? [];
   const last = messages[messages.length - 1];
   const asked = last?.role === "user" ? textOf(last) : "";
+  const failure = FAILURE.exec(asked)?.[1];
+  if (failure) {
+    send({ type: "RUN_STARTED", threadId, runId });
+    if (failure === "interrupted" || failure === "cancel") {
+      send({ type: "TEXT_MESSAGE_START", messageId, role: "assistant" });
+      for (const word of PARTIAL_REPLY.split(/(?<= )/)) {
+        if (res.destroyed) return;
+        send({ type: "TEXT_MESSAGE_CONTENT", messageId, delta: word });
+        await new Promise((r) => setTimeout(r, 30));
+      }
+    }
+    if (failure === "cancel") {
+      // Left open: the caller closing the request is what ends it.
+      if (!res.destroyed) await new Promise((r) => res.on("close", r));
+      return;
+    }
+    if (failure === "interrupted") send({ type: "TEXT_MESSAGE_END", messageId });
+    send(
+      failure === "empty"
+        ? { type: "RUN_FINISHED", threadId, runId }
+        : { type: "RUN_ERROR", message: FAILURE_DETAIL, code: "529" },
+    );
+    res.end();
+    return;
+  }
   // The frontend tool to call for this message, if any.
   const toolCall = /\bask me which file\b/i.test(asked)
     ? { name: "askUser", args: FILE_QUESTION }

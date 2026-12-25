@@ -8,7 +8,9 @@ the thread's first run. Three things change that for this app:
   user moves around; each run brings them in a <workspace> note instead
   (place.py), in front of the user's message, whenever the note changed. A run
   that continues after a browser tool (openRun, openWorkspaceFile, ...) has no
-  user message, so its note goes after that tool's result.
+  user message, so its note goes after that tool's result. The session counts
+  as having a note once the engine ends the turn that brought it; a run that
+  fails or is stopped leaves it to the next message (_run_in_folder).
 - `forwardedProps` come from the browser. The adapter turns whitelisted keys
   (`model`, `resume`, `max_budget_usd`, ...) into SDK options, so a browser
   could pass arbitrary SDK settings. They are dropped. The app reads the
@@ -61,6 +63,7 @@ from ag_ui.core import (
     EventType,
     RunAgentInput,
     RunErrorEvent,
+    RunFinishedEvent,
     TextInputContent,
     ToolCallStartEvent,
     ToolMessage,
@@ -254,7 +257,8 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         self._runs: OrderedDict[str, Run] = OrderedDict()
         # Usage records on their way to `api`.
         self._recording: set[asyncio.Task[Any]] = set()
-        # thread_id -> the last <workspace> note the thread's session was given.
+        # thread_id -> the last <workspace> note the thread's session is known to
+        # have: the one of the last turn the engine ended (_run_in_folder).
         self._notes: OrderedDict[str, str] = OrderedDict()
         # thread_id -> the storage token of the thread's latest run.
         self._tokens: OrderedDict[str, str | None] = OrderedDict()
@@ -524,7 +528,13 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         # The run's model goes into its options (build_options): every run starts
         # its own engine process, resuming the chat's session (sessions.py).
         remember(self._runs, thread_id, run, self._max_workers)
-        prepared, slash = self.prepare(input_data, run.skills)
+        prepared, slash, note = self.prepare(input_data, run.skills)
+        if note:
+            # Whether the session gets this note is not known until the engine ends
+            # the turn. A run that fails or is stopped first may or may not have got
+            # its message there, so nothing is on record meanwhile, and the next
+            # message brings its note again: twice is better than not at all.
+            self._notes.pop(thread_id, None)
         transcript = TranscriptEvents(input_data, prepared)
         if slash:
             self._used(thread_id, slash.name, "slash")
@@ -533,6 +543,10 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         try:
             async with aclosing(cast(AsyncGenerator[BaseEvent], super().run(prepared))) as stream:
                 async for event in stream:
+                    if note and turn_ended(event):
+                        # Before the event is sent on: the turn is over whether or
+                        # not the chat is still there to hear of it.
+                        remember(self._notes, thread_id, note, self._max_workers)
                     yield transcript.project(event)
                     started = started or event.type == EventType.RUN_STARTED
                     if (
@@ -739,8 +753,12 @@ class ChatroomAdapter(ClaudeAgentAdapter):
 
     def prepare(
         self, input_data: RunAgentInput, skills: Sequence[RunSkill] = ()
-    ) -> tuple[RunAgentInput, RunSkill | None]:
-        """This run's input as the session should see it, and the skill its /name runs, if any."""
+    ) -> tuple[RunAgentInput, RunSkill | None, str | None]:
+        """
+        This run's input as the session should see it, the skill its /name runs,
+        if any, and the <workspace> note the input brings, if any. The note is
+        not on record as given yet: the run's outcome decides (_run_in_folder).
+        """
         messages = list(input_data.messages or [])
         thread_id = input_data.thread_id
         note = workspace_note(input_data)
@@ -763,11 +781,24 @@ class ChatroomAdapter(ClaudeAgentAdapter):
             isinstance(last, ToolMessage)
             and not (len(messages) > 1 and isinstance(messages[-2], ToolMessage))
         )
+        brought = None
         if note and carrier and (fresh or self._notes.get(thread_id) != note):
             # A /name command must stay at the start of the prompt: its note goes after it.
             messages[-1] = with_note(last, note, after=slash is not None)
-            remember(self._notes, thread_id, note, self._max_workers)
-        return input_data.model_copy(update={"messages": messages, "forwarded_props": {}}), slash
+            brought = note
+        prepared = input_data.model_copy(update={"messages": messages, "forwarded_props": {}})
+        return prepared, slash, brought
+
+
+def turn_ended(event: BaseEvent) -> bool:
+    """
+    Whether `event` says the engine ended the turn it was asked: RUN_FINISHED
+    with the engine's result. The model was asked with the run's prompt, so the
+    session the next run resumes has it. A run that ends without asking the
+    model (a browser tool's call still waits for its result) finishes without a
+    result, and a turn that failed ends in RUN_ERROR.
+    """
+    return isinstance(event, RunFinishedEvent) and event.result is not None
 
 
 async def _record(storage: Storage, body: dict[str, str]) -> None:
