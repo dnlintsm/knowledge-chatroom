@@ -473,6 +473,9 @@ test.describe("the run log", () => {
 
   test("holds no message text, tool result or error message", async () => {
     const chat = new TestChat();
+    const store = chat.store as MemoryChatStore;
+    const view = store.inWorkspace(null);
+    store.inWorkspace = () => view;
     await chat.send("r1", SECRET_QUESTION, scripts.reply(SECRET_REPLY));
     await chat.send("r2", SECRET_QUESTION, scripts.failBeforeStart(SECRET_FAILURE));
     await chat.send("r3", SECRET_QUESTION, scripts.failMidStream(SECRET_REPLY, SECRET_FAILURE));
@@ -482,7 +485,18 @@ test.describe("the run log", () => {
       input: { forwardedProps: { knowledge_chatroom: { model: `x\n${SECRET_FAILURE}` } } },
     });
 
-    expect(runLines()).toHaveLength(5);
+    // Nor is a run id that isn't one: the browser chooses it, and the runtime only checks that it is a string.
+    await chat.send(`run ${SECRET_FAILURE}`, SECRET_QUESTION, scripts.reply(SECRET_REPLY));
+    view.runMetadata = async () => {
+      throw new Error(SECRET_FAILURE);
+    };
+    await chat.send(`refused ${SECRET_FAILURE}`, SECRET_QUESTION, scripts.reply(SECRET_REPLY));
+
+    expect(runLines()).toHaveLength(7);
+    expect(logged().slice(5).map((run) => [run.run, run.outcome, run.error_code])).toEqual([
+      ["UNSPECIFIED", "completed", null],
+      ["UNSPECIFIED", "error", "HISTORY_UNAVAILABLE"],
+    ]);
     const everything = runLines().map((line) => line.text).join("\n");
     for (const secret of [SECRET_QUESTION, SECRET_REPLY, SECRET_FAILURE, "confidential", "Acme", "sk-ant", "10.1.2.3", "t1", "u-r1", "stack"]) {
       expect(everything).not.toContain(secret);

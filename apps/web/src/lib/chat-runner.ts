@@ -110,7 +110,7 @@ function withOutcome(event: RunFinishedEvent): RunFinishedEvent {
  * user, SECURITY.md, and the log is the operator's).
  */
 export interface RunLog {
-  /** The run's id, as in the chat's saved runs. */
+  /** The run's id, as in the chat's saved runs; "UNSPECIFIED" when the browser sent something that isn't an id. */
   run: string;
   /** "default" for the chat, "suggester" for the follow-up chips. */
   agent: string;
@@ -142,6 +142,9 @@ function requestedModel(input: AgentRunnerRunRequest["input"]): string | null {
   const place = (input.forwardedProps as Record<string, unknown> | undefined)?.[CHATROOM_PROPS];
   return label((place as { model?: unknown } | undefined)?.model);
 }
+
+/** The browser chooses a run's id, so it is logged only when it looks like one. */
+const runLabel = (runId: unknown): string => label(runId) ?? "UNSPECIFIED";
 
 const errorType = (error: unknown): string => (error instanceof Error ? label(error.name) : null) ?? "Error";
 
@@ -261,7 +264,7 @@ export class ChatRunner extends AgentRunner {
       } as BaseEvent);
       events.complete();
       logRun(() => ({
-        run: input.runId,
+        run: runLabel(input.runId),
         agent: agentId,
         model: requestedModel(input),
         outcome: "error",
@@ -353,7 +356,7 @@ export class ChatRunner extends AgentRunner {
       }
     }
     logRun(() => runLog(seen, [...known, ...requestedIds], {
-      run: input.runId,
+      run: runLabel(input.runId),
       agent: agentId,
       model: requestedModel(input),
       // Only an end the runner had to supply is the thrown error's; its class
