@@ -732,7 +732,9 @@
     "chartNoData": "No data available",
     "chartValue": "Value",
     "replyFailed": "Unable to reply right now. Please try again later.",
-    "replyInterrupted": "Reply interrupted; content may be incomplete."
+    "replyInterrupted": "Reply interrupted; content may be incomplete.",
+    "replyStopped": "Generation stopped.",
+    "replyEmpty": "No response received."
   },
   "similarity": {
     "title": "Similar processes",
