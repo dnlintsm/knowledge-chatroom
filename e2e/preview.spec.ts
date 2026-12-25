@@ -845,6 +845,157 @@ test("failed and interrupted replies show friendly in-place notices without raw 
   await shot(page, "28e-chat-reply-errors");
 });
 
+test("stopped and confirmed empty replies show neutral in-place notices without false positives", async ({ page }) => {
+  const sse = (events: Record<string, unknown>[]) =>
+    events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
+
+  await page.route("**/api/copilotkit/agent/default/run", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const body = route.request().postDataJSON() as {
+      threadId?: string;
+      runId?: string;
+      messages?: Array<{ role?: string; content?: unknown }>;
+    };
+    const lastUser = [...(body.messages ?? [])].reverse().find((message) => message.role === "user");
+    const prompt = typeof lastUser?.content === "string" ? lastUser.content : "";
+    const threadId = body.threadId ?? "preview-outcome-thread";
+    const runId = body.runId ?? "preview-outcome-run";
+
+    if (prompt === "Simulate stop after partial text") {
+      await route.fulfill({
+        status: 200,
+        headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
+        body: sse([
+          { type: "RUN_STARTED", threadId, runId },
+          { type: "TEXT_MESSAGE_START", messageId: "preview-stop-partial-1", role: "assistant" },
+          {
+            type: "TEXT_MESSAGE_CONTENT",
+            messageId: "preview-stop-partial-1",
+            delta: "Step 1: verify wafer alignment before starting.",
+          },
+          { type: "TEXT_MESSAGE_END", messageId: "preview-stop-partial-1" },
+          { type: "RUN_FINISHED", threadId, runId, outcome: { type: "cancelled" } },
+        ]),
+      });
+      return;
+    }
+
+    if (prompt === "Simulate stop before text") {
+      await route.fulfill({
+        status: 200,
+        headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
+        body: sse([
+          { type: "RUN_STARTED", threadId, runId },
+          { type: "RUN_FINISHED", threadId, runId, outcome: { type: "cancelled" } },
+        ]),
+      });
+      return;
+    }
+
+    if (prompt === "Simulate confirmed empty reply") {
+      await route.fulfill({
+        status: 200,
+        headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
+        body: sse([
+          { type: "RUN_STARTED", threadId, runId },
+          { type: "RUN_FINISHED", threadId, runId, outcome: { type: "success" } },
+        ]),
+      });
+      return;
+    }
+
+    if (prompt === "Simulate tool-only non-text reply") {
+      await route.fulfill({
+        status: 200,
+        headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
+        body: sse([
+          { type: "RUN_STARTED", threadId, runId },
+          {
+            type: "TOOL_CALL_START",
+            toolCallId: "preview-tool-call-1",
+            toolCallName: "write_file",
+            parentMessageId: "preview-tool-msg-1",
+          },
+          { type: "TOOL_CALL_ARGS", toolCallId: "preview-tool-call-1", delta: '{"path":"notes/summary.md"}' },
+          { type: "TOOL_CALL_END", toolCallId: "preview-tool-call-1" },
+          {
+            type: "TOOL_CALL_RESULT",
+            toolCallId: "preview-tool-call-1",
+            messageId: "preview-tool-call-1-result",
+            role: "tool",
+            content: "saved",
+          },
+          { type: "RUN_FINISHED", threadId, runId, outcome: { type: "success" } },
+        ]),
+      });
+      return;
+    }
+
+    if (prompt === "Simulate legacy abort stop") {
+      await route.fulfill({
+        status: 200,
+        headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
+        body: sse([
+          { type: "RUN_STARTED", threadId, runId },
+          { type: "RUN_ERROR", message: "This operation was aborted", code: "abort" },
+        ]),
+      });
+      return;
+    }
+
+    await route.continue();
+  });
+
+  await openHome(page);
+  const statuses = page.getByTestId("chat-turn-status");
+  const errors = page.getByTestId("chat-turn-error");
+  const sendButton = page.getByTestId("copilot-send-button");
+
+  // 1. Explicit stop after partial text preserves partial text and renders stopped status (not interrupted/error).
+  await send(page, "Simulate stop after partial text");
+  await expect(page.getByTestId("copilot-assistant-message").last()).toContainText(
+    "Step 1: verify wafer alignment before starting.",
+  );
+  await expect(statuses).toHaveCount(1);
+  await expect(statuses.nth(0)).toHaveAttribute("data-status", "stopped");
+  await expect(statuses.nth(0)).toContainText("Generation stopped.");
+  await expect(errors).toHaveCount(0);
+  await expect(sendButton).not.toHaveAttribute("data-running", "true");
+
+  // 2. Explicit stop before any text anchors under UserMessage.
+  await send(page, "Simulate stop before text");
+  await expect(statuses).toHaveCount(2);
+  await expect(statuses.nth(1)).toHaveAttribute("data-status", "stopped");
+  await expect(statuses.nth(1)).toContainText("Generation stopped.");
+
+  // 3. Confirmed empty normal completion renders empty-reply notice.
+  await send(page, "Simulate confirmed empty reply");
+  await expect(statuses).toHaveCount(3);
+  await expect(statuses.nth(2)).toHaveAttribute("data-status", "empty");
+  await expect(statuses.nth(2)).toContainText("No response received.");
+
+  // 4. Valid non-text tool result shows StepsBlock with no empty-reply notice.
+  await send(page, "Simulate tool-only non-text reply");
+  await expect(page.getByTestId("agent-steps")).toHaveCount(1);
+  await expect(statuses).toHaveCount(3);
+
+  // 5. Legacy RUN_ERROR{code:"abort"} renders as stopped (not failed) and hides raw message/dev banner.
+  await send(page, "Simulate legacy abort stop");
+  await expect(statuses).toHaveCount(4);
+  await expect(statuses.nth(3)).toHaveAttribute("data-status", "stopped");
+  await expect(statuses.nth(3)).toContainText("Generation stopped.");
+  await expect(errors).toHaveCount(0);
+  await expect(page.getByTestId("copilot-error-banner")).toHaveCount(0);
+  await expect(page.getByText("This operation was aborted")).toHaveCount(0);
+
+  // 6. Follow-up user turn succeeds cleanly with no cross-turn leakage.
+  await send(page, "Continue after stop and empty");
+  await expect(page.getByTestId("copilot-assistant-message")).toHaveCount(2, reply);
+  await expect(statuses).toHaveCount(4);
+  await expect(errors).toHaveCount(0);
+  await shot(page, "28f-chat-empty-and-stopped");
+});
+
 test("long chats show recent turns while keeping the whole conversation for the agent", async ({ page, request }) => {
   const threadId = `history-window-${Date.now()}`;
   const runPath = "/api/copilotkit/agent/default/run";

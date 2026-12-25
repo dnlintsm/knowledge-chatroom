@@ -29,7 +29,7 @@ import {
   stepRows,
   useChatSteps,
 } from "./agent-steps-view";
-import { resolveTurnErrorPlacements } from "./chat-turn-errors";
+import { resolveTurnNoticePlacements } from "./chat-turn-errors";
 import { useAssistantName } from "./assistant-name";
 import { AnswerSources, BrandMark, useAnswerReferences } from "./chat-answer";
 import { ChatHistory } from "./chat-history";
@@ -63,9 +63,9 @@ export function UserMessage(props: CopilotChatUserMessageProps) {
   const { agent } = useAgent({ updates: [] });
   const { turnErrors, running } = useChatSteps();
   useSyncExternalStore(turnErrors.subscribe, turnErrors.snapshot, turnErrors.snapshot);
-  const turnFailure = resolveTurnErrorPlacements(
+  const turnNotice = resolveTurnNoticePlacements(
     agent.messages,
-    turnErrors.failedTurns(),
+    turnErrors.turnStatuses(),
     running,
     turnErrors.hasOrphanError(),
   ).byUserId.get(props.message.id);
@@ -73,7 +73,7 @@ export function UserMessage(props: CopilotChatUserMessageProps) {
     <>
       <CopilotChatUserMessage {...props} className={cn(userRow, props.className)}
         messageRenderer={{ className: userBubble }} toolbar={userToolbar} copyButton={messageCopy} />
-      {turnFailure && <TurnFailureNotice kind={turnFailure} />}
+      {turnNotice && <TurnFailureNotice kind={turnNotice} />}
     </>
   );
 }
@@ -106,9 +106,9 @@ function ChatMessageWindow(props: CopilotChatMessageViewProps) {
   // Limit the rendered view, leaving the agent's transcript and tool results
   // intact for the next message, edits and continuation after browser tools.
   const recent = useCallback((messages: Message[]) => messages.slice(recentTurnStart(messages, turns)), [turns]);
-  const orphanFailure = resolveTurnErrorPlacements(
+  const orphanNotice = resolveTurnNoticePlacements(
     props.messages ?? [],
-    turnErrors.failedTurns(),
+    turnErrors.turnStatuses(),
     running,
     turnErrors.hasOrphanError(),
   ).orphan;
@@ -136,7 +136,7 @@ function ChatMessageWindow(props: CopilotChatMessageViewProps) {
         userMessage={UserMessage as typeof CopilotChatUserMessage}
         reasoningMessage={ReasoningStep as typeof CopilotChatReasoningMessage}
       />
-      {orphanFailure && <TurnFailureNotice kind={orphanFailure} />}
+      {orphanNotice && <TurnFailureNotice kind={orphanNotice} />}
     </>
   );
 }

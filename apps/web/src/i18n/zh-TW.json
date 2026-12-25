@@ -732,7 +732,9 @@
     "chartNoData": "沒有資料",
     "chartValue": "數值",
     "replyFailed": "暫時無法回覆，請稍後再試",
-    "replyInterrupted": "回覆中斷，內容可能不完整"
+    "replyInterrupted": "回覆中斷，內容可能不完整",
+    "replyStopped": "已停止生成",
+    "replyEmpty": "這次沒有收到回覆"
   },
   "similarity": {
     "title": "相似製程",

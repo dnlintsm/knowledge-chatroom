@@ -14,7 +14,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { AlertTriangle, Brain, ChevronRight, CircleAlert, ListCollapse, ListTree } from "lucide-react";
+import { AlertTriangle, Brain, ChevronRight, CircleAlert, CircleStop, ListCollapse, ListTree, MessageSquareOff } from "lucide-react";
 import {
   CopilotChatAssistantMessage,
   messageGroup,
@@ -36,9 +36,9 @@ import { ChatAnswer } from "./chat-answer";
 import {
   TurnErrors,
   recordCoreRunError,
-  resolveTurnErrorPlacements,
+  resolveTurnNoticePlacements,
   type TurnEvent,
-  type TurnFailureKind,
+  type TurnNoticeKind,
 } from "./chat-turn-errors";
 import { ChatMemoryActivity, useMemory } from "./memory";
 import { ChatSkillActivity } from "./skills";
@@ -196,28 +196,56 @@ export function ChatStepsProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** Friendly in-place prompt for a failed or interrupted turn; never shows raw backend errors. */
-export function TurnFailureNotice({ kind }: { kind: TurnFailureKind }) {
+const NOTICE_META: Record<
+  TurnNoticeKind,
+  { key: "replyFailed" | "replyInterrupted" | "replyStopped" | "replyEmpty"; testId: "chat-turn-error" | "chat-turn-status"; box: string }
+> = {
+  failed: {
+    key: "replyFailed",
+    testId: "chat-turn-error",
+    box: "border-[var(--border)] bg-[var(--secondary)]",
+  },
+  interrupted: {
+    key: "replyInterrupted",
+    testId: "chat-turn-error",
+    box: "border-amber-500/35 bg-amber-500/10",
+  },
+  stopped: {
+    key: "replyStopped",
+    testId: "chat-turn-status",
+    box: "border-[var(--border)] bg-surface-raised",
+  },
+  empty: {
+    key: "replyEmpty",
+    testId: "chat-turn-status",
+    box: "border-[var(--border)] bg-[var(--secondary)]",
+  },
+};
+
+/** Friendly in-place prompt for failed, interrupted, stopped, or empty turns; never shows raw backend errors. */
+export function TurnFailureNotice({ kind }: { kind: TurnNoticeKind }) {
   const t = useTranslations("chat");
-  const interrupted = kind === "interrupted";
+  const meta = NOTICE_META[kind];
   return (
     <div
       role="status"
-      data-testid="chat-turn-error"
+      data-testid={meta.testId}
       data-status={kind}
       className={cn(
         "mt-2 flex items-start gap-2 rounded-lg border px-3 py-2 text-body text-[var(--foreground)]",
-        interrupted
-          ? "border-amber-500/35 bg-amber-500/10"
-          : "border-[var(--border)] bg-[var(--secondary)]",
+        meta.box,
       )}
     >
-      {interrupted ? (
+      {kind === "interrupted" ? (
         <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-      ) : (
+      ) : kind === "failed" ? (
         <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[var(--destructive)]" />
+      ) : kind === "stopped" ? (
+        <CircleStop aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[var(--muted-foreground)]" />
+      ) : (
+        <MessageSquareOff aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[var(--muted-foreground)]" />
       )}
-      <span className="min-w-0 break-words">{t(interrupted ? "replyInterrupted" : "replyFailed")}</span>
+      <span className="min-w-0 break-words">{t(meta.key)}</span>
     </div>
   );
 }
@@ -287,9 +315,9 @@ export function StepsBlock({ groupKey, messages, children, state, setState }: Me
   const id = useId();
   const liveStart = live ? times.liveStart(ids) : null;
   const summary = stepsSummary(t, messages, times.duration(ids));
-  const turnFailure = resolveTurnErrorPlacements(
+  const turnNotice = resolveTurnNoticePlacements(
     agent.messages,
-    turnErrors.failedTurns(),
+    turnErrors.turnStatuses(),
     running,
     turnErrors.hasOrphanError(),
   ).byStepsKey.get(groupKey);
@@ -320,7 +348,7 @@ export function StepsBlock({ groupKey, messages, children, state, setState }: Me
         <StepsContext.Provider value={{ inBlock: true, open, detailed }}>{children}</StepsContext.Provider>
         {open && latest && <ChatTurnActivity />}
       </div>
-      {turnFailure && <TurnFailureNotice kind={turnFailure} />}
+      {turnNotice && <TurnFailureNotice kind={turnNotice} />}
     </div>
   );
 }
@@ -339,9 +367,9 @@ function ChatTurnActivity() {
  */
 export const showEmptyAssistantToolbar = (
   hasText: boolean,
-  turnFailure: TurnFailureKind | undefined,
+  turnNotice: TurnNoticeKind | undefined,
   toolbarVisible: boolean | undefined,
-) => !hasText && !turnFailure && Boolean(toolbarVisible);
+) => !hasText && !turnNotice && Boolean(toolbarVisible);
 
 export function StepAssistantMessage(props: CopilotChatAssistantMessageProps) {
   const t = useTranslations("chat");
@@ -357,9 +385,9 @@ export function StepAssistantMessage(props: CopilotChatAssistantMessageProps) {
   const current = answer?.id === props.message.id;
   const hasSteps = current && turn.slice(0, turn.findIndex((message) => message.id === props.message.id)).some((message) =>
     message.role === "reasoning" || (message.role === "assistant" && message.toolCalls?.length));
-  const turnFailure = view.inBlock
+  const turnNotice = view.inBlock
     ? undefined
-    : resolveTurnErrorPlacements(messages, turnErrors.failedTurns(), running, turnErrors.hasOrphanError()).byMessageId.get(
+    : resolveTurnNoticePlacements(messages, turnErrors.turnStatuses(), running, turnErrors.hasOrphanError()).byMessageId.get(
         props.message.id,
       );
   return (
@@ -401,8 +429,8 @@ export function StepAssistantMessage(props: CopilotChatAssistantMessageProps) {
             )}
             {current && <ChatSkillActivity />}
             {current && <ChatMemoryActivity />}
-            {showEmptyAssistantToolbar(text, turnFailure, toolbarVisible) && toolbar}
-            {turnFailure && <TurnFailureNotice kind={turnFailure} />}
+            {showEmptyAssistantToolbar(text, turnNotice, toolbarVisible) && toolbar}
+            {turnNotice && <TurnFailureNotice kind={turnNotice} />}
           </div>
         );
       }}
