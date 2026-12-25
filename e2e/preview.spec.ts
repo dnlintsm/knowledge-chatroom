@@ -817,6 +817,7 @@ test("failed and interrupted replies show friendly in-place notices without raw 
   await expect(notices).toHaveCount(1);
   await expect(notices.nth(0)).toHaveAttribute("data-status", "failed");
   await expect(notices.nth(0)).toContainText("Unable to reply right now. Please try again later.");
+  await expect(page.getByTestId("copilot-error-banner")).toHaveCount(0);
   await expect(page.getByText("secret internal backend failure")).toHaveCount(0);
   await expect(sendButton).not.toHaveAttribute("data-running", "true");
 

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { AbstractAgent, type BaseEvent, type Message, type RunAgentInput } from "@ag-ui/client";
 import { CopilotChatConfigurationProvider, CopilotKit } from "@copilotkit/react-core/v2";
@@ -798,4 +800,11 @@ test("anchor components render TurnFailureNotice at UserMessage, StepsBlock, and
     />,
   );
   expect(emptyOkHtml).not.toContain("chat-turn-error");
+});
+
+test("Home disables CopilotKit legacy dev-console error banner so raw RUN_ERROR messages stay hidden on localhost", () => {
+  const homeSource = readFileSync(resolve(process.cwd(), "apps/web/src/app/home.tsx"), "utf8");
+  const copilotKitTag = homeSource.match(/<CopilotKit\b[\s\S]*?>/);
+  expect(copilotKitTag).not.toBeNull();
+  expect(copilotKitTag![0]).toContain("showDevConsole={false}");
 });
