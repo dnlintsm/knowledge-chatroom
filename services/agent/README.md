@@ -161,3 +161,11 @@ stop the run, and `empty()` ends the turn with no text (`tests/test_failures.py`
 this agent with the real Claude Code and a scripted model (`e2e/mock-anthropic.mjs`):
 a reply, a browser tool and its result, a `/tldr` skill and the follow-up chips
 (`e2e/python-agent.spec.ts`, [Testing](../../docs/testing.md)). CI runs it too.
+
+The scripted model and the mock agent (`e2e/mock-agent.mjs`) can make a turn go wrong
+too. Put `[[mock-failure:<mode>]]` in the user's message: `start` fails before any
+output, `interrupted` fails after part of an answer, `cancel` sends part of an answer
+and then leaves the response open until the caller closes it (Stop), and `empty` ends
+normally with no text. Only the newest message counts, so the next one without the
+marker is answered as usual. The top of each file says what is sent in each mode, and
+`e2e/mock-failures.spec.ts` checks it.
