@@ -730,7 +730,9 @@
     "savedPath": "已儲存至 <file>{path}</file>",
     "paperSaveError": "無法儲存：{message}",
     "chartNoData": "沒有資料",
-    "chartValue": "數值"
+    "chartValue": "數值",
+    "replyFailed": "暫時無法回覆，請稍後再試",
+    "replyInterrupted": "回覆中斷，內容可能不完整"
   },
   "similarity": {
     "title": "相似製程",
