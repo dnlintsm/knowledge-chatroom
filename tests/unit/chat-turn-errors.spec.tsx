@@ -2,9 +2,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { AbstractAgent, type BaseEvent, type Message, type RunAgentInput } from "@ag-ui/client";
-import { CopilotChatConfigurationProvider, CopilotKit } from "@copilotkit/react-core/v2";
+import {
+  CopilotChatConfigurationProvider,
+  CopilotKit,
+  type CopilotChatAssistantMessageProps,
+} from "@copilotkit/react-core/v2";
 import { NextIntlClientProvider } from "next-intl";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { firstValueFrom, from, lastValueFrom, Observable, throwError, toArray } from "rxjs";
 import { StepTimes } from "../../apps/web/src/components/workspace/agent-steps";
@@ -135,6 +139,36 @@ function renderWithChatProviders(
         </CopilotChatConfigurationProvider>
       </CopilotKit>
     </NextIntlClientProvider>,
+  );
+}
+
+function RenderStepAssistantWithToolbar(props: CopilotChatAssistantMessageProps) {
+  // Run StepAssistantMessage's hooks inside React's render phase and invoke the
+  // render prop it hands to CopilotChatAssistantMessage with toolbarVisible=true
+  // (modeling the client-only inspector shortcut that CopilotKit turns on in useEffect).
+  const element = StepAssistantMessage(props) as ReactElement<{
+    children: (renderProps: {
+      markdownRenderer: ReactNode;
+      toolCallsView: ReactNode;
+      toolbar: ReactNode;
+      toolbarVisible: boolean;
+      copyButton: ReactNode;
+      inspectorButton: ReactNode;
+      message: Message;
+    }) => ReactNode;
+  }>;
+  return (
+    <>
+      {element.props.children({
+        markdownRenderer: null,
+        toolCallsView: null,
+        toolbar: <div data-testid="empty-msg-toolbar">toolbar</div>,
+        toolbarVisible: true,
+        copyButton: null,
+        inspectorButton: null,
+        message: props.message,
+      })}
+    </>
   );
 }
 
@@ -531,6 +565,39 @@ test("ChatRunner replay does not charge a pre-RUN_STARTED turn 2 error to the pr
   state.unsubscribe();
 });
 
+test("MESSAGES_SNAPSHOT after a finished turn does not reopen activeTurn for a subsequent pre-start RUN_ERROR", async () => {
+  const threadId = "t-snapshot-after-finished";
+  const u1 = user("u1", "First turn succeeds");
+  const a1 = assistant("a1", "Completed answer");
+  const agent = new ScriptedAgent({ threadId });
+  const tracker = new TurnErrors();
+  const state = attachTracker(agent, tracker, () => agent.threadId);
+
+  await agent.replayUnverified([
+    { type: "RUN_STARTED", threadId, runId: "r1", input: { threadId, runId: "r1", messages: [u1] } } as BaseEvent,
+    { type: "TEXT_MESSAGE_START", messageId: "a1", role: "assistant" } as BaseEvent,
+    { type: "TEXT_MESSAGE_CONTENT", messageId: "a1", delta: "Completed answer" } as BaseEvent,
+    { type: "TEXT_MESSAGE_END", messageId: "a1" } as BaseEvent,
+    { type: "RUN_FINISHED", threadId, runId: "r1" } as BaseEvent,
+    { type: "MESSAGES_SNAPSHOT", messages: [u1, a1] } as BaseEvent,
+    { type: "RUN_ERROR", message: "Pre-start failure after snapshot" } as BaseEvent,
+  ]);
+
+  expect([...tracker.failedTurns()]).toEqual([]);
+  expect(tracker.hasOrphanError()).toBe(true);
+  const placements = resolveTurnErrorPlacements(
+    agent.messages,
+    tracker.failedTurns(),
+    state.isRunning(),
+    tracker.hasOrphanError(),
+  );
+  expect(placements.byMessageId.has("a1")).toBe(false);
+  expect(placements.byUserId.size).toBe(0);
+  expect(placements.byStepsKey.size).toBe(0);
+  expect(placements.byMessageId.size).toBe(0);
+  state.unsubscribe();
+});
+
 test("continuation run after a browser tool still attributes its RUN_ERROR to the same turn on replay", async () => {
   const threadId = "t-continuation";
   const agent = new ScriptedAgent({ threadId });
@@ -773,13 +840,12 @@ test("anchor components render TurnFailureNotice at UserMessage, StepsBlock, and
     "zh-TW",
     emptyAgent,
     emptyErrors,
-    <StepAssistantMessage
+    <RenderStepAssistantWithToolbar
       message={emptyMsg as Extract<Message, { role: "assistant" }>}
       messages={emptyAgent.messages}
       isRunning={false}
       isLatest={true}
       toolbarVisible={true}
-      toolbar={() => <div data-testid="empty-msg-toolbar">toolbar</div>}
     />,
   );
   expect(emptyFailedHtml).toContain("暫時無法回覆，請稍後再試");
@@ -790,15 +856,15 @@ test("anchor components render TurnFailureNotice at UserMessage, StepsBlock, and
     "zh-TW",
     emptyAgent,
     new TurnErrors(),
-    <StepAssistantMessage
+    <RenderStepAssistantWithToolbar
       message={emptyMsg as Extract<Message, { role: "assistant" }>}
       messages={emptyAgent.messages}
       isRunning={false}
       isLatest={true}
       toolbarVisible={true}
-      toolbar={() => <div data-testid="empty-msg-toolbar">toolbar</div>}
     />,
   );
+  expect(emptyOkHtml).toContain("empty-msg-toolbar");
   expect(emptyOkHtml).not.toContain("chat-turn-error");
 });
 
