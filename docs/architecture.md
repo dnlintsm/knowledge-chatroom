@@ -588,6 +588,22 @@ question; each can be opened again, renamed, archived or deleted.
   batches. The chat displays the latest 12 turns first. **Show earlier messages**
   reveals older turns in groups of 12. The runtime keeps the complete conversation
   for edits, tools and later replies, so the total replay still grows with the history.
+- Every saved run has a beginning and one end, so a reopened chat says what happened to each
+  turn. A run that fails before the agent opens it (the agent is unreachable or refuses, or
+  the run is stopped first) is still saved with `RUN_STARTED` and the user message it added,
+  followed by its one `RUN_ERROR`. A stopped run ends with `RUN_FINISHED` and
+  `outcome: {"type": "cancelled"}`, and a run the agent finished with
+  `outcome: {"type": "success"}`. A `RUN_FINISHED` without `outcome` was saved before this:
+  a stop could be saved that way, so it is never read as an empty reply.
+  `apps/web/src/lib/chat-turn-outcome.ts` reads a chat's events, streamed or replayed, into
+  turns (a turn can span several runs, when the browser answers a tool call) and how each
+  ended. It also reads the runs saved before.
+- The runner logs one line per run when it ends, `[chat] run {...}`, on stdout (stderr when
+  the run failed): the run's id, the agent, the model the browser asked for (`null` for the
+  agent's default), `outcome` (`completed`, `empty`, `cancelled` or `error`), the error's
+  code and class, whether the agent opened the run, whether it continued a turn, whether it
+  had text, how many tool calls, whether it was saved, and how long it took. It holds no
+  message text, tool argument or result, error message, user or chat id.
 - The Python chat agent adds workspace context to the model's input. Its AG-UI events
   echo the original user text and attachments so the chat history preserves what the user sent.
 - `apps/web/src/lib/chat-store.ts` saves them through the API server's `/chats` API
