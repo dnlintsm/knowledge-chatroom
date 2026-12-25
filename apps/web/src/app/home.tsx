@@ -106,6 +106,10 @@ export function Home({
       // The chat's runs and history go to this workspace (route.ts, src/lib/chat-runner.ts).
       headers={headers}
       openGenerativeUI={{}}
+      // Turn errors render in place via TurnFailureNotice; disable CopilotKit's
+      // legacy dev-console error banner so raw RUN_ERROR messages/stacks never
+      // surface in the DOM on localhost.
+      showDevConsole={false}
       useSingleEndpoint={false}
     >
       <CurrentWorkspaceContext.Provider value={shown}>

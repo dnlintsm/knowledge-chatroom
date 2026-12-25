@@ -730,7 +730,9 @@
     "savedPath": "Saved to <file>{path}</file>",
     "paperSaveError": "Couldn't save: {message}",
     "chartNoData": "No data available",
-    "chartValue": "Value"
+    "chartValue": "Value",
+    "replyFailed": "Unable to reply right now. Please try again later.",
+    "replyInterrupted": "Reply interrupted; content may be incomplete."
   },
   "similarity": {
     "title": "Similar processes",

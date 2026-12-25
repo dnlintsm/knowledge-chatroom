@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState, useSyncExternalStore } from "react";
 import { History, MessageSquarePlus, MessagesSquare, PanelRightClose } from "lucide-react";
 import {
   CopilotChat,
@@ -20,7 +20,16 @@ import {
 } from "@copilotkit/react-core/v2";
 import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/utils";
-import { ChatStepsProvider, ReasoningStep, StepAssistantMessage, StepsModeButton, stepRows, useChatSteps } from "./agent-steps-view";
+import {
+  ChatStepsProvider,
+  ReasoningStep,
+  StepAssistantMessage,
+  StepsModeButton,
+  TurnFailureNotice,
+  stepRows,
+  useChatSteps,
+} from "./agent-steps-view";
+import { resolveTurnErrorPlacements } from "./chat-turn-errors";
 import { useAssistantName } from "./assistant-name";
 import { AnswerSources, BrandMark, useAnswerReferences } from "./chat-answer";
 import { ChatHistory } from "./chat-history";
@@ -50,10 +59,22 @@ const userToolbar = [
 /** The same size as the other icons in the chat. */
 const messageCopy = "size-6! p-0! rounded-md! [&_svg]:size-3.5!";
 
-function UserMessage(props: CopilotChatUserMessageProps) {
+export function UserMessage(props: CopilotChatUserMessageProps) {
+  const { agent } = useAgent({ updates: [] });
+  const { turnErrors, running } = useChatSteps();
+  useSyncExternalStore(turnErrors.subscribe, turnErrors.snapshot, turnErrors.snapshot);
+  const turnFailure = resolveTurnErrorPlacements(
+    agent.messages,
+    turnErrors.failedTurns(),
+    running,
+    turnErrors.hasOrphanError(),
+  ).byUserId.get(props.message.id);
   return (
-    <CopilotChatUserMessage {...props} className={cn(userRow, props.className)}
-      messageRenderer={{ className: userBubble }} toolbar={userToolbar} copyButton={messageCopy} />
+    <>
+      <CopilotChatUserMessage {...props} className={cn(userRow, props.className)}
+        messageRenderer={{ className: userBubble }} toolbar={userToolbar} copyButton={messageCopy} />
+      {turnFailure && <TurnFailureNotice kind={turnFailure} />}
+    </>
   );
 }
 
@@ -77,13 +98,20 @@ function ChatMessageView(props: CopilotChatMessageViewProps) {
 
 function ChatMessageWindow(props: CopilotChatMessageViewProps) {
   const t = useTranslations("chat");
-  const { running } = useChatSteps();
+  const { running, turnErrors } = useChatSteps();
+  useSyncExternalStore(turnErrors.subscribe, turnErrors.snapshot, turnErrors.snapshot);
   const [turns, setTurns] = useState(HISTORY_TURNS);
   const listId = useId();
   const hasEarlier = props.messages !== undefined && recentTurnStart(props.messages, turns) > 0;
   // Limit the rendered view, leaving the agent's transcript and tool results
   // intact for the next message, edits and continuation after browser tools.
   const recent = useCallback((messages: Message[]) => messages.slice(recentTurnStart(messages, turns)), [turns]);
+  const orphanFailure = resolveTurnErrorPlacements(
+    props.messages ?? [],
+    turnErrors.failedTurns(),
+    running,
+    turnErrors.hasOrphanError(),
+  ).orphan;
 
   return (
     <>
@@ -108,6 +136,7 @@ function ChatMessageWindow(props: CopilotChatMessageViewProps) {
         userMessage={UserMessage as typeof CopilotChatUserMessage}
         reasoningMessage={ReasoningStep as typeof CopilotChatReasoningMessage}
       />
+      {orphanFailure && <TurnFailureNotice kind={orphanFailure} />}
     </>
   );
 }
@@ -197,9 +226,11 @@ function ChatPaneView() {
 function ChatEmptyState() {
   const t = useTranslations("chat");
   const { agent } = useAgent({ updates: [UseAgentUpdate.OnMessagesChanged, UseAgentUpdate.OnRunStatusChanged] });
+  const { turnErrors } = useChatSteps();
+  useSyncExternalStore(turnErrors.subscribe, turnErrors.snapshot, turnErrors.snapshot);
   const { status, mode, incognito } = useMemory();
   const assistantName = useAssistantName();
-  if (agent.messages.length > 0 || agent.isRunning) return null;
+  if (agent.messages.length > 0 || agent.isRunning || turnErrors.hasOrphanError()) return null;
   const remembers = status === "ready" && mode !== "off" && !incognito;
   return (
     // Over the empty message list, under CopilotKit's input overlay (z-20).

@@ -9,16 +9,19 @@ import {
   useId,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { Brain, ChevronRight, ListCollapse, ListTree } from "lucide-react";
+import { AlertTriangle, Brain, ChevronRight, CircleAlert, ListCollapse, ListTree } from "lucide-react";
 import {
   CopilotChatAssistantMessage,
   messageGroup,
   messageRow,
   useAgent,
+  useCopilotChatConfiguration,
+  useCopilotKit,
   type CopilotChatAssistantMessageProps,
   type CopilotChatReasoningMessageProps,
   type Message,
@@ -30,6 +33,13 @@ import { Spinner } from "@/components/ui/spinner";
 import { browserStorage } from "@/lib/browser-storage";
 import { cn } from "@/lib/utils";
 import { ChatAnswer } from "./chat-answer";
+import {
+  TurnErrors,
+  recordCoreRunError,
+  resolveTurnErrorPlacements,
+  type TurnEvent,
+  type TurnFailureKind,
+} from "./chat-turn-errors";
 import { ChatMemoryActivity, useMemory } from "./memory";
 import { ChatSkillActivity } from "./skills";
 import {
@@ -84,11 +94,19 @@ interface ChatSteps {
   mode: StepsMode;
   setMode: (mode: StepsMode) => void;
   times: StepTimes;
+  turnErrors: TurnErrors;
   running: boolean;
 }
 
 const fallbackTimes = new StepTimes();
-const ChatStepsContext = createContext<ChatSteps>({ mode: "compact", setMode: () => {}, times: fallbackTimes, running: false });
+const fallbackTurnErrors = new TurnErrors();
+export const ChatStepsContext = createContext<ChatSteps>({
+  mode: "compact",
+  setMode: () => {},
+  times: fallbackTimes,
+  turnErrors: fallbackTurnErrors,
+  running: false,
+});
 
 /** The deployment's default mode, CHAT_STEPS on the server (src/app/page.tsx). */
 export const StepsDefaultContext = createContext<StepsMode>("compact");
@@ -123,28 +141,85 @@ export function useStepsMode() {
  */
 export function ChatStepsProvider({ children }: { children: ReactNode }) {
   const { mode, setMode } = useStepsMode();
+  const threadId = useCopilotChatConfiguration()?.threadId;
+  const { copilotkit } = useCopilotKit();
 
   const { agent } = useAgent({ updates: [] });
   const [times] = useState(() => new StepTimes());
+  const [turnErrors] = useState(() => new TurnErrors());
+  const threadIdRef = useRef(threadId);
+  // Reset per-thread failure state before CopilotChat's effect connects and
+  // replays the newly selected thread.
+  useLayoutEffect(() => {
+    threadIdRef.current = threadId;
+    turnErrors.reset();
+  }, [threadId, turnErrors]);
+  const [running, setRunning] = useState(agent.isRunning);
   // A layout effect, so it subscribes before the chat's own effect connects
   // and replays a reopened chat: an agent's run only tells the subscribers it
   // had when it started.
   useLayoutEffect(() => {
-    const sub = agent.subscribe({ onEvent: ({ event }) => times.record(event as Parameters<StepTimes["record"]>[0]) });
-    return () => sub.unsubscribe();
-  }, [agent, times]);
-  const [running, setRunning] = useState(agent.isRunning);
-  useLayoutEffect(() => {
     setRunning(agent.isRunning);
     const sub = agent.subscribe({
-      onRunInitialized: () => setRunning(true),
+      onEvent: ({ event, messages }) => {
+        times.record(event as Parameters<StepTimes["record"]>[0]);
+        turnErrors.recordEvent(event as TurnEvent, messages, threadIdRef.current);
+      },
+      onRunInitialized: ({ messages, input }) => {
+        setRunning(true);
+        turnErrors.onRunInitialized(messages, threadIdRef.current, input?.threadId);
+      },
       onRunFinalized: () => setRunning(false),
-      onRunFailed: () => setRunning(false),
+      onRunFailed: ({ error, messages, input }) => {
+        setRunning(false);
+        turnErrors.recordFailure(error, messages, threadIdRef.current, input?.threadId);
+      },
     });
     return () => sub.unsubscribe();
-  }, [agent]);
+  }, [agent, times, turnErrors]);
+  useLayoutEffect(() => {
+    const sub = copilotkit.subscribe({
+      onError: (event) =>
+        recordCoreRunError(turnErrors, event, {
+          agentId: agent.agentId,
+          threadId: threadIdRef.current,
+          messages: agent.messages,
+        }),
+    });
+    return () => sub.unsubscribe();
+  }, [copilotkit, agent, turnErrors]);
 
-  return <ChatStepsContext.Provider value={{ mode, setMode, times, running }}>{children}</ChatStepsContext.Provider>;
+  return (
+    <ChatStepsContext.Provider value={{ mode, setMode, times, turnErrors, running }}>
+      {children}
+    </ChatStepsContext.Provider>
+  );
+}
+
+/** Friendly in-place prompt for a failed or interrupted turn; never shows raw backend errors. */
+export function TurnFailureNotice({ kind }: { kind: TurnFailureKind }) {
+  const t = useTranslations("chat");
+  const interrupted = kind === "interrupted";
+  return (
+    <div
+      role="status"
+      data-testid="chat-turn-error"
+      data-status={kind}
+      className={cn(
+        "mt-2 flex items-start gap-2 rounded-lg border px-3 py-2 text-body text-[var(--foreground)]",
+        interrupted
+          ? "border-amber-500/35 bg-amber-500/10"
+          : "border-[var(--border)] bg-[var(--secondary)]",
+      )}
+    >
+      {interrupted ? (
+        <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+      ) : (
+        <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[var(--destructive)]" />
+      )}
+      <span className="min-w-0 break-words">{t(interrupted ? "replyInterrupted" : "replyFailed")}</span>
+    </div>
+  );
 }
 
 export function useChatSteps() {
@@ -195,10 +270,11 @@ function useTicker(on: boolean) {
   }, [on]);
 }
 
-function StepsBlock({ messages, children, state, setState }: MessageGroupWrapperProps<BlockState>) {
+export function StepsBlock({ groupKey, messages, children, state, setState }: MessageGroupWrapperProps<BlockState>) {
   const t = useTranslations("chat");
-  const { mode, times, running } = useChatSteps();
+  const { mode, times, turnErrors, running } = useChatSteps();
   useSyncExternalStore(times.subscribe, times.snapshot, times.snapshot);
+  useSyncExternalStore(turnErrors.subscribe, turnErrors.snapshot, turnErrors.snapshot);
   const { agent } = useAgent({ updates: [] });
   // The live block is the latest turn's, while the run lasts.
   const latest = isLatestTurnBlock(agent.messages, messages);
@@ -211,6 +287,12 @@ function StepsBlock({ messages, children, state, setState }: MessageGroupWrapper
   const id = useId();
   const liveStart = live ? times.liveStart(ids) : null;
   const summary = stepsSummary(t, messages, times.duration(ids));
+  const turnFailure = resolveTurnErrorPlacements(
+    agent.messages,
+    turnErrors.failedTurns(),
+    running,
+    turnErrors.hasOrphanError(),
+  ).byStepsKey.get(groupKey);
 
   return (
     <div data-testid="agent-steps" data-open={open} data-live={live} className="my-1.5">
@@ -238,6 +320,7 @@ function StepsBlock({ messages, children, state, setState }: MessageGroupWrapper
         <StepsContext.Provider value={{ inBlock: true, open, detailed }}>{children}</StepsContext.Provider>
         {open && latest && <ChatTurnActivity />}
       </div>
+      {turnFailure && <TurnFailureNotice kind={turnFailure} />}
     </div>
   );
 }
@@ -254,9 +337,17 @@ function ChatTurnActivity() {
  * its tool calls render either way, so their outcomes show. Outside a block
  * it is an answer, laid out as CopilotKit's own.
  */
+export const showEmptyAssistantToolbar = (
+  hasText: boolean,
+  turnFailure: TurnFailureKind | undefined,
+  toolbarVisible: boolean | undefined,
+) => !hasText && !turnFailure && Boolean(toolbarVisible);
+
 export function StepAssistantMessage(props: CopilotChatAssistantMessageProps) {
   const t = useTranslations("chat");
   const view = useStepsView();
+  const { turnErrors, running } = useChatSteps();
+  useSyncExternalStore(turnErrors.subscribe, turnErrors.snapshot, turnErrors.snapshot);
   const { turn: memory } = useMemory();
   // CopilotKit memoizes old message rows, so their message-list prop may predate this turn.
   const { agent } = useAgent({ updates: [] });
@@ -266,6 +357,11 @@ export function StepAssistantMessage(props: CopilotChatAssistantMessageProps) {
   const current = answer?.id === props.message.id;
   const hasSteps = current && turn.slice(0, turn.findIndex((message) => message.id === props.message.id)).some((message) =>
     message.role === "reasoning" || (message.role === "assistant" && message.toolCalls?.length));
+  const turnFailure = view.inBlock
+    ? undefined
+    : resolveTurnErrorPlacements(messages, turnErrors.failedTurns(), running, turnErrors.hasOrphanError()).byMessageId.get(
+        props.message.id,
+      );
   return (
     <CopilotChatAssistantMessage {...props}>
       {({ markdownRenderer, toolCallsView, toolbar, toolbarVisible, copyButton, inspectorButton, message }) => {
@@ -305,7 +401,8 @@ export function StepAssistantMessage(props: CopilotChatAssistantMessageProps) {
             )}
             {current && <ChatSkillActivity />}
             {current && <ChatMemoryActivity />}
-            {!text && toolbarVisible && toolbar}
+            {showEmptyAssistantToolbar(text, turnFailure, toolbarVisible) && toolbar}
+            {turnFailure && <TurnFailureNotice kind={turnFailure} />}
           </div>
         );
       }}
