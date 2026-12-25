@@ -429,6 +429,33 @@ def test_shutdown_waits_for_a_stopped_runs_engine(engines, tmp_path):
 
 
 @pytest.mark.parametrize("tools", [True, False], ids=["with the browser's tools", "without tools"])
+@pytest.mark.parametrize("after", [0.0, 0.05, 0.1, 0.15, 0.25])
+def test_stop_as_a_run_ends_by_itself_lets_its_engine_close(
+    engines, tmp_path, monkeypatch, tools, after
+):
+    """
+    The turn is over and the run is closing its engine when the caller leaves:
+    the closing goes on to its end. Cut short there, the process would stay.
+    """
+    monkeypatch.setattr(engines, "CLOSE_SECONDS", 0.2)
+
+    async def test(app: Any, adapter: ChatroomAdapter) -> None:
+        call = Call(app, body_for("one", tools=tools))
+        # The engine answers at once, so from here on the run is on its way out.
+        await until(lambda: engines.made and engines.made[0].prompts)
+        await asyncio.sleep(after)
+        call.hang_up()
+        await call.over()
+        engine = engines.made[0]
+        await until(lambda: free(adapter))
+        assert not engine.alive
+        assert engines.log == ["started 1", "asked 1", "gone 1"]
+        assert engines.session == ["asked: one", "answered: one"]
+
+    stopped_run(test, tmp_path)
+
+
+@pytest.mark.parametrize("tools", [True, False], ids=["with the browser's tools", "without tools"])
 def test_a_run_that_ends_by_itself_is_not_interrupted(engines, tmp_path, tools):
     """The way a run ends when nobody stops it is as it was."""
 

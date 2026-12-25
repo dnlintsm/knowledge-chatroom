@@ -74,7 +74,7 @@ from ag_ui.core import (
 )
 from ag_ui_claude_sdk import ClaudeAgentAdapter
 
-from .engine import CLOSE_SECONDS, end_engine
+from .engine import CLOSE_SECONDS, closing, end_engine
 from .keyproxy import KeyProxy, KeyRoute
 from .mcp import McpServer, RunServers, chips_from, run_servers, servers_from_run, trade_tokens
 from .memory import ASK_USER_TOOL, RunMemory, fetch_memory, memory_tools, taint_hook
@@ -147,6 +147,8 @@ class LiveRun:
     task: asyncio.Task[None] | None = None
     # The engine's worker (the library's SessionWorker), once the run started one.
     worker: Any = None
+    # Whether the run gave its last event: what is left of it is its own way out.
+    over: bool = False
 
 
 # How often, at most, a starting run looks for idle run folders to remove.
@@ -445,6 +447,8 @@ class ChatroomAdapter(ClaudeAgentAdapter):
                     if event.type == EventType.RUN_STARTED:
                         # The library started this run's engine just before it said so.
                         live.worker = (self._workers.get(live.thread_id) or {}).get("worker")
+                    if event.type in (EventType.RUN_FINISHED, EventType.RUN_ERROR):
+                        live.over = True
                     live.events.put_nowait(event)
         finally:
             live.events.put_nowait(None)
@@ -465,10 +469,20 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         """
         task = live.task
         assert task is not None
+        if live.over:
+            # The run ended by itself a moment ago and is closing its engine,
+            # as it does when its caller stays. It is left to: cancelled there,
+            # the wait for the engine's closing would be cut short, and the
+            # closing with it, which leaves the process running.
+            await asyncio.wait({task})
+            return
         # One cancellation takes the run out of whatever it waits for. With an
         # engine, that is its next message: on its way out the library tells the
-        # worker to shut down, and waits for it.
-        task.cancel()
+        # worker to shut down, and waits for it. A run that is at that wait
+        # already (its worker is closing the engine) is not cancelled, for the
+        # same reason as above.
+        if not closing(live.worker):
+            task.cancel()
         if live.worker is not None and not await end_engine(live.worker):
             logger.error("a stopped run's engine was still running %s s later", CLOSE_SECONDS)
         await asyncio.wait({task})

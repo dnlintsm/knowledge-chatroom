@@ -23,6 +23,10 @@ an answer that stalled (five minutes an attempt), a tool call.
 4. A worker that is still at its turn after all that (the engine does not
    answer) is cancelled, once, which takes it to the same disconnect.
 
+A worker that is disconnecting already is only waited for (`closing`): a
+cancellation there, its own or of a task that waits for it, would cut the
+SDK's close short and leave the process running.
+
 The process is the one the worker's own client started, reached through the
 handle the SDK keeps for it: nothing is looked up by name. `_task`, `_client`
 and `_input_queue` are the library's attributes, not its interface; the tests
@@ -49,6 +53,15 @@ INTERRUPT_AGAIN_SECONDS = 0.2
 # How long the disconnect may take: the SDK's own bounds (5 s for Claude Code to
 # exit, 5 s after SIGTERM, then SIGKILL), and room for its tools to be closed.
 CLOSE_SECONDS = 15.0
+
+
+def closing(worker: Any) -> bool:
+    """
+    Whether `worker` is on its way out: it has let go of its client and is
+    disconnecting it, which is the SDK closing the engine's process.
+    """
+    task: asyncio.Task[Any] | None = getattr(worker, "_task", None)
+    return task is not None and not task.done() and getattr(worker, "_client", None) is None
 
 
 async def end_engine(worker: Any) -> bool:
@@ -91,9 +104,9 @@ async def end_engine(worker: Any) -> bool:
         await asyncio.wait({task}, timeout=INTERRUPT_AGAIN_SECONDS)
     if not asked:
         await asyncio.wait({task}, timeout=TURN_END_SECONDS)
-    # `_client` is unset once the worker is on its way out: it is disconnecting,
-    # and a cancellation there would cut the SDK's SIGTERM and SIGKILL short.
-    if not task.done() and getattr(worker, "_client", None) is not None:
+    # Not once the worker is on its way out: it is disconnecting, and a
+    # cancellation there would cut the SDK's SIGTERM and SIGKILL short.
+    if not task.done() and not closing(worker):
         task.cancel()
     done, _ = await asyncio.wait({task}, timeout=CLOSE_SECONDS)
     # Ends with the worker's task; how (its task was cancelled, say) is of no use.
