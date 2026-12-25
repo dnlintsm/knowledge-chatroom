@@ -37,6 +37,9 @@ the thread's first run. Three things change that for this app:
   chat's tool chips in the prompt.
 - Revocation (revocation.py): a run whose user is removed from its workspace,
   or sees it archived, stops at the next tool boundary.
+- Stop: a run goes on in a task of its own, so a caller that leaves (Stop in
+  the chat closes the request) ends its engine too, and the chat and the run
+  folder are taken until that engine is gone (run, engine.py).
 """
 
 from __future__ import annotations
@@ -71,6 +74,7 @@ from ag_ui.core import (
 )
 from ag_ui_claude_sdk import ClaudeAgentAdapter
 
+from .engine import CLOSE_SECONDS, end_engine
 from .keyproxy import KeyProxy, KeyRoute
 from .mcp import McpServer, RunServers, chips_from, run_servers, servers_from_run, trade_tokens
 from .memory import ASK_USER_TOOL, RunMemory, fetch_memory, memory_tools, taint_hook
@@ -130,6 +134,19 @@ class Run:
     pending: list[tuple[str, Any]] = field(default_factory=list)
     # Whether the run had read outside content before it began (_needs_review).
     review: bool = False
+
+
+@dataclass
+class LiveRun:
+    """A run under way, in a task of its own (ChatroomAdapter.run)."""
+
+    thread_id: str
+    # What the run gives, for whoever asked for it; None once it is over. The run
+    # does not wait for its reader: what is not read yet waits here.
+    events: asyncio.Queue[BaseEvent | None] = field(default_factory=asyncio.Queue)
+    task: asyncio.Task[None] | None = None
+    # The engine's worker (the library's SessionWorker), once the run started one.
+    worker: Any = None
 
 
 # How often, at most, a starting run looks for idle run folders to remove.
@@ -264,6 +281,11 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         self._tokens: OrderedDict[str, str | None] = OrderedDict()
         # Each thread's workspace, as the app named it with the latest run.
         self._workspaces: OrderedDict[str, str | None] = OrderedDict()
+        # The tasks of the runs under way (run), and of the runs whose caller
+        # left, until their engines are gone (_end). Kept here so they are not
+        # dropped half-way, and for shutdown to wait for.
+        self._going: set[asyncio.Task[None]] = set()
+        self._ending: set[asyncio.Task[None]] = set()
 
     def build_options(
         self,
@@ -390,14 +412,68 @@ class ChatroomAdapter(ClaudeAgentAdapter):
             return
         model = (requested or self._models[0]) if self._models else None
         lock = self._admissions.setdefault(input_data.thread_id, asyncio.Lock())
-        async with (
-            lock,
-            aclosing(
-                self._run(input_data, storage_token, user, memory_token, workspace, model)
-            ) as stream,
-        ):
-            async for event in stream:
+        # The run goes on in a task of its own, and this hands on what it gives.
+        # A caller that leaves is cancelled (Stop closes the request, and so does
+        # a dropped connection), and a cancelled task can wait for nothing: the
+        # engine's shutdown, awaited there, was cut short at once and left the
+        # engine running, still asking the model, with the chat and the run
+        # folder free for a next run beside it. The run's own task is not the
+        # caller's to cancel: it ends the engine, and holds both until it is gone.
+        live = LiveRun(input_data.thread_id)
+        stream = self._run(input_data, storage_token, user, memory_token, workspace, model)
+        live.task = task = asyncio.create_task(self._drive(live, lock, stream))
+        self._going.add(task)
+        task.add_done_callback(self._going.discard)
+        try:
+            while (event := await live.events.get()) is not None:
                 yield event
+            # What the run raised is the caller's to see, as it was.
+            await task
+        finally:
+            if not task.done():
+                # Closing the stream waits until the engine is gone. A cancelled
+                # request cannot: it leaves here, and the ending goes on.
+                await asyncio.shield(self._leave(live))
+
+    async def _drive(
+        self, live: LiveRun, lock: asyncio.Lock, stream: AsyncGenerator[BaseEvent]
+    ) -> None:
+        """The run itself, alone on its thread: gives its events to `live`, then None."""
+        try:
+            async with lock, aclosing(stream):
+                async for event in stream:
+                    if event.type == EventType.RUN_STARTED:
+                        # The library started this run's engine just before it said so.
+                        live.worker = (self._workers.get(live.thread_id) or {}).get("worker")
+                    live.events.put_nowait(event)
+        finally:
+            live.events.put_nowait(None)
+
+    def _leave(self, live: LiveRun) -> asyncio.Task[None]:
+        """Starts ending a run whose caller left (_end); the task that does it."""
+        ending = asyncio.create_task(self._end(live))
+        self._ending.add(ending)
+        ending.add_done_callback(self._ending.discard)
+        return ending
+
+    async def _end(self, live: LiveRun) -> None:
+        """
+        Ends a run nobody waits for: nothing more of it is handed on or noted, its
+        engine is ended (engine.py), and its thread and run folder are free once
+        the engine is gone. A run that has no engine yet (it waits for its turn,
+        or is getting ready) just ends.
+        """
+        task = live.task
+        assert task is not None
+        # One cancellation takes the run out of whatever it waits for. With an
+        # engine, that is its next message: on its way out the library tells the
+        # worker to shut down, and waits for it.
+        task.cancel()
+        if live.worker is not None and not await end_engine(live.worker):
+            logger.error("a stopped run's engine was still running %s s later", CLOSE_SECONDS)
+        await asyncio.wait({task})
+        if not task.cancelled() and task.exception() is not None:
+            logger.error("a stopped run ended with an error", exc_info=task.exception())
 
     async def _run(
         self,
@@ -677,6 +753,9 @@ class ChatroomAdapter(ClaudeAgentAdapter):
             return self._key_proxy.route
 
     async def shutdown(self) -> None:
+        # Runs that were stopped a moment ago end their engines first.
+        if self._ending:
+            await asyncio.wait(self._ending)
         await super().shutdown()
         if self._key_proxy:
             await self._key_proxy.close()
