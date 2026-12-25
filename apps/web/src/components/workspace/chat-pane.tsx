@@ -59,7 +59,7 @@ const userToolbar = [
 /** The same size as the other icons in the chat. */
 const messageCopy = "size-6! p-0! rounded-md! [&_svg]:size-3.5!";
 
-function UserMessage(props: CopilotChatUserMessageProps) {
+export function UserMessage(props: CopilotChatUserMessageProps) {
   const { agent } = useAgent({ updates: [] });
   const { turnErrors, running } = useChatSteps();
   useSyncExternalStore(turnErrors.subscribe, turnErrors.snapshot, turnErrors.snapshot);

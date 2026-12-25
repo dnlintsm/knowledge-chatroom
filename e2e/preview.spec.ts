@@ -741,6 +741,109 @@ test("chats come back after the page reloads", async ({ page }) => {
   expect(nativeDialog).toBe(false);
 });
 
+test("failed and interrupted replies show friendly in-place notices without raw errors", async ({ page }) => {
+  const sse = (events: Record<string, unknown>[]) =>
+    events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
+
+  await page.route("**/api/copilotkit/agent/default/run", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const body = route.request().postDataJSON() as {
+      threadId?: string;
+      runId?: string;
+      messages?: Array<{ role?: string; content?: unknown }>;
+    };
+    const lastUser = [...(body.messages ?? [])].reverse().find((message) => message.role === "user");
+    const prompt = typeof lastUser?.content === "string" ? lastUser.content : "";
+    const threadId = body.threadId ?? "preview-error-thread";
+    const runId = body.runId ?? "preview-error-run";
+
+    if (prompt === "Simulate reply failure") {
+      await route.fulfill({
+        status: 200,
+        headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
+        body: sse([
+          { type: "RUN_STARTED", threadId, runId },
+          { type: "RUN_ERROR", message: "Traceback: secret internal backend failure" },
+        ]),
+      });
+      return;
+    }
+
+    if (prompt === "Simulate steps failure") {
+      await route.fulfill({
+        status: 200,
+        headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
+        body: sse([
+          { type: "RUN_STARTED", threadId, runId },
+          { type: "REASONING_START", messageId: "preview-reason-1" },
+          { type: "REASONING_MESSAGE_START", messageId: "preview-reason-1", role: "reasoning" },
+          { type: "REASONING_MESSAGE_CONTENT", messageId: "preview-reason-1", delta: "Checking recent etch notes..." },
+          { type: "REASONING_MESSAGE_END", messageId: "preview-reason-1" },
+          { type: "REASONING_END", messageId: "preview-reason-1" },
+          { type: "RUN_ERROR", message: "Traceback: step failure details" },
+        ]),
+      });
+      return;
+    }
+
+    if (prompt === "Simulate interrupted reply") {
+      await route.fulfill({
+        status: 200,
+        headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
+        body: sse([
+          { type: "RUN_STARTED", threadId, runId },
+          { type: "TEXT_MESSAGE_START", messageId: "preview-partial-1", role: "assistant" },
+          {
+            type: "TEXT_MESSAGE_CONTENT",
+            messageId: "preview-partial-1",
+            delta: "Step 1: check chamber pressure before starting the etch.",
+          },
+          { type: "TEXT_MESSAGE_END", messageId: "preview-partial-1" },
+          { type: "RUN_ERROR", message: "Upstream 529 overloaded_error stack trace" },
+        ]),
+      });
+      return;
+    }
+
+    await route.continue();
+  });
+
+  await openHome(page);
+  const notices = page.getByTestId("chat-turn-error");
+  const sendButton = page.getByTestId("copilot-send-button");
+
+  // 1. Failure with no text anchors under UserMessage and hides raw error details.
+  await send(page, "Simulate reply failure");
+  await expect(notices).toHaveCount(1);
+  await expect(notices.nth(0)).toHaveAttribute("data-status", "failed");
+  await expect(notices.nth(0)).toContainText("Unable to reply right now. Please try again later.");
+  await expect(page.getByText("secret internal backend failure")).toHaveCount(0);
+  await expect(sendButton).not.toHaveAttribute("data-running", "true");
+
+  // 2. Failure after thinking steps anchors under StepsBlock.
+  await send(page, "Simulate steps failure");
+  await expect(page.getByTestId("agent-steps")).toHaveCount(1);
+  await expect(notices).toHaveCount(2);
+  await expect(notices.nth(1)).toHaveAttribute("data-status", "failed");
+  await expect(page.getByText("step failure details")).toHaveCount(0);
+
+  // 3. Failure after partial text preserves partial text and shows interruption marker.
+  await send(page, "Simulate interrupted reply");
+  await expect(page.getByTestId("copilot-assistant-message").last()).toContainText(
+    "Step 1: check chamber pressure before starting the etch.",
+  );
+  await expect(notices).toHaveCount(3);
+  await expect(notices.nth(2)).toHaveAttribute("data-status", "interrupted");
+  await expect(notices.nth(2)).toContainText("Reply interrupted; content may be incomplete.");
+  await expect(page.getByText("overloaded_error stack trace")).toHaveCount(0);
+
+  // 4. Subsequent user input succeeds normally with no cross-turn error leakage.
+  await send(page, "Continue after error");
+  await expect(page.getByTestId("copilot-assistant-message")).toHaveCount(2, reply);
+  await expect(notices).toHaveCount(3);
+  await shot(page, "28e-chat-reply-errors");
+});
+
 test("long chats show recent turns while keeping the whole conversation for the agent", async ({ page, request }) => {
   const threadId = `history-window-${Date.now()}`;
   const runPath = "/api/copilotkit/agent/default/run";

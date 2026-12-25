@@ -20,6 +20,12 @@ export interface TurnEvent {
   [key: string]: unknown;
 }
 
+export interface CoreErrorEvent {
+  code: string;
+  error: unknown;
+  context?: Record<string, unknown>;
+}
+
 export interface TurnErrorPlacements {
   byUserId: Map<string, TurnFailureKind>;
   byStepsKey: Map<string, TurnFailureKind>;
@@ -51,6 +57,13 @@ export function lastUserMessageId(messages: readonly Message[] | undefined): str
     }
   }
   return null;
+}
+
+/** The id of the trailing message when it is an unanswered user prompt, else null. */
+function trailingUserMessageId(messages: readonly Message[] | undefined): string | null {
+  if (!messages || messages.length === 0) return null;
+  const last = messages[messages.length - 1];
+  return last.role === "user" && typeof last.id === "string" && last.id.length > 0 ? last.id : null;
 }
 
 /**
@@ -87,10 +100,10 @@ export class TurnErrors {
     }
     this.foreignRun = false;
     const userId = lastUserMessageId(messages);
-    if (userId) this.activeTurn = userId;
+    this.activeTurn = userId;
   }
 
-  /** Records RUN_STARTED, MESSAGES_SNAPSHOT, and RUN_ERROR from live runs or history replay. */
+  /** Records RUN_STARTED, MESSAGES_SNAPSHOT, RUN_FINISHED, and RUN_ERROR from live runs or replay. */
   recordEvent(event: TurnEvent, currentMessages?: readonly Message[], expectedThreadId?: string | null) {
     const eventThreadId =
       typeof event.threadId === "string"
@@ -107,51 +120,26 @@ export class TurnErrors {
     if (event.type === "RUN_STARTED") {
       this.foreignRun = false;
       const inputMessages = Array.isArray(event.input?.messages) ? event.input.messages : [];
-      const userIndices: number[] = [];
-      for (let i = 0; i < inputMessages.length; i++) {
-        if (inputMessages[i].role === "user" && typeof inputMessages[i].id === "string" && inputMessages[i].id.length > 0) {
-          userIndices.push(i);
-        }
-      }
-      let dirty = false;
-      if (userIndices.length > 0) {
-        // If an earlier run failed before RUN_STARTED, its saved RUN_ERROR replays
-        // before the next run's RUN_STARTED brings in both user messages. Attach
-        // that orphan error to the prior unanswered user turn without leaking to
-        // the new turn.
-        if (this.orphanError && userIndices.length >= 2) {
-          const priorIndex = userIndices[userIndices.length - 2];
-          const latestIndex = userIndices[userIndices.length - 1];
-          const between = inputMessages.slice(priorIndex + 1, latestIndex);
-          if (!between.some((message) => message.role === "assistant")) {
-            const priorId = inputMessages[priorIndex].id;
-            this.failed.add(priorId);
-            this.orphanError = false;
-            dirty = true;
-          }
-        }
-        const latestUserId = inputMessages[userIndices[userIndices.length - 1]].id;
-        this.activeTurn = latestUserId;
-        if (this.failed.delete(latestUserId)) dirty = true;
-      } else {
-        const fallback = this.activeTurn ?? lastUserMessageId(currentMessages);
-        if (fallback) {
-          this.activeTurn = fallback;
-          if (this.failed.delete(fallback)) dirty = true;
-        }
-      }
-      if (dirty) this.changed();
+      const latestUserId = lastUserMessageId(inputMessages);
+      const target = latestUserId ?? this.activeTurn ?? lastUserMessageId(currentMessages);
+      this.activeTurn = target;
+      if (target && this.failed.delete(target)) this.changed();
       return;
     }
 
     if (event.type === "MESSAGES_SNAPSHOT") {
-      const userId = lastUserMessageId(event.messages);
-      if (userId) this.activeTurn = userId;
+      // Only update the open turn during an active run; snapshots of finished
+      // threads must not reopen a prior completed turn.
+      if (this.activeTurn !== null) {
+        const userId = lastUserMessageId(event.messages);
+        if (userId) this.activeTurn = userId;
+      }
       return;
     }
 
     if (event.type === "RUN_FINISHED") {
       this.foreignRun = false;
+      this.activeTurn = null;
       return;
     }
 
@@ -160,7 +148,10 @@ export class TurnErrors {
         this.foreignRun = false;
         return;
       }
-      const target = this.activeTurn ?? lastUserMessageId(currentMessages);
+      // Only charge RUN_ERROR to an actually open/started turn; a pre-RUN_STARTED
+      // error replayed after a finished turn must never corrupt the prior answer.
+      const target = this.activeTurn;
+      this.activeTurn = null;
       if (target) {
         if (!this.failed.has(target)) {
           this.failed.add(target);
@@ -176,6 +167,8 @@ export class TurnErrors {
   /**
    * Records a transport/runtime run failure (e.g. HTTP 5xx or network error
    * before RUN_ERROR arrives). Ignores client aborts and cross-thread errors.
+   * When called before onRunInitialized (activeTurn is null), only attaches to
+   * a trailing unanswered user message so a completed prior turn is never marked.
    */
   recordFailure(
     error: unknown,
@@ -185,7 +178,8 @@ export class TurnErrors {
   ) {
     if (isAbortError(error)) return;
     if (eventThreadId && expectedThreadId && eventThreadId !== expectedThreadId) return;
-    const target = this.activeTurn ?? lastUserMessageId(currentMessages);
+    const target = this.activeTurn ?? trailingUserMessageId(currentMessages);
+    this.activeTurn = null;
     if (!target) return;
     if (!this.failed.has(target)) {
       this.failed.add(target);
@@ -212,6 +206,26 @@ export class TurnErrors {
     this.version++;
     for (const listener of this.listeners) listener();
   }
+}
+
+/**
+ * Handles CopilotKitCore's `onError` callback for the active chat agent.
+ * Ignores non-run errors, other agents (e.g. "suggester"), and foreign threads.
+ */
+export function recordCoreRunError(
+  turnErrors: TurnErrors,
+  event: CoreErrorEvent,
+  options: {
+    agentId?: string;
+    threadId?: string | null;
+    messages: readonly Message[];
+  },
+) {
+  if (event.code !== "agent_run_failed") return;
+  const eventAgentId = typeof event.context?.agentId === "string" ? event.context.agentId : undefined;
+  if (eventAgentId && options.agentId && eventAgentId !== options.agentId) return;
+  const eventThreadId = typeof event.context?.threadId === "string" ? event.context.threadId : undefined;
+  turnErrors.recordFailure(event.error, options.messages, options.threadId, eventThreadId);
 }
 
 interface TurnSlice {

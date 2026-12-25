@@ -1,16 +1,31 @@
 import { expect, test } from "@playwright/test";
 import { AbstractAgent, type BaseEvent, type Message, type RunAgentInput } from "@ag-ui/client";
+import { CopilotChatConfigurationProvider, CopilotKit } from "@copilotkit/react-core/v2";
 import { NextIntlClientProvider } from "next-intl";
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { firstValueFrom, from, lastValueFrom, Observable, throwError, toArray } from "rxjs";
-import { TurnFailureNotice } from "../../apps/web/src/components/workspace/agent-steps-view";
+import { StepTimes } from "../../apps/web/src/components/workspace/agent-steps";
+import {
+  ChatStepsContext,
+  StepAssistantMessage,
+  StepsBlock,
+  TurnFailureNotice,
+  showEmptyAssistantToolbar,
+} from "../../apps/web/src/components/workspace/agent-steps-view";
+import { UserMessage } from "../../apps/web/src/components/workspace/chat-pane";
 import {
   TurnErrors,
   hasAssistantText,
   isAbortError,
+  recordCoreRunError,
   resolveTurnErrorPlacements,
   type TurnEvent,
 } from "../../apps/web/src/components/workspace/chat-turn-errors";
+import { MemoryProvider } from "../../apps/web/src/components/workspace/memory";
+import { SkillsProvider } from "../../apps/web/src/components/workspace/skills";
+import { WorkspaceProvider } from "../../apps/web/src/components/workspace/store";
+import { WorkbenchProvider } from "../../apps/web/src/components/workspace/workbench";
 import { ChatRunner } from "../../apps/web/src/lib/chat-runner";
 import { MemoryChatStore } from "../../apps/web/src/lib/chat-store";
 import { withFallback, type Messages } from "../../apps/web/src/i18n/messages";
@@ -89,6 +104,36 @@ class ScriptedAgent extends AbstractAgent {
       await this.onFinalize(input, subscribers);
     }
   }
+}
+
+function renderWithChatProviders(
+  locale: Locale,
+  agent: ScriptedAgent,
+  turnErrors: TurnErrors,
+  node: ReactNode,
+  running = false,
+) {
+  return renderToStaticMarkup(
+    <NextIntlClientProvider locale={locale} messages={catalogs[locale]} timeZone="UTC">
+      <CopilotKit agents__unsafe_dev_only={{ default: agent }} enableInspector={true}>
+        <CopilotChatConfigurationProvider agentId="default" threadId={agent.threadId}>
+          <WorkspaceProvider>
+            <WorkbenchProvider>
+              <SkillsProvider>
+                <MemoryProvider>
+                  <ChatStepsContext.Provider
+                    value={{ mode: "compact", setMode: () => {}, times: new StepTimes(), turnErrors, running }}
+                  >
+                    {node}
+                  </ChatStepsContext.Provider>
+                </MemoryProvider>
+              </SkillsProvider>
+            </WorkbenchProvider>
+          </WorkspaceProvider>
+        </CopilotChatConfigurationProvider>
+      </CopilotKit>
+    </NextIntlClientProvider>,
+  );
 }
 
 function attachTracker(agent: AbstractAgent, tracker: TurnErrors, getThreadId: () => string | undefined) {
@@ -418,6 +463,98 @@ test("ChatRunner history replay reproduces failed and interrupted turns once wit
   state.unsubscribe();
 });
 
+test("ChatRunner replay does not charge a pre-RUN_STARTED turn 2 error to the previous finished turn", async () => {
+  const store = new MemoryChatStore();
+  const runner = new ChatRunner(store);
+  const threadId = "t-prestart-after-ok";
+  const u1 = user("u1", "First turn succeeds");
+  const u2 = user("u2", "Second turn fails before RUN_STARTED");
+
+  const okAgent = {
+    agentId: "default",
+    headers: {},
+    messages: [] as Message[],
+    abortRun() {},
+    async runAgent(input: RunAgentInput, { onEvent }: { onEvent: (p: { event: BaseEvent }) => void }) {
+      onEvent({ event: { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId } as BaseEvent });
+      onEvent({ event: { type: "TEXT_MESSAGE_START", messageId: "a1", role: "assistant" } as BaseEvent });
+      onEvent({ event: { type: "TEXT_MESSAGE_CONTENT", messageId: "a1", delta: "Completed first answer." } as BaseEvent });
+      onEvent({ event: { type: "TEXT_MESSAGE_END", messageId: "a1" } as BaseEvent });
+      onEvent({ event: { type: "RUN_FINISHED", threadId: input.threadId, runId: input.runId } as BaseEvent });
+      okAgent.messages = [...input.messages, assistant("a1", "Completed first answer.")];
+    },
+  };
+
+  const preStartFailAgent = {
+    agentId: "default",
+    headers: {},
+    messages: [] as Message[],
+    abortRun() {},
+    async runAgent(input: RunAgentInput) {
+      preStartFailAgent.messages = [...input.messages];
+      throw new Error("HTTP 503 Agent service unavailable");
+    },
+  };
+
+  await collect(runner.run({ threadId, agent: okAgent as unknown as AbstractAgent, input: runInput(threadId, "r1", [u1]) }));
+  await collect(
+    runner.run({
+      threadId,
+      agent: preStartFailAgent as unknown as AbstractAgent,
+      input: runInput(threadId, "r2", [u1, assistant("a1", "Completed first answer."), u2]),
+    }),
+  );
+
+  // Reopen and replay through the real unverified connect pipeline.
+  const reopenedRunner = new ChatRunner(store);
+  const replayedEvents = await collect(reopenedRunner.connect({ threadId }));
+
+  const browserAgent = new ScriptedAgent({ threadId });
+  const tracker = new TurnErrors();
+  const state = attachTracker(browserAgent, tracker, () => browserAgent.threadId);
+  await browserAgent.replayUnverified(replayedEvents);
+
+  expect([...tracker.failedTurns()]).toEqual([]);
+  const placements = resolveTurnErrorPlacements(
+    browserAgent.messages,
+    tracker.failedTurns(),
+    state.isRunning(),
+    tracker.hasOrphanError(),
+  );
+  expect(placements.byMessageId.has("a1")).toBe(false);
+  expect(placements.byMessageId.size).toBe(0);
+  expect(placements.byUserId.size).toBe(0);
+  expect(placements.byStepsKey.size).toBe(0);
+  expect(placements.orphan).toBeNull();
+  state.unsubscribe();
+});
+
+test("continuation run after a browser tool still attributes its RUN_ERROR to the same turn on replay", async () => {
+  const threadId = "t-continuation";
+  const agent = new ScriptedAgent({ threadId });
+  const tracker = new TurnErrors();
+  const state = attachTracker(agent, tracker, () => agent.threadId);
+
+  const events: BaseEvent[] = [
+    { type: "RUN_STARTED", threadId, runId: "r1", input: { threadId, runId: "r1", messages: [user("u1", "Open file")] } } as BaseEvent,
+    { type: "TOOL_CALL_START", toolCallId: "c1", toolCallName: "openWorkspaceFile", parentMessageId: "a1" } as BaseEvent,
+    { type: "TOOL_CALL_ARGS", toolCallId: "c1", delta: '{"path":"notes/a.md"}' } as BaseEvent,
+    { type: "TOOL_CALL_END", toolCallId: "c1" } as BaseEvent,
+    { type: "RUN_FINISHED", threadId, runId: "r1" } as BaseEvent,
+    // Continuation run carries only the tool result, not u1.
+    { type: "RUN_STARTED", threadId, runId: "r2", input: { threadId, runId: "r2", messages: [toolResult("t1", "c1")] } } as BaseEvent,
+    { type: "RUN_ERROR", message: "Upstream model failure on follow-up" } as BaseEvent,
+  ];
+
+  await agent.replayUnverified(events);
+  const placements = resolveTurnErrorPlacements(agent.messages, tracker.failedTurns(), state.isRunning(), tracker.hasOrphanError());
+  expect([...tracker.failedTurns()]).toEqual(["u1"]);
+  expect(placements.byStepsKey.get("steps-a1")).toBe("failed");
+  expect(placements.byUserId.size).toBe(0);
+  expect(placements.byMessageId.size).toBe(0);
+  state.unsubscribe();
+});
+
 test("verified AG-UI replay of a failed turn followed by a successful turn works cleanly via connectAgent", async () => {
   const threadId = "t-verified";
   const agent = new ScriptedAgent({ threadId });
@@ -444,28 +581,221 @@ test("verified AG-UI replay of a failed turn followed by a successful turn works
   state.unsubscribe();
 });
 
-test("replaying a pre-RUN_STARTED RUN_ERROR handles standalone orphan and reconciles onto prior unanswered turn", () => {
-  const standalone = new TurnErrors();
-  standalone.recordEvent({ type: "RUN_ERROR", message: "500 before RUN_STARTED" }, [], "t-orphan");
-  const orphanPlacements = resolveTurnErrorPlacements([], standalone.failedTurns(), false, standalone.hasOrphanError());
-  expect(orphanPlacements.orphan).toBe("failed");
+test("standalone pre-RUN_STARTED failure saved by ChatRunner replays as an orphan on an empty thread", async () => {
+  const store = new MemoryChatStore();
+  const runner = new ChatRunner(store);
+  const threadId = "t-orphan";
+  const preStartFail = {
+    agentId: "default",
+    headers: {},
+    messages: [] as Message[],
+    abortRun() {},
+    async runAgent() {
+      throw new Error("500 before RUN_STARTED");
+    },
+  };
 
-  const recovered = new TurnErrors();
-  recovered.recordEvent({ type: "RUN_ERROR", message: "500 before RUN_STARTED" }, [], "t-orphan");
-  recovered.recordEvent(
-    { type: "RUN_STARTED", threadId: "t-orphan", input: { threadId: "t-orphan", messages: [user("u1"), user("u2")] } },
-    [],
-    "t-orphan",
+  await collect(
+    runner.run({ threadId, agent: preStartFail as unknown as AbstractAgent, input: runInput(threadId, "r1", [user("u1", "Hi")]) }),
   );
-  recovered.recordEvent({ type: "RUN_FINISHED", threadId: "t-orphan" }, [], "t-orphan");
-  const reconciled = resolveTurnErrorPlacements(
-    [user("u1"), user("u2"), assistant("a2", "Ok")],
-    recovered.failedTurns(),
-    false,
-    recovered.hasOrphanError(),
+  const replayed = await collect(new ChatRunner(store).connect({ threadId }));
+  const browserAgent = new ScriptedAgent({ threadId });
+  const tracker = new TurnErrors();
+  const state = attachTracker(browserAgent, tracker, () => browserAgent.threadId);
+  await browserAgent.replayUnverified(replayed);
+
+  expect(browserAgent.messages).toEqual([]);
+  const placements = resolveTurnErrorPlacements(
+    browserAgent.messages,
+    tracker.failedTurns(),
+    state.isRunning(),
+    tracker.hasOrphanError(),
   );
-  expect(reconciled.byUserId.get("u1")).toBe("failed");
-  expect(reconciled.byUserId.has("u2")).toBe(false);
-  expect(reconciled.byMessageId.has("a2")).toBe(false);
-  expect(reconciled.orphan).toBeNull();
+  expect(placements.orphan).toBe("failed");
+  state.unsubscribe();
+});
+
+test("recordCoreRunError scopes AGENT_RUN_FAILED by agentId/threadId and never corrupts a prior finished turn", () => {
+  const tracker = new TurnErrors();
+  const finishedMessages = [user("u1", "First"), assistant("a1", "Done")];
+
+  // Turn 1 completed normally.
+  tracker.onRunInitialized([user("u1", "First")], "t1", "t1");
+  tracker.recordEvent({ type: "RUN_STARTED", threadId: "t1" }, [user("u1", "First")], "t1");
+  tracker.recordEvent({ type: "RUN_FINISHED", threadId: "t1" }, finishedMessages, "t1");
+
+  // Non-matching agentId ("suggester"), foreign threadId, and non-run codes are ignored.
+  const pendingTurn2 = [...finishedMessages, user("u2", "Second")];
+  recordCoreRunError(
+    tracker,
+    { code: "agent_run_failed", error: new Error("suggester failed"), context: { agentId: "suggester", threadId: "t1" } },
+    { agentId: "default", threadId: "t1", messages: pendingTurn2 },
+  );
+  recordCoreRunError(
+    tracker,
+    { code: "agent_run_failed", error: new Error("other thread failed"), context: { agentId: "default", threadId: "t2" } },
+    { agentId: "default", threadId: "t1", messages: pendingTurn2 },
+  );
+  recordCoreRunError(
+    tracker,
+    { code: "agent_connect_failed", error: new Error("connect failed"), context: { agentId: "default", threadId: "t1" } },
+    { agentId: "default", threadId: "t1", messages: pendingTurn2 },
+  );
+  expect([...tracker.failedTurns()]).toEqual([]);
+
+  // Failure arriving before onRunInitialized with no trailing user message never marks finished u1/a1.
+  recordCoreRunError(
+    tracker,
+    { code: "agent_run_failed", error: new Error("headers failed"), context: { agentId: "default", threadId: "t1" } },
+    { agentId: "default", threadId: "t1", messages: finishedMessages },
+  );
+  expect([...tracker.failedTurns()]).toEqual([]);
+
+  // Failure arriving before onRunInitialized with trailing unanswered u2 marks u2 (not u1/a1).
+  recordCoreRunError(
+    tracker,
+    { code: "agent_run_failed", error: new Error("headers failed"), context: { agentId: "default", threadId: "t1" } },
+    { agentId: "default", threadId: "t1", messages: pendingTurn2 },
+  );
+  expect([...tracker.failedTurns()]).toEqual(["u2"]);
+  const placements = resolveTurnErrorPlacements(pendingTurn2, tracker.failedTurns(), false);
+  expect(placements.byUserId.get("u2")).toBe("failed");
+  expect(placements.byMessageId.has("a1")).toBe(false);
+});
+
+test("anchor components render TurnFailureNotice at UserMessage, StepsBlock, and StepAssistantMessage (and hide empty toolbar on failure)", () => {
+  // 1. UserMessage anchor (no-text failure)
+  const userAgent = new ScriptedAgent({ threadId: "t-mount-user" });
+  const u1 = user("u1", "No text reply");
+  userAgent.setMessages([u1]);
+  const userErrors = new TurnErrors();
+  userErrors.onRunInitialized([u1], "t-mount-user", "t-mount-user");
+  userErrors.recordEvent({ type: "RUN_ERROR", message: "raw secret error" }, [u1], "t-mount-user");
+
+  const userFailedHtml = renderWithChatProviders(
+    "zh-TW",
+    userAgent,
+    userErrors,
+    <UserMessage message={u1 as Extract<Message, { role: "user" }>} />,
+  );
+  expect(userFailedHtml).toContain("暫時無法回覆，請稍後再試");
+  expect(userFailedHtml).toContain('data-status="failed"');
+  expect(userFailedHtml).not.toContain("raw secret error");
+
+  const userOkHtml = renderWithChatProviders(
+    "zh-TW",
+    userAgent,
+    new TurnErrors(),
+    <UserMessage message={u1 as Extract<Message, { role: "user" }>} />,
+  );
+  expect(userOkHtml).not.toContain("chat-turn-error");
+
+  // 2. StepsBlock anchor (steps-only failure)
+  const stepsAgent = new ScriptedAgent({ threadId: "t-mount-steps" });
+  const r1 = thought("r1", "Checking files");
+  const c1 = toolCall("a1", "call-1", "read_file");
+  const t1 = toolResult("t1", "call-1");
+  stepsAgent.setMessages([u1, r1, c1, t1]);
+  const stepsErrors = new TurnErrors();
+  stepsErrors.onRunInitialized([u1], "t-mount-steps", "t-mount-steps");
+  stepsErrors.recordEvent({ type: "RUN_ERROR", message: "raw step error" }, stepsAgent.messages, "t-mount-steps");
+
+  const stepsFailedHtml = renderWithChatProviders(
+    "zh-TW",
+    stepsAgent,
+    stepsErrors,
+    <StepsBlock groupKey="steps-r1" messages={[r1, c1, t1]} state={undefined} setState={() => {}}>
+      <StepAssistantMessage
+        message={c1 as Extract<Message, { role: "assistant" }>}
+        messages={stepsAgent.messages}
+        isRunning={false}
+        isLatest={false}
+      />
+    </StepsBlock>,
+  );
+  expect(stepsFailedHtml).toContain("暫時無法回覆，請稍後再試");
+  expect(stepsFailedHtml).toContain('data-status="failed"');
+  expect(stepsFailedHtml.match(/data-testid="chat-turn-error"/g)).toHaveLength(1);
+  expect(stepsFailedHtml).not.toContain("raw step error");
+
+  const stepsOkHtml = renderWithChatProviders(
+    "zh-TW",
+    stepsAgent,
+    new TurnErrors(),
+    <StepsBlock groupKey="steps-r1" messages={[r1, c1, t1]} state={undefined} setState={() => {}}>
+      <span />
+    </StepsBlock>,
+  );
+  expect(stepsOkHtml).not.toContain("chat-turn-error");
+
+  // 3. StepAssistantMessage anchor (partial-text interruption)
+  const partialAgent = new ScriptedAgent({ threadId: "t-mount-partial" });
+  const partialMsg = assistant("a-partial", "Step 1: inspect wafer");
+  partialAgent.setMessages([u1, partialMsg]);
+  const partialErrors = new TurnErrors();
+  partialErrors.onRunInitialized([u1], "t-mount-partial", "t-mount-partial");
+  partialErrors.recordEvent({ type: "RUN_ERROR", message: "raw stream reset" }, partialAgent.messages, "t-mount-partial");
+
+  const partialHtml = renderWithChatProviders(
+    "zh-TW",
+    partialAgent,
+    partialErrors,
+    <StepAssistantMessage
+      message={partialMsg as Extract<Message, { role: "assistant" }>}
+      messages={partialAgent.messages}
+      isRunning={false}
+      isLatest={true}
+    />,
+  );
+  expect(partialHtml).toContain("Step 1: inspect wafer");
+  expect(partialHtml).toContain("回覆中斷，內容可能不完整");
+  expect(partialHtml).toContain('data-status="interrupted"');
+  expect(partialHtml).not.toContain("raw stream reset");
+
+  // 4. StepAssistantMessage with empty text shows failed notice without toolbar,
+  //    and showEmptyAssistantToolbar gates the empty-message toolbar on !text && !turnFailure.
+  expect(showEmptyAssistantToolbar(false, "failed", true)).toBe(false);
+  expect(showEmptyAssistantToolbar(false, "interrupted", true)).toBe(false);
+  expect(showEmptyAssistantToolbar(false, undefined, true)).toBe(true);
+  expect(showEmptyAssistantToolbar(false, undefined, false)).toBe(false);
+  expect(showEmptyAssistantToolbar(true, undefined, true)).toBe(false);
+
+  const emptyAgent = new ScriptedAgent({ threadId: "t-mount-empty" });
+  const emptyMsg = assistant("a-empty", "");
+  emptyAgent.setMessages([u1, emptyMsg]);
+  const emptyErrors = new TurnErrors();
+  emptyErrors.onRunInitialized([u1], "t-mount-empty", "t-mount-empty");
+  emptyErrors.recordEvent({ type: "RUN_ERROR", message: "empty failure" }, emptyAgent.messages, "t-mount-empty");
+
+  const emptyFailedHtml = renderWithChatProviders(
+    "zh-TW",
+    emptyAgent,
+    emptyErrors,
+    <StepAssistantMessage
+      message={emptyMsg as Extract<Message, { role: "assistant" }>}
+      messages={emptyAgent.messages}
+      isRunning={false}
+      isLatest={true}
+      toolbarVisible={true}
+      toolbar={() => <div data-testid="empty-msg-toolbar">toolbar</div>}
+    />,
+  );
+  expect(emptyFailedHtml).toContain("暫時無法回覆，請稍後再試");
+  expect(emptyFailedHtml).toContain('data-status="failed"');
+  expect(emptyFailedHtml).not.toContain("empty-msg-toolbar");
+
+  const emptyOkHtml = renderWithChatProviders(
+    "zh-TW",
+    emptyAgent,
+    new TurnErrors(),
+    <StepAssistantMessage
+      message={emptyMsg as Extract<Message, { role: "assistant" }>}
+      messages={emptyAgent.messages}
+      isRunning={false}
+      isLatest={true}
+      toolbarVisible={true}
+      toolbar={() => <div data-testid="empty-msg-toolbar">toolbar</div>}
+    />,
+  );
+  expect(emptyOkHtml).not.toContain("chat-turn-error");
 });
