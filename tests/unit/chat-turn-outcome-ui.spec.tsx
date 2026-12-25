@@ -730,3 +730,110 @@ test("mounted anchor components render stopped and empty notices once and hide e
   expect(blankHtml).toContain('data-status="empty"');
   expect(blankHtml).not.toContain("empty-msg-toolbar");
 });
+
+test("live continuation run whose RUN_STARTED echoes the full transcript stays on the same turn and completes cleanly", () => {
+  const tracker = new TurnErrors();
+  const u1 = user("u1", "Open notes/a.md");
+  const callMsg = toolCall("a1", "call-1", "openWorkspaceFile");
+  const resultMsg = toolResult("t1", "call-1", '{"ok":true}');
+
+  // Run 1: browser tool call ends awaiting.
+  tracker.onRunInitialized([u1], "t-live-cont", "t-live-cont");
+  tracker.recordEvent(
+    { type: "RUN_STARTED", threadId: "t-live-cont", runId: "r1", input: { threadId: "t-live-cont", runId: "r1", messages: [u1] } },
+    [u1],
+    "t-live-cont",
+  );
+  tracker.recordEvent({ type: "TOOL_CALL_START", toolCallId: "call-1", toolCallName: "openWorkspaceFile", parentMessageId: "a1" }, [u1], "t-live-cont");
+  tracker.recordEvent({ type: "TOOL_CALL_END", toolCallId: "call-1" }, [u1, callMsg], "t-live-cont");
+  tracker.recordEvent(
+    { type: "RUN_FINISHED", threadId: "t-live-cont", runId: "r1", outcome: { type: "success", pendingToolCallIds: ["call-1"] } },
+    [u1, callMsg],
+    "t-live-cont",
+  );
+  expect(tracker.turnStatuses().get("u1")).toBe("awaiting");
+
+  // Run 2: live RUN_STARTED echoes the full transcript [u1, callMsg, resultMsg] and finishes with no extra output.
+  const fullTranscript = [u1, callMsg, resultMsg];
+  const continuationStart: TurnEvent = {
+    type: "RUN_STARTED",
+    threadId: "t-live-cont",
+    runId: "r2",
+    input: { threadId: "t-live-cont", runId: "r2", messages: [...fullTranscript] },
+  };
+  tracker.onRunInitialized(fullTranscript, "t-live-cont", "t-live-cont");
+  tracker.recordEvent(continuationStart, fullTranscript, "t-live-cont");
+  // Original event object must not be mutated.
+  expect(continuationStart.input?.messages).toHaveLength(3);
+  tracker.recordEvent(
+    { type: "RUN_FINISHED", threadId: "t-live-cont", runId: "r2", outcome: { type: "success" } },
+    fullTranscript,
+    "t-live-cont",
+  );
+
+  expect(tracker.turnStatuses().get("u1")).toBe("completed");
+  const placements = resolveTurnNoticePlacements(fullTranscript, tracker.turnStatuses(), false);
+  expect(placements.byUserId.size).toBe(0);
+  expect(placements.byStepsKey.size).toBe(0);
+  expect(placements.byMessageId.size).toBe(0);
+});
+
+test("subsequent RUN_STARTED on the same turn clears a prior transport failure", () => {
+  const tracker = new TurnErrors();
+  const u1 = user("u1", "First try failed over HTTP");
+  const a1 = assistant("a1", "Succeeded on next run");
+
+  // Transport failure before any AG-UI events arrive.
+  tracker.onRunInitialized([u1], "t-retry-start", "t-retry-start");
+  tracker.recordFailure(new Error("HTTP 503 Service Unavailable"), [u1], "t-retry-start", "t-retry-start");
+  expect(tracker.turnStatuses().get("u1")).toBe("failed");
+  expect(tracker.failedTurns().has("u1")).toBe(true);
+
+  // Subsequent run for the same turn starts and completes normally.
+  tracker.onRunInitialized([u1], "t-retry-start", "t-retry-start");
+  tracker.recordEvent(
+    { type: "RUN_STARTED", threadId: "t-retry-start", runId: "r2", input: { threadId: "t-retry-start", runId: "r2", messages: [u1] } },
+    [u1],
+    "t-retry-start",
+  );
+  expect(tracker.turnStatuses().get("u1")).toBe("running");
+  expect(tracker.failedTurns().has("u1")).toBe(false);
+
+  tracker.recordEvent({ type: "TEXT_MESSAGE_START", messageId: "a1", role: "assistant" }, [u1], "t-retry-start");
+  tracker.recordEvent({ type: "TEXT_MESSAGE_CONTENT", messageId: "a1", delta: "Succeeded on next run" }, [u1, a1], "t-retry-start");
+  tracker.recordEvent({ type: "TEXT_MESSAGE_END", messageId: "a1" }, [u1, a1], "t-retry-start");
+  tracker.recordEvent(
+    { type: "RUN_FINISHED", threadId: "t-retry-start", runId: "r2", outcome: { type: "success" } },
+    [u1, a1],
+    "t-retry-start",
+  );
+
+  expect(tracker.turnStatuses().get("u1")).toBe("completed");
+  expect(tracker.failedTurns().has("u1")).toBe(false);
+  const placements = resolveTurnNoticePlacements([u1, a1], tracker.turnStatuses(), false);
+  expect(placements.byUserId.size + placements.byStepsKey.size + placements.byMessageId.size).toBe(0);
+});
+
+test("subsequent pre-RUN_STARTED terminal event on the same turn clears a prior transport failure", () => {
+  const tracker = new TurnErrors();
+  const u1 = user("u1", "First try failed over HTTP");
+
+  // Transport failure marks u1 in transportFailed.
+  tracker.onRunInitialized([u1], "t-retry-end", "t-retry-end");
+  tracker.recordFailure(new Error("HTTP 502 Bad Gateway"), [u1], "t-retry-end", "t-retry-end");
+  expect(tracker.turnStatuses().get("u1")).toBe("failed");
+  expect(tracker.failedTurns().has("u1")).toBe(true);
+
+  // Subsequent run for u1 ends cleanly as cancelled without a preceding RUN_STARTED.
+  tracker.onRunInitialized([u1], "t-retry-end", "t-retry-end");
+  tracker.recordEvent(
+    { type: "RUN_FINISHED", threadId: "t-retry-end", runId: "r2", outcome: { type: "cancelled" } },
+    [u1],
+    "t-retry-end",
+  );
+
+  expect(tracker.turnStatuses().get("u1")).toBe("cancelled");
+  expect(tracker.failedTurns().has("u1")).toBe(false);
+  const placements = resolveTurnNoticePlacements([u1], tracker.turnStatuses(), false);
+  expect(placements.byUserId.get("u1")).toBe("stopped");
+});

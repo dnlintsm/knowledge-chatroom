@@ -171,7 +171,19 @@ export class TurnErrors {
 
       let observed: OutcomeEvent = event;
       let turnUserId = latestInputUserId;
-      if (!latestInputUserId && fallbackTarget && fallbackTarget !== lastTrackedUserId) {
+      if (latestInputUserId && latestInputUserId === lastTrackedUserId) {
+        // Real agent RUN_STARTED can echo the full transcript live on a
+        // continuation run (browser tool / askUser). Strip user messages from
+        // the copy passed to the tracker so it continues the existing turn
+        // instead of opening a second turn that looks empty.
+        observed = {
+          ...event,
+          input: {
+            ...event.input,
+            messages: inputMessages.filter((message) => message.role !== "user"),
+          },
+        };
+      } else if (!latestInputUserId && fallbackTarget && fallbackTarget !== lastTrackedUserId) {
         // Live runs from agents or test mocks that omit RUN_STARTED.input.messages
         // still open a turn for the newly submitted user message.
         turnUserId = fallbackTarget;
@@ -367,7 +379,14 @@ export function resolveTurnNoticePlacements(
     return placements;
   }
 
-  if (turnStatuses.size === 0) return placements;
+  let hasNoticeableTurn = false;
+  for (const status of turnStatuses.values()) {
+    if (status === "failed" || status === "cancelled" || status === "empty") {
+      hasNoticeableTurn = true;
+      break;
+    }
+  }
+  if (!hasNoticeableTurn) return placements;
 
   const rows = groupSteps(messages, running);
   const turns: TurnSlice[] = [];

@@ -846,6 +846,7 @@ test("failed and interrupted replies show friendly in-place notices without raw 
 });
 
 test("stopped and confirmed empty replies show neutral in-place notices without false positives", async ({ page }) => {
+  test.skip(process.env.E2E_MODE === "live", "Uses mock-agent failure markers and canned runs.");
   const sse = (events: Record<string, unknown>[]) =>
     events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
 
@@ -854,51 +855,26 @@ test("stopped and confirmed empty replies show neutral in-place notices without 
     const body = route.request().postDataJSON() as {
       threadId?: string;
       runId?: string;
-      messages?: Array<{ role?: string; content?: unknown }>;
+      messages?: Array<{ id?: string; role?: string; content?: unknown }>;
     };
     const lastUser = [...(body.messages ?? [])].reverse().find((message) => message.role === "user");
     const prompt = typeof lastUser?.content === "string" ? lastUser.content : "";
     const threadId = body.threadId ?? "preview-outcome-thread";
     const runId = body.runId ?? "preview-outcome-run";
-
-    if (prompt === "Simulate stop after partial text") {
-      await route.fulfill({
-        status: 200,
-        headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
-        body: sse([
-          { type: "RUN_STARTED", threadId, runId },
-          { type: "TEXT_MESSAGE_START", messageId: "preview-stop-partial-1", role: "assistant" },
-          {
-            type: "TEXT_MESSAGE_CONTENT",
-            messageId: "preview-stop-partial-1",
-            delta: "Step 1: verify wafer alignment before starting.",
-          },
-          { type: "TEXT_MESSAGE_END", messageId: "preview-stop-partial-1" },
-          { type: "RUN_FINISHED", threadId, runId, outcome: { type: "cancelled" } },
-        ]),
-      });
-      return;
-    }
+    const started = {
+      type: "RUN_STARTED",
+      threadId,
+      runId,
+      input: { threadId, runId, messages: lastUser ? [lastUser] : [] },
+    };
 
     if (prompt === "Simulate stop before text") {
       await route.fulfill({
         status: 200,
         headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
         body: sse([
-          { type: "RUN_STARTED", threadId, runId },
+          started,
           { type: "RUN_FINISHED", threadId, runId, outcome: { type: "cancelled" } },
-        ]),
-      });
-      return;
-    }
-
-    if (prompt === "Simulate confirmed empty reply") {
-      await route.fulfill({
-        status: 200,
-        headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
-        body: sse([
-          { type: "RUN_STARTED", threadId, runId },
-          { type: "RUN_FINISHED", threadId, runId, outcome: { type: "success" } },
         ]),
       });
       return;
@@ -909,7 +885,7 @@ test("stopped and confirmed empty replies show neutral in-place notices without 
         status: 200,
         headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
         body: sse([
-          { type: "RUN_STARTED", threadId, runId },
+          started,
           {
             type: "TOOL_CALL_START",
             toolCallId: "preview-tool-call-1",
@@ -936,7 +912,7 @@ test("stopped and confirmed empty replies show neutral in-place notices without 
         status: 200,
         headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
         body: sse([
-          { type: "RUN_STARTED", threadId, runId },
+          started,
           { type: "RUN_ERROR", message: "This operation was aborted", code: "abort" },
         ]),
       });
@@ -951,11 +927,12 @@ test("stopped and confirmed empty replies show neutral in-place notices without 
   const errors = page.getByTestId("chat-turn-error");
   const sendButton = page.getByTestId("copilot-send-button");
 
-  // 1. Explicit stop after partial text preserves partial text and renders stopped status (not interrupted/error).
-  await send(page, "Simulate stop after partial text");
-  await expect(page.getByTestId("copilot-assistant-message").last()).toContainText(
-    "Step 1: verify wafer alignment before starting.",
-  );
+  // 1. Real Stop through ChatRunner + mock-agent ([[mock-failure:cancel]]) preserves partial text and renders stopped.
+  await send(page, "Stop mid-stream [[mock-failure:cancel]]");
+  const stop = page.getByRole("button", { name: "Stop generating", exact: true });
+  await expect(stop).toBeVisible();
+  await expect(page.getByTestId("copilot-assistant-message").last()).toContainText("This answer stops before it is");
+  await stop.click();
   await expect(statuses).toHaveCount(1);
   await expect(statuses.nth(0)).toHaveAttribute("data-status", "stopped");
   await expect(statuses.nth(0)).toContainText("Generation stopped.");
@@ -968,8 +945,8 @@ test("stopped and confirmed empty replies show neutral in-place notices without 
   await expect(statuses.nth(1)).toHaveAttribute("data-status", "stopped");
   await expect(statuses.nth(1)).toContainText("Generation stopped.");
 
-  // 3. Confirmed empty normal completion renders empty-reply notice.
-  await send(page, "Simulate confirmed empty reply");
+  // 3. Real ChatRunner + mock-agent empty completion ([[mock-failure:empty]]) renders empty-reply notice.
+  await send(page, "Empty reply [[mock-failure:empty]]");
   await expect(statuses).toHaveCount(3);
   await expect(statuses.nth(2)).toHaveAttribute("data-status", "empty");
   await expect(statuses.nth(2)).toContainText("No response received.");
@@ -1889,6 +1866,9 @@ test("chat composer uses the advertised model and stops a streamed reply", async
   await expect(page.getByRole("button", { name: "Send message", exact: true })).toBeVisible();
   await expect(answer).toContainText("mock agent");
   await expect(answer.getByRole("button", { name: "Sources 1", exact: true })).toBeVisible();
+  await expect(answer.getByTestId("chat-turn-status")).toHaveAttribute("data-status", "stopped");
+  await expect(answer.getByTestId("chat-turn-status")).toContainText("Generation stopped.");
+  await expect(page.getByTestId("chat-turn-error")).toHaveCount(0);
   await expect(modelPicker).toBeEnabled();
   const lastRun = await (await request.get(`${process.env.LOCAL_AGENT_URL}/last-run`)).json();
   expect(lastRun.forwardedProps.knowledge_chatroom.model).toBe("claude-test-model");
