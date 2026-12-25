@@ -17,9 +17,10 @@ import recorded from "./chat-runner-interrupted-answer.json";
  * recorded as sent, with the value of `system:init` left out:
  *
  * - `interrupted`: part of an answer is streamed, then the model's API fails.
- *   The agent keeps the engine's error text out of the messages (it used to
- *   send it as the answer, under the streamed answer's id), so the run's
- *   MESSAGES_SNAPSHOT holds what was streamed and the failure is its RUN_ERROR;
+ *   The agent keeps the engine's error text out of the messages (sent as one,
+ *   it would replace the streamed answer, whose id it would be filed under), so
+ *   the run's MESSAGES_SNAPSHOT holds what was streamed and the failure is its
+ *   RUN_ERROR;
  * - `following`: the next message of the same chat, answered normally.
  */
 

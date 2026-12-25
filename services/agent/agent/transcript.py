@@ -36,9 +36,9 @@ async def without_error_notes(messages: AsyncIterator[Any]) -> AsyncIterator[Any
     the API's status, which the adapter sends as RUN_ERROR. As a message the
     note would be an answer in the chat. The adapter files a message that was
     not streamed under the id of the last one that was, so after part of an
-    answer the note took that answer's place in MESSAGES_SNAPSHOT, on the
-    screen and in the saved chat. Without the note the snapshot keeps what was
-    streamed.
+    answer the note would take that answer's place in MESSAGES_SNAPSHOT, on
+    the screen and in the saved chat. Without the note the snapshot keeps what
+    was streamed.
     """
     async for message in messages:
         if not is_error_note(message):

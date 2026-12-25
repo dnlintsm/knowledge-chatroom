@@ -7,13 +7,13 @@ import { test, expect } from "./fixtures";
  *
  * `[[mock-failure:interrupted]]` in a message streams the start of an answer,
  * then breaks the stream, and refuses the engine's one more ask. The engine
- * then writes the error itself as an assistant message. The agent used to send
- * that on under the streamed answer's id, so the chat showed the raw error
- * where the half answer had been, and saved it that way.
+ * then writes the error itself as an assistant message. The agent drops that
+ * message: sent on, it would be filed under the streamed answer's id, and the
+ * chat would show and save the raw error where the half answer was.
  *
- * What the chat must show instead, while the run streams, after the next
- * message and when the saved chat is reopened: the half answer as it was
- * streamed, marked as interrupted, and no error text from the engine.
+ * What the chat must show, while the run streams, after the next message and
+ * when the saved chat is reopened: the half answer as it was streamed, marked
+ * as interrupted, and no error text from the engine.
  */
 
 /** What mock-anthropic.mjs streams before the failure (its PARTIAL), and answers otherwise (its REPLY). */
