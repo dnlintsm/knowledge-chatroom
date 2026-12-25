@@ -85,6 +85,13 @@ for a gateway) in this server's environment.
   The adapter drops the browser's raw `forwardedProps` before passing the
   input to the SDK. A model chosen in `knowledge_chatroom.model` is checked against
   the server's allowed model IDs. Claude Code's built-in tools are off.
+- `agent/transcript.py`: what of the SDK's messages and events reaches the chat. The
+  `<workspace>` note stays out of the run's echo of the user's message. When a call to
+  the model's API fails for good, Claude Code writes the error itself as an assistant
+  message (`API Error: ...`, marked `error` by the SDK) before it ends the turn: that
+  message is dropped, so the failure is the run's `RUN_ERROR` only, and what was
+  streamed of an answer before it stays in the chat and in `MESSAGES_SNAPSHOT` as it
+  was. It is told by the SDK's mark, never by its text.
 - `agent/workspace.py`: the workspace tools (`list_nodes`, `create_node`, `list_files`, `read_file`,
   `search_files`, `write_file`, `edit_file`, `list_experiments`, `create_experiment`, `start_run`,
   `finish_run`, `set_experiment_results`, `update_experiment`, `propose_experiment`). A new experiment
@@ -156,11 +163,15 @@ answers its second. `start_failure()` raises before any output, `api_error()` re
 API failure (with `partial=`, after some output), `interrupted()` raises after some
 output, `stalled()` waits after some output until `claude.release()` so the test can
 stop the run, and `empty()` ends the turn with no text (`tests/test_failures.py`).
+`tests/test_interrupted_answer.py` replays what a real Claude Code sent the SDK when the
+API failed after part of an answer, recorded in `tests/interrupted_answer.json`.
 
 `pnpm test:e2e:python`, from the repository root, runs the chat in the browser against
 this agent with the real Claude Code and a scripted model (`e2e/mock-anthropic.mjs`):
 a reply, a browser tool and its result, a `/tldr` skill and the follow-up chips
-(`e2e/python-agent.spec.ts`, [Testing](../../docs/testing.md)). CI runs it too.
+(`e2e/python-agent.spec.ts`), and an answer the API interrupts, which keeps what was
+streamed while it runs and when the chat is reopened (`e2e/mock-interrupted-answer.spec.ts`).
+See [Testing](../../docs/testing.md). CI runs it too.
 
 The scripted model and the mock agent (`e2e/mock-agent.mjs`) can make a turn go wrong
 too. Put `[[mock-failure:<mode>]]` in the user's message: `start` fails before any

@@ -113,7 +113,7 @@ export default defineConfig({
     : mode === "storage"
       ? { testMatch: ["knowledge.spec.ts", "runs.spec.ts", "sync-storage.spec.ts", "chat-history.spec.ts", "workspaces.spec.ts", "pipelines.spec.ts"] }
       : withPython
-        ? { testMatch: mode === "python-storage" ? "python-storage.spec.ts" : "python-agent.spec.ts" }
+        ? { testMatch: mode === "python-storage" ? "python-storage.spec.ts" : ["python-agent.spec.ts", "mock-interrupted-answer.spec.ts"] }
         : {
             testIgnore: [
               "login.spec.ts",
@@ -123,6 +123,7 @@ export default defineConfig({
               "chat-history.spec.ts",
               "python-agent.spec.ts",
               "python-storage.spec.ts",
+              "mock-interrupted-answer.spec.ts",
               "workspaces.spec.ts",
               "pipelines.spec.ts",
             ],

@@ -12,7 +12,7 @@ The default test command runs only fast units; integration and E2E are explicit.
 | `pnpm test:e2e` | Chromium | Browser-only UI with canned AG-UI replies |
 | `pnpm test:e2e:storage` | Chromium + uv + PostgreSQL + S3 | Python API storage, knowledge tree, experiments, runs and chat history with mock chat |
 | `pnpm test:e2e:login` | Chromium + uv + fresh PostgreSQL + S3 | Test OIDC login, sharing and read-only access |
-| `pnpm test:e2e:python` | Chromium + uv (`uv sync --package agent`) | The chat on the Python agent (`services/agent`, `AGENT_URL`) with a real Claude Code engine and a scripted model: replies, a browser tool, a skill, follow-up chips |
+| `pnpm test:e2e:python` | Chromium + uv (`uv sync --package agent`) | The chat on the Python agent (`services/agent`, `AGENT_URL`) with a real Claude Code engine and a scripted model: replies, a browser tool, a skill, follow-up chips, and an answer the model's API interrupts |
 | `pnpm test:e2e:python-storage` | Chromium + uv + PostgreSQL + S3 | Real Python API and chat agent: streamed replies, built-in skill, reload from persisted history; only the model is scripted |
 | `pnpm test:live` | Chromium + uv + Anthropic key | Opt-in live smoke coverage: the browser suite with the chat on the Python agent and the real model |
 

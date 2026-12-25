@@ -1,5 +1,6 @@
 """The SDK's events as they should appear in the chat transcript."""
 
+from collections.abc import AsyncIterator
 from typing import Any
 
 from ag_ui.core import (
@@ -13,6 +14,35 @@ from ag_ui.core import (
     UserMessage,
 )
 from ag_ui_claude_sdk.utils import native_tool_content
+from claude_agent_sdk import AssistantMessage as EngineAssistantMessage
+
+
+def is_error_note(message: Any) -> bool:
+    """
+    Whether `message` is the note Claude Code writes itself, in place of an
+    answer, when its call to the API failed for good: an assistant message the
+    SDK marks with `error` (its model is "<synthetic>", and its text the error,
+    "API Error: 529 ..."). Told by that mark alone, never by its text: the
+    model may well write those words in an answer.
+    """
+    return isinstance(message, EngineAssistantMessage) and message.error is not None
+
+
+async def without_error_notes(messages: AsyncIterator[Any]) -> AsyncIterator[Any]:
+    """
+    The engine's messages without its notes of a failed API call (is_error_note).
+
+    The failure is the run's end: the engine's result carries the same text and
+    the API's status, which the adapter sends as RUN_ERROR. As a message the
+    note would be an answer in the chat. The adapter files a message that was
+    not streamed under the id of the last one that was, so after part of an
+    answer the note took that answer's place in MESSAGES_SNAPSHOT, on the
+    screen and in the saved chat. Without the note the snapshot keeps what was
+    streamed.
+    """
+    async for message in messages:
+        if not is_error_note(message):
+            yield message
 
 
 class TranscriptEvents:
