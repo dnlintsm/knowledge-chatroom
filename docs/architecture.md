@@ -151,7 +151,11 @@ the workspace like on a local project:
   chatting, or lost access. The next run makes a fresh one.
   One run at a time works in a run folder: a run in a second chat of the same user and
   workspace waits for the first to end (Stop in the waiting chat ends the wait), because
-  each run rewrites the folder's skills, copy and `run-inputs/`. Runs of other users, and
+  each run rewrites the folder's skills, copy and `run-inputs/`. Stop in the running chat
+  ends that run's Claude Code process: it drops the request it has at the model and asks
+  nothing more, and the chat and the folder are free once it is gone (within a second;
+  some 12 seconds for a process that does not react), so a message sent right after Stop
+  never runs beside the old one. Runs of other users, and
   of the same user in another workspace, are in other folders and don't wait.
   With login, a run's tokens are signed when it is sent, so it waits for at most half of
   the life they have left (30 minutes with the default `STORAGE_TOKEN_SECONDS`) and then

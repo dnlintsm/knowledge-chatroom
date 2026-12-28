@@ -82,6 +82,17 @@ for a gateway) in this server's environment.
   result. The session counts as having a note once the engine ends the turn that
   brought it. After a run that failed or was stopped, the next message brings its note
   again: Claude may then see it twice, which is better than answering without it.
+  Each run goes on in a task of its own and `run()` passes its events on, so a caller
+  that leaves (Stop in the chat closes the request, and so does a dropped connection)
+  cannot cut the engine's shutdown short. The run's engine is ended (`agent/engine.py`):
+  a message it has not taken yet is taken back; otherwise it is interrupted, which makes
+  Claude Code drop the request it has at the model, stop waiting to ask again, and leave
+  a tool call; then the SDK closes the process (end of input, and SIGTERM, then SIGKILL,
+  for one that does not go). Only that run's own engine is touched, through the handle
+  the run holds: nothing is looked up by name. The chat and the run folder stay taken
+  until the engine is gone, so the next message, or the user's other chat, starts after
+  it and never beside it. With the real Claude Code that is well within a second of
+  Stop, and some 12 seconds for a process that does not react at all.
   The adapter drops the browser's raw `forwardedProps` before passing the
   input to the SDK. A model chosen in `knowledge_chatroom.model` is checked against
   the server's allowed model IDs. Claude Code's built-in tools are off.
@@ -180,3 +191,14 @@ and then leaves the response open until the caller closes it (Stop), and `empty`
 normally with no text. Only the newest message counts, so the next one without the
 marker is answered as usual. The top of each file says what is sent in each mode, and
 `e2e/mock-failures.spec.ts` checks it.
+
+Stop has tests of its own. `tests/test_stop_engine.py` has an engine with a process
+that outlives its reader, the way the real one does, and hangs up on requests as a Stop
+does: the engine is gone, nothing is written afterwards, the next message waits for it,
+and other chats and users are left alone. `e2e/mock-stop-engine.spec.ts` runs with
+`pnpm test:e2e:python`: Stop while an answer streams, and Stop while Claude Code waits to
+ask a refusing model again, checked against the scripted model's own list of requests
+(`GET /requests`). The scripted model has turns to press Stop in, `[[mock-stop:<mode>]]`:
+refused again and again (`status-529`, `status-500`, `status-429`), refused four times
+and then answered (`late-answer`, `late-tool`), a slow answer (`slow`), no answer at all
+(`silent`), and a tool call (`tool`).

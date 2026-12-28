@@ -40,6 +40,30 @@
  * - `[[mock-failure:empty]]`: the turn ends normally (`end_turn`) with no
  *   content at all. Claude Code asks once more by itself, gets the same, and
  *   ends its turn without any text.
+ *
+ * Turns to press Stop in, for tests of what a stopped run leaves behind. The
+ * marker `[[mock-stop:<mode>]]` is read like the failure marker: the user's own
+ * words in the newest message of a chat turn, nothing else.
+ *
+ * - `[[mock-stop:status-529]]` (also `status-500`, `status-429`): every request
+ *   is refused with that status, which Claude Code waits on and asks again (ten
+ *   times, over some three minutes, unless it is stopped);
+ * - `[[mock-stop:late-answer]]`: the first STOP_REFUSALS requests for the
+ *   message are refused with 529, the next one is answered with LATE_REPLY: the
+ *   answer an engine that outlived its run would still get;
+ * - `[[mock-stop:late-tool]]`: the same, but the answer is a call to the
+ *   agent's own list_nodes tool;
+ * - `[[mock-stop:slow]]`: SLOW_REPLY, a word every SLOW_WORD_MS, then the turn
+ *   ends normally;
+ * - `[[mock-stop:silent]]`: the request is taken and nothing is sent, not even
+ *   the status, until the caller closes it;
+ * - `[[mock-stop:tool]]`: a call to the agent's own list_nodes tool at once.
+ *
+ * `GET /requests` lists every request since the start, chat turn or not: when
+ * it came and when and by whom it was closed (`at`, `closedAt`, `closedBy`),
+ * its path, whether it streams and offers tools, what was answered (`gave`),
+ * and the user's newest words (`said`). A test reads there whether an engine
+ * went on asking after its run was stopped.
  */
 
 import http from "node:http";
@@ -71,8 +95,22 @@ const PARTIAL = "This answer stops before it is";
 /** The failure a user's message asks for (see the top of the file). */
 const FAILURE = /\[\[mock-failure:(start|interrupted|cancel|empty)\]\]/;
 
+/** The turn a user's message asks for, to press Stop in (see the top of the file). */
+const STOP = /\[\[mock-stop:(status-(?:429|500|529)|late-answer|late-tool|slow|silent|tool)\]\]/;
+/** How many requests `late-answer` and `late-tool` refuse before they answer. */
+const STOP_REFUSALS = 4;
+const LATE_REPLY = "This late answer came after the run was stopped.";
+const SLOW_REPLY = Array.from({ length: 240 }, (_, i) => `word${i + 1}`).join(" ");
+const SLOW_WORD_MS = 250;
+/** The agent's own tool the `late-tool` and `tool` turns call: it asks the storage API for the tree. */
+const STOP_TOOL = /(^|__)list_nodes$/;
+
 /** The last request with tools (a chat turn), for GET /last-request. */
 let lastRequest = null;
+/** Every request, for GET /requests. */
+const requests = [];
+/** message -> how many of its requests `late-answer` and `late-tool` have refused. */
+const refused = new Map();
 
 const textOf = (content) =>
   typeof content === "string"
@@ -106,6 +144,119 @@ function failureOf(request) {
     .filter((block) => block?.type === "text" && typeof block.text === "string" && !block.text.startsWith("<system-reminder>"))
     .pop();
   return FAILURE.exec(wordsOf({ content: newest?.text ?? "" }))?.[1] ?? null;
+}
+
+/** The user's own words in the newest message of a chat turn, as failureOf reads them; "" for any other request. */
+function newestWords(request) {
+  if (!request.tools?.length || request.tool_choice?.name === "copilotkitSuggest") return "";
+  const turn = [...(request.messages ?? [])].reverse().find((m) => m.role === "user");
+  const blocks = Array.isArray(turn?.content) ? turn.content : [{ type: "text", text: turn?.content }];
+  if (blocks.some((block) => block?.type === "tool_result")) return "";
+  const newest = blocks
+    .filter((block) => block?.type === "text" && typeof block.text === "string" && !block.text.startsWith("<system-reminder>"))
+    .pop();
+  return wordsOf({ content: newest?.text ?? "" }).trim();
+}
+
+/**
+ * Answers a request whose newest message holds a `[[mock-stop:<mode>]]`
+ * marker; false when it holds none, and the request is answered as usual.
+ * `entry` is the request's line in the log.
+ */
+function stopTurn(res, request, entry) {
+  const said = newestWords(request);
+  const mode = STOP.exec(said)?.[1];
+  if (!mode) return false;
+  entry.gave = mode;
+  const overloaded = (status) => {
+    entry.gave = `${mode}: ${status}`;
+    json(res, status, {
+      type: "error",
+      error: {
+        type: status === 429 ? "rate_limit_error" : status === 529 ? "overloaded_error" : "api_error",
+        message: `Mock stop: ${status}`,
+      },
+    });
+  };
+  if (mode.startsWith("status-")) {
+    overloaded(Number(mode.slice("status-".length)));
+    return true;
+  }
+  // Nothing is sent: the caller closing the request is what ends it.
+  if (mode === "silent") return true;
+  if (mode === "late-answer" || mode === "late-tool") {
+    const before = refused.get(said) ?? 0;
+    if (before < STOP_REFUSALS) {
+      refused.set(said, before + 1);
+      overloaded(529);
+      return true;
+    }
+  }
+  const tool = (request.tools ?? []).find((t) => STOP_TOOL.test(t.name));
+  const call = (mode === "late-tool" || mode === "tool") && tool ? { name: tool.name, input: {} } : null;
+  entry.gave = `${mode}: ${call ? "tool call" : "text"}`;
+  if (request.stream !== true) {
+    json(res, 200, {
+      id: `msg_${randomUUID().replace(/-/g, "")}`,
+      type: "message",
+      role: "assistant",
+      model: request.model,
+      content: call
+        ? [{ type: "tool_use", id: `toolu_${randomUUID().replace(/-/g, "")}`, ...call }]
+        : [{ type: "text", text: mode === "slow" ? SLOW_REPLY : LATE_REPLY }],
+      stop_reason: call ? "tool_use" : "end_turn",
+      stop_sequence: null,
+      usage: { input_tokens: 100, output_tokens: 20 },
+    });
+    return true;
+  }
+  res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
+  const send = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+  send("message_start", {
+    message: {
+      id: `msg_${randomUUID().replace(/-/g, "")}`,
+      type: "message",
+      role: "assistant",
+      model: request.model,
+      content: [],
+      stop_reason: null,
+      stop_sequence: null,
+      usage: { input_tokens: 100, output_tokens: 1 },
+    },
+  });
+  const end = () => {
+    send("content_block_stop", { index: 0 });
+    send("message_delta", { delta: { stop_reason: call ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 20 } });
+    send("message_stop", {});
+    res.end();
+  };
+  if (call) {
+    send("content_block_start", {
+      index: 0,
+      content_block: { type: "tool_use", id: `toolu_${randomUUID().replace(/-/g, "")}`, name: call.name, input: {} },
+    });
+    send("content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(call.input) } });
+    end();
+    return true;
+  }
+  send("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
+  const words = (mode === "slow" ? SLOW_REPLY : LATE_REPLY).split(/(?<= )/);
+  if (mode !== "slow") {
+    for (const word of words) send("content_block_delta", { index: 0, delta: { type: "text_delta", text: word } });
+    end();
+    return true;
+  }
+  let sent = 0;
+  const timer = setInterval(() => {
+    if (res.destroyed) return clearInterval(timer);
+    send("content_block_delta", { index: 0, delta: { type: "text_delta", text: words[sent] } });
+    sent += 1;
+    entry.words = sent;
+    if (sent < words.length) return;
+    clearInterval(timer);
+    end();
+  }, SLOW_WORD_MS);
+  return true;
 }
 
 /** What the scripted model answers: text, or one tool call. */
@@ -190,6 +341,7 @@ const server = http.createServer(async (req, res) => {
   const { pathname } = new URL(req.url ?? "/", "http://localhost");
   if (req.method === "GET" && pathname === "/health") return json(res, 200, { status: "ok" });
   if (req.method === "GET" && pathname === "/last-request") return json(res, 200, lastRequest);
+  if (req.method === "GET" && pathname === "/requests") return json(res, 200, requests);
   if (req.method !== "POST" || !pathname.startsWith("/v1/messages")) {
     return json(res, 404, { type: "error", error: { type: "not_found_error", message: `No ${req.method} ${pathname}` } });
   }
@@ -201,9 +353,28 @@ const server = http.createServer(async (req, res) => {
   } catch {
     return json(res, 400, { type: "error", error: { type: "invalid_request_error", message: "Not JSON" } });
   }
+  const entry = {
+    n: requests.length + 1,
+    at: Date.now(),
+    path: pathname,
+    stream: request.stream === true,
+    tools: Boolean(request.tools?.length),
+    messages: request.messages?.length ?? 0,
+    said: newestWords(request).slice(0, 200),
+    gave: null,
+    closedAt: null,
+    closedBy: null,
+  };
+  requests.push(entry);
+  // Whoever ends the answer first: this server by finishing it, or the caller by leaving.
+  res.on("close", () => {
+    entry.closedAt = Date.now();
+    entry.closedBy = res.writableFinished ? "server" : "caller";
+  });
   if (pathname === "/v1/messages/count_tokens") return json(res, 200, { input_tokens: 100 });
   // Claude Code also makes side requests without tools (titles and the like).
   if (request.tools?.length) lastRequest = request;
+  if (stopTurn(res, request, entry)) return;
   const failure = failureOf(request);
   const refuse = (message) => json(res, 400, { type: "error", error: { type: "invalid_request_error", message } });
   if (failure === "start") return refuse("Mock failure: the request was refused before any output.");
