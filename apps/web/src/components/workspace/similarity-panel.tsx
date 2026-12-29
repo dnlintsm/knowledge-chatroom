@@ -7,35 +7,47 @@ import type { components } from "@knowledge-chatroom/contracts/generated/storage
 import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import type { ActionDef } from "./actions";
 import { apiFetch } from "./server-files";
 import { useWorkspace } from "./store";
 import { SIMILARITY_TAB } from "./types";
-import { useWorkbench } from "./workbench";
 
 type Ranking = components["schemas"]["Similarity"];
 const endpoint = (node: string) => `/api/nodes/${encodeURIComponent(node)}/similarity`;
 
-export function SimilarityEntry() {
-  const ui = useTranslations("files");
-  const { node, lineage, experiment, placeRole } = useWorkspace();
-  const { editor } = useWorkbench();
-  const source = !experiment && placeRole && lineage.at(-1)?.type === "process" ? node : null;
+export function useSimilarityAvailable(): boolean {
+  const { node, lineage, experiment, placeRole, storageMode } = useWorkspace();
+  const source =
+    storageMode === "server" && !experiment && placeRole && lineage.at(-1)?.type === "process" ? node : null;
   const [available, setAvailable] = useState<string>();
   useEffect(() => {
     if (!source) return;
     const controller = new AbortController();
     void apiFetch(endpoint(source), { signal: controller.signal, cache: "no-store" })
-      .then(res => { if (!controller.signal.aborted) setAvailable(res.ok ? source : undefined); })
+      .then((res) => {
+        if (!controller.signal.aborted) setAvailable(res.ok ? source : undefined);
+      })
       .catch(() => {});
     return () => controller.abort();
   }, [source]);
-  if (!source || available !== source) return null;
-  return (
-    <Button className="mx-2 mb-1 justify-start" variant="quiet" size="sm" onClick={() => editor.open(SIMILARITY_TAB)}>
-      <ListOrdered className="size-4" /> {ui("similarity")}
-    </Button>
-  );
+  return Boolean(source && available === source);
 }
+
+export const similarityAction: ActionDef = {
+  id: "similarity",
+  applies: ({ similarityAvailable }) => similarityAvailable,
+  requiredRole: "viewer",
+  // Process rankings are available only to signed-in users.
+  agentInvocable: false,
+  description: "Open similar processes ranked for the current process node.",
+  view: ({ ui }) => ({
+    label: ui("similarity"),
+    icon: ListOrdered,
+    enabled: true,
+    hint: ui("similarityHint"),
+  }),
+  run: ({ workbench }) => workbench.editor.open(SIMILARITY_TAB),
+};
 
 export function SimilarityPanel() {
   const t = useTranslations("similarity");

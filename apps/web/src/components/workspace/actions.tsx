@@ -12,20 +12,21 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ChevronDown, ChevronRight, MessageSquarePlus, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronRight, type LucideIcon } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { useAssistantName } from "./assistant-name";
 import { generateRules, RulesApiError } from "./rules-action";
 import { hasRole, roleName } from "./roles";
 import type { Experiment, Role } from "./server-files";
+import { similarityAction, useSimilarityAvailable } from "./similarity-panel";
 import { useWorkspace } from "./store";
 import { useWorkbench, type Workbench } from "./workbench";
 
 /**
- * Actions: buttons in the Actions block (bottom of the Files view while in a
- * run, i.e. an experiment) that change the panes or write and open files for
- * the current run.
+ * Actions: buttons in the Actions block (bottom of the Files view) that change
+ * the panes or write and open files for the current place (an experiment or a
+ * knowledge node).
  * They are data in one registry, so adding one never touches layout code;
  * they act only through the workbench contract and the workspace file API,
  * and the same runner serves the block and Claude (agentInvocable actions).
@@ -36,15 +37,17 @@ export { hasRole };
 
 export interface ActionContext {
   ui: ReturnType<typeof useTranslations<"experiments">>;
-  /** The run (experiment) the user is in; file paths are relative to it. */
-  run: Experiment;
+  /** The run (experiment) the user is in, or null outside a run. */
+  run: Experiment | null;
   workbench: Workbench;
   workspace: ReturnType<typeof useWorkspace>;
   /**
-   * The user's role in the run: editor for its author while it isn't
-   * archived, else viewer.
+   * The user's role in the current place: in a run, editor for its author while
+   * it isn't archived, else viewer; in a node, their node role.
    */
   role: Role | null;
+  /** Whether process similarity rankings are available for the current node. */
+  similarityAvailable: boolean;
 }
 
 export interface ActionView {
@@ -58,29 +61,25 @@ export interface ActionView {
 
 export interface ActionDef {
   id: string;
-  /** May depend on the run, e.g. viewing a file needs less than generating it. */
+  /** Whether this action applies to the current place; defaults to inside a run. */
+  applies?(ctx: ActionContext): boolean;
+  /** May depend on the place, e.g. viewing a file needs less than generating it. */
   requiredRole: Role | ((ctx: ActionContext) => Role);
   /** Whether Claude may run it (through the runAction tool). */
   agentInvocable: boolean;
   /** What it does, for Claude. */
   description: string;
-  /** Label, icon and state; may depend on the run (e.g. Generate → Open). */
+  /** Label, icon and state; may depend on the place (e.g. Generate → Open). */
   view(ctx: ActionContext): ActionView;
   /** May return a note on the outcome for Claude, in English like the rest of a tool's result. */
   run(ctx: ActionContext): void | Promise<string | void>;
 }
 
-const newChat: ActionDef = {
-  id: "new-chat",
-  requiredRole: "viewer",
-  // It would end the conversation Claude is running in.
-  agentInvocable: false,
-  description: "Start a new, empty chat about the current experiment.",
-  view: ({ ui }) => ({ label: ui("newChat"), icon: MessageSquarePlus, enabled: true, hint: ui("newChatHint") }),
-  run: ({ workbench }) => workbench.chat.newThread(),
-};
+export const ACTIONS: ActionDef[] = [generateRules, similarityAction];
 
-export const ACTIONS: ActionDef[] = [newChat, generateRules];
+function applies(def: ActionDef, ctx: ActionContext): boolean {
+  return def.applies ? def.applies(ctx) : ctx.run !== null;
+}
 
 function roleFor(def: ActionDef, ctx: ActionContext): Role {
   return typeof def.requiredRole === "function" ? def.requiredRole(ctx) : def.requiredRole;
@@ -99,7 +98,7 @@ export interface ActionItem {
 export type ActionResult = { ok: true; note?: string } | { ok: false; error: string };
 
 interface ActionsValue {
-  /** Actions for the current run, in registry order; empty outside a run. */
+  /** Actions for the current place, in registry order; empty when none apply. */
   items: ActionItem[];
   /** Runs an action unless it is unknown, disabled, not allowed or already running. */
   run(id: string, by?: "user" | "agent"): Promise<ActionResult>;
@@ -121,11 +120,12 @@ export function ActionsProvider({
   const workbench = useWorkbench();
   const workspace = useWorkspace();
   const assistantName = useAssistantName();
+  const similarityAvailable = useSimilarityAvailable();
   const role = workspace.placeRole;
   const experiment = workspace.experiment;
-  const ctx = useMemo<ActionContext | null>(
-    () => (experiment ? { run: experiment, workbench, workspace, role, ui } : null),
-    [experiment, workbench, workspace, role, ui],
+  const ctx = useMemo<ActionContext>(
+    () => ({ run: experiment, workbench, workspace, role, ui, similarityAvailable }),
+    [experiment, workbench, workspace, role, ui, similarityAvailable],
   );
   const latest = useRef(ctx);
   latest.current = ctx;
@@ -133,8 +133,8 @@ export function ActionsProvider({
   // Checked and set synchronously, so a double click (or the user and Claude
   // at once) can't start the same action twice.
   const running = useRef(new Set<string>());
-  // A double click's second click can land after a synchronous action (New
-  // Chat) has already finished, so a start also blocks repeats for a moment.
+  // A double click's second click can land after a synchronous action has
+  // already finished, so a start also blocks repeats for a moment.
   const lastStart = useRef(new Map<string, number>());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
 
@@ -156,9 +156,10 @@ export function ActionsProvider({
 
   const items = useMemo(
     () => {
-      if (!ctx) return [];
       const agent = { ...ctx, ui: agentText };
-      return actions.map((def) => ({ def, view: viewOf(def, ctx), agentView: viewOf(def, agent) }));
+      return actions
+        .filter((def) => applies(def, ctx))
+        .map((def) => ({ def, view: viewOf(def, ctx), agentView: viewOf(def, agent) }));
     },
     [ctx, actions, viewOf],
   );
@@ -168,7 +169,7 @@ export function ActionsProvider({
       const c = latest.current;
       const def = actions.find((a) => a.id === id);
       if (!def) return { ok: false, error: `No action "${id}"` };
-      if (!c) return { ok: false, error: "Actions need an experiment: open one first" };
+      if (!applies(def, c)) return { ok: false, error: `"${id}" isn't available here` };
       if (by === "agent" && !def.agentInvocable) return { ok: false, error: `${assistantName} can't run "${id}"` };
       const required = roleFor(def, c);
       if (!hasRole(c.role, required)) {
