@@ -66,6 +66,8 @@ outside one.
 - Check every call. Accept only a token issued for this server: a chatroom token's `aud`
   must be `mcp:<name>`, and an OAuth access token's audience must be this server. Refuse
   anything else; a missing or bad token is a refusal, not an anonymous call.
+- A valid audience says who a token is for, not what its holder may do. A server that
+  guards something of its own checks the scope or role too.
 - Behind the gateway the caller is the gateway, not a person. Accept calls only from it: a
   service credential the gateway sends, or a network only it can reach. Such a server knows
   no user, so it serves only what every member may read.
@@ -112,6 +114,48 @@ outside one.
   into `packages/knowledge` when a second server needs it.
 
 ## More rules for first-party servers
+
+### Keycloak access tokens
+
+A first-party server takes the chatroom's `X-Knowledge-User` token. An MCP client that isn't
+the chatroom can't get one, so a server can also take an access token from the provider
+people sign in with. `MCP_CALLER_TOKENS` sets it for each server:
+
+| Value | A call proves its user with |
+| --- | --- |
+| `chatroom` (default) | `X-Knowledge-User` |
+| `oidc` | `Authorization: Bearer <access token>`. `X-Knowledge-User` alone is refused |
+| `either` | The access token when the call has an `Authorization` header, else `X-Knowledge-User`. A bad access token is refused, whatever else is sent |
+
+The chatroom doesn't send access tokens yet, so its own runs can't use a server set to `oidc`
+unless something between them adds one. With `either`, a gateway must not send its own
+credential in `Authorization`: the server would refuse it as a bad access token.
+
+With `oidc` or `either`:
+
+- Set `OIDC_ISSUER` as in the web app, and `OIDC_AUDIENCE` to a client id that only this
+  server has. Two servers with one audience could each replay a caller to the other.
+- The token must be signed with one of the provider's public keys, be unexpired, and come
+  from that issuer for that audience. ID and refresh tokens are refused.
+- It must be a person's: it needs `sid` and `preferred_username` (Keycloak's default `basic`
+  and `profile` scopes), and a service account is refused. This follows Keycloak's tokens;
+  another provider's may lack these claims, and are then refused.
+- The user is `<iss>|<sub>`, the same as at sign-in. Storage, memory and user tokens of the
+  chatroom sent in the same call must be valid and name the same user, or it is refused. The
+  server needs `KNOWLEDGE_PUBLIC_KEY` to check them.
+- An access token opens no workspace. Files and memory still need the chatroom's storage and
+  memory tokens.
+- For a permission every call needs, set `OIDC_REQUIRED_SCOPES` (with `oidc` only, since a
+  chatroom token has no scopes). For one tool, check `require_user(ctx).scopes` or `.roles`:
+  the roles are those on this server's own client.
+- The server fetches the provider's keys when first needed and every 10 minutes, and for an
+  unknown key at most every 30 seconds. When the provider can't be reached it uses the keys it
+  has for up to an hour, then refuses.
+- A token works until it expires, also after its user signs out. Keep them short: Keycloak's
+  default is 5 minutes.
+
+The server doesn't tell clients where to get a token (no OAuth discovery or 401 answer), so a
+client must be given one.
 
 ### Tokens and access
 

@@ -159,6 +159,9 @@ These are tracked in the open and are not new reports:
 - An identity token already given to an MCP server or a remote agent backend verifies with
   the public key until it expires, up to an hour, also after its sign-in has ended. Those
   services don't ask `services/api`.
+- An MCP server that takes the login provider's access tokens (`MCP_CALLER_TOKENS`) checks them
+  with the provider's public keys and doesn't ask the provider about each call. A token works
+  until it expires, also after its user signs out or is disabled.
 - Skill scripts (`SKILL_SCRIPTS=on`) run sandboxed, with no network and only their run folder
   and the system's programs to read. CPU, memory and disk limits are the agent container's,
   shared by every user's scripts. Their sandbox needs a container without Docker's seccomp,

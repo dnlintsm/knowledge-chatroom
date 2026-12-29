@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
+import time
 from types import SimpleNamespace
 
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from mcp import Client
 from mcp.server.mcpserver.exceptions import ToolError
 
-from knowledge_chatroom import identity, storage
+from knowledge_chatroom import callers, identity, storage
 from mcp_template import pages, server
 
 # The chatroom's public key for AUTH_SECRET "0123456789abcdef0123456789abcdef", and a
@@ -60,6 +64,23 @@ def workspace(monkeypatch):
     return SimpleNamespace(calls=calls, state=state)
 
 
+@pytest.fixture
+def access_tokens(monkeypatch):
+    """The server takes the login provider's access tokens only. Returns a maker of them."""
+    issuer, key = "test", Ed25519PrivateKey.generate()  # "test|alice" is FOR_LAB's user
+    jwk = {**jwt.algorithms.OKPAlgorithm.to_jwk(key.public_key(), as_dict=True), "kid": "k1"}
+    keys = callers.SigningKeys(issuer, "keys", fetch=lambda url: {"keys": [jwk]})
+    tokens = callers.AccessTokens(issuer, "lab-mcp", keys)
+    monkeypatch.setattr(server, "ACCEPTS", callers.Accepts(chatroom=False, oidc=tokens))
+
+    def make(sub: str = "alice", aud: str = "lab-mcp") -> str:
+        claims = {"iss": issuer, "aud": aud, "sub": sub, "exp": time.time() + 60}
+        claims |= {"typ": "Bearer", "sid": "s1", "preferred_username": sub}
+        return "Bearer " + jwt.encode(claims, key, algorithm="EdDSA", headers={"kid": "k1"})
+
+    return make
+
+
 # --- who is calling ----------------------------------------------------------------
 
 
@@ -83,6 +104,38 @@ def test_workspace_tools_need_the_storage_token_with_login(login, workspace):
     signed = ctx(**{identity.HEADER: FOR_LAB, storage.STORAGE_HEADER: "tok"})
     run(server.read_lines("a.md", signed))
     assert workspace.calls[0][1]["token"] == "tok"
+
+
+def test_a_server_for_access_tokens_takes_only_those_made_for_it(login, access_tokens):
+    assert server.whoami(ctx(authorization=access_tokens())).sub == "test|alice"
+    for headers in (
+        {"authorization": access_tokens(aud="other-mcp")},
+        {identity.HEADER: FOR_LAB},  # the chatroom's token alone
+        {"authorization": access_tokens("bob"), identity.HEADER: FOR_LAB},
+    ):
+        with pytest.raises(ToolError, match="Unknown caller"):
+            server.whoami(ctx(**headers))
+
+
+def test_an_access_token_does_not_open_a_workspace(login, access_tokens, workspace):
+    """Files still need the run's storage token, and it must be the same user's."""
+    with pytest.raises(ToolError, match="storageAccess"):
+        run(server.read_lines("a.md", ctx(authorization=access_tokens())))
+    someone = ctx(authorization=access_tokens(), **{storage.STORAGE_HEADER: "tok"})
+    with pytest.raises(ToolError, match="same user"):
+        run(server.read_lines("a.md", someone))
+    assert workspace.calls == []
+
+
+def test_callers_are_checked_off_the_event_loop(workspace, monkeypatch):
+    """The check may wait for the login provider, which must not stop other calls."""
+    seen = []
+    monkeypatch.setattr(
+        server.callers, "require", lambda *args: seen.append(threading.current_thread())
+    )
+    run(server.read_lines("a.md", ctx()))
+    run(server.write_text("a.md", "x", ctx()))
+    assert len(seen) == 2 and threading.main_thread() not in seen
 
 
 # --- reading -----------------------------------------------------------------------

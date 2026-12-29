@@ -21,7 +21,7 @@ import os
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from knowledge_chatroom import identity, memory, storage
+from knowledge_chatroom import callers, identity, memory, storage
 
 from . import stats
 
@@ -33,6 +33,8 @@ SERVER_NAME = os.environ.get("LAB_TOOLS_NAME", "lab")
 # an error at startup: a missing key must not turn login off.
 try:
     LOGIN = identity.login_from_env(os.environ)
+    # Whose tokens prove a caller (MCP_CALLER_TOKENS): the chatroom's, Keycloak's, or either's.
+    ACCEPTS = callers.accepts_from_env(os.environ, LOGIN)
 except identity.LoginConfigError as err:
     raise SystemExit(f"[lab-tools] {err}") from None
 # The chatroom's API server, api-py (the app's LOCAL_AGENT_URL): its storage API for workspace
@@ -45,15 +47,12 @@ mcp = MCPServer(
 )
 
 
-def require_user(ctx: Context) -> identity.User:
+def require_user(ctx: Context) -> callers.Caller:
     """The signed-in user calling this tool; refuses calls that can't prove one."""
-    user = identity.caller(ctx.headers, LOGIN, f"mcp:{SERVER_NAME}")
-    if user is None:
-        raise ToolError(
-            "Unknown caller: the chatroom must forward the user (forwardIdentity), "
-            "and this server needs the chatroom's KNOWLEDGE_PUBLIC_KEY."
-        )
-    return user
+    try:
+        return callers.require(ctx.headers, LOGIN, ACCEPTS, SERVER_NAME)
+    except callers.CallerRefused as err:
+        raise ToolError(str(err)) from None
 
 
 @mcp.tool()

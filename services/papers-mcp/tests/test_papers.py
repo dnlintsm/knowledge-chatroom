@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from mcp import Client
 from mcp.server.mcpserver.exceptions import ToolError
 
-from knowledge_chatroom import identity, storage
+from knowledge_chatroom import callers, identity, storage
 from papers_mcp import fulltext, models, net, openalex, server
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -197,6 +197,28 @@ def test_tools_need_a_caller_signed_for_this_server(web, ctx):
     for headers in ({}, {identity.HEADER: FOR_LAB}):
         with pytest.raises(ToolError, match="Unknown caller"):
             run(server.search_papers("rag", SimpleNamespace(headers=headers)))
+
+
+def test_every_tool_checks_its_caller_off_the_event_loop(web, monkeypatch):
+    """The check may wait for the login provider, which must not stop other calls."""
+    seen = []
+
+    def refuse(headers, login, accepts, name):
+        seen.append((threading.current_thread() is threading.main_thread(), accepts, name))
+        raise callers.CallerRefused("Unknown caller: nobody.")
+
+    monkeypatch.setattr(server.callers, "require", refuse)
+    tools = asyncio.run(server.mcp.list_tools())
+    arguments = {"search_papers": {"query": "rag"}}
+
+    async def call(name):
+        async with Client(server.mcp) as client:
+            return await client.call_tool(name, arguments.get(name, {"id": "arxiv:2005.11401"}))
+
+    for tool in tools:
+        result = asyncio.run(call(tool.name))
+        assert result.is_error and "Unknown caller: nobody." in result.content[0].text, tool.name
+    assert seen == [(False, server.ACCEPTS, server.SERVER_NAME)] * len(tools)
 
 
 def test_search_papers_sends_filters_and_pages(web, ctx):

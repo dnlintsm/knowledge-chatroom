@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from knowledge_chatroom import identity, memory, storage
+from knowledge_chatroom import callers, identity, memory, storage
 from lab_tools import server, stats
 
 # The chatroom's public key for AUTH_SECRET "0123456789abcdef0123456789abcdef",
@@ -64,6 +64,19 @@ def test_tools_need_a_known_caller_when_login_is_on(monkeypatch):
         )["verdict"]
         == "better"
     )
+
+
+def test_a_server_for_access_tokens_refuses_the_chatrooms_alone(monkeypatch):
+    monkeypatch.setattr(server, "LOGIN", identity.Login(required=True, key=PUBLIC_KEY))
+    monkeypatch.setattr(server, "SERVER_NAME", "lab")
+    settings = {
+        "MCP_CALLER_TOKENS": "oidc",
+        "OIDC_ISSUER": "https://login.example.com/realms/lab",
+        "OIDC_AUDIENCE": "lab-mcp",
+    }
+    monkeypatch.setattr(server, "ACCEPTS", callers.accepts_from_env(settings, server.LOGIN))
+    with pytest.raises(server.ToolError, match="needs an access token"):
+        server.whoami(SimpleNamespace(headers={identity.HEADER: FOR_LAB}))
 
 
 @pytest.fixture

@@ -142,10 +142,17 @@ Paper search as an MCP server (`services/papers-mcp`).
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `ARXIV_URL` | `https://export.arxiv.org/api/query` | arXiv API address used for new preprints. |
+| `AUTH_ALLOW_HTTP` | unset | Only `true` lets `OIDC_ISSUER` and `OIDC_JWKS_URL` use plain http on hosts other than localhost; for development and tests only. |
 | `AUTH_MODE` | required | `oidc` (login) or `local` (no login); startup is refused unless this, `KNOWLEDGE_PUBLIC_KEY` or `AUTH_SECRET` is set; same value as api-py. |
 | `AUTH_SECRET` | unset | Only its presence is read: with no `AUTH_MODE` and no key it counts as login on, so every call is refused. |
 | `KNOWLEDGE_PUBLIC_KEY` | unset | api-py's public key (its `GET /identity/public-key`) that checks the signed caller; set with login, refused with `AUTH_MODE=local`. |
 | `KNOWLEDGE_STORAGE_URL` | `http://127.0.0.1:8000` | Base URL of api-py, whose storage API `save_paper` writes through. |
+| `MCP_CALLER_TOKENS` | `chatroom` | Whose tokens prove a caller: `chatroom` (the forwarded user), `oidc` (an access token from `OIDC_ISSUER`) or `either`; any other value stops startup. See [Keycloak access tokens](mcp-servers.md#keycloak-access-tokens). |
+| `OIDC_ASSUME_EMAIL_VERIFIED` | unset | Only `true` makes the server trust an access token's email when it has no `email_verified` claim; same value as the web app. |
+| `OIDC_AUDIENCE` | unset | This server's own client id at the provider, which an access token's `aud` must hold; startup is refused without it when `MCP_CALLER_TOKENS` is `oidc` or `either`. |
+| `OIDC_ISSUER` | unset | The provider's URL, exactly as in the web app; startup is refused without it when `MCP_CALLER_TOKENS` is `oidc` or `either`, and it must be https except on localhost. |
+| `OIDC_JWKS_URL` | unset | Where to fetch the provider's public keys, when this server reaches it at another address than `OIDC_ISSUER`; unset, the provider's own configuration says. |
+| `OIDC_REQUIRED_SCOPES` | unset | Scopes, separated by spaces, that every access token must have; only with `MCP_CALLER_TOKENS=oidc`. |
 | `OPENALEX_API_KEY` | unset | Optional OpenAlex key added to each OpenAlex request. |
 | `OPENALEX_MAILTO` | unset | Optional contact email added to each OpenAlex request. |
 | `OPENALEX_URL` | `https://api.openalex.org` | OpenAlex API address. |
@@ -162,6 +169,7 @@ The sample MCP server (`services/lab-tools`).
 
 | Setting | Default | What it does |
 | --- | --- | --- |
+| `AUTH_ALLOW_HTTP` | unset | Only `true` lets `OIDC_ISSUER` and `OIDC_JWKS_URL` use plain http on hosts other than localhost; for development and tests only. |
 | `AUTH_MODE` | required | `oidc` (login) or `local` (no login); startup is refused unless this, `KNOWLEDGE_PUBLIC_KEY` or `AUTH_SECRET` is set; same value as api-py. |
 | `AUTH_SECRET` | unset | Only its presence is read: with no `AUTH_MODE` and no key it counts as login on, so every call is refused. |
 | `KNOWLEDGE_PUBLIC_KEY` | unset | api-py's public key (its `GET /identity/public-key`) that checks the signed caller; set with login, refused with `AUTH_MODE=local`. |
@@ -169,6 +177,12 @@ The sample MCP server (`services/lab-tools`).
 | `LAB_TOOLS_HOST` | `127.0.0.1` | Address the server listens on. |
 | `LAB_TOOLS_NAME` | `lab` | The server's name; must match its name in `MCP_SERVERS`, since forwarded users are signed for it. |
 | `LAB_TOOLS_PORT` | `9100` | Port the server listens on. |
+| `MCP_CALLER_TOKENS` | `chatroom` | Whose tokens prove a caller: `chatroom` (the forwarded user), `oidc` (an access token from `OIDC_ISSUER`) or `either`; any other value stops startup. See [Keycloak access tokens](mcp-servers.md#keycloak-access-tokens). |
+| `OIDC_ASSUME_EMAIL_VERIFIED` | unset | Only `true` makes the server trust an access token's email when it has no `email_verified` claim; same value as the web app. |
+| `OIDC_AUDIENCE` | unset | This server's own client id at the provider, which an access token's `aud` must hold; startup is refused without it when `MCP_CALLER_TOKENS` is `oidc` or `either`. |
+| `OIDC_ISSUER` | unset | The provider's URL, exactly as in the web app; startup is refused without it when `MCP_CALLER_TOKENS` is `oidc` or `either`, and it must be https except on localhost. |
+| `OIDC_JWKS_URL` | unset | Where to fetch the provider's public keys, when this server reaches it at another address than `OIDC_ISSUER`; unset, the provider's own configuration says. |
+| `OIDC_REQUIRED_SCOPES` | unset | Scopes, separated by spaces, that every access token must have; only with `MCP_CALLER_TOKENS=oidc`. |
 
 ## mcp-template
 
@@ -177,13 +191,20 @@ The MCP server template (`services/mcp-template`); a server copied from it renam
 
 | Setting | Default | What it does |
 | --- | --- | --- |
+| `AUTH_ALLOW_HTTP` | unset | Only `true` lets `OIDC_ISSUER` and `OIDC_JWKS_URL` use plain http on hosts other than localhost; for development and tests only. |
 | `AUTH_MODE` | required | `oidc` (login) or `local` (no login); startup is refused unless this, `KNOWLEDGE_PUBLIC_KEY` or `AUTH_SECRET` is set; same value as api-py. |
 | `AUTH_SECRET` | unset | Only its presence is read: with no `AUTH_MODE` and no key it counts as login on, so every call is refused. |
 | `KNOWLEDGE_PUBLIC_KEY` | unset | api-py's public key (its `GET /identity/public-key`) that checks the signed caller; set with login, refused with `AUTH_MODE=local`. |
 | `KNOWLEDGE_STORAGE_URL` | `http://127.0.0.1:8000` | Base URL of api-py, whose storage API `read_lines` and `write_text` go through. |
+| `MCP_CALLER_TOKENS` | `chatroom` | Whose tokens prove a caller: `chatroom` (the forwarded user), `oidc` (an access token from `OIDC_ISSUER`) or `either`; any other value stops startup. See [Keycloak access tokens](mcp-servers.md#keycloak-access-tokens). |
 | `MCP_TEMPLATE_HOST` | `127.0.0.1` | Address the server listens on. |
 | `MCP_TEMPLATE_NAME` | `template` | The server's name; must match its name in `MCP_SERVERS`, since forwarded users are signed for it. |
 | `MCP_TEMPLATE_PORT` | `9600` | Port the server listens on. |
+| `OIDC_ASSUME_EMAIL_VERIFIED` | unset | Only `true` makes the server trust an access token's email when it has no `email_verified` claim; same value as the web app. |
+| `OIDC_AUDIENCE` | unset | This server's own client id at the provider, which an access token's `aud` must hold; startup is refused without it when `MCP_CALLER_TOKENS` is `oidc` or `either`. |
+| `OIDC_ISSUER` | unset | The provider's URL, exactly as in the web app; startup is refused without it when `MCP_CALLER_TOKENS` is `oidc` or `either`, and it must be https except on localhost. |
+| `OIDC_JWKS_URL` | unset | Where to fetch the provider's public keys, when this server reaches it at another address than `OIDC_ISSUER`; unset, the provider's own configuration says. |
+| `OIDC_REQUIRED_SCOPES` | unset | Scopes, separated by spaces, that every access token must have; only with `MCP_CALLER_TOKENS=oidc`. |
 
 ## Scripts, tests and CI
 

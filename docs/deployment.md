@@ -112,6 +112,7 @@ another. Check them after every deployment that changes configuration.
 | `AUTH_MODE` | the UI, `api`, `agent`, every MCP server | A service without login refuses the requests the UI signs (401), or the other way round |
 | `AUTH_SECRET` | the UI and `api`, and nowhere else | `api` refuses every request as not signed in |
 | `KNOWLEDGE_PUBLIC_KEY` | `agent` and every MCP server: `api`'s key from `GET /identity/public-key` | They refuse every call. It changes whenever `AUTH_SECRET` does |
+| `OIDC_ISSUER` | the UI and every MCP server with `MCP_CALLER_TOKENS=oidc` or `either` | The server refuses every access token, or takes one person for two users |
 | `${VAR}` named in `MCP_SERVERS` | `api` (for the "+" menu's buttons) and `agent` (for chat runs) | A server refuses the calls from the side that lacks it |
 | `SKILL_SCRIPTS` | `api` and `agent` | Skill pages say scripts run when they don't, or the reverse |
 | `CLAUDE_MODEL`, `ANTHROPIC_*` | `api` and `agent`, unless you mean them to differ | Follow-up chips and memory use another model or key than the chat |

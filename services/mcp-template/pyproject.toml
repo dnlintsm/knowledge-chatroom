@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "A starting point for a first-party MCP server (rules: docs/mcp-servers.md)"
 requires-python = ">=3.14"
 dependencies = [
-    "knowledge-chatroom",
+    "knowledge-chatroom[callers]",
     # The MCP server (mcp_template/server.py). mcp 2 renamed FastMCP to MCPServer.
     "mcp>=2.2,<3",
 ]
