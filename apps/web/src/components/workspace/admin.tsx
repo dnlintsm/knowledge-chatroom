@@ -1,7 +1,7 @@
 "use client";
 
 import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pencil, Plus, Trash2, UserCog, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -86,7 +86,7 @@ export function AdminDialog({ onClose }: { onClose: () => void }) {
       access<{ people: PersonRow[] }>("/people"),
       access<{ groups: Group[] }>("/groups"),
       access<{ entries: AuditEntry[] }>(
-        `/audit?limit=200&kind=group&kind=grant&kind=comment${workspace ? "&kind=member&kind=workspace&kind=platform&kind=pipeline" : ""}`,
+        `/audit?limit=200&kind=group&kind=grant&kind=comment&kind=chat${workspace ? "&kind=member&kind=workspace&kind=platform&kind=pipeline" : ""}`,
       ),
       access<{ me: { id: string } | null }>(""),
     ]);
@@ -584,6 +584,7 @@ function ActivityTab({
 }) {
   const fmt = useWorkspaceFormat();
   const ui = useTranslations("access");
+  const format = useFormatter();
   const { nodes, experiments } = useWorkspace();
   const assistantName = useAssistantName();
   if (!entries) return <p className="text-[var(--muted-foreground)]">{ui("loading")}</p>;
@@ -596,6 +597,7 @@ function ActivityTab({
   const memberRole = (role: unknown) =>
     typeof role === "string" && role in MEMBER_ROLE_LABEL ? ui(role as WorkspaceInfo["role"]) : String(role);
   const group = (id: unknown) => groups.find((g) => g.id === id)?.name ?? ui("aGroup");
+  const ids = (value: unknown) => (Array.isArray(value) ? value : []);
   const principal = (t: Record<string, unknown>) =>
     t.principalType === "group" ? ui("theGroup", { value: group(t.principalId) }) : person(t.principalId);
   const pipeline = (id: unknown) => pipelines.find((x) => x.id === id)?.name;
@@ -628,6 +630,10 @@ function ActivityTab({
         return ui("removedFromTheWorkspace", { value: person(t.user) });
       case "member.sign_out":
         return ui("signedOutPerson", { person: person(t.user) });
+      case "chat.share":
+        return ui("sharedAChat", { names: format.list([...ids(t.users).map(person), ...ids(t.groups).map(group)]) });
+      case "chat.unshare":
+        return ui("stoppedSharingAChat");
       case "member.leave":
         return ui("leftTheWorkspace");
       case "workspace.create":

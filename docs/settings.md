@@ -33,7 +33,7 @@ The Next.js UI (`apps/web`, with `packages/contracts`).
 | `AUTH_SECRET` | required | Signs the session cookie and identity tokens; needed with `AUTH_MODE=oidc`, at least 32 characters, refused with `AUTH_MODE=local`. api-py must have the same value. |
 | `CHAT_STEPS` | `compact` | How much of each answer's steps the chat shows until a user chooses: `compact` or `detailed`; anything but `detailed` is compact. |
 | `CHAT_SUGGESTIONS` | unset | `static` keeps the first-round follow-up chips; any other value, or none, has api-py's `/suggest` write new chips after each reply. |
-| `CPK_INTELLIGENCE_API_KEY` | unset | When set, chat threads are kept in CopilotKit Intelligence instead of the app's own chat store; also read at build time. |
+| `CPK_INTELLIGENCE_API_KEY` | unset | When set, chat threads are kept in CopilotKit Intelligence instead of the app's own chat store, and chats can't be shared; also read at build time. |
 | `IDENTITY_FORMAT` | unset | Removed setting: the shared startup check rejects any value but `v2`, but the web app does not call that check, so it has no effect here. |
 | `INTELLIGENCE_API_URL` | unset | Address of a self-hosted CopilotKit Intelligence API; read only when `CPK_INTELLIGENCE_API_KEY` is set. |
 | `INTELLIGENCE_GATEWAY_WS_URL` | unset | WebSocket address of a self-hosted CopilotKit Intelligence gateway; read only when `CPK_INTELLIGENCE_API_KEY` is set. |
