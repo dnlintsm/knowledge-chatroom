@@ -85,6 +85,17 @@ export const skillNameFromTab = (tab: TabId | null): string | null =>
       : null;
 /** Plugin Hub browser tab in the center editor pane. */
 export const PLUGIN_HUB_TAB: TabId = "::plugin-hub";
+/** Plugin Studio tab: new plugin package (::plugin-studio) or a specific plugin (::plugin-studio:<pluginId>). */
+export const NEW_PLUGIN_TAB: TabId = "::plugin-studio";
+export const pluginStudioTab = (id: string): TabId => `::plugin-studio:${id}`;
+export const isPluginStudioTab = (tab: TabId): boolean =>
+  tab === NEW_PLUGIN_TAB || tab.startsWith("::plugin-studio:");
+export const pluginStudioIdFromTab = (tab: TabId | null): string | null =>
+  tab === NEW_PLUGIN_TAB
+    ? ""
+    : tab && tab.startsWith("::plugin-studio:")
+      ? tab.slice("::plugin-studio:".length)
+      : null;
 /** Plugin Inspector tab in the center editor pane (::plugin:<pluginId> or ::plugin:skill:<name>). */
 export const pluginTab = (id: string): TabId => `::plugin:${id}`;
 export const isPluginTab = (tab: TabId): boolean => tab.startsWith("::plugin:");
@@ -98,6 +109,7 @@ export const isBuiltInTab = (tab: TabId) =>
   tab === SIMILARITY_TAB ||
   tab === MEMORY_TAB ||
   tab === PLUGIN_HUB_TAB ||
+  isPluginStudioTab(tab) ||
   isSkillTab(tab) ||
   isPluginTab(tab);
 

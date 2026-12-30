@@ -159,6 +159,43 @@ export function pendingSkills(
   return [...byFolder.values()].sort((a, b) => a.name.localeCompare(b.name) || a.folder.localeCompare(b.folder));
 }
 
+export interface PendingPlugin {
+  /** The plugin's folder, "plugins/<name>/". */
+  folder: string;
+  name: string;
+  pluginId: string;
+  count: number;
+  author: { mine: boolean; name: string | null } | null;
+}
+
+/** Proposed changes under plugins/<name>/ at the workspace root, grouped by plugin folder. */
+export function pendingPlugins(
+  proposals: { node: string | null; path: string; mine: boolean; authorId: string; authorName: string | null }[],
+): PendingPlugin[] {
+  const byFolder = new Map<string, PendingPlugin>();
+  const firstAuthor = new Map<string, string>();
+  for (const { node, path, mine, authorId, authorName } of proposals) {
+    const match = node === null ? /^(plugins\/([^/]+)\/)/.exec(path) : null;
+    if (!match) continue;
+    const [, folder, name] = match;
+    const found = byFolder.get(folder);
+    if (found) {
+      found.count += 1;
+      if (firstAuthor.get(folder) !== authorId) found.author = null;
+    } else {
+      firstAuthor.set(folder, authorId);
+      byFolder.set(folder, {
+        folder,
+        name,
+        pluginId: `workspace:${name}`,
+        count: 1,
+        author: { mine, name: authorName },
+      });
+    }
+  }
+  return [...byFolder.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** Inspector/sidebar key for a standalone skill living in the workspace skills/ folder. */
 export const workspaceSkillId = (name: string) => `skill:${name}`;
 

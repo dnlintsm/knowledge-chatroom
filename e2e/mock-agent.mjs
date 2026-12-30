@@ -666,6 +666,57 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (req.method === "GET" && pathname.startsWith("/plugins/") && pathname.endsWith("/detail")) {
+    const rawId = pathname.slice("/plugins/".length, -"/detail".length);
+    const id = decodeURIComponent(rawId);
+    const plugin = PLUGINS.find((p) => p.id === id);
+    if (!plugin) {
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: `No plugin ${id}` }));
+      return;
+    }
+    const thread = url.searchParams.get("thread");
+    const manifestObj = {
+      name: plugin.name,
+      description: plugin.description,
+      ...(plugin.servers.length ? { chatroom: { servers: Object.fromEntries(plugin.servers.map((s) => [s.name, {}])) } } : {}),
+    };
+    const manifestContent = `${JSON.stringify(manifestObj, null, 2)}\n`;
+    const files = [
+      {
+        path: ".claude-plugin/plugin.json",
+        size: Buffer.byteLength(manifestContent),
+        sha256: "mock-manifest",
+        binary: false,
+        content: manifestContent,
+      },
+      ...SKILLS.filter((s) => s.plugin === plugin.id).map((s) => {
+        const sf = skillFile(s);
+        const text = Buffer.from(sf.content, "base64").toString("utf-8");
+        return {
+          path: `skills/${s.name}/SKILL.md`,
+          size: Buffer.byteLength(text),
+          sha256: `mock-${s.name}`,
+          binary: false,
+          content: text,
+        };
+      }),
+    ];
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        id: plugin.id,
+        plugin: pluginInfo(plugin, thread),
+        folder: null,
+        manifestFormat: "claude-code",
+        files,
+        flags: [],
+        proposedFlags: [],
+      }),
+    );
+    return;
+  }
+
   if (req.method === "PUT" && pathname.startsWith("/plugins/")) {
     const id = decodeURIComponent(pathname.slice("/plugins/".length));
     const plugin = PLUGINS.find((p) => p.id === id);

@@ -28,6 +28,7 @@ import { hasRole } from "./roles";
 import { ALL_EXPERIMENTS } from "./runs";
 import { blocksForLines, lineOffsets, localImagesOnly, remarkSoftBreaks, sourceLines, type LineRange } from "./file-refs";
 import { PluginInspector } from "./plugin-inspector";
+import { PluginStudio } from "./plugin-studio";
 import { PluginHubTab } from "./skill-hub";
 import { useSkills } from "./skills";
 import { SkillStudio } from "./skill-studio";
@@ -40,11 +41,13 @@ import {
   fileName,
   isBuiltInTab,
   isMarkdown,
+  isPluginStudioTab,
   isPluginTab,
   isSkillTab,
   MEMORY_TAB,
   PLUGIN_HUB_TAB,
   pluginIdFromTab,
+  pluginStudioIdFromTab,
   previewKind,
   REVIEW_TAB,
   RUNS_TAB,
@@ -136,26 +139,38 @@ export function EditorPane() {
         <div ref={tabsRef} role="tablist" className="flex min-w-0 flex-1 overflow-x-auto">
           {tabs.map((tab) => {
             const skillTabName = isSkillTab(tab) ? skillNameFromTab(tab) : null;
+            const pluginStudioId = isPluginStudioTab(tab) ? pluginStudioIdFromTab(tab) : null;
             const pluginTabId = isPluginTab(tab) ? pluginIdFromTab(tab) : null;
             const builtIn =
               tab === PLUGIN_HUB_TAB
                 ? { label: plugins("browse"), icon: Store }
-                : pluginTabId !== null
+                : pluginStudioId !== null
                   ? (() => {
-                      if (pluginTabId.startsWith("skill:")) {
-                        return { label: `/${pluginTabId.slice("skill:".length)}`, icon: Sparkles };
+                      if (!pluginStudioId) {
+                        return { label: studio("newPlugin"), icon: Puzzle };
                       }
-                      const found = pluginList.find((p) => p.id === pluginTabId);
-                      const fallbackName = pluginTabId.includes(":")
-                        ? pluginTabId.slice(pluginTabId.indexOf(":") + 1)
-                        : pluginTabId;
-                      return { label: found?.title ?? fallbackName, icon: Puzzle };
+                      const found = pluginList.find((p) => p.id === pluginStudioId);
+                      const fallbackName = pluginStudioId.includes(":")
+                        ? pluginStudioId.slice(pluginStudioId.indexOf(":") + 1)
+                        : pluginStudioId;
+                      return { label: `${found?.title ?? fallbackName} (${studio("studioShort")})`, icon: Puzzle };
                     })()
-                  : skillTabName !== null
-                    ? { label: skillTabName ? `/${skillTabName}` : plugins("new"), icon: Sparkles }
-                    : isBuiltInTab(tab)
-                      ? { ...BUILT_IN_TABS[tab], label: ui(BUILT_IN_TABS[tab].label) }
-                      : null;
+                  : pluginTabId !== null
+                    ? (() => {
+                        if (pluginTabId.startsWith("skill:")) {
+                          return { label: `/${pluginTabId.slice("skill:".length)}`, icon: Sparkles };
+                        }
+                        const found = pluginList.find((p) => p.id === pluginTabId);
+                        const fallbackName = pluginTabId.includes(":")
+                          ? pluginTabId.slice(pluginTabId.indexOf(":") + 1)
+                          : pluginTabId;
+                        return { label: found?.title ?? fallbackName, icon: Puzzle };
+                      })()
+                    : skillTabName !== null
+                      ? { label: skillTabName ? `/${skillTabName}` : plugins("new"), icon: Sparkles }
+                      : isBuiltInTab(tab)
+                        ? { ...BUILT_IN_TABS[tab], label: ui(BUILT_IN_TABS[tab].label) }
+                        : null;
             const file = builtIn ? null : getFile(tab);
             const selected = tab === active;
             return (
@@ -292,6 +307,8 @@ export function EditorPane() {
           <MemoryEditor />
         ) : active === PLUGIN_HUB_TAB ? (
           <PluginHubTab />
+        ) : pluginStudioIdFromTab(active) !== null ? (
+          <PluginStudio key={active!} pluginId={pluginStudioIdFromTab(active)!} />
         ) : pluginIdFromTab(active) !== null ? (
           <PluginInspector key={active!} pluginId={pluginIdFromTab(active)!} />
         ) : skillNameFromTab(active) !== null ? (

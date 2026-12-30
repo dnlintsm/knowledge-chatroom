@@ -24,6 +24,7 @@ import {
   MessageSquarePlus,
   Play,
   Plus,
+  Puzzle,
   Send,
   ShieldAlert,
   Sparkles,
@@ -59,7 +60,15 @@ import { ScriptsBadge, useSkills } from "./skills";
 import { useCurrentWorkspace } from "./current-workspace";
 import { useWorkspace } from "./store";
 import { useToolMenu } from "./tool-menu";
-import { FileChangedError, FileExistsError, isTextFile, NEW_SKILL_TAB, skillTab } from "./types";
+import {
+  FileChangedError,
+  FileExistsError,
+  isTextFile,
+  NEW_PLUGIN_TAB,
+  NEW_SKILL_TAB,
+  pluginStudioTab,
+  skillTab,
+} from "./types";
 import { useWorkbench } from "./workbench";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
 
@@ -80,6 +89,58 @@ export interface OpenSkillContext {
   dirty: boolean;
   files: string[];
   hasPendingProposals: boolean;
+}
+
+export interface OpenPluginContext {
+  id: string;
+  name: string;
+  source: "builtin" | "deployment" | "workspace" | "hub" | "draft" | "new";
+  manifestFormat: "agent-plugins" | "claude-code" | "none";
+  activeFile: string;
+  content: string;
+  selection: string | null;
+  dirty: boolean;
+  files: string[];
+  hasPendingProposals: boolean;
+}
+
+export interface PluginDraftRecord {
+  drafts: Record<string, string>;
+  newName: string;
+  incomingUpdate: boolean;
+  seenProposalsSig: string;
+}
+
+export const EMPTY_PLUGIN_DRAFT: PluginDraftRecord = {
+  drafts: {},
+  newName: "",
+  incomingUpdate: false,
+  seenProposalsSig: "",
+};
+
+export function pluginDraftKey(workspaceId: string, pluginId: string): string {
+  return `${workspaceId}::plugin::${pluginId || "__new__"}`;
+}
+
+export function updatePluginDraftMap(
+  map: Record<string, PluginDraftRecord>,
+  key: string,
+  updater: (prev: PluginDraftRecord) => PluginDraftRecord,
+): Record<string, PluginDraftRecord> {
+  const prev = map[key] ?? EMPTY_PLUGIN_DRAFT;
+  const next = updater(prev);
+  const empty =
+    Object.keys(next.drafts).length === 0 &&
+    next.newName === "" &&
+    !next.incomingUpdate &&
+    next.seenProposalsSig === "";
+  if (empty) {
+    if (!(key in map)) return map;
+    const copy = { ...map };
+    delete copy[key];
+    return copy;
+  }
+  return { ...map, [key]: next };
 }
 
 export interface SkillDraftRecord {
@@ -129,6 +190,13 @@ interface SkillStudioState {
   setOpenSkill: (ctx: OpenSkillContext | null) => void;
   draftRecords: Record<string, SkillDraftRecord>;
   updateDraftRecord: (key: string, updater: (prev: SkillDraftRecord) => SkillDraftRecord) => void;
+  openPlugin: OpenPluginContext | null;
+  setOpenPlugin: (ctx: OpenPluginContext | null) => void;
+  pluginDraftRecords: Record<string, PluginDraftRecord>;
+  updatePluginDraftRecord: (
+    key: string,
+    updater: (prev: PluginDraftRecord) => PluginDraftRecord,
+  ) => void;
 }
 
 const SkillStudioContext = createContext<SkillStudioState | null>(null);
@@ -136,15 +204,41 @@ const SkillStudioContext = createContext<SkillStudioState | null>(null);
 export function SkillStudioProvider({ children }: { children: ReactNode }) {
   const [openSkill, setOpenSkill] = useState<OpenSkillContext | null>(null);
   const [draftRecords, setDraftRecords] = useState<Record<string, SkillDraftRecord>>({});
+  const [openPlugin, setOpenPlugin] = useState<OpenPluginContext | null>(null);
+  const [pluginDraftRecords, setPluginDraftRecords] = useState<Record<string, PluginDraftRecord>>(
+    {},
+  );
   const updateDraftRecord = useCallback(
     (key: string, updater: (prev: SkillDraftRecord) => SkillDraftRecord) => {
       setDraftRecords((prev) => updateSkillDraftMap(prev, key, updater));
     },
     [],
   );
+  const updatePluginDraftRecord = useCallback(
+    (key: string, updater: (prev: PluginDraftRecord) => PluginDraftRecord) => {
+      setPluginDraftRecords((prev) => updatePluginDraftMap(prev, key, updater));
+    },
+    [],
+  );
   const value = useMemo(
-    () => ({ openSkill, setOpenSkill, draftRecords, updateDraftRecord }),
-    [openSkill, draftRecords, updateDraftRecord],
+    () => ({
+      openSkill,
+      setOpenSkill,
+      draftRecords,
+      updateDraftRecord,
+      openPlugin,
+      setOpenPlugin,
+      pluginDraftRecords,
+      updatePluginDraftRecord,
+    }),
+    [
+      openSkill,
+      draftRecords,
+      updateDraftRecord,
+      openPlugin,
+      pluginDraftRecords,
+      updatePluginDraftRecord,
+    ],
   );
   return <SkillStudioContext.Provider value={value}>{children}</SkillStudioContext.Provider>;
 }
@@ -157,6 +251,10 @@ export function useSkillStudio(): SkillStudioState {
       setOpenSkill: () => {},
       draftRecords: {},
       updateDraftRecord: () => {},
+      openPlugin: null,
+      setOpenPlugin: () => {},
+      pluginDraftRecords: {},
+      updatePluginDraftRecord: () => {},
     };
   }
   return ctx;
@@ -278,31 +376,38 @@ export function SkillStudio({ skillName }: { skillName: string }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
 
+  const knownSkillInfo = detail?.skill ?? skillsCtx.skills.find((s) => s.name === skillName) ?? null;
+  const activeSkillPrefix = useMemo(() => {
+    if (!skillName) return "";
+    if (knownSkillInfo?.path && knownSkillInfo.path.endsWith("SKILL.md")) {
+      return knownSkillInfo.path.slice(0, -"SKILL.md".length);
+    }
+    return skillPrefix(skillName);
+  }, [skillName, knownSkillInfo?.path]);
+
   const skillProposals = useMemo(() => {
-    if (!skillName) return [];
-    const prefix = skillPrefix(skillName);
-    return ws.proposals.filter((p) => p.node === null && p.path.startsWith(prefix));
-  }, [ws.proposals, skillName]);
+    if (!skillName || !activeSkillPrefix) return [];
+    return ws.proposals.filter((p) => p.node === null && p.path.startsWith(activeSkillPrefix));
+  }, [ws.proposals, skillName, activeSkillPrefix]);
 
   const proposalsSignature = useMemo(
     () => skillProposals.map((p) => `${p.id}@${p.updatedAt}`).join("|"),
     [skillProposals],
   );
 
-  // Local-mode fallback files for skills/<skillName>/...
+  // Local-mode fallback files for skills/<skillName>/... (or plugins/<p>/skills/<skillName>/...)
   const localFiles = useMemo<SkillContentFile[]>(() => {
-    if (ws.storageMode !== "local" || !skillName) return [];
-    const prefix = skillPrefix(skillName);
+    if (ws.storageMode !== "local" || !skillName || !activeSkillPrefix) return [];
     return ws.files
-      .filter((f) => f.path.startsWith(prefix))
+      .filter((f) => f.path.startsWith(activeSkillPrefix))
       .map((f) => ({
-        path: f.path.slice(prefix.length),
+        path: f.path.slice(activeSkillPrefix.length),
         size: f.content.length,
         sha256: "",
         binary: false,
         content: f.content,
       }));
-  }, [ws.storageMode, ws.files, skillName]);
+  }, [ws.storageMode, ws.files, skillName, activeSkillPrefix]);
 
   const loadDetail = useCallback(async () => {
     if (!skillName) {
@@ -346,9 +451,9 @@ export function SkillStudio({ skillName }: { skillName: string }) {
     void loadDetail();
   }, [loadDetail, proposalsSignature]);
 
-  // Fetch proposal text for each open proposal under skills/<skillName>/
+  // Fetch proposal text for each open proposal under activeSkillPrefix
   useEffect(() => {
-    if (!skillName || skillProposals.length === 0) {
+    if (!skillName || !activeSkillPrefix || skillProposals.length === 0) {
       setLoadedProposals({});
       updateDraftRecord(currentDraftKey, (prev) =>
         prev.seenProposalsSig === proposalsSignature
@@ -358,7 +463,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
       return;
     }
     let live = true;
-    const prefix = skillPrefix(skillName);
+    const prefix = activeSkillPrefix;
 
     Promise.all(
       skillProposals.map(async (p) => {
@@ -397,7 +502,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
     return () => {
       live = false;
     };
-  }, [skillName, skillProposals, proposalsSignature, currentDraftKey, updateDraftRecord]);
+  }, [skillName, activeSkillPrefix, skillProposals, proposalsSignature, currentDraftKey, updateDraftRecord]);
 
   // Base files (formal skill on server, or local workspace files)
   const baseFilesMap = useMemo(() => {
@@ -560,12 +665,13 @@ export function SkillStudio({ skillName }: { skillName: string }) {
     const entries = Object.entries(drafts);
     if (entries.length === 0) return;
 
+    const targetPrefix = isNew ? skillPrefix(targetName) : activeSkillPrefix || skillPrefix(targetName);
     setBusy(true);
     setNotice(null);
     try {
       if (ws.storageMode === "local") {
         for (const [rel, content] of entries) {
-          ws.write(`skills/${targetName}/${rel}`, content);
+          ws.write(`${targetPrefix}${rel}`, content);
         }
         replaceDrafts();
         setIncomingUpdate(false);
@@ -578,7 +684,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
       }
 
       for (const [rel, content] of entries) {
-        const path = `skills/${targetName}/${rel}`;
+        const path = `${targetPrefix}${rel}`;
         const existingBase = baseFilesMap.get(rel);
         const headers: Record<string, string> = { "Content-Type": "text/markdown; charset=utf-8" };
 
@@ -640,8 +746,8 @@ export function SkillStudio({ skillName }: { skillName: string }) {
 
   const approvalReady = useMemo(() => {
     if (ws.storageMode === "local") return true;
-    if (loading || !detail || !skillName) return false;
-    const prefix = skillPrefix(skillName);
+    if (loading || !detail || !skillName || !activeSkillPrefix) return false;
+    const prefix = activeSkillPrefix;
     return skillProposals
       .filter((p) => p.canDecide)
       .every((p) => {
@@ -652,11 +758,11 @@ export function SkillStudio({ skillName }: { skillName: string }) {
         if (!p.isNew && !baseFilesMap.get(rel)?.sha256) return false;
         return true;
       });
-  }, [ws.storageMode, loading, detail, skillName, skillProposals, loadedProposals, baseFilesMap]);
+  }, [ws.storageMode, loading, detail, skillName, activeSkillPrefix, skillProposals, loadedProposals, baseFilesMap]);
 
   const reviewedTrialFiles = useMemo(() => {
-    if (ws.storageMode !== "server" || !hasMyDraft || loading || !detail || !skillName) return null;
-    const prefix = skillPrefix(skillName);
+    if (ws.storageMode !== "server" || !hasMyDraft || loading || !detail || !skillName || !activeSkillPrefix) return null;
+    const prefix = activeSkillPrefix;
     const byPath = new Map<string, string>();
     for (const [rel, f] of baseFilesMap.entries()) {
       if (f.sha256) byPath.set(rel, f.sha256);
@@ -672,7 +778,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
     return [...byPath.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([path, sha256]) => ({ path, sha256 }));
-  }, [ws.storageMode, hasMyDraft, loading, detail, skillName, baseFilesMap, skillProposals, loadedProposals]);
+  }, [ws.storageMode, hasMyDraft, loading, detail, skillName, activeSkillPrefix, baseFilesMap, skillProposals, loadedProposals]);
 
   const tryReady = !hasMyDraft || ws.storageMode !== "server" || reviewedTrialFiles !== null;
 
@@ -687,7 +793,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
     setBusy(true);
     setNotice(null);
     try {
-      const prefix = skillPrefix(skillName);
+      const prefix = activeSkillPrefix || skillPrefix(skillName);
       for (const p of targets) {
         const rel = p.path.slice(prefix.length);
         const loaded = loadedProposals[rel];
@@ -941,6 +1047,27 @@ export function SkillStudio({ skillName }: { skillName: string }) {
           </div>
         )}
 
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-surface-raised p-4">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <Puzzle aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-brand-text" />
+            <div className="min-w-0">
+              <p className="font-medium text-[var(--foreground)]">{t("createPluginCardTitle")}</p>
+              <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
+                {t("createPluginCardHint")}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="studio-start-plugin"
+            onClick={() => workbench.editor.open(NEW_PLUGIN_TAB)}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-xs font-medium text-brand-foreground hover:opacity-90 cursor-pointer"
+          >
+            <Puzzle className="size-3.5" />
+            {t("newPlugin")}
+          </button>
+        </div>
+
         <div className="flex items-center justify-between border-t border-[var(--border)] pt-4 text-xs text-[var(--muted-foreground)]">
           <span>{t("yourself")}</span>
           <button
@@ -977,6 +1104,12 @@ export function SkillStudio({ skillName }: { skillName: string }) {
   const displayFlags = skillProposals.length > 0 ? (detail?.proposedFlags ?? []) : (detail?.flags ?? []);
   const trialState = detail?.trial ?? null;
   const yoursMode = effectiveSkillInfo ? resolveMode(effectiveSkillInfo, ["user", "workspace"]) : null;
+  const parentWorkspacePlugin =
+    effectiveSkillInfo?.plugin &&
+    effectiveSkillInfo.plugin.startsWith("workspace:") &&
+    effectiveSkillInfo.plugin !== "workspace:skills"
+      ? effectiveSkillInfo.plugin
+      : null;
 
   const captureSelection = (el: HTMLTextAreaElement | HTMLInputElement) => {
     const start = el.selectionStart ?? 0;
@@ -1016,6 +1149,17 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                   ? plugins("workspace")
                   : t("draft")}
           </span>
+          {parentWorkspacePlugin && (
+            <button
+              type="button"
+              data-testid="skill-open-parent-plugin"
+              onClick={() => workbench.editor.open(pluginStudioTab(parentWorkspacePlugin))}
+              className="inline-flex shrink-0 items-center gap-1 rounded bg-brand-tint px-2 py-0.5 text-[11px] font-medium text-brand-text hover:underline cursor-pointer"
+            >
+              <Puzzle className="size-3" />
+              {parentWorkspacePlugin.slice("workspace:".length)}
+            </button>
+          )}
           {skillProposals.length > 0 && (
             <span
               data-testid="skill-pending-badge"

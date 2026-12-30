@@ -267,29 +267,41 @@ menu. `GET /plugins/run` (below) leaves out what is off. The workspace's own
 team's skills by accident. One set before still applies, and the Plugins view and Settings
 show it with a way to clear it.
 
-A workspace's own plugins are its `plugins/<name>/` folders, in the same layout (`workspace:<name>`;
-the name `skills` is the `skills/` folder's). Their skills are `skills/<name>/` inside them; a
-skill whose name `skills/` or an earlier plugin (by folder) already has is left out. Their
-`chatroom.servers` is not read, and the servers in their `.mcp.json` are listed but never run:
+A workspace's own plugins are its `plugins/<name>/` folders (`workspace:<name>`;
+the name `skills` is the `skills/` folder's), supporting both **Agent Plugins 1.0** (root
+`plugin.json` + optional `mcp.json`) and **Claude Code's layout** (`.claude-plugin/plugin.json` +
+optional `.mcp.json`); when both manifests are present, root `plugin.json` takes precedence.
+Their skills are `skills/<name>/` inside them; a skill whose name `skills/` or an earlier plugin
+(by folder) already has is left out. Their `chatroom.servers` is not read for deployment servers,
+and the servers in their `mcp.json` / `.mcp.json` are listed but never run:
 they run once the plugin is published to the hub and a hub admin approves them. Files under `plugins/` are of kind
 `skill`, so Claude's changes to them are proposals, as under `skills/`. "Import .zip" in the
-Plugins view (`POST /skills/import`) takes a plugin from Claude Code as well as a skill: a zip with
-`.claude-plugin/plugin.json` at its top or in one folder goes to `plugins/<name>/`, each
+Plugins view (`POST /skills/import`) takes a plugin in either Agent Plugins 1.0 or Claude Code
+layout as well as a skill: a zip with `plugin.json` or `.claude-plugin/plugin.json` at its top or
+in one folder goes to `plugins/<name>/`, each
 `commands/<name>.md` becomes the skill `skills/<name>/SKILL.md` with `disable-model-invocation: true`
-(a slash command people start, as Claude Code's commands are), and a plugin with `hooks/`, `.lsp.json`,
-or `hooks`, `mcpServers` or `lspServers` in `plugin.json` is refused, since this app runs none of
-them (its MCP servers belong in `.mcp.json`). Each
-plugin's Export (`GET /plugins/{id}/export`) downloads it in that layout: a workspace plugin as its
-folder is, any other as a `plugin.json` and its skills.
+(a slash command people start, as Claude Code's commands are), and a plugin with `hooks/`,
+`hooks.json`, `.lsp.json`, or `hooks`, `mcpServers` or `lspServers` in `plugin.json` is refused,
+since this app runs none of them (its MCP servers belong in `mcp.json` or `.mcp.json`). Each
+plugin's Export (`GET /plugins/{id}/export`) downloads it as a `.zip`: a workspace or hub plugin as
+its folder is, any other as a `plugin.json` and its skills. `GET /plugins/{id}/detail` returns a
+plugin's files, detected manifest format (`agent-plugins`, `claude-code`, or `none`), and safety
+scan flags for **Plugin Studio** (`::plugin-studio` / `::plugin-studio:<id>`), where users author
+new Agent Plugins 1.0 packages (manifest, bundled SOP skills, and remote MCP servers), edit
+workspace plugins, review proposals, and inspect read-only built-in or hub packages.
 
 #### A plugin's own servers
 
-A plugin's `.mcp.json` (`{"mcpServers": {"<name>": {"type": "http" | "sse", "url": "...",
-"headers": {...}}}}`, at most 8) declares MCP servers of its own, and `chatroom.servers` in its
-`plugin.json` may ask for the user's tokens for each: `{"<name>": {"access": ["identity",
+A plugin's `mcp.json` (Agent Plugins 1.0, optional `$schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"`,
+`type: "streamable-http" | "http" | "sse"`, normalized to `"http"` for Claude Agent SDK runs) or
+`.mcp.json` (`{"mcpServers": {"<name>": {"type": "http" | "sse", "url": "...",
+"headers": {...}}}}`, at most 8) declares MCP servers of its own. `chatroom.servers` (or
+`extensions.chatroom.servers` / `extensions["io.knowledge-chatroom"].servers` in Agent Plugins 1.0
+`plugin.json`) may ask for the user's tokens for each: `{"<name>": {"access": ["identity",
 "storage", "memory"]}}`. Only remote servers with a literal URL and headers are accepted on
-import and publish: a command, `${VAR}`, or an `X-Knowledge-*` header is refused, since those
-would run on, read, or speak for the agent's host, and stay with `MCP_SERVERS`.
+import and publish: a command (`stdio`), `${VAR}`, duplicate case-insensitive headers, or an
+`X-Knowledge-*` header is refused, since those would run on, read, or speak for the agent's host,
+and stay with `MCP_SERVERS`.
 
 On the hub (`037_hub_server_approvals.sql`) such a server is held: it is in no run and gets
 no token until a hub admin approves that server of that plugin at that exact URL, granting at

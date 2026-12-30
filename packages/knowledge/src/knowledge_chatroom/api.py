@@ -2022,7 +2022,7 @@ class ImportSkillResponse(BaseModel):
     name: str
     path: str
     """
-    Its SKILL.md, or the plugin's .claude-plugin/plugin.json, in the workspace.
+    Its SKILL.md, or the plugin's plugin.json / .claude-plugin/plugin.json, in the workspace.
     """
     files: int
     plugin: str
@@ -2728,6 +2728,25 @@ class PluginInfo(BaseModel):
 
 class PluginList(BaseModel):
     plugins: list[PluginInfo]
+
+
+class PluginDetail(BaseModel):
+    id: str
+    """
+    The plugin's id (<source>:<name>).
+    """
+    plugin: PluginInfo | None
+    folder: str | None
+    """
+    The workspace folder path (plugins/<folder>/), or null for non-workspace plugins.
+    """
+    manifestFormat: Literal["agent-plugins", "claude-code", "none"]
+    """
+    agent-plugins (root plugin.json), claude-code (.claude-plugin/plugin.json), or none.
+    """
+    files: list[SkillContentFile]
+    flags: list[ScanFlag]
+    proposedFlags: list[ScanFlag]
 
 
 class RunSkill(BaseModel):

@@ -10,7 +10,7 @@ import { normalizePath, useWorkspace } from "./store";
 import { findReport, runsUnder } from "./runs";
 import type { InputDrift } from "./run-evidence";
 import { useInputEvidence } from "./use-input-evidence";
-import { isTextFile, NEW_SKILL_TAB, skillTab } from "./types";
+import { isTextFile, NEW_PLUGIN_TAB, NEW_SKILL_TAB, pluginStudioTab, skillTab } from "./types";
 import { useSkillStudio } from "./skill-studio";
 import { useChatroomProps } from "./use-chatroom-props";
 import { useQuestionCards } from "./question-card";
@@ -32,11 +32,11 @@ const MAX_CONTEXT_CHARS = 20_000;
 
 /**
  * Connects the workspace to Claude:
- * - context: the open file, the open Skill Studio draft, the user's selection, and the file list, sent with
+ * - context: the open file, the open Skill/Plugin Studio draft, the user's selection, and the file list, sent with
  *   every run so "summarize this" or "rewrite the selected part" just works;
  * - run payload: the user and their place as forwardedProps, for a backend to
  *   set up its agent with (use-chatroom-props.ts);
- * - frontend tools: list / read / write / edit / open files, open Skill Studio, and
+ * - frontend tools: list / read / write / edit / open files, open Skill/Plugin Studio, and
  *   the workbench: show or hide panes, list and open runs, list and run the
  *   current run's actions (only those marked agentInvocable, with the user's
  *   role, through the same runner as the Actions block);
@@ -55,7 +55,7 @@ export function useWorkspaceAgent() {
   useQuestionCards();
   const ws = useWorkspace();
   const workbench = useWorkbench();
-  const { openSkill } = useSkillStudio();
+  const { openSkill, openPlugin } = useSkillStudio();
   // Tools register once and read the latest workspace and workbench through these refs.
   const latest = useRef(ws);
   latest.current = ws;
@@ -77,9 +77,10 @@ export function useWorkspaceAgent() {
   // Only while files are browser-only; see the comment above.
   const browserFiles = ws.storageMode === "local";
   const inputs = useInputEvidence(ws.experiment);
+  const activeSelection = openPlugin?.selection ?? openSkill?.selection ?? ws.selection;
   useAgentContext({
     description:
-      "The user's knowledge workspace (shown beside the chat). `openFile` is the file in the middle pane, each line of its content starting with the line number and a tab (the numbers are not part of the file); `openSkill` is the Skill Studio tab when the user is viewing or editing a skill beside the chat (including unsaved edits and any highlighted selection); `selection` is text the user highlighted in it. When the user says 'this', 'here' or 'the selection', they mean these. `currentNode` is where in the knowledge tree the user is (null = the workspace root); `currentExperiment`, when set, is the experiment the user is working in, on that node (or at the workspace root): a run, with its state (ready, running, done, failed) and its report (report.md) when it has one, and its recorded `inputs`: an input whose copy under inputs/ was edited since is `changed` and is no longer the evidence; `recordedVersion` is the copy's version with the recorded bytes, to read with read_file's `version`. Questions are about this run unless the user says otherwise, and `files` are its files. Without one, `files` are the files where the user is.",
+      "The user's knowledge workspace (shown beside the chat). `openFile` is the file in the middle pane, each line of its content starting with the line number and a tab (the numbers are not part of the file); `openSkill` is the Skill Studio tab when the user is viewing or editing a skill beside the chat; `openPlugin` is the Plugin Studio tab when the user is viewing or editing a plugin package (plugin.json, mcp.json, skills/) beside the chat (including unsaved edits and any highlighted selection); `selection` is text the user highlighted in it. When the user says 'this', 'here' or 'the selection', they mean these. `currentNode` is where in the knowledge tree the user is (null = the workspace root); `currentExperiment`, when set, is the experiment the user is working in, on that node (or at the workspace root): a run, with its state (ready, running, done, failed) and its report (report.md) when it has one, and its recorded `inputs`: an input whose copy under inputs/ was edited since is `changed` and is no longer the evidence; `recordedVersion` is the copy's version with the recorded bytes, to read with read_file's `version`. Questions are about this run unless the user says otherwise, and `files` are its files. Without one, `files` are the files where the user is.",
     value: {
       currentNode: ws.node
         ? {
@@ -145,10 +146,22 @@ export function useWorkspaceAgent() {
             truncated: openSkill.content.length > MAX_CONTEXT_CHARS,
           }
         : null,
-      selection: (openSkill?.selection ?? ws.selection)
-        ? (openSkill?.selection ?? ws.selection).slice(0, MAX_CONTEXT_CHARS)
+      openPlugin: openPlugin
+        ? {
+            id: openPlugin.id || null,
+            name: openPlugin.name || null,
+            source: openPlugin.source,
+            manifestFormat: openPlugin.manifestFormat,
+            activeFile: openPlugin.activeFile,
+            files: openPlugin.files,
+            dirty: openPlugin.dirty,
+            hasPendingProposals: openPlugin.hasPendingProposals,
+            content: numberLines(openPlugin.content.slice(0, MAX_CONTEXT_CHARS)),
+            truncated: openPlugin.content.length > MAX_CONTEXT_CHARS,
+          }
         : null,
-      selectionTruncated: (openSkill?.selection ?? ws.selection).length > MAX_CONTEXT_CHARS,
+      selection: activeSelection ? activeSelection.slice(0, MAX_CONTEXT_CHARS) : null,
+      selectionTruncated: Boolean(activeSelection && activeSelection.length > MAX_CONTEXT_CHARS),
       files: ws.files.map((f) => ({ path: f.path, kind: f.kind, by: f.author })),
     },
   });
@@ -271,6 +284,19 @@ export function useWorkspaceAgent() {
     }),
     handler: async ({ name }) => {
       latestWorkbench.current.editor.open(name ? skillTab(name.trim()) : NEW_SKILL_TAB);
+      return { ok: true };
+    },
+  });
+
+  useFrontendTool({
+    name: "openPluginStudio",
+    description:
+      "Open Plugin Studio in the middle pane for a plugin by id (e.g. workspace:lab-kit or builtin:papers), or omit `id` to create a new Agent Plugins 1.0 package.",
+    parameters: z.object({
+      id: z.string().optional().describe("Plugin id such as workspace:lab-kit; omit to create a new plugin."),
+    }),
+    handler: async ({ id }) => {
+      latestWorkbench.current.editor.open(id ? pluginStudioTab(id.trim()) : NEW_PLUGIN_TAB);
       return { ok: true };
     },
   });

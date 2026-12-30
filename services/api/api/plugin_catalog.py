@@ -1,24 +1,30 @@
 """Plugins: skills and MCP servers grouped into the one thing people switch on.
 
-A plugin is a folder in Claude Code's plugin layout:
+A plugin is a folder in either the Agent Plugins 1.0 layout or Claude Code's
+plugin layout:
 
-    .claude-plugin/plugin.json   {name, version?, description?, chatroom?}
+    plugin.json                  (Agent Plugins 1.0) or
+    .claude-plugin/plugin.json   (Claude Code)
     skills/<name>/SKILL.md       its skills (skill_catalog.py reads them)
+    mcp.json / .mcp.json         its optional remote MCP servers
 
-`chatroom.servers` names the MCP servers the plugin's skills use, as
-{"<server>": {}}. A built-in plugin names the deployment's own servers
-(MCP_SERVERS, tools.py) and never defines one. A hub plugin may also bring its
-own remote servers in `.mcp.json` ({"mcpServers": {"<name>": {type: http | sse,
-url, headers?}}}), asking for the user's tokens in chatroom.servers as
+`chatroom.servers` (or `extensions.chatroom.servers` /
+`extensions["io.knowledge-chatroom"].servers` in Agent Plugins 1.0 `plugin.json`)
+names the MCP servers the plugin's skills use, as {"<server>": {}}. A built-in
+plugin names the deployment's own servers (MCP_SERVERS, tools.py) and never
+defines one. A hub plugin may also bring its own remote servers in `mcp.json`
+or `.mcp.json` ({"mcpServers": {"<name>": {type: streamable-http | http | sse,
+url, headers?}}}), asking for the user's tokens in `servers` as
 {"<name>": {"access": ["identity" | "storage" | "memory"]}}. Those are held:
 none is in a run, or gets a token, until a hub admin approves that server of
 that plugin at that exact URL and grants the access it gets (hub_server_approvals,
 skills.py). A server that runs a command, or uses ${VAR} (the agent's
-environment), only comes from the deployment. A workspace plugin's .mcp.json is
-kept so it can be published, and is never run. The built-in plugins ship in
-services/api/plugins/ (BUILTIN_PLUGINS_DIR). A folder of skill folders in the
-layout from before plugins (BUILTIN_SKILLS_DIR) still loads: each of its skills
-is a built-in plugin of its own, and replaces a plugin skill of the same name.
+environment), only comes from the deployment. A workspace plugin's `mcp.json` /
+`.mcp.json` is kept so it can be published, and is never run. The built-in
+plugins ship in services/api/plugins/ (BUILTIN_PLUGINS_DIR). A folder of skill
+folders in the layout from before plugins (BUILTIN_SKILLS_DIR) still loads: each
+of its skills is a built-in plugin of its own, and replaces a plugin skill of
+the same name.
 
 GET /plugins lists what a user has, grouped:
 
@@ -56,6 +62,7 @@ from .collation import collation_key
 from .skill_catalog import (
     Skill,
     SkillFile,
+    _read_tree,
     code_unit_key,
     decode_text,
     folder_skills,
@@ -71,6 +78,11 @@ if TYPE_CHECKING:
 logger = logging.getLogger("api")
 
 MANIFEST = Path(".claude-plugin") / "plugin.json"
+AGENT_PLUGIN_MANIFEST = "plugin.json"
+MANIFEST_PATHS = (AGENT_PLUGIN_MANIFEST, MANIFEST.as_posix())
+AGENT_PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
+AGENT_PLUGIN_MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
+_CHATROOM_EXTENSIONS = ("io.knowledge-chatroom", "chatroom")
 # Plugin names follow skill names: lowercase letters, digits and dashes.
 _SERVER_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _MAX_DESCRIPTION = 500
@@ -80,11 +92,13 @@ WORKSPACE_SKILLS = "skills"
 _WORKSPACE_PLUGIN_FILE = re.compile(r"\Aplugins/([^/]+)/([\s\S]+)\Z")
 _PLUGIN_SKILL_FILE = re.compile(r"\Askills/([^/]+)/([\s\S]+)\Z")
 _COMMAND_FILE = re.compile(r"\Acommands/([\s\S]+)\.md\Z", re.IGNORECASE)
-# What a Claude Code plugin may bring that this app never runs: hooks and LSP
-# servers. Its MCP servers are read from .mcp.json only.
-_REFUSED_FILE = re.compile(r"\A(hooks/|\.lsp\.json\Z)")
+# What a plugin may bring that this app never runs: hooks and LSP servers.
+# Its MCP servers are read from mcp.json or .mcp.json only.
+_REFUSED_FILE = re.compile(r"\A(hooks/|hooks\.json\Z|\.lsp\.json\Z)")
 _REFUSED_KEYS = ("hooks", "mcpServers", "lspServers")
 MCP_FILE = ".mcp.json"
+AGENT_PLUGIN_MCP_FILE = "mcp.json"
+MCP_FILES = (AGENT_PLUGIN_MCP_FILE, MCP_FILE)
 # The tokens a server may be given (mcp_tokens.KINDS).
 ACCESS_KINDS = ("identity", "storage", "memory")
 _MAX_SERVERS = 8
@@ -98,12 +112,47 @@ _AGENT_HEADERS = {"x-knowledge-user", "x-knowledge-storage", "x-knowledge-memory
 _SOURCE_ORDER = {"builtin": 0, "deployment": 1, "hub": 2, "workspace": 3}
 
 
+def find_manifest_path(paths: Iterable[str]) -> str | None:
+    """The manifest path present in `paths`: root plugin.json first, else .claude-plugin/plugin.json."""
+    present = set(paths)
+    for candidate in MANIFEST_PATHS:
+        if candidate in present:
+            return candidate
+    return None
+
+
+def find_manifest_file(files: Iterable[SkillFile]) -> SkillFile | None:
+    """The manifest file in `files`: root plugin.json first, else .claude-plugin/plugin.json."""
+    by_path = {f.path: f for f in files}
+    for candidate in MANIFEST_PATHS:
+        if candidate in by_path:
+            return by_path[candidate]
+    return None
+
+
+def manifest_format_of(manifest_path: str | None) -> str:
+    """Identifies the plugin manifest layout: agent-plugins, claude-code, or none."""
+    if manifest_path == AGENT_PLUGIN_MANIFEST:
+        return "agent-plugins"
+    if manifest_path == MANIFEST.as_posix():
+        return "claude-code"
+    return "none"
+
+
+def folder_files(directory: Path) -> list[SkillFile]:
+    """All regular files in a plugin folder up to MAX_SKILL_FILE_BYTES, symlinks omitted."""
+    try:
+        return _read_tree(directory)
+    except OSError:
+        return []
+
+
 @dataclass(frozen=True)
 class DeclaredServer:
-    """An MCP server a plugin brings in its .mcp.json: remote, with literal headers."""
+    """An MCP server a plugin brings in mcp.json or .mcp.json: remote, with literal headers."""
 
     name: str
-    type: str  # http | sse
+    type: str  # http | sse (Agent Plugins 1.0 streamable-http normalizes to http)
     url: str
     headers: tuple[tuple[str, str], ...] = ()
     # The tokens the plugin asks for it (chatroom.servers.<name>.access).
@@ -135,16 +184,21 @@ class PluginManifest:
     folder: str | None = None
     # The tokens it asks for each server: chatroom.servers.<name>.access.
     access: tuple[tuple[str, tuple[str, ...]], ...] = ()
-    # The servers its .mcp.json brings (hub and workspace plugins).
+    # The servers its mcp.json or .mcp.json brings (hub and workspace plugins).
     declared: tuple[DeclaredServer, ...] = ()
     # An installed hub plugin's pinned version.
     hub_version: int | None = None
+    # The manifest path read ("plugin.json" or ".claude-plugin/plugin.json").
+    manifest_path: str | None = None
 
 
-def parse_manifest(raw: Any, folder: str) -> PluginManifest:
-    """plugin.json as this app reads it; ValueError says what is wrong."""
+def parse_manifest(raw: Any, folder: str, *, manifest_path: str | None = None) -> PluginManifest:
+    """plugin.json as this app reads it (Agent Plugins 1.0 or Claude Code); ValueError says what is wrong."""
     if not isinstance(raw, dict):
         raise ValueError("plugin.json must be an object")
+    schema = raw.get("$schema")
+    if schema is not None and (not isinstance(schema, str) or schema != AGENT_PLUGIN_SCHEMA):
+        raise ValueError(f"$schema must be {AGENT_PLUGIN_SCHEMA}")
     name = raw.get("name", folder)
     if not is_skill_name(name):
         raise ValueError("name must be lowercase letters, digits and dashes, at most 64")
@@ -154,9 +208,18 @@ def parse_manifest(raw: Any, folder: str) -> PluginManifest:
     version = raw.get("version")
     if version is not None and (not isinstance(version, str) or len(version) > _MAX_VERSION):
         raise ValueError(f"version must be a string of at most {_MAX_VERSION} characters")
-    extra = raw.get("chatroom", {})
-    if not isinstance(extra, dict):
-        raise ValueError("chatroom must be an object")
+    extra: Any = {}
+    if "chatroom" in raw:
+        extra = raw["chatroom"]
+        if not isinstance(extra, dict):
+            raise ValueError("chatroom must be an object")
+    elif isinstance(extensions := raw.get("extensions"), dict):
+        for namespace in _CHATROOM_EXTENSIONS:
+            if namespace in extensions:
+                extra = extensions[namespace]
+                if not isinstance(extra, dict):
+                    raise ValueError(f"extensions.{namespace} must be an object")
+                break
     servers = extra.get("servers", {})
     if not isinstance(servers, dict) or not all(
         isinstance(k, str) and _SERVER_NAME.fullmatch(k) and _access(v) is not None
@@ -173,6 +236,7 @@ def parse_manifest(raw: Any, folder: str) -> PluginManifest:
         version=version,
         servers=tuple(servers),
         access=access,
+        manifest_path=manifest_path,
     )
 
 
@@ -186,51 +250,83 @@ def _access(value: Any) -> tuple[str, ...] | None:
     return tuple(k for k in ACCESS_KINDS if k in kinds)
 
 
+def _pick_mcp_file(
+    files: Iterable[SkillFile], manifest: PluginManifest
+) -> tuple[str, bytes] | None:
+    """Chooses mcp.json or .mcp.json according to the plugin's manifest layout, with fallback."""
+    by_path = {f.path: f.data for f in files}
+    order = (
+        (MCP_FILE, AGENT_PLUGIN_MCP_FILE)
+        if manifest.manifest_path == MANIFEST.as_posix()
+        else (AGENT_PLUGIN_MCP_FILE, MCP_FILE)
+    )
+    for candidate in order:
+        if candidate in by_path:
+            return candidate, by_path[candidate]
+    return None
+
+
 def declared_servers(
     files: Iterable[SkillFile], manifest: PluginManifest
 ) -> tuple[DeclaredServer, ...]:
-    """The MCP servers a plugin's .mcp.json brings, with the access its plugin.json asks for each.
+    """The MCP servers a plugin's mcp.json or .mcp.json brings, with the access its plugin.json asks for each.
 
-    Only remote servers (http or sse) with a literal URL and headers: a command, or
-    ${VAR} (filled from the agent's environment), only comes from the deployment.
+    Only remote servers (streamable-http, http or sse) with a literal URL and headers:
+    a command, or ${VAR} (filled from the agent's environment), only comes from the deployment.
     ValueError says what is wrong.
     """
-    raw = next((f.data for f in files if f.path == MCP_FILE), None)
-    if raw is None:
+    picked = _pick_mcp_file(files, manifest)
+    if picked is None:
         if asked := [name for name, _ in manifest.access]:
+            expected = (
+                AGENT_PLUGIN_MCP_FILE
+                if manifest.manifest_path == AGENT_PLUGIN_MANIFEST
+                else MCP_FILE
+            )
             raise ValueError(
-                f"chatroom.servers asks for tokens for {', '.join(asked)}, which .mcp.json doesn't declare"
+                f"chatroom.servers asks for tokens for {', '.join(asked)}, which {expected} doesn't declare"
             )
         return ()
+    mcp_path, raw = picked
+    is_agent_mcp = mcp_path == AGENT_PLUGIN_MCP_FILE
     try:
         data = json.loads(decode_text(raw))
     except ValueError as err:
-        raise ValueError(".mcp.json isn't valid JSON") from err
+        raise ValueError(f"{mcp_path} isn't valid JSON") from err
     servers = data.get("mcpServers") if isinstance(data, dict) else None
-    if not isinstance(servers, dict) or set(data) - {"mcpServers"}:
-        raise ValueError('.mcp.json must be {"mcpServers": {"<name>": {...}}}')
+    allowed_top = {"mcpServers", "$schema"} if is_agent_mcp else {"mcpServers"}
+    if not isinstance(servers, dict) or set(data) - allowed_top:
+        raise ValueError(f'{mcp_path} must be {{"mcpServers": {{"<name>": {{...}}}}}}')
+    if is_agent_mcp and "$schema" in data:
+        schema = data["$schema"]
+        if not isinstance(schema, str) or schema != AGENT_PLUGIN_MCP_SCHEMA:
+            raise ValueError(f"{mcp_path}: $schema must be {AGENT_PLUGIN_MCP_SCHEMA}")
     if len(servers) > _MAX_SERVERS:
-        raise ValueError(f".mcp.json may declare at most {_MAX_SERVERS} servers")
+        raise ValueError(f"{mcp_path} may declare at most {_MAX_SERVERS} servers")
     asked = dict(manifest.access)
     if unknown := sorted(set(asked) - set(servers)):
         raise ValueError(
-            f"chatroom.servers asks for tokens for {', '.join(unknown)}, which .mcp.json doesn't declare"
+            f"chatroom.servers asks for tokens for {', '.join(unknown)}, which {mcp_path} doesn't declare"
         )
     declared = []
     for name, entry in servers.items():
-        declared.append(_declared(name, entry, asked.get(name, ())))
+        declared.append(_declared(name, entry, asked.get(name, ()), mcp_path=mcp_path))
     return tuple(declared)
 
 
-def _declared(name: str, entry: Any, access: tuple[str, ...]) -> DeclaredServer:
-    where = f".mcp.json: {name}"
+def _declared(
+    name: str, entry: Any, access: tuple[str, ...], *, mcp_path: str = MCP_FILE
+) -> DeclaredServer:
+    where = f"{mcp_path}: {name}"
+    is_agent_mcp = mcp_path == AGENT_PLUGIN_MCP_FILE
     if not _SERVER_NAME.fullmatch(name) or name in _RESERVED_SERVERS:
         raise ValueError(f"{where}: name it with letters, digits, _ and - (not copilotkit)")
     if not isinstance(entry, dict):
         raise ValueError(f"{where} must be an object")
     if "command" in entry or entry.get("type") == "stdio":
         raise ValueError(
-            f"{where}: a plugin's server must be remote (type http or sse): "
+            f"{where}: a plugin's server must be remote "
+            f"(type {'streamable-http or sse' if is_agent_mcp else 'http or sse'}): "
             "only the deployment runs commands"
         )
     if extra := sorted(set(entry) - {"type", "url", "headers"}):
@@ -238,8 +334,14 @@ def _declared(name: str, entry: Any, access: tuple[str, ...]) -> DeclaredServer:
             f"{where}: this app reads only type, url and headers, not {', '.join(extra)}"
         )
     kind = entry.get("type")
-    if kind not in ("http", "sse"):
-        raise ValueError(f'{where}: type must be "http" or "sse"')
+    if is_agent_mcp:
+        if kind not in ("streamable-http", "http", "sse"):
+            raise ValueError(f'{where}: type must be "streamable-http", "http" or "sse"')
+        normalized_kind = "http" if kind == "streamable-http" else kind
+    else:
+        if kind not in ("http", "sse"):
+            raise ValueError(f'{where}: type must be "http" or "sse"')
+        normalized_kind = kind
     url = entry.get("url")
     if not isinstance(url, str) or len(url) > _MAX_URL or not _URL.match(url):
         raise ValueError(f"{where}: url must be an http(s) URL of at most {_MAX_URL} characters")
@@ -250,19 +352,21 @@ def _declared(name: str, entry: Any, access: tuple[str, ...]) -> DeclaredServer:
         or not all(isinstance(k, str) and isinstance(v, str) for k, v in headers.items())
     ):
         raise ValueError(f"{where}: headers must map at most {_MAX_HEADERS} names to strings")
+    if len({k.lower() for k in headers}) != len(headers):
+        raise ValueError(f"{where}: duplicate header names (headers are case-insensitive)")
     if any(k.lower() in _AGENT_HEADERS for k in headers):
         raise ValueError(f"{where}: the X-Knowledge-* headers carry the tokens granted to it")
     if "${" in url or any("${" in k or "${" in v for k, v in headers.items()):
         raise ValueError(
             f"{where}: ${{VAR}} reads the agent's environment, so only the deployment's servers use it"
         )
-    return DeclaredServer(name, kind, url, tuple(headers.items()), access)
+    return DeclaredServer(name, normalized_kind, url, tuple(headers.items()), access)
 
 
 def readable_servers(
     files: Iterable[SkillFile], manifest: PluginManifest
 ) -> tuple[DeclaredServer, ...]:
-    """declared_servers, or none when .mcp.json can't be used (it was checked when published or imported)."""
+    """declared_servers, or none when mcp.json/.mcp.json can't be used (it was checked when published or imported)."""
     try:
         return declared_servers(files, manifest)
     except ValueError:
@@ -298,15 +402,15 @@ def builtin_plugins(
 def workspace_plugins(
     files: Iterable[tuple[str, bytes]], taken: Iterable[str] = ()
 ) -> tuple[list[PluginManifest], list[Skill]]:
-    """The workspace's plugins/<folder>/ folders, in Claude Code's layout, and their skills.
+    """The workspace's plugins/<folder>/ folders (Agent Plugins 1.0 or Claude Code layout) and their skills.
 
-    Each needs a usable .claude-plugin/plugin.json; its skills are skills/<name>/
-    inside it. A folder without one, a second plugin with a name already used, and
-    one named "skills" (the workspace's skills/ folder) are left out, as is a skill
-    whose name `taken` (the workspace's skills/) or an earlier plugin already has.
-    A workspace plugin's servers never run: chatroom.servers is not read, and its
-    .mcp.json servers are listed (declared) only, to be approved once published
-    to the hub.
+    Each needs a usable plugin.json or .claude-plugin/plugin.json; its skills are
+    skills/<name>/ inside it. A folder without one, a second plugin with a name
+    already used, and one named "skills" (the workspace's skills/ folder) are left
+    out, as is a skill whose name `taken` (the workspace's skills/) or an earlier
+    plugin already has. A workspace plugin's servers never run: chatroom.servers
+    is not read, and its mcp.json / .mcp.json servers are listed (declared) only,
+    to be approved once published to the hub.
     """
     folders: dict[str, dict[str, bytes]] = {}
     for path, data in files:
@@ -318,11 +422,14 @@ def workspace_plugins(
     skills: list[Skill] = []
     for folder in sorted(folders, key=collation_key):
         own = folders[folder]
-        raw = own.get(MANIFEST.as_posix())
-        if raw is None:
+        manifest_path = find_manifest_path(own)
+        if manifest_path is None:
             continue
+        raw = own[manifest_path]
         try:
-            manifest = parse_manifest(json.loads(decode_text(raw)), folder)
+            manifest = parse_manifest(
+                json.loads(decode_text(raw)), folder, manifest_path=manifest_path
+            )
         except ValueError:
             continue
         if manifest.name == WORKSPACE_SKILLS or any(p.name == manifest.name for p in plugins):
@@ -342,17 +449,21 @@ def hub_manifest(
     files: Iterable[SkillFile],
     approvals: Mapping[tuple[str, str], tuple[str, ...]] | None = None,
 ) -> PluginManifest:
-    """A hub plugin version's plugin.json, named for its hub entry, with the servers its .mcp.json brings.
+    """A hub plugin version's plugin.json, named for its hub entry, with the servers its mcp.json/.mcp.json brings.
 
     `approvals` are what hub admins granted, by (server, URL): a server without
     one is held. It names no deployment servers (chatroom.servers is not read).
     """
     files = list(files)
-    raw = next((f.data for f in files if f.path == MANIFEST.as_posix()), b"{}")
+    manifest_file = find_manifest_file(files)
+    raw = manifest_file.data if manifest_file is not None else b"{}"
+    manifest_path = manifest_file.path if manifest_file is not None else None
     try:
-        manifest = parse_manifest(json.loads(decode_text(raw)), name)
+        manifest = parse_manifest(json.loads(decode_text(raw)), name, manifest_path=manifest_path)
     except ValueError:
-        manifest = PluginManifest(name=name, description="", version=None, servers=())
+        manifest = PluginManifest(
+            name=name, description="", version=None, servers=(), manifest_path=manifest_path
+        )
     declared = tuple(
         replace(d, granted=(approvals or {}).get((d.name, d.url)))
         for d in readable_servers(files, manifest)
@@ -381,17 +492,19 @@ def plugin_skills(
 def plugin_files(
     files: list[SkillFile], folder: str
 ) -> tuple[PluginManifest, list[SkillFile], list[str]]:
-    """A plugin from a zip in Claude Code's layout, as the workspace keeps it in plugins/<name>/.
+    """A plugin from a zip (Agent Plugins 1.0 or Claude Code layout), as the workspace keeps it in plugins/<name>/.
 
-    `files` hold .claude-plugin/plugin.json; `folder` names the plugin when it
-    doesn't. A plugin that brings hooks or LSP servers is refused, since this
-    app runs neither, and so is one whose .mcp.json has a server this app would
-    never run (declared_servers). Each commands/<name>.md becomes
-    skills/<name>/SKILL.md, a skill only people start, since slash commands are
-    skills here. Returns the manifest, the files to write and the commands
-    converted; ValueError says what is wrong.
+    `files` hold plugin.json or .claude-plugin/plugin.json; `folder` names the
+    plugin when it doesn't. A plugin that brings hooks or LSP servers is refused,
+    since this app runs neither, and so is one whose mcp.json / .mcp.json has a
+    server this app would never run (declared_servers). Each commands/<name>.md
+    becomes skills/<name>/SKILL.md, a skill only people start, since slash
+    commands are skills here. Returns the manifest, the files to write and the
+    commands converted; ValueError says what is wrong.
     """
-    manifest_file = next(f for f in files if f.path == MANIFEST.as_posix())
+    manifest_file = find_manifest_file(files)
+    if manifest_file is None:
+        raise ValueError("Missing plugin.json or .claude-plugin/plugin.json")
     try:
         raw = json.loads(decode_text(manifest_file.data))
     except ValueError as err:
@@ -401,12 +514,15 @@ def plugin_files(
         | {k for k in _REFUSED_KEYS if isinstance(raw, dict) and k in raw}
     )
     if refused:
+        mcp_name = (
+            AGENT_PLUGIN_MCP_FILE if manifest_file.path == AGENT_PLUGIN_MANIFEST else MCP_FILE
+        )
         raise ValueError(
             "This app doesn't run a plugin's hooks or LSP servers, and reads its MCP "
-            f"servers from .mcp.json only: remove {', '.join(refused)}"
+            f"servers from {mcp_name} only: remove {', '.join(refused)}"
         )
     try:
-        manifest = parse_manifest(raw, folder)
+        manifest = parse_manifest(raw, folder, manifest_path=manifest_file.path)
     except ValueError as err:
         raise ValueError(f"plugin.json: {err}") from err
     manifest = replace(manifest, declared=declared_servers(files, manifest))
@@ -459,16 +575,23 @@ def _plugin_folders(directory: Path) -> tuple[list[PluginManifest], list[Skill]]
     plugins: list[PluginManifest] = []
     skills: list[Skill] = []
     for folder in folders:
-        path = directory / folder / MANIFEST
+        root_manifest = directory / folder / AGENT_PLUGIN_MANIFEST
+        claude_manifest = directory / folder / MANIFEST
+        if root_manifest.is_file():
+            path, manifest_path = root_manifest, AGENT_PLUGIN_MANIFEST
+        else:
+            path, manifest_path = claude_manifest, MANIFEST.as_posix()
         try:
-            manifest = parse_manifest(json.loads(path.read_text(encoding="utf-8")), folder)
+            manifest = parse_manifest(
+                json.loads(path.read_text(encoding="utf-8")), folder, manifest_path=manifest_path
+            )
         except (OSError, ValueError) as err:
             logger.error("[plugins] skipping built-in plugin %s: %s", json.dumps(folder), err)
             continue
         if any(p.name == manifest.name for p in plugins):
             logger.error("[plugins] skipping %s: another plugin is named %s", folder, manifest.name)
             continue
-        plugins.append(manifest)
+        plugins.append(replace(manifest, folder=folder))
         for skill in folder_skills(directory / folder / "skills", "builtin", manifest.name):
             if not any(s.name == skill.name for s in skills):
                 skills.append(skill)

@@ -486,6 +486,54 @@ test("Skill Studio translates open notices but keeps SOP content and composer pr
   await expect(composer).toHaveValue(prompt);
 });
 
+test("plugins: Plugin Studio builds an Agent Plugins 1.0 package and inspects built-in plugins", async ({ page }) => {
+  await openHome(page);
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+
+  // Inspect a built-in plugin with MCP server (papers) in Plugin Studio via GET /plugins/{id}/detail.
+  await page.locator('[data-plugin="builtin:papers"] button', { hasText: "papers" }).first().click();
+  await page.getByTestId("inspector-open-plugin-studio").click();
+  const builtInStudio = page.getByTestId("plugin-studio");
+  await expect(builtInStudio).toContainText("papers");
+  await expect(builtInStudio.getByTestId("plugin-manifest-format")).toHaveText("Claude Code");
+  await expect(builtInStudio.getByTestId("plugin-skill-card-paper-search")).toBeVisible();
+
+  // Create a new Agent Plugins 1.0 package from Studio onboarding.
+  await page.getByRole("button", { name: "New skill" }).click();
+  await page.getByTestId("studio-start-plugin").click();
+  const studio = page.getByTestId("plugin-studio");
+  await expect(studio.getByTestId("plugin-manifest-format")).toHaveText("Agent Plugins 1.0");
+  await studio.getByTestId("plugin-name-input").fill("wafer-kit");
+  await studio.getByTestId("plugin-description-input").fill("Wafer metrology SOPs and remote MCP tools");
+
+  // Add a bundled skill and a remote streamable-http MCP server requesting storage token.
+  await studio.getByTestId("plugin-add-skill-button").click();
+  await studio.getByTestId("plugin-new-skill-name").fill("wafer-check");
+  await studio.getByTestId("plugin-confirm-add-skill").click();
+  await expect(studio.getByTestId("plugin-skill-card-wafer-check")).toBeVisible();
+
+  await studio.getByTestId("plugin-add-server-button").click();
+  await studio.getByTestId("plugin-server-name-0").fill("metrology");
+  await studio.getByTestId("plugin-server-url-0").fill("https://metrology.example.com/mcp");
+  await studio.getByTestId("plugin-server-access-0-storage").check();
+  await shot(page, "05h-plugin-studio");
+
+  // Verify generated Agent Plugins 1.0 root plugin.json and mcp.json in Source view.
+  await studio.getByTestId("plugin-file-plugin.json").click();
+  const manifestSource = await studio.getByTestId("plugin-raw-editor").inputValue();
+  expect(manifestSource).toContain("https://agent-plugins.org/schemas/1.0.0/plugin.schema.json");
+  expect(manifestSource).toContain('"storage"');
+
+  await studio.getByTestId("plugin-file-mcp.json").click();
+  const mcpSource = await studio.getByTestId("plugin-raw-editor").inputValue();
+  expect(mcpSource).toContain("https://agent-plugins.org/schemas/1.0.0/mcp.schema.json");
+  expect(mcpSource).toContain('"streamable-http"');
+
+  // Save writes plugins/wafer-kit/ locally and switches to workspace:wafer-kit Studio tab.
+  await studio.getByTestId("plugin-save-button").click();
+  await expect(page.getByRole("tab", { name: /wafer-kit/ })).toBeVisible();
+});
+
 test("plugins: the skills don't wait for the plugin list", async ({ page }) => {
   // The plugin list hasn't answered: the skills show anyway, under the plugin each names.
   let release!: () => void;
