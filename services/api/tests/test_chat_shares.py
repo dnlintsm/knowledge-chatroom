@@ -307,6 +307,9 @@ async def test_groups_share_with_their_sub_groups(api):
     assert (now["groups"], now["revision"]) == ([], listed["revision"] + 1)
     stale = await share(api, ALICE, "t1", [bob], replaces=replaces(listed), version=None)
     assert (stale.status_code, stale.json()["changed"]) == (409, True)
+    # Still naming a deleted group is refused for that first.
+    gone = await share(api, ALICE, "t1", [bob], [etch], replaces=replaces(listed), version=None)
+    assert (gone.status_code, gone.json()) == (400, {"error": "Group not found"})
     assert (await api.get("/chats/t1/share", headers=ALICE)).json()["share"] == now
     assert await titles(api, BOB) == ["Etch rate"]
     # A share that didn't name them stays as it was.

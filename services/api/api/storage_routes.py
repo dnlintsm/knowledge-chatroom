@@ -120,9 +120,12 @@
     GET    /chats/<id>/share        {share, preview}: who the chat's shared copy is for
                                     (null when it isn't shared), and what sharing it
                                     now would show (chat_shares.py)
-    PUT    /chats/<id>/share        {revision, version?, users, groups} -> the share:
-                                    `version` is the preview's, for a new copy; 409
-                                    when the chat or its share changed since
+    PUT    /chats/<id>/share        {replaces, version?, users, groups} -> the share:
+                                    `replaces` is {id, revision} of the share it
+                                    changes, null for none; `version` is the
+                                    preview's, for a new copy. 400 when someone or a
+                                    group it names is gone, which is checked first;
+                                    409 when the chat or its share changed since
     DELETE /chats/<id>/share        stops sharing it
     Chats are their user's alone (017_chats.sql): workspace owners don't see
     them, and storage tokens can't reach them.

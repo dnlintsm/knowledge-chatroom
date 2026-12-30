@@ -2040,9 +2040,11 @@ paths:
       summary: Share a read-only copy of a chat, or change its share
       description: |
         Names what it replaces: `replaces` is the share as it was read, null for a chat that
-        isn't shared, and `version` the preview's, for a new copy. 409 when either moved on; then nothing
-        changes. `users` and `groups` replace who the copy is for: members of the workspace
-        and its groups, at least one and at most 200.
+        isn't shared, and `version` the preview's, for a new copy. 409 when either moved on. `users` and
+        `groups` replace who the copy is for: members of the workspace and its groups, at
+        least one and at most 200. They are checked first, so naming someone who left or a
+        deleted group answers 400, even when the share moved on too. A refused request
+        changes nothing.
       requestBody:
         required: true
         content:
