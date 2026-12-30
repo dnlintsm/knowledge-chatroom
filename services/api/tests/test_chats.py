@@ -13,8 +13,8 @@ from support import ALICE, BOB, URL, Client, join, storage_token
 
 from api.chats import (
     ChatError,
-    _read_cursor,
     clean_name,
+    read_cursor,
     read_outside_content,
     valid_chat_id,
 )
@@ -34,13 +34,13 @@ def test_names_ids_and_cursors():
     assert clean_name("a" * 199 + "😀") == "a" * 199 + "�"
     assert valid_chat_id("x" * 200) and not valid_chat_id("x" * 201) and not valid_chat_id("")
     assert not valid_chat_id("😀" * 101)
-    assert _read_cursor("2026-11-12 01:02:03.123456+00|abc|d") == (
+    assert read_cursor("2026-11-12 01:02:03.123456+00|abc|d") == (
         "2026-11-12 01:02:03.123456+00",
         "abc|d",
     )
     for bad in ("nope", "|abc", "yesterday|abc"):
         with pytest.raises(ChatError, match="Invalid cursor"):
-            _read_cursor(bad)
+            read_cursor(bad)
 
 
 def test_which_chats_read_outside_content():

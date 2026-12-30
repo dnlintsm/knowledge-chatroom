@@ -20,7 +20,7 @@ info:
     - With login: the Next.js server sends `X-Knowledge-User`, a signed identity token
       (packages/contracts/src/identity-token.ts).
     - An outside service (an MCP server, a remote agent backend) sends `X-Knowledge-Storage`
-      instead: Claude acting for that user. It can't reach /chats or manage access, writes
+      instead: Claude acting for that user. It can't reach /chats or /shared-chats or manage access, writes
       in a knowledge node only with `?propose`, and doesn't rename, delete, review proposals,
       share or archive experiments, or upload them. It reads an experiment's discussion and
       proposes a thread's conclusion, but doesn't post, change or resolve comments. Such
@@ -2007,6 +2007,97 @@ paths:
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
+  /chats/{id}/share:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [chats]
+      operationId: getChatShare
+      summary: A chat's shared copy, and what sharing it now would show
+      responses:
+        "200":
+          description: Who the shared copy is for, null when the chat isn't shared, and the preview of a new copy.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [share, preview]
+                properties:
+                  share:
+                    oneOf:
+                      - $ref: "#/components/schemas/ChatShare"
+                      - type: "null"
+                  preview: { $ref: "#/components/schemas/ChatSharePreview" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+    put:
+      tags: [chats]
+      operationId: shareChat
+      summary: Share a read-only copy of a chat, or change its share
+      description: |
+        Names what it replaces: `replaces` is the share as it was read, null for a chat that
+        isn't shared, and `version` the preview's, for a new copy. 409 when either moved on. `users` and
+        `groups` replace who the copy is for: members of the workspace and its groups, at
+        least one and at most 200. They are checked first, so naming someone who left or a
+        deleted group answers 400, even when the share moved on too. A refused request
+        changes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [replaces, users, groups]
+              properties:
+                replaces:
+                  description: >-
+                    The share's id and revision. Both, as sharing again after stopping makes
+                    another share, whose revisions start over.
+                  type: [object, "null"]
+                  required: [id, revision]
+                  properties:
+                    id: { type: string }
+                    revision: { type: integer }
+                version:
+                  description: Needed to share a chat the first time. Without it the copy stays as it is.
+                  type: [string, "null"]
+                users:
+                  type: array
+                  items: { type: string }
+                groups:
+                  type: array
+                  items: { type: string }
+      responses:
+        "200":
+          description: The share.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatShare" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/ChatShareChanged" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+    delete:
+      tags: [chats]
+      operationId: unshareChat
+      summary: Stop sharing a chat
+      description: Answers the share's id. Deleting the chat stops sharing it too.
+      responses:
+        "200": { $ref: "#/components/responses/DeletedId" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
   /chats/{id}/runs:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -2081,6 +2172,69 @@ paths:
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "413": { $ref: "#/components/responses/TooLarge" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /shared-chats:
+    get:
+      tags: [chats]
+      operationId: listSharedChats
+      summary: Copies of chats others share with the user, the latest first
+      description: |
+        Shared with the user directly, or through a group or its sub-group. While its owner
+        isn't a member of the workspace, a copy isn't listed or opened. Storage tokens can't
+        reach shared chats.
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: cursor
+          in: query
+          description: A previous page's nextCursor.
+          schema: { type: string }
+      responses:
+        "200":
+          description: One page of shared chats.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [chats, nextCursor]
+                properties:
+                  chats:
+                    type: array
+                    items: { $ref: "#/components/schemas/SharedChat" }
+                  nextCursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /shared-chats/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: [chats]
+      operationId: getSharedChat
+      summary: One shared copy, for its owner and the people it is shared with
+      responses:
+        "200":
+          description: The copy.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [chat, messages]
+                properties:
+                  chat: { $ref: "#/components/schemas/SharedChat" }
+                  messages:
+                    type: array
+                    items: { $ref: "#/components/schemas/SharedChatMessage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
@@ -5371,6 +5525,16 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    ChatShareChanged:
+      description: The chat, or its share, changed since the version or share the request names. Nothing was shared.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error, changed]
+            properties:
+              error: { type: string }
+              changed: { type: boolean, enum: [true] }
     ProposalChanged:
       description: |
         The accept named what its reviewer saw, and the proposal was revised or its file changed
@@ -6558,7 +6722,7 @@ components:
 
     ChatSummary:
       type: object
-      required: [id, name, agentId, archived, createdAt, updatedAt, lastRunAt]
+      required: [id, name, agentId, archived, createdAt, updatedAt, lastRunAt, shared]
       properties:
         id: { type: string }
         name: { type: [string, "null"] }
@@ -6570,6 +6734,99 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
+        shared:
+          description: Whether the user shares a copy of it (GET /chats/{id}/share).
+          type: boolean
+
+    ChatShare:
+      type: object
+      required: [id, revision, version, createdAt, updatedAt, users, groups]
+      properties:
+        id:
+          description: The shared copy's id (GET /shared-chats/{id}).
+          type: string
+        revision:
+          description: Goes up with every change to the share.
+          type: integer
+        version:
+          description: The copy's fingerprint. Another one than the preview's means the chat changed since.
+          type: string
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        updatedAt:
+          description: When the copy was last made.
+          $ref: "#/components/schemas/Timestamp"
+        users:
+          type: array
+          items: { $ref: "#/components/schemas/ChatSharePerson" }
+        groups:
+          type: array
+          items: { $ref: "#/components/schemas/ChatShareGroup" }
+
+    ChatSharePerson:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: [string, "null"] }
+
+    ChatShareGroup:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+
+    ChatSharePreview:
+      type: object
+      required: [title, version, messages]
+      properties:
+        title: { type: [string, "null"] }
+        version: { type: string }
+        messages:
+          type: array
+          items: { $ref: "#/components/schemas/SharedChatMessage" }
+
+    SharedChat:
+      type: object
+      required: [id, title, updatedAt, owner]
+      properties:
+        id: { type: string }
+        title: { type: [string, "null"] }
+        updatedAt:
+          description: When the copy was last made.
+          $ref: "#/components/schemas/Timestamp"
+        owner: { $ref: "#/components/schemas/ChatSharePerson" }
+
+    SharedChatMessage:
+      description: |
+        What was asked, or what Claude answered. Tool arguments and results, thinking and
+        working notes, attachments, and steps about the owner's memory and past chats are left out.
+      oneOf:
+        - $ref: "#/components/schemas/SharedChatQuestion"
+        - $ref: "#/components/schemas/SharedChatAnswer"
+
+    SharedChatQuestion:
+      type: object
+      required: [role, text, attachments]
+      properties:
+        role: { type: string, enum: [user] }
+        text: { type: string }
+        attachments:
+          description: How many files were attached. The files aren't shared.
+          type: integer
+
+    SharedChatAnswer:
+      type: object
+      required: [role, text, steps]
+      properties:
+        role: { type: string, enum: [assistant] }
+        text:
+          description: Empty for a turn that ended without an answer.
+          type: string
+        steps:
+          description: The names of the tools Claude used in the turn, in order.
+          type: array
+          items: { type: string }
 
     ChatRunMetadata:
       type: object

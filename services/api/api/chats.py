@@ -6,7 +6,8 @@ finished run here and replays a chat's runs when it is opened again.
 
 Every query names its user and runs in that user's transaction (Session.scoped),
 as the restricted role when row-level security is on, so Postgres keeps chats
-private too: nobody reads another person's chats, workspace owners included.
+private too: nobody reads another person's chats, workspace owners included. What
+a user shares is a copy, kept apart (chat_shares.py).
 
 Claude searches past chats and reads one (search_chats, chat_lines_of) through
 /memory/agent (memory_agent.py). Incognito chats are never found or read.
@@ -34,7 +35,7 @@ MAX_WORDS = 8
 SNIPPET = 160
 _ELLIPSIS = "\u2026"
 _SPACES = re.compile(f"[{JS_SPACE}]+")
-_COLUMNS = "id, name, agent_id, archived, created_at, updated_at, last_run_at"
+_COLUMNS = "id, name, agent_id, archived, created_at, updated_at, last_run_at, chat_shared(id)"
 _MAX_RUN_SEQ = 2**31 - 1
 MAX_RUN_PAGE = 20
 _RUN_CURSOR = re.compile(r"([1-9][0-9]{0,9}):([1-9][0-9]{0,9})")
@@ -70,7 +71,7 @@ def _to_json(value: Any) -> Jsonb:
 
 
 def _summary(row: tuple) -> dict[str, Any]:
-    id_, name, agent_id, archived, created_at, updated_at, last_run_at = row[:7]
+    id_, name, agent_id, archived, created_at, updated_at, last_run_at, shared = row[:8]
     return {
         "id": id_,
         "name": name,
@@ -79,10 +80,12 @@ def _summary(row: tuple) -> dict[str, Any]:
         "createdAt": iso(created_at),
         "updatedAt": iso(updated_at),
         "lastRunAt": iso(last_run_at),
+        # Whether others can open a copy of it (chat_shares.py).
+        "shared": shared,
     }
 
 
-def _read_cursor(cursor: str) -> tuple[str, str]:
+def read_cursor(cursor: str) -> tuple[str, str]:
     """A cursor is the last row's "<updatedAt>|<id>", updatedAt as Postgres writes timestamptz."""
     bar = cursor.find("|")
     at = cursor[:bar] if bar >= 0 else cursor
@@ -114,7 +117,7 @@ async def list_chats(
 ) -> dict[str, Any]:
     """The user's chats, most recently active first, a page at a time."""
     count = _limit(limit)
-    after = _read_cursor(cursor) if cursor else None
+    after = read_cursor(cursor) if cursor else None
     parts: list[sql.Composable] = [
         sql.SQL(
             f"SELECT {_COLUMNS}, updated_at::text AS at FROM chats WHERE user_id = %s AND workspace_id = %s"
@@ -138,7 +141,7 @@ async def list_chats(
     last = page[-1] if page else None
     return {
         "threads": [_summary(r) for r in page],
-        "nextCursor": f"{last[7]}|{last[0]}" if len(rows) > count and last else None,
+        "nextCursor": f"{last[8]}|{last[0]}" if len(rows) > count and last else None,
     }
 
 
@@ -200,7 +203,7 @@ async def get_chat(
         (chat_id, user_id, workspace_id),
     )
     row = await cur.fetchone()
-    return {"chat": _summary(row), "messages": row[7]} if row else None
+    return {"chat": _summary(row), "messages": row[8]} if row else None
 
 
 async def chat_runs(
@@ -439,21 +442,26 @@ def _text_of(part: Any) -> str:
     return "" if value is None else _js_string(value)
 
 
+def said(message: dict[str, Any]) -> str:
+    """An AG-UI message's text: its content, or its text parts a line each."""
+    content = message.get("content")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(t for t in (_text_of(p) for p in content) if t)
+    return ""
+
+
 def chat_lines(messages: Any) -> list[dict[str, str]]:
     """What the user and Claude said in a chat's messages, in order."""
     lines: list[dict[str, str]] = []
     for message in messages if isinstance(messages, list) else []:
         if not isinstance(message, dict):
             continue
-        role, content = message.get("role"), message.get("content")
+        role = message.get("role")
         if role not in ("user", "assistant"):
             continue
-        if isinstance(content, str):
-            text = content
-        elif isinstance(content, list):
-            text = "\n".join(t for t in (_text_of(p) for p in content) if t)
-        else:
-            text = ""
+        text = said(message)
         if js_trim(text):
             lines.append({"role": role, "text": text})
     return lines
@@ -568,4 +576,4 @@ async def chat_lines_of(
         (chat_id, user_id, workspace_id),
     )
     row = await cur.fetchone()
-    return {"chat": _summary(row), "lines": chat_lines(row[7])} if row else None
+    return {"chat": _summary(row), "lines": chat_lines(row[8])} if row else None
