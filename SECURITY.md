@@ -35,6 +35,12 @@ statements is a vulnerability; a consequence of one is not.
 - **The Python services are private.** `services/api` (8000), `services/agent` (9300) and any MCP server
   must be reachable only from the UI and from each other. They do not check a browser
   session. They trust a request because the UI signed who it is for.
+- **One exception: an MCP server set to take access tokens** (`MCP_CALLER_TOKENS=oidc` or
+  `either`) may also be reached by the MCP clients meant to use it, directly or through a
+  gateway. Give it HTTPS and open it to those clients only, not to the internet. It trusts
+  such a call because the login provider signed a token for this server and a person. Listing
+  its tools needs no token; every tool call does. `services/api` and `services/agent` take no
+  access tokens and stay private.
 - **Who a request is for** travels as a signed token: the UI signs an identity token
   (`X-Knowledge-User`) with a key derived from `AUTH_SECRET`, which only the UI and `services/api`
   hold. `services/agent` and MCP servers get the public key (`KNOWLEDGE_PUBLIC_KEY`) and can verify

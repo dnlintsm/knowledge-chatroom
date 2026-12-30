@@ -36,6 +36,7 @@ def sign(payload: dict) -> str:
 
 FOR_PAPERS = sign({"sub": "test|alice", "name": "Alice", "exp": 4102444800, "aud": "mcp:papers"})
 FOR_LAB = sign({"sub": "test|alice", "name": "Alice", "exp": 4102444800, "aud": "mcp:lab"})
+ALICE_STORAGE = sign({"sub": "test|alice", "exp": 4102444800, "aud": "storage"})
 
 
 def tiny_pdf(lines: list[str]) -> bytes:
@@ -350,7 +351,7 @@ def storage_api(monkeypatch):
         def do_PUT(self):
             parsed = urllib.parse.urlparse(self.path)
             body = self.rfile.read(int(self.headers["Content-Length"]))
-            if self.headers.get(storage.STORAGE_HEADER) != "alice-storage-token":
+            if self.headers.get(storage.STORAGE_HEADER) != ALICE_STORAGE:
                 self.send_response(401)
                 self.end_headers()
                 self.wfile.write(b'{"error": "Bad storage token"}')
@@ -379,7 +380,7 @@ def storage_api(monkeypatch):
 
 
 def test_save_paper_writes_a_note_at_the_root(web, ctx, storage_api):
-    ctx.headers[storage.STORAGE_HEADER] = "alice-storage-token"
+    ctx.headers[storage.STORAGE_HEADER] = ALICE_STORAGE
     saved = run(server.save_paper("arxiv:2005.11401", ctx))
     assert saved.path == "papers/retrieval-augmented-generation-for-knowledge-intensive-nlp.md"
     assert not saved.proposed and saved.pdf_path is None
@@ -398,7 +399,7 @@ def test_save_paper_writes_a_note_at_the_root(web, ctx, storage_api):
 
 
 def test_save_paper_in_a_node_is_a_proposal_and_in_an_experiment_is_not(web, ctx, storage_api):
-    ctx.headers[storage.STORAGE_HEADER] = "alice-storage-token"
+    ctx.headers[storage.STORAGE_HEADER] = ALICE_STORAGE
     saved = run(
         server.save_paper("openalex:W3027879771", ctx, node="n1", include_pdf=True, path="lit/rag")
     )
@@ -419,10 +420,18 @@ def test_save_paper_in_a_node_is_a_proposal_and_in_an_experiment_is_not(web, ctx
 def test_save_paper_refusals(web, ctx, storage_api):
     with pytest.raises(ToolError, match="storageAccess"):
         run(server.save_paper("openalex:W3027879771", ctx))
-    ctx.headers[storage.STORAGE_HEADER] = "someone-elses-token"
+    ctx.headers[storage.STORAGE_HEADER] = sign(
+        {"sub": "test|bob", "exp": 4102444800, "aud": "storage"}
+    )
+    with pytest.raises(ToolError, match="same user"):
+        run(server.save_paper("openalex:W3027879771", ctx))
+    # Hers and unexpired, but the storage API no longer takes it: her sign-in has ended.
+    ctx.headers[storage.STORAGE_HEADER] = sign(
+        {"sub": "test|alice", "exp": 4102444800, "aud": "storage", "sid": "ended"}
+    )
     with pytest.raises(ToolError, match="401.*Bad storage token"):
         run(server.save_paper("openalex:W3027879771", ctx))
-    ctx.headers[storage.STORAGE_HEADER] = "alice-storage-token"
+    ctx.headers[storage.STORAGE_HEADER] = ALICE_STORAGE
     with pytest.raises(ToolError, match="Not a workspace path"):
         run(server.save_paper("openalex:W3027879771", ctx, path="../outside"))
     with pytest.raises(ToolError, match="no open-access PDF"):

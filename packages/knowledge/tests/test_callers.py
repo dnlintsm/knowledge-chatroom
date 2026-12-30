@@ -4,6 +4,7 @@ import base64
 import json
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import jwt
@@ -266,15 +267,34 @@ def test_either_never_falls_back_from_a_bad_access_token(provider):
         call(either)
 
 
-def test_tokens_sent_together_must_name_one_person(provider):
-    accepted = accepts(provider)
-    kinds = {
-        "x_knowledge_user": "mcp:lab",
-        "x_knowledge_storage": "storage",
-        "x_knowledge_memory": "memory",
-    }
-    for header, audience in kinds.items():
-        assert call(accepted, access_token(), **{header: chatroom_token(aud=audience)}).sub == ALICE
+KINDS = {
+    "x_knowledge_user": "mcp:lab",
+    "x_knowledge_storage": "storage",
+    "x_knowledge_memory": "memory",
+}
+
+
+@pytest.mark.parametrize(
+    ("mode", "proof"),
+    [
+        ("chatroom", "chatroom token"),
+        ("oidc", "access token"),
+        ("either", "chatroom token"),
+        ("either", "access token"),
+    ],
+)
+def test_tokens_sent_together_must_name_one_person(provider, mode, proof):
+    """However the caller was proven, in every mode that takes that proof."""
+    accepted = callers.Accepts() if mode == "chatroom" else accepts(provider, mode == "either")
+    if proof == "access token":
+        sent, beside = {"authorization": f"Bearer {access_token()}"}, KINDS
+    else:
+        sent = {"x_knowledge_user": chatroom_token()}
+        beside = {k: v for k, v in KINDS.items() if k != "x_knowledge_user"}
+    every = {header: chatroom_token(aud=audience) for header, audience in beside.items()}
+    assert call(accepted, **sent, **every).sub == ALICE
+    for header, audience in beside.items():
+        assert call(accepted, **sent, **{header: every[header]}).sub == ALICE
         for bad in (
             chatroom_token(f"{ISSUER}|u-bob", audience),
             chatroom_token(aud="mcp:other"),
@@ -283,15 +303,24 @@ def test_tokens_sent_together_must_name_one_person(provider):
             "",
         ):
             with pytest.raises(callers.CallerRefused, match="same user"):
-                call(accepted, access_token(), **{header: bad})
-    # Without the chatroom's key nothing says whose it is.
-    with pytest.raises(callers.CallerRefused, match="same user"):
-        call(
-            accepted,
-            access_token(),
-            login=identity.Login(required=True),
-            x_knowledge_storage=chatroom_token(aud="storage"),
-        )
+                call(accepted, **sent, **{**every, header: bad})
+
+
+def test_without_the_chatrooms_key_only_an_access_token_alone_is_accepted(provider):
+    keyless = identity.Login(required=True)
+    for accepted in (accepts(provider), accepts(provider, chatroom=True)):
+        assert call(accepted, access_token(), login=keyless).sub == ALICE
+        for header, audience in KINDS.items():
+            with pytest.raises(callers.CallerRefused, match="same user"):
+                call(accepted, access_token(), keyless, **{header: chatroom_token(aud=audience)})
+    with pytest.raises(callers.CallerRefused, match="KNOWLEDGE_PUBLIC_KEY"):
+        call(accepts(provider, chatroom=True), login=keyless, x_knowledge_user=chatroom_token())
+
+
+def test_without_login_the_unsigned_memory_token_is_left_to_the_api():
+    local = identity.Login(required=False)
+    caller = call(callers.Accepts(), login=local, x_knowledge_memory="local.e30")
+    assert caller.sub == identity.LOCAL_USER.sub
 
 
 # --- the provider's keys -----------------------------------------------------------------
@@ -339,28 +368,98 @@ def test_an_outage_keeps_known_keys_for_a_while_then_refuses(provider):
     assert call(accepted, access_token()).sub == ALICE
 
 
+class PausedFetch:
+    """Holds the provider's answers back until released, to line calls up behind a fetch."""
+
+    def __init__(self, keys: callers.SigningKeys) -> None:
+        self.entered, self.release = threading.Event(), threading.Event()
+        fetch = keys._fetch
+
+        def paused(url):
+            self.entered.set()
+            assert self.release.wait(5)
+            return fetch(url)
+
+        keys._fetch = paused
+
+
 def test_a_refresh_does_not_hold_up_calls_whose_key_is_known(provider):
     keys = provider.signing_keys()
     keys.get("k1")
     provider.now += callers.KEYS_FRESH_SECONDS
-    entered, release = threading.Event(), threading.Event()
-    fetch = keys._fetch
+    paused = PausedFetch(keys)
+    with ThreadPoolExecutor() as pool:
+        refresh = pool.submit(keys.get, "k1")
+        try:
+            assert paused.entered.wait(5)
+            assert pool.submit(keys.get, "k1").result(2) is not None
+            # Nor when the fetch takes so long that another would be due.
+            provider.now += callers.KEYS_RETRY_SECONDS
+            assert pool.submit(keys.get, "k1").result(2) is not None
+            assert not refresh.done()
+        finally:
+            paused.release.set()
+        assert refresh.result(5) is not None
 
-    def slow(url):
-        entered.set()
-        assert release.wait(5)
-        return fetch(url)
 
-    keys._fetch = slow
-    refresh = threading.Thread(target=keys.get, args=("k1",))
-    refresh.start()
-    try:
-        assert entered.wait(5)
-        # A second call would wait for `release`, which only comes after it.
-        assert keys.get("k1") is not None
-    finally:
-        release.set()
-        refresh.join(5)
+@pytest.mark.parametrize("start", ["cold", "rotation", "long outage"])
+def test_calls_that_need_a_key_being_fetched_share_that_fetch(provider, start):
+    accepted = accepts(provider)
+    assert accepted.oidc is not None
+    token = access_token()
+    if start != "cold":
+        call(accepted, token)
+    if start == "rotation":
+        provider.keys.append(jwk(OTHER_KEY, "k2"))
+        provider.now += callers.KEYS_RETRY_SECONDS
+        token = access_token(key=OTHER_KEY, headers={"kid": "k2"})
+    if start == "long outage":
+        provider.now += callers.KEYS_USABLE_SECONDS
+    provider.asked.clear()
+    paused = PausedFetch(accepted.oidc.keys)
+    with ThreadPoolExecutor() as pool:
+        try:
+            first = pool.submit(call, accepted, token)
+            assert paused.entered.wait(5)
+            others = [pool.submit(call, accepted, token) for _ in range(3)]
+            # They wait for the fetch: none has been refused meanwhile.
+            assert not wait(others, timeout=0.3).done
+        finally:
+            paused.release.set()
+        assert [c.result(5).sub for c in (first, *others)] == [ALICE] * 4
+    assert provider.asked.count(f"{ISSUER}/certs") == 1
+
+
+def test_calls_waiting_for_a_failed_fetch_do_not_each_try_again(provider):
+    provider.down = True
+    keys = provider.signing_keys()
+    paused = PausedFetch(keys)
+    with ThreadPoolExecutor() as pool:
+        try:
+            calls = [pool.submit(keys.get, "k1")]
+            assert paused.entered.wait(5)
+            calls += [pool.submit(keys.get, "k1") for _ in range(3)]
+        finally:
+            paused.release.set()
+        for waiting in calls:
+            with pytest.raises(callers.CallerRefused, match="can't be checked"):
+                waiting.result(5)
+    assert len(provider.asked) == 1
+
+
+def test_a_call_waits_only_so_long_for_anothers_fetch(provider, monkeypatch):
+    monkeypatch.setattr(callers, "KEYS_WAIT_SECONDS", 0.05)
+    keys = provider.signing_keys()
+    paused = PausedFetch(keys)
+    with ThreadPoolExecutor() as pool:
+        first = pool.submit(keys.get, "k1")
+        try:
+            assert paused.entered.wait(5)
+            with pytest.raises(callers.CallerRefused, match="can't be checked"):
+                keys.get("k1")
+        finally:
+            paused.release.set()
+        assert first.result(5) is not None
 
 
 @pytest.mark.parametrize(

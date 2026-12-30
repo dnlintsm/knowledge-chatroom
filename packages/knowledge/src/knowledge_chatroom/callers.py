@@ -62,6 +62,8 @@ KEYS_USABLE_SECONDS = 60 * 60
 # and never fetched more often than this, whatever key ids callers send.
 KEYS_RETRY_SECONDS = 30
 FETCH_TIMEOUT_SECONDS = 5
+# How long a call waits for the fetch another call started: both documents, at the timeout each.
+KEYS_WAIT_SECONDS = 2 * FETCH_TIMEOUT_SECONDS
 MAX_FETCH_BYTES = 1024 * 1024
 
 _LOOPBACK = ("localhost", "127.0.0.1", "::1")
@@ -130,7 +132,7 @@ def _checked_url(what: str, url: Any, allow_http: bool) -> str:
 class SigningKeys:
     """The provider's public keys by id, fetched when first needed and kept fresh.
 
-    Calls whose key is known don't wait for a refresh another call is making.
+    One call fetches at a time. Calls whose key is known don't wait for it; the others do.
     """
 
     def __init__(
@@ -154,22 +156,36 @@ class SigningKeys:
 
     def get(self, kid: str) -> jwt.PyJWK | None:
         """The key named `kid`, or None when the provider has none; CallerRefused when it can't be asked."""
-        if self._due(kid) and self._refreshing.acquire(blocking=kid not in self._keys):
-            try:
-                if self._due(kid):  # another call may have refreshed them while this one waited
-                    self._refresh()
-            finally:
-                self._refreshing.release()
-        if self._fetched is None or self._clock() - self._fetched >= KEYS_USABLE_SECONDS:
+        if self._usable() and kid in self._keys:
+            if self._due(kid) and self._refreshing.acquire(blocking=False):
+                self._refresh_if_due(kid)
+        # Without the key, wait for a fetch another call has started: it may bring it.
+        elif self._refreshing.acquire(timeout=KEYS_WAIT_SECONDS):
+            self._refresh_if_due(kid)
+        else:
+            raise CallerRefused(UNAVAILABLE)
+        if not self._usable():
             raise CallerRefused(UNAVAILABLE)
         return self._keys.get(kid)
 
+    def _usable(self) -> bool:
+        return self._fetched is not None and self._clock() - self._fetched < KEYS_USABLE_SECONDS
+
     def _due(self, kid: str) -> bool:
+        """Whether to fetch the keys for a call that needs `kid`, KEYS_RETRY_SECONDS apart at least."""
         now = self._clock()
         if self._tried is not None and now - self._tried < KEYS_RETRY_SECONDS:
             return False
         stale = self._fetched is None or now - self._fetched >= KEYS_FRESH_SECONDS
         return stale or kid not in self._keys
+
+    def _refresh_if_due(self, kid: str) -> None:
+        """Fetches the keys unless another call just did; the caller holds the lock, released here."""
+        try:
+            if self._due(kid):
+                self._refresh()
+        finally:
+            self._refreshing.release()
 
     def _refresh(self) -> None:
         self._tried = self._clock()
@@ -337,11 +353,10 @@ def accepts_from_env(env: Mapping[str, str], login: identity.Login) -> Accepts:
     return Accepts(kinds == "either", AccessTokens(issuer, audience, keys, scopes, assume_email))
 
 
-def require(
-    headers: Mapping[str, str] | None, login: identity.Login, accepts: Accepts, server: str
+def _proven(
+    headers: Mapping[str, str], login: identity.Login, accepts: Accepts, server: str
 ) -> Caller:
-    """The user calling the server named `server`; CallerRefused when the call can't prove one."""
-    headers = headers or {}
+    """The user the call's own credential names: an access token, or the chatroom's X-Knowledge-User."""
     authorization = headers.get("authorization")
     if accepts.oidc is None or (accepts.chatroom and authorization is None):
         user = identity.caller(headers, login, f"mcp:{server}")
@@ -351,18 +366,30 @@ def require(
     scheme, _, token = (authorization or "").partition(" ")
     if scheme.lower() != "bearer" or not token.strip():
         raise CallerRefused(NO_ACCESS_TOKEN)
-    caller = accepts.oidc.verify(token.strip())
-    # The chatroom's tokens sent beside it must be this person's: otherwise one user's
-    # access token would act on another's files or memory.
+    return accepts.oidc.verify(token.strip())
+
+
+def require(
+    headers: Mapping[str, str] | None, login: identity.Login, accepts: Accepts, server: str
+) -> Caller:
+    """The user calling the server named `server`; CallerRefused when the call can't prove one.
+
+    With login, whichever way the user was proven, every chatroom token in the call is valid
+    and theirs: otherwise one user's call would act on another's files or memory.
+    """
+    headers = headers or {}
+    caller = _proven(headers, login, accepts, server)
+    if not login.required:
+        return caller  # one user, whose memory token is unsigned
     for header, audience in (
         (identity.HEADER, f"mcp:{server}"),
         (STORAGE_HEADER, "storage"),
         (MEMORY_HEADER, "memory"),
     ):
-        beside = headers.get(header)
-        if beside is None:
+        token = headers.get(header)
+        if token is None:
             continue
-        user = identity.verify(beside, login.key, audience) if login.key else None
+        user = identity.verify(token, login.key, audience) if login.key else None
         if user is None or user.sub != caller.sub:
             raise CallerRefused(OTHER_USER)
     return caller

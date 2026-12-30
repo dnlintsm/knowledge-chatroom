@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import threading
 import time
@@ -10,11 +11,13 @@ from types import SimpleNamespace
 
 import jwt
 import pytest
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from mcp import Client
 from mcp.server.mcpserver.exceptions import ToolError
 
-from knowledge_chatroom import callers, identity, storage
+from knowledge_chatroom import callers, identity, memory, storage
 from mcp_template import pages, server
 
 # The chatroom's public key for AUTH_SECRET "0123456789abcdef0123456789abcdef", and a
@@ -30,6 +33,21 @@ SHA = '"2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"'
 
 def ctx(**headers: str) -> SimpleNamespace:
     return SimpleNamespace(headers=headers)
+
+
+def chatroom_token(aud: str, sub: str = "test|alice", **claims) -> str:
+    """A token signed as the chatroom signs them, with the key PUBLIC_KEY belongs to."""
+    seed = HKDF(hashes.SHA256(), 32, b"knowledge-chatroom", b"x-knowledge-user v2").derive(
+        b"0123456789abcdef0123456789abcdef"
+    )
+
+    def b64(data: bytes) -> str:
+        return base64.urlsafe_b64encode(data).decode().rstrip("=")
+
+    claims = {"sub": sub, "aud": aud, "exp": 4102444800, **claims}
+    body = "v2." + b64(json.dumps(claims).encode())
+    signature = Ed25519PrivateKey.from_private_bytes(seed).sign(body.encode())
+    return body + "." + b64(signature)
 
 
 def run(coro):
@@ -101,9 +119,10 @@ def test_workspace_tools_need_the_storage_token_with_login(login, workspace):
     with pytest.raises(ToolError, match="storageAccess"):
         run(server.read_lines("a.md", ctx(**{identity.HEADER: FOR_LAB})))
     assert workspace.calls == []
-    signed = ctx(**{identity.HEADER: FOR_LAB, storage.STORAGE_HEADER: "tok"})
+    token = chatroom_token("storage")
+    signed = ctx(**{identity.HEADER: FOR_LAB, storage.STORAGE_HEADER: token})
     run(server.read_lines("a.md", signed))
-    assert workspace.calls[0][1]["token"] == "tok"
+    assert workspace.calls[0][1]["token"] == token
 
 
 def test_a_server_for_access_tokens_takes_only_those_made_for_it(login, access_tokens):
@@ -121,10 +140,49 @@ def test_an_access_token_does_not_open_a_workspace(login, access_tokens, workspa
     """Files still need the run's storage token, and it must be the same user's."""
     with pytest.raises(ToolError, match="storageAccess"):
         run(server.read_lines("a.md", ctx(authorization=access_tokens())))
-    someone = ctx(authorization=access_tokens(), **{storage.STORAGE_HEADER: "tok"})
-    with pytest.raises(ToolError, match="same user"):
-        run(server.read_lines("a.md", someone))
     assert workspace.calls == []
+    token = chatroom_token("storage")
+    run(
+        server.read_lines(
+            "a.md", ctx(authorization=access_tokens(), **{storage.STORAGE_HEADER: token})
+        )
+    )
+    assert workspace.calls[0][1]["token"] == token
+
+
+@pytest.mark.parametrize("proof", ["access token", "chatroom token"])
+def test_a_call_with_anothers_token_never_reaches_storage(
+    login, access_tokens, workspace, monkeypatch, proof
+):
+    """A server that takes either kind holds both to one user per call, before any tool acts."""
+    either = callers.Accepts(chatroom=True, oidc=server.ACCEPTS.oidc)
+    monkeypatch.setattr(server, "ACCEPTS", either)
+    proven = (
+        {"authorization": access_tokens()}
+        if proof == "access token"
+        else {identity.HEADER: FOR_LAB}
+    )
+    for beside in (
+        {storage.STORAGE_HEADER: chatroom_token("storage", "test|bob")},
+        {storage.STORAGE_HEADER: chatroom_token("storage", exp=1)},
+        {
+            storage.STORAGE_HEADER: chatroom_token("storage"),
+            memory.MEMORY_HEADER: chatroom_token("memory", "test|bob"),
+        },
+    ):
+        for tool in (
+            lambda c: server.read_lines("a.md", c),
+            lambda c: server.write_text("a.md", "x", c),
+        ):
+            with pytest.raises(ToolError, match="same user"):
+                run(tool(ctx(**proven, **beside)))
+    assert workspace.calls == []
+    run(
+        server.read_lines(
+            "a.md", ctx(**proven, **{storage.STORAGE_HEADER: chatroom_token("storage")})
+        )
+    )
+    assert len(workspace.calls) == 1
 
 
 def test_callers_are_checked_off_the_event_loop(workspace, monkeypatch):
