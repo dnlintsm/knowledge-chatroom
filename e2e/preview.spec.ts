@@ -139,8 +139,9 @@ test("workspace walkthrough", async ({ page }) => {
   // Hidden while showing the history, the chat reopens on the conversation.
   await page.getByRole("button", { name: "Chat history" }).click();
 
-  // The chat pane can collapse via its header button and reopen from the title bar.
-  await page.getByTestId("collapse-chat-pane").click();
+  // The chat pane collapses and reopens from the single toggle in the title bar.
+  await expect(page.getByRole("button", { name: "Hide chat", exact: true })).toHaveCount(1);
+  await page.getByTestId("toggle-chat-pane").click();
   await expect(page.locator('[data-pane="chat"]')).toBeHidden();
   await shot(page, "07b-chat-collapsed");
   await page.getByTestId("toggle-chat-pane").click();
@@ -484,6 +485,109 @@ test("Skill Studio translates open notices but keeps SOP content and composer pr
   await studio.getByRole("tab", { name: "Source" }).click();
   await expect(studio.getByLabel("SKILL.md source")).toHaveValue(source);
   await expect(composer).toHaveValue(prompt);
+});
+
+test("plugins: Plugin Studio builds an Agent Plugins 1.0 package and inspects built-in plugins", async ({ page }) => {
+  await openHome(page);
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+
+  // Inspect a built-in plugin with MCP server (papers) in Plugin Studio via GET /plugins/{id}/detail.
+  await page.locator('[data-plugin="builtin:papers"] button', { hasText: "papers" }).first().click();
+  await page.getByTestId("inspector-open-plugin-studio").click();
+  const builtInStudio = page.getByTestId("plugin-studio");
+  await expect(builtInStudio).toContainText("papers");
+  await expect(builtInStudio.getByTestId("plugin-manifest-format")).toHaveText("Claude Code");
+  await expect(builtInStudio.getByTestId("plugin-skill-card-paper-search")).toBeVisible();
+
+  // Create a new Agent Plugins 1.0 package from Studio onboarding.
+  await page.getByRole("button", { name: "New skill" }).click();
+  await page.getByTestId("studio-start-plugin").click();
+  const studio = page.getByTestId("plugin-studio");
+  await expect(studio.getByTestId("plugin-manifest-format")).toHaveText("Agent Plugins 1.0");
+  await studio.getByTestId("plugin-name-input").fill("wafer-kit");
+
+  // Type description sequentially (spaces must not be stripped between keystrokes).
+  const descInput = studio.getByTestId("plugin-description-input");
+  await descInput.click();
+  await descInput.pressSequentially("Wafer metrology SOPs");
+  await expect(descInput).toHaveValue("Wafer metrology SOPs");
+
+  // Add a bundled skill and type its inline description sequentially with spaces.
+  await studio.getByTestId("plugin-add-skill-button").click();
+  await studio.getByTestId("plugin-new-skill-name").fill("wafer-check");
+  await studio.getByTestId("plugin-confirm-add-skill").click();
+  await expect(studio.getByTestId("plugin-skill-card-wafer-check")).toBeVisible();
+  const skillDesc = studio.getByTestId("plugin-skill-desc-wafer-check");
+  await skillDesc.click();
+  await skillDesc.pressSequentially("Check wafer limits");
+  await expect(skillDesc).toHaveValue("Check wafer limits");
+
+  // Add a remote streamable-http MCP server, type its name sequentially (must keep focus),
+  // add a blank header row and type into it, and verify duplicate server name shows an error.
+  await studio.getByTestId("plugin-add-server-button").click();
+  const serverNameInput = studio.getByTestId("plugin-server-name-0");
+  await serverNameInput.fill("");
+  await serverNameInput.pressSequentially("metrology");
+  await expect(serverNameInput).toHaveValue("metrology");
+  await studio.getByTestId("plugin-server-url-0").fill("https://metrology.example.com/mcp");
+  await studio.getByTestId("plugin-server-access-0-storage").check();
+  await studio.getByTestId("plugin-server-add-header-0").click();
+  await expect(studio.getByTestId("plugin-server-header-key-0-0")).toBeVisible();
+  await studio.getByTestId("plugin-server-header-key-0-0").pressSequentially("X-Line");
+  await studio.getByTestId("plugin-server-header-val-0-0").pressSequentially("fab-1");
+
+  // Temporarily add a second server with a duplicate name: it must stay mounted and report duplicateServerName.
+  await studio.getByTestId("plugin-add-server-button").click();
+  await studio.getByTestId("plugin-server-name-1").fill("metrology");
+  await expect(studio.getByTestId("plugin-server-card-1")).toBeVisible();
+  await expect(studio.getByTestId("plugin-mcp-errors")).toContainText("Duplicate server name.");
+  await expect(studio.getByTestId("plugin-save-button")).toBeDisabled();
+  await studio.getByTestId("plugin-server-remove-1").click();
+  await expect(studio.getByTestId("plugin-save-button")).toBeEnabled();
+  await shot(page, "05h-plugin-studio");
+
+  // Invalid JSON in mcp.json must not be wiped when editing manifest version in Package view,
+  // and Save must stay disabled until fixed.
+  await studio.getByTestId("plugin-file-mcp.json").click();
+  const rawEditor = studio.getByTestId("plugin-raw-editor");
+  const validMcpSource = await rawEditor.inputValue();
+  expect(validMcpSource).toContain("https://agent-plugins.org/schemas/1.0.0/mcp.schema.json");
+  expect(validMcpSource).toContain('"streamable-http"');
+  expect(validMcpSource).toContain('"X-Line": "fab-1"');
+  await rawEditor.fill('{"mcpServers": {');
+  await studio.getByTestId("plugin-view-package").click();
+  await expect(studio.getByTestId("plugin-mcp-parse-error")).toBeVisible();
+  await expect(studio.getByTestId("plugin-save-button")).toBeDisabled();
+  await studio.getByTestId("plugin-version-input").fill("1.0.1");
+  await studio.getByTestId("plugin-file-mcp.json").click();
+  await expect(rawEditor).toHaveValue('{"mcpServers": {');
+  await rawEditor.fill(validMcpSource);
+  await expect(studio.getByTestId("plugin-save-button")).toBeEnabled();
+
+  // Hand-editing server access in Source plugin.json must sync to Package view and survive Save.
+  await studio.getByTestId("plugin-file-plugin.json").click();
+  const manifestBeforeHandEdit = await rawEditor.inputValue();
+  expect(manifestBeforeHandEdit).toContain("https://agent-plugins.org/schemas/1.0.0/plugin.schema.json");
+  expect(manifestBeforeHandEdit).toContain('"storage"');
+  expect(manifestBeforeHandEdit).toContain('"1.0.1"');
+  const withMemoryAccess = manifestBeforeHandEdit.replace('"storage"', '"storage", "memory"');
+  await rawEditor.fill(withMemoryAccess);
+  await studio.getByTestId("plugin-view-package").click();
+  await expect(studio.getByTestId("plugin-server-access-0-memory")).toBeChecked();
+
+  // Save writes plugins/wafer-kit/ locally and switches to workspace:wafer-kit Studio tab.
+  await studio.getByTestId("plugin-save-button").click();
+  await expect(page.getByRole("tab", { name: /wafer-kit/ })).toBeVisible();
+  await studio.getByTestId("plugin-file-plugin.json").click();
+  const savedManifestSource = await studio.getByTestId("plugin-raw-editor").inputValue();
+  expect(savedManifestSource).toContain('"memory"');
+  expect(savedManifestSource).toContain('"storage"');
+
+  // Opening the new-plugin builder a second time starts clean with starter files instead of wafer-kit.
+  await page.getByRole("button", { name: "New skill" }).click();
+  await page.getByTestId("studio-start-plugin").click();
+  await expect(studio.getByTestId("plugin-name-input")).toHaveValue("new-plugin");
+  await expect(studio.getByTestId("plugin-save-button")).toBeEnabled();
 });
 
 test("plugins: the skills don't wait for the plugin list", async ({ page }) => {
@@ -1876,7 +1980,7 @@ test("chat composer uses the advertised model and stops a streamed reply", async
 
   // Collapsing the chat pane gives the editor full width, and the title bar toggle reopens it intact.
   const chatPane = page.locator('[data-pane="chat"]');
-  await page.getByTestId("collapse-chat-pane").click();
+  await page.getByTestId("toggle-chat-pane").click();
   await expect(chatPane).toBeHidden();
   await expect(page.getByTestId("toggle-chat-pane")).toHaveAttribute("aria-pressed", "false");
   await page.getByTestId("toggle-chat-pane").click();

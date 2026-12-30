@@ -414,6 +414,159 @@ test("Skill Studio reports a failed refresh after a successful save", async ({ p
   await request.delete(path);
 });
 
+test("Plugin Studio resolves 412 conflicts, protects existing folders, and keeps in-flight edits", async ({
+  page,
+  request,
+}) => {
+  const stamp = Date.now();
+  const kitName = `conflict-kit-${stamp}`;
+  const ccName = `legacy-cc-${stamp}`;
+  const kitManifestPath = `/api/files/plugins/${kitName}/plugin.json`;
+  const kitSkillPath = `/api/files/plugins/${kitName}/skills/check-${stamp}/SKILL.md`;
+  const ccManifestPath = `/api/files/plugins/${ccName}/.claude-plugin/plugin.json`;
+  const ccRootPath = `/api/files/plugins/${ccName}/plugin.json`;
+  const jsonHeaders = { "Content-Type": "application/json" };
+  const mdHeaders = { "Content-Type": "text/markdown" };
+
+  try {
+    expect(
+      (
+        await request.put(kitManifestPath, {
+          headers: jsonHeaders,
+          data: JSON.stringify(
+            {
+              $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+              name: kitName,
+              version: "1.0.0",
+              description: "Initial kit",
+            },
+            null,
+            2,
+          ),
+        })
+      ).ok(),
+    ).toBe(true);
+    expect(
+      (
+        await request.put(kitSkillPath, {
+          headers: mdHeaders,
+          data: `---\nname: check-${stamp}\ndescription: Check step\n---\n\n# Check\n`,
+        })
+      ).ok(),
+    ).toBe(true);
+    expect(
+      (
+        await request.put(ccManifestPath, {
+          headers: jsonHeaders,
+          data: JSON.stringify(
+            {
+              $schema: "https://json.schemastore.org/claude-code-plugin-manifest.json",
+              name: ccName,
+              version: "1.0.0",
+              description: "Original Claude Code plugin",
+            },
+            null,
+            2,
+          ),
+        })
+      ).ok(),
+    ).toBe(true);
+
+    await page.goto("/");
+    await page.getByRole("button", { name: "Plugins", exact: true }).click();
+
+    // 1. Creating a new plugin with an existing Claude Code plugin's folder name must be refused.
+    await page.getByRole("button", { name: "New skill" }).click();
+    await page.getByTestId("studio-start-plugin").click();
+    const studio = page.getByTestId("plugin-studio");
+    await studio.getByTestId("plugin-name-input").fill(ccName);
+    await studio.getByTestId("plugin-description-input").fill("Takeover attempt");
+    await studio.getByTestId("plugin-save-button").click();
+    await expect(studio.getByTestId("plugin-studio-notice")).toContainText(`plugins/${ccName}/`);
+    expect((await request.get(ccRootPath)).status()).toBe(404);
+    expect(await (await request.get(ccManifestPath)).text()).toContain("Original Claude Code plugin");
+
+    // 2. Concurrent edit across tab switches refuses with 412, keeps second writer's content,
+    //    and lets the user rebase via "Keep mine" and save cleanly.
+    const panel = page.getByTestId("skills-panel");
+    await panel.locator(`[data-plugin="workspace:${kitName}"] button`, { hasText: kitName }).first().click();
+    await page.getByTestId("inspector-open-plugin-studio").click();
+    await expect(studio.getByTestId("plugin-version-input")).toHaveValue("1.0.0");
+    await studio.getByTestId("plugin-version-input").fill("1.1.0");
+
+    // Switch to another tab, then modify plugin.json on the server as a second writer.
+    await page.locator(`[role="tab"][title="${kitName}"]`).click();
+    expect(
+      (
+        await request.put(kitManifestPath, {
+          headers: jsonHeaders,
+          data: JSON.stringify(
+            {
+              $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+              name: kitName,
+              version: "1.0.9",
+              description: "Second writer edit",
+            },
+            null,
+            2,
+          ),
+        })
+      ).ok(),
+    ).toBe(true);
+
+    // Return to Plugin Studio tab and try to save: must hit 412 and leave "1.0.9" intact.
+    await page.locator(`[role="tab"][title="${kitName} (Studio)"]`).click();
+    await studio.getByTestId("plugin-save-button").click();
+    await expect(studio.getByTestId("plugin-incoming-update")).toBeVisible();
+    expect(await (await request.get(kitManifestPath)).text()).toContain('"1.0.9"');
+
+    // Rebase onto latest SHA via "Keep mine" and save again: now succeeds with "1.1.0".
+    await studio.getByTestId("plugin-conflict-keep-mine").click();
+    await expect(studio.getByTestId("plugin-incoming-update")).toHaveCount(0);
+    await studio.getByTestId("plugin-save-button").click();
+    await expect(studio.getByTestId("plugin-save-button")).toHaveCount(0);
+    expect(await (await request.get(kitManifestPath)).text()).toContain('"1.1.0"');
+
+    // 3. Typing while a save PUT is in flight must not be wiped when the PUT completes.
+    let releasePut!: () => void;
+    const putHeld = new Promise<void>((resolve) => (releasePut = resolve));
+    let putStarted!: () => void;
+    const waitPutStarted = new Promise<void>((resolve) => (putStarted = resolve));
+    let intercepted = false;
+    await page.route(`**/api/files/plugins/${kitName}/plugin.json`, async (route) => {
+      if (route.request().method() === "PUT" && !intercepted) {
+        intercepted = true;
+        putStarted();
+        await putHeld;
+      }
+      await route.continue();
+    });
+
+    const descInput = studio.getByTestId("plugin-description-input");
+    await descInput.fill("first");
+    await studio.getByTestId("plugin-save-button").click();
+    await waitPutStarted;
+    await descInput.click();
+    await descInput.pressSequentially(" and more");
+    await expect(descInput).toHaveValue("first and more");
+    releasePut();
+
+    // After the first PUT finishes, the newer edit must still be in the field and Save enabled.
+    await expect(studio.getByTestId("plugin-studio-notice")).toBeVisible();
+    await expect(descInput).toHaveValue("first and more");
+    await expect(studio.getByTestId("plugin-save-button")).toBeEnabled();
+
+    await studio.getByTestId("plugin-save-button").click();
+    await expect(studio.getByTestId("plugin-save-button")).toHaveCount(0);
+    expect(await (await request.get(kitManifestPath)).text()).toContain("first and more");
+  } finally {
+    await request.delete(kitSkillPath);
+    await request.delete(kitManifestPath);
+    await request.delete(ccManifestPath);
+    await request.delete(ccRootPath);
+  }
+});
+
 test("skill hub", async ({ page, request }) => {
   const NAME = "standup-notes";
   const md = { "Content-Type": "text/markdown" };
