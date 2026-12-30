@@ -98,6 +98,9 @@ signed for `mcp:papers`, and `require_user()` refuses calls without one. With
 the user can. Both checks come from `knowledge_chatroom` (`packages/knowledge`), which
 every Python service in `services/` shares.
 
+The server can take Keycloak access tokens too (`MCP_CALLER_TOKENS`):
+[docs/mcp-servers.md](../../docs/mcp-servers.md#keycloak-access-tokens).
+
 ## Tests
 
 ```bash

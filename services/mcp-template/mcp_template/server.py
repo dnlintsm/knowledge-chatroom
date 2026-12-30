@@ -32,7 +32,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from knowledge_chatroom import identity, storage
+from knowledge_chatroom import callers, identity, storage
 
 from . import pages
 
@@ -45,6 +45,8 @@ SERVER_NAME = os.environ.get("MCP_TEMPLATE_NAME", "template")
 # an error at startup: a missing key must not turn login off.
 try:
     LOGIN = identity.login_from_env(os.environ)
+    # Whose tokens prove a caller (MCP_CALLER_TOKENS): the chatroom's, Keycloak's, or either's.
+    ACCEPTS = callers.accepts_from_env(os.environ, LOGIN)
 except identity.LoginConfigError as err:
     raise SystemExit(f"[mcp-template] {err}") from None
 # The chatroom's API server, api-py, whose storage API checks access for every read and write.
@@ -103,15 +105,20 @@ class Saved(BaseModel):
     proposed: bool = Field(description="True when an editor must accept it (a knowledge node).")
 
 
-def require_user(ctx: Context) -> identity.User:
-    """The signed-in user calling this tool; refuses calls that can't prove one."""
-    user = identity.caller(ctx.headers, LOGIN, f"mcp:{SERVER_NAME}")
-    if user is None:
-        raise ToolError(
-            "Unknown caller: the chatroom must forward the user (forwardIdentity), "
-            "and this server needs the chatroom's KNOWLEDGE_PUBLIC_KEY."
-        )
-    return user
+def require_user(ctx: Context) -> callers.Caller:
+    """The signed-in user calling this tool; refuses calls that can't prove one.
+
+    May fetch the login provider's keys: async tools call it through `signed_in`.
+    """
+    try:
+        return callers.require(ctx.headers, LOGIN, ACCEPTS, SERVER_NAME)
+    except callers.CallerRefused as err:
+        raise ToolError(str(err)) from None
+
+
+async def signed_in(ctx: Context) -> callers.Caller:
+    """require_user, off the event loop."""
+    return await anyio.to_thread.run_sync(require_user, ctx)
 
 
 def storage_token(ctx: Context) -> str | None:
@@ -154,7 +161,7 @@ async def read_lines(
     """Read a text file in the user's workspace a page of lines at a time: at the workspace root,
     in a knowledge node (`node`) or in an experiment (`experiment`). Reads only what the user may
     read. Keep calling with next_offset until it is null to read the whole file."""
-    require_user(ctx)
+    await signed_in(ctx)
     token = storage_token(ctx)
     found = await _run(
         lambda: storage.read(STORAGE_URL, path, token, node=node, experiment=experiment)
@@ -194,7 +201,7 @@ async def write_text(
     """Create a text file, or replace one you read with read_lines (pass its etag). If the file
     changed since, nothing is saved: read it again. In a knowledge node this proposes the change
     for an editor to accept; at the workspace root and in an experiment it saves it."""
-    require_user(ctx)
+    await signed_in(ctx)
     token = storage_token(ctx)
     proposed = await _run(
         lambda: storage.write(

@@ -66,6 +66,8 @@ outside one.
 - Check every call. Accept only a token issued for this server: a chatroom token's `aud`
   must be `mcp:<name>`, and an OAuth access token's audience must be this server. Refuse
   anything else; a missing or bad token is a refusal, not an anonymous call.
+- A valid audience says who a token is for, not what its holder may do. A server that
+  guards something of its own checks the scope or role too.
 - Behind the gateway the caller is the gateway, not a person. Accept calls only from it: a
   service credential the gateway sends, or a network only it can reach. Such a server knows
   no user, so it serves only what every member may read.
@@ -112,6 +114,68 @@ outside one.
   into `packages/knowledge` when a second server needs it.
 
 ## More rules for first-party servers
+
+### Keycloak access tokens
+
+A first-party server takes the chatroom's `X-Knowledge-User` token, signed with the key it
+checks with `KNOWLEDGE_PUBLIC_KEY`. An MCP client that isn't
+the chatroom can't get one, so a server can also take an access token from the provider
+people sign in with. `MCP_CALLER_TOKENS` sets it for each server:
+
+| Value | A call proves its user with |
+| --- | --- |
+| `chatroom` (default) | `X-Knowledge-User` |
+| `oidc` | `Authorization: Bearer <access token>`. `X-Knowledge-User` alone is refused |
+| `either` | The access token when the call has an `Authorization` header, else `X-Knowledge-User`. A bad access token is refused, whatever else is sent |
+
+Whichever way, with login a call is for one user. Every chatroom token in it (user, storage,
+memory) must be valid and name the user the call proved, or the call is refused before the
+tool does anything.
+
+The chatroom doesn't send access tokens yet, so its own runs can't use a server set to `oidc`
+unless something between them adds one. With `either`, a gateway must not send its own
+credential in `Authorization`: the server would refuse it as a bad access token.
+
+With `oidc` or `either`:
+
+- Set `OIDC_ISSUER` as in the web app, and `OIDC_AUDIENCE` to a client id that only this
+  server has. Two servers with one audience could each replay a caller to the other.
+- The token must be signed with one of the provider's public keys, be unexpired, and come
+  from that issuer for that audience. ID and refresh tokens are refused.
+- It must be a person's, and a service account is refused. See the claims below.
+- The user is `<iss>|<sub>`, the same as at sign-in.
+- An access token opens no workspace. Files and memory still need the chatroom's storage and
+  memory tokens.
+- `KNOWLEDGE_PUBLIC_KEY` is needed for calls that carry a chatroom token. A server whose
+  callers only ever send an access token works without it, and then refuses any call with a
+  chatroom token in it.
+- For a permission every call needs, set `OIDC_REQUIRED_SCOPES` (with `oidc` only, since a
+  chatroom token has no scopes). For one tool, check `require_user(ctx).scopes` or `.roles`:
+  the roles are those on this server's own client.
+- The server fetches the provider's keys when first needed and every 10 minutes, and for an
+  unknown key at most every 30 seconds. When the provider can't be reached it uses the keys it
+  has for up to an hour, then refuses.
+- A token works until it expires, also after its user signs out. Keep them short: Keycloak's
+  default is 5 minutes.
+
+The checks read these claims as Keycloak fills them by default:
+
+| Claim | Where Keycloak gets it | Used for |
+| --- | --- | --- |
+| `typ` | Keycloak itself: `Bearer`, `ID` or `Refresh` | Telling an access token from the others |
+| `sub` | The `basic` client scope | The user |
+| `sid` | Keycloak itself, for a token made in a sign-in session | A person signed in. A service account has one too when its client may use refresh tokens, so this alone isn't enough |
+| `preferred_username` | The `profile` client scope: the username | Refusing service accounts, whose username is `service-account-<client id>` |
+| `resource_access` | The `roles` client scope | `require_user(ctx).roles` |
+
+A token without `sub`, `sid` or `preferred_username` is refused, so keep `basic` and `profile`
+on every client whose tokens reach the server, a gateway's included. **Don't map
+`preferred_username` to anything but the username, and don't rename a service account's
+user**: the server could then take a service account for a person. Another provider's tokens
+may lack these claims, and are then refused.
+
+The server doesn't tell clients where to get a token (no OAuth discovery or 401 answer), so a
+client must be given one.
 
 ### Tokens and access
 

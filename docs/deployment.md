@@ -80,7 +80,8 @@ For a single-user deployment set `AUTH_MODE=local` on every service.
 No service guesses the mode from a missing setting. The UI's production build and `api`
 refuse to start with neither `AUTH_MODE` nor `AUTH_SECRET`. `agent` and the MCP servers
 refuse to start with neither `AUTH_MODE` nor `KNOWLEDGE_PUBLIC_KEY`; with `AUTH_MODE=oidc`
-and no key they start and refuse every call until the key is set. A mismatch is refused
+and no key they start, but refuse the chatroom's tokens, so every call from it, until the key
+is set. A mismatch is refused
 too: `api` without login answers 401 to a request the UI signed for a user, instead of
 treating it as the built-in owner, and so do `agent` and the MCP servers. After deploying
 with login, check that `api` answers a request without an identity with 401.
@@ -111,7 +112,8 @@ another. Check them after every deployment that changes configuration.
 | --- | --- | --- |
 | `AUTH_MODE` | the UI, `api`, `agent`, every MCP server | A service without login refuses the requests the UI signs (401), or the other way round |
 | `AUTH_SECRET` | the UI and `api`, and nowhere else | `api` refuses every request as not signed in |
-| `KNOWLEDGE_PUBLIC_KEY` | `agent` and every MCP server: `api`'s key from `GET /identity/public-key` | They refuse every call. It changes whenever `AUTH_SECRET` does |
+| `KNOWLEDGE_PUBLIC_KEY` | `agent`, and every MCP server that gets the chatroom's tokens: `api`'s key from `GET /identity/public-key` | `agent` refuses every run, and a server every call with a chatroom token in it. A call with only an access token (`MCP_CALLER_TOKENS`) doesn't need the key. It changes whenever `AUTH_SECRET` does |
+| `OIDC_ISSUER` | the UI and every MCP server with `MCP_CALLER_TOKENS=oidc` or `either` | The server refuses every access token, or takes one person for two users |
 | `${VAR}` named in `MCP_SERVERS` | `api` (for the "+" menu's buttons) and `agent` (for chat runs) | A server refuses the calls from the side that lacks it |
 | `SKILL_SCRIPTS` | `api` and `agent` | Skill pages say scripts run when they don't, or the reverse |
 | `CLAUDE_MODEL`, `ANTHROPIC_*` | `api` and `agent`, unless you mean them to differ | Follow-up chips and memory use another model or key than the chat |
