@@ -47,12 +47,16 @@ from .paths import InvalidPathError, js_trim, mime_for_path, normalize_path, utf
 from .plugin_catalog import (
     ACCESS_KINDS,
     MANIFEST,
+    MANIFEST_PATHS,
     WORKSPACE_SKILLS,
     Layers,
     PluginManifest,
     builtin_plugins,
     catalog,
+    find_manifest_path,
+    folder_files,
     hub_manifest,
+    manifest_format_of,
     plugin_files,
     plugin_skills,
     run_servers,
@@ -127,6 +131,7 @@ class SkillService:
         self, storage: Storage, plugins_dir: Path, scripts: bool, legacy_dir: Path | None = None
     ) -> None:
         self.storage = storage
+        self.plugins_dir = plugins_dir
         # The built-in plugins and the skills they ship (plugin_catalog.py).
         self.builtin_plugins, self.builtins = builtin_plugins(plugins_dir, legacy_dir)
         self.scripts = scripts
@@ -198,7 +203,7 @@ class SkillService:
             if any(f"hub:{m.name}" == plugin for m in in_hub)
             else None
         )
-        if not (folder or found["skills"]):
+        if not (folder or pinned or found["skills"]):
             raise HubError(f"{plugin} has no skills to export, only MCP servers")
         if pinned is not None:
             files = [(f.path, f.data) for f in pinned]
@@ -230,6 +235,136 @@ class SkillService:
             for path, data in files:
                 archive.writestr(f"{name}/{path}", data)
         return name, out.getvalue()
+
+    async def _proposed_plugin_files(self, user_id: str, folder: str) -> builtins.list[SkillFile]:
+        """Newest open proposals under plugins/<folder>/ at the workspace root."""
+        prefix = f"plugins/{folder}/"
+        try:
+            listed = await self._session(user_id, actor="user").proposals(node=None, status="open")
+        except ForbiddenError:
+            return []
+        chosen: dict[str, dict[str, Any]] = {}
+        for item in listed:
+            path = item.get("path", "")
+            if not path.startswith(prefix):
+                continue
+            rel = path[len(prefix) :]
+            if rel and rel not in chosen:
+                chosen[rel] = item
+        if not chosen:
+            return []
+        entries = list(chosen.items())
+        blobs = await asyncio.gather(*(self.blob(item["sha256"]) for _, item in entries))
+        return [
+            SkillFile(rel, data)
+            for (rel, _), data in zip(entries, blobs, strict=True)
+            if len(data) <= MAX_SKILL_FILE_BYTES
+        ]
+
+    async def plugin_detail(
+        self,
+        user_id: str,
+        plugin: str,
+        servers: Mapping[str, ExternalServer],
+        thread_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Full files, manifest format and scan flags for a plugin (or proposed workspace plugin)."""
+        if thread_id is not None and (not thread_id or utf16_len(thread_id) > 200):
+            raise InvalidModeError("Invalid thread")
+        (in_hub, hub), (manifests, own), layers = await asyncio.gather(
+            self.hub_catalog(user_id),
+            self.workspace_catalog(user_id),
+            self.plugin_layers(user_id, thread_id),
+        )
+        skills = merge_skills(self.builtins, hub, own)
+        listed = catalog(
+            self.builtin_plugins, skills, servers, layers, workspace=manifests, hub=in_hub
+        )
+        found = next((p for p in listed if p["id"] == plugin), None)
+
+        folder: str | None = None
+        base_files: builtins.list[SkillFile] = []
+        proposed_files: builtins.list[SkillFile] = []
+
+        if plugin.startswith("workspace:") and plugin != f"workspace:{WORKSPACE_SKILLS}":
+            name = plugin[len("workspace:") :]
+            if not is_skill_name(name):
+                raise UnknownSkillError(f"No plugin {plugin}")
+            ws_manifest = next((m for m in manifests if m.name == name), None)
+            if ws_manifest is None:
+                ws_manifest = next((m for m in manifests if m.folder == name), None)
+                if ws_manifest is not None and found is None:
+                    found = next(
+                        (p for p in listed if p["id"] == f"workspace:{ws_manifest.name}"),
+                        None,
+                    )
+            dir_name = ws_manifest.folder if (ws_manifest and ws_manifest.folder) else name
+            folder = f"plugins/{dir_name}/"
+            if ws_manifest is not None:
+                raw_files = await self._workspace_files(user_id, (folder,), MAX_SKILL_FILE_BYTES)
+                base_files = [SkillFile(path[len(folder) :], data) for path, data in raw_files]
+            proposed_files = await self._proposed_plugin_files(user_id, dir_name)
+            if found is None and not proposed_files:
+                raise UnknownSkillError(f"No plugin {plugin}")
+        elif found is None:
+            raise UnknownSkillError(f"No plugin {plugin}")
+        elif found["source"] == "builtin":
+            bi_manifest = next((m for m in self.builtin_plugins if m.name == found["name"]), None)
+            if (
+                bi_manifest
+                and bi_manifest.folder
+                and (self.plugins_dir / bi_manifest.folder).is_dir()
+            ):
+                base_files = folder_files(self.plugins_dir / bi_manifest.folder)
+            else:
+                base_files = [
+                    SkillFile(f"skills/{s.name}/{f.path}", f.data)
+                    for s in skills
+                    if plugin_id(s) == plugin
+                    for f in s.files
+                ]
+        elif found["source"] == "hub":
+            if any(m.name == found["name"] for m in in_hub):
+                base_files = await self._installed_files(found["name"])
+            else:
+                base_files = [
+                    SkillFile(f"skills/{s.name}/{f.path}", f.data)
+                    for s in skills
+                    if plugin_id(s) == plugin
+                    for f in s.files
+                ]
+
+        base_files = sorted(base_files, key=lambda f: collation_key(f.path))
+        flags = scan_skill(base_files) if base_files else []
+        if proposed_files:
+            merged = self._merge_draft_files(base_files, proposed_files)
+            proposed_flags = scan_skill(merged)
+            manifest_path = find_manifest_path(f.path for f in merged)
+        else:
+            proposed_flags = flags
+            manifest_path = find_manifest_path(f.path for f in base_files)
+
+        files_out: builtins.list[dict[str, Any]] = []
+        for f in base_files:
+            text = None if b"\0" in f.data else strict_text(f.data)
+            files_out.append(
+                {
+                    "path": f.path,
+                    "size": len(f.data),
+                    "sha256": sha256_hex(f.data),
+                    "binary": text is None,
+                    "content": text,
+                }
+            )
+        return {
+            "id": plugin,
+            "plugin": found,
+            "folder": folder,
+            "manifestFormat": manifest_format_of(manifest_path),
+            "files": files_out,
+            "flags": flags,
+            "proposedFlags": proposed_flags,
+        }
 
     async def _installed_files(self, name: str) -> builtins.list[SkillFile]:
         """The files of the version of the hub entry `name` installed in the workspace."""
@@ -1319,7 +1454,7 @@ class SkillHub:
         except ValueError as err:
             raise HubError(str(err)) from err
         skills = plugin_skills(name, files, "hub")
-        if not skills:
+        if not skills and not manifest.declared:
             raise HubError(f"{name} has no skills to publish: add skills/<name>/SKILL.md")
         record: dict[str, Any] = {
             "description": found.description,
@@ -1528,7 +1663,11 @@ class SkillHub:
         folder = f"skills/{name}/" if layout == "skill" else f"plugins/{name}/"
         await self._write_folder(user_id, folder, await self.skills.files_of(files), replace=False)
         await self.uninstall(user_id, name)
-        main = "SKILL.md" if layout == "skill" else MANIFEST.as_posix()
+        main = (
+            "SKILL.md"
+            if layout == "skill"
+            else (find_manifest_path(f["path"] for f in files) or MANIFEST.as_posix())
+        )
         return {"name": name, "path": folder + main}
 
     async def export_zip(self, user_id: str, name: str) -> bytes:
@@ -1547,10 +1686,11 @@ class SkillHub:
     ) -> dict[str, Any]:
         """
         Adds a skill or a plugin from a .zip to the workspace. A skill (a
-        SKILL.md) goes to skills/<name>/; a plugin in Claude Code's layout (a
-        .claude-plugin/plugin.json) to plugins/<name>/ (plugin_catalog.plugin_files).
-        Either may be at the top of the zip or in one folder. With `replace`,
-        an existing folder of that name is replaced; otherwise that's a conflict.
+        SKILL.md) goes to skills/<name>/; a plugin in Agent Plugins 1.0 layout
+        (plugin.json) or Claude Code's layout (.claude-plugin/plugin.json) goes
+        to plugins/<name>/ (plugin_catalog.plugin_files). Either may be at the
+        top of the zip or in one folder. With `replace`, an existing folder of
+        that name is replaced; otherwise that's a conflict.
         """
         if not at_least(await self.skills.root_role(user_id), "editor"):
             raise SkillForbiddenError("Importing skills needs editor access to the workspace")
@@ -1558,20 +1698,20 @@ class SkillHub:
         folders = {e.path.split("/")[0] for e in entries}
         stem = re.sub(r"\.zip\Z", "", filename or "", flags=re.IGNORECASE | re.ASCII).lower()
         named = re.sub(r"^-+|-+$", "", re.sub(r"[^a-z0-9-]+", "-", stem))
-        manifest = MANIFEST.as_posix()
-        if any(e.path in ("SKILL.md", manifest) for e in entries):
+        top_markers = ("SKILL.md", *MANIFEST_PATHS)
+        if any(e.path in top_markers for e in entries):
             folder, files = named, entries
         elif len(folders) == 1 and any(
-            e.path in (f"{f}/SKILL.md", f"{f}/{manifest}") for f in folders for e in entries
+            e.path in tuple(f"{f}/{m}" for m in top_markers) for f in folders for e in entries
         ):
             folder = next(iter(folders))
             files = [SkillFile(e.path[len(folder) + 1 :], e.data) for e in entries]
         else:
             raise HubError(
-                "The zip needs a SKILL.md, or a plugin's .claude-plugin/plugin.json,"
+                "The zip needs a SKILL.md, or a plugin's plugin.json or .claude-plugin/plugin.json,"
                 " at its top or in a single folder"
             )
-        if any(f.path == manifest for f in files):
+        if find_manifest_path(f.path for f in files) is not None:
             return await self._import_plugin(user_id, files, folder, replace=replace)
         skill = skill_from_files(
             folder if is_skill_name(folder) else "imported-skill", files, "workspace", None
@@ -1600,7 +1740,7 @@ class SkillHub:
         await self._write_folder(user_id, prefix, kept, replace=replace)
         return {
             "name": manifest.name,
-            "path": prefix + MANIFEST.as_posix(),
+            "path": prefix + (manifest.manifest_path or MANIFEST.as_posix()),
             "files": len(kept),
             "plugin": f"workspace:{manifest.name}",
             "commands": commands,

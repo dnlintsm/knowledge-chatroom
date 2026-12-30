@@ -28,6 +28,7 @@ import {
   filterPluginItems,
   isItemEnabled,
   itemSummaryMode,
+  pendingPlugins,
   pendingSkills,
   planItemToggle,
   PLUGIN_FILTERS,
@@ -48,7 +49,7 @@ import { SkillsToolbar, TrustBadges, type Notice } from "./skill-hub";
 import { useWorkspace } from "./store";
 import { ToolChipRow, useToolMenu } from "./tool-menu";
 import { apiFetch } from "./server-files";
-import { PLUGIN_HUB_TAB, pluginTab, REVIEW_TAB, skillTab } from "./types";
+import { PLUGIN_HUB_TAB, pluginStudioTab, pluginTab, REVIEW_TAB, skillTab } from "./types";
 import { useWorkbench } from "./workbench";
 import { workspaceUrl } from "@/lib/workspace-request";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
@@ -609,8 +610,16 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
   const [filter, setFilter] = useState<PluginFilter>("All");
   const [query, setQuery] = useState("");
 
-  const pending = useMemo(() => pendingSkills(ws.proposals), [ws.proposals]);
-  const review = async ({ inStudio, name }: (typeof pending)[number]) => {
+  const pendingStandaloneSkills = useMemo(
+    () => pendingSkills(ws.proposals).filter((item) => item.inStudio),
+    [ws.proposals],
+  );
+  const pendingPluginDrafts = useMemo(
+    () => pendingPlugins(ws.proposals, skills),
+    [ws.proposals, skills],
+  );
+  const pendingCount = pendingStandaloneSkills.length + pendingPluginDrafts.length;
+  const reviewSkill = async ({ inStudio, name }: (typeof pendingStandaloneSkills)[number]) => {
     if (inStudio) editor.open(skillTab(name));
     else if (atRoot || (await ws.enterNode(null))) editor.open(REVIEW_TAB);
   };
@@ -699,23 +708,45 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
           <GroupSetting plugin={workspaceFolder} clear={editable} />
         </div>
       )}
-      {pending.length > 0 && (
+      {pendingCount > 0 && (
         <div
           data-testid="skills-pending-section"
           className="mx-2.5 mb-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-2 text-xs"
         >
           <p className="mb-1.5 font-medium text-amber-800 dark:text-amber-300">
-            {t("pending", { count: pending.length })}
+            {t("pending", { count: pendingCount })}
           </p>
           <div className="flex flex-col gap-1">
-            {pending.map((item) => (
+            {pendingPluginDrafts.map((item) => (
+              <button
+                key={item.folder}
+                type="button"
+                title={item.folder}
+                data-testid="plugin-pending-row"
+                data-plugin={item.pluginId}
+                onClick={() => editor.open(pluginStudioTab(item.pluginId))}
+                className="flex items-center justify-between gap-2 rounded px-1.5 py-1 text-left hover:bg-amber-500/10 cursor-pointer"
+              >
+                <span className="flex min-w-0 items-center gap-1 truncate font-medium">
+                  <Puzzle className="size-3 shrink-0" />
+                  <span className="truncate">{item.name}</span>
+                </span>
+                <span className="shrink-0 text-[10px] text-[var(--muted-foreground)]">
+                  {t("pendingFiles", {
+                    author: proposalsAuthor(t, item.author),
+                    count: item.count,
+                  })}
+                </span>
+              </button>
+            ))}
+            {pendingStandaloneSkills.map((item) => (
               <button
                 key={item.folder}
                 type="button"
                 title={item.folder}
                 data-testid="skill-pending-row"
                 data-skill={item.name}
-                onClick={() => void review(item)}
+                onClick={() => void reviewSkill(item)}
                 className="flex items-center justify-between gap-2 rounded px-1.5 py-1 text-left hover:bg-amber-500/10 cursor-pointer"
               >
                 <span className="min-w-0 truncate font-medium">/{item.name}</span>

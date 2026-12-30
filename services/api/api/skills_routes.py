@@ -412,6 +412,10 @@ async def route_plugins(
         name, zipped = await skills.export_plugin(user_id, parts[0], servers)
         headers = {**_NO_STORE, "Content-Disposition": f'attachment; filename="{name}.zip"'}
         return Response(zipped, media_type="application/zip", headers=headers)
+    if len(parts) == 2 and parts[1] == "detail":
+        if request.method != "GET":
+            return send(405, {"error": "Method not allowed"})
+        return send(200, await skills.plugin_detail(user_id, parts[0], servers, _thread(request)))
     if len(parts) != 1:
         return send(404, {"error": "Not found"})
     if request.method != "PUT":

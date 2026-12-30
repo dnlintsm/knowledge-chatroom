@@ -79,7 +79,9 @@ import {
   kindForPath,
   mimeForPath,
   FileMovingError,
+  NEW_PLUGIN_TAB,
   NEW_SKILL_TAB,
+  pluginStudioTab,
   REVIEW_TAB,
   skillTab,
   type TabId,
@@ -437,14 +439,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const onEvent = async (event: ServerEvent) => {
       if (event.op === "proposal") {
         const list = await refreshProposals();
-        // Claude proposed a change for you: open skill drafts in Skill Studio without leaving your place;
+        // Claude proposed a change for you: open skill/plugin drafts in Studio without leaving your place;
         // other proposals open where they would land.
         const mine = list?.find((p) => p.id === event.id && p.mine && p.author === "agent");
         if (mine && (event.change === "create" || event.change === "update")) {
           const skillMatch = mine.node === null ? /^skills\/([^/]+)\//.exec(mine.path) : null;
+          const pluginMatch = mine.node === null ? /^plugins\/([^/]+)\//.exec(mine.path) : null;
           if (skillMatch) {
             setState((s) => (s.tabs.includes(NEW_SKILL_TAB) ? reduceWorkspace(s, { type: "close", tab: NEW_SKILL_TAB }) : s));
             open(skillTab(skillMatch[1]));
+          } else if (pluginMatch) {
+            setState((s) => (s.tabs.includes(NEW_PLUGIN_TAB) ? reduceWorkspace(s, { type: "close", tab: NEW_PLUGIN_TAB }) : s));
+            open(pluginStudioTab(`workspace:${pluginMatch[1]}`));
           } else if (mine.node === placeRef.current || (await enterNode(mine.node))) {
             open(REVIEW_TAB);
           }

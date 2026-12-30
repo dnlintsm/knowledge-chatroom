@@ -3703,11 +3703,12 @@ paths:
       summary: Add a skill or a plugin from a .zip to the workspace (editors)
       security: [{}, {user: []}]
       description: |
-        A skill (a SKILL.md) goes to skills/<name>/. A plugin in Claude Code's layout (a
-        .claude-plugin/plugin.json) goes to plugins/<name>/: each commands/<name>.md becomes the skill
-        skills/<name>/SKILL.md that only people start, and a plugin with hooks or MCP or LSP servers of
-        its own (hooks/, .mcp.json, .lsp.json, or those keys in plugin.json) is refused, since this app
-        runs none of them. Either may be at the top of the .zip or in one folder.
+        A skill (a SKILL.md) goes to skills/<name>/. A plugin in Agent Plugins 1.0 layout
+        (root plugin.json + optional mcp.json) or Claude Code's layout (.claude-plugin/plugin.json +
+        optional .mcp.json) goes to plugins/<name>/: each commands/<name>.md becomes the skill
+        skills/<name>/SKILL.md that only people start, and a plugin with hooks or LSP servers
+        (hooks/, hooks.json, .lsp.json, or those keys in plugin.json) or non-remote MCP servers is
+        refused. Either may be at the top of the .zip or in one folder.
       parameters:
         - name: filename
           in: query
@@ -3734,7 +3735,7 @@ paths:
                   name: { type: string }
                   path:
                     type: string
-                    description: Its SKILL.md, or the plugin's .claude-plugin/plugin.json, in the workspace.
+                    description: Its SKILL.md, or the plugin's plugin.json / .claude-plugin/plugin.json, in the workspace.
                   files: { type: integer }
                   plugin:
                     type: string
@@ -4086,6 +4087,35 @@ paths:
           content:
             application/zip:
               schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /plugins/{id}/detail:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: "The plugin's id (<source>:<name>), as GET /plugins names it."
+        schema: { type: string }
+    get:
+      tags: [skills]
+      operationId: getPluginDetail
+      summary: Full files, manifest format and scan flags for a plugin (or proposed workspace plugin)
+      security: [{}, {user: []}]
+      parameters:
+        - name: thread
+          in: query
+          description: Include this chat's modes in `plugin`.
+          schema: { type: string }
+      responses:
+        "200":
+          description: The plugin's details and package files.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginDetail" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/SignIn" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -7101,6 +7131,32 @@ components:
         plugins:
           type: array
           items: { $ref: "#/components/schemas/PluginInfo" }
+
+    PluginDetail:
+      type: object
+      required: [id, plugin, folder, manifestFormat, files, flags, proposedFlags]
+      properties:
+        id: { type: string, description: "The plugin's id (<source>:<name>)." }
+        plugin:
+          oneOf:
+            - $ref: "#/components/schemas/PluginInfo"
+            - type: "null"
+        folder:
+          type: [string, "null"]
+          description: "The workspace folder path (plugins/<folder>/), or null for non-workspace plugins."
+        manifestFormat:
+          type: string
+          enum: [agent-plugins, claude-code, none]
+          description: "agent-plugins (root plugin.json), claude-code (.claude-plugin/plugin.json), or none."
+        files:
+          type: array
+          items: { $ref: "#/components/schemas/SkillContentFile" }
+        flags:
+          type: array
+          items: { $ref: "#/components/schemas/ScanFlag" }
+        proposedFlags:
+          type: array
+          items: { $ref: "#/components/schemas/ScanFlag" }
 
     RunSkill:
       type: object
