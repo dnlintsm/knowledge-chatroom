@@ -3,10 +3,22 @@
 from __future__ import annotations
 
 import anyio
+import httpx
 import psycopg
 import pytest
 from psycopg.types.json import Jsonb
-from support import ALICE, BOB, DEFAULT_WS, URL, WS_HEADER, join, storage_token, user
+from support import (
+    ALICE,
+    BOB,
+    DEFAULT_WS,
+    SECRET,
+    URL,
+    WS_HEADER,
+    Client,
+    join,
+    storage_token,
+    user,
+)
 
 from api import db
 from api.chat_shares import shared_messages, shared_version
@@ -95,7 +107,19 @@ def test_a_turn_that_ended_without_an_answer_and_odd_messages():
     assert shared_messages([ask("Go"), answer("", "Read"), result("x")])[1:] == [
         {"role": "assistant", "text": "", "steps": ["Read"]}
     ]
+    # Stopped during a step: what Claude wrote before it is a working note, not the answer.
+    note = "The recipe says 4 mTorr."
+    for stopped in (
+        [answer(note, "Read")],
+        [answer(note), answer("", "Read")],
+        [answer("", "Read"), result("x"), answer(note, "memory_view"), result("x")],
+        [answer("", "Read"), result("x"), answer(note), {"role": "reasoning", "content": "So"}],
+    ):
+        assert shared_messages([ask("Go"), *stopped])[1:] == [
+            {"role": "assistant", "text": "", "steps": ["Read"]}
+        ], stopped
     assert shared_messages([ask("Go"), answer("", "memory_view")])[1:] == []
+    assert shared_messages([ask("Go"), answer(note, "memory_view")])[1:] == []
     for odd in (None, {}, "text", [None, 1, {}, {"role": "assistant", "toolCalls": [None, {}]}]):
         assert shared_messages(odd) == []
 
@@ -286,18 +310,94 @@ async def test_leaving_the_workspace_closes_shares(api):
     await save(api, BOB, "t1", ask("Rate?"), answer("8%."), name="From Bob")
     await save(api, ALICE, "t2", ask("Rate?"), answer("8%."), name="From Alice")
     path = f"/shared-chats/{(await share(api, BOB, 't1', [carol])).json()['id']}"
-    assert (await share(api, ALICE, "t2", [bob])).status_code == 200
+    given = (await share(api, ALICE, "t2", [bob, carol])).json()
 
     assert (await api.delete(f"{member}/{bob}", headers=ALICE)).status_code == 200
     assert (await api.get(path, headers=CAROL)).status_code == 404
-    assert await titles(api, CAROL) == []
+    assert await titles(api, CAROL) == ["From Alice"]
     assert (await api.get("/shared-chats", headers=BOB)).status_code in (403, 404)
-    assert (await api.get("/chats/t2/share", headers=ALICE)).json()["share"]["users"] == []
+    left = (await api.get("/chats/t2/share", headers=ALICE)).json()["share"]
+    assert [u["id"] for u in left["users"]] == [carol]
     # Back again: what they shared is theirs, what they were given is gone.
     back = {"userId": bob, "role": "member", "access": "none"}
     assert (await api.post(member, headers=ALICE, json=back)).status_code == 201
-    assert await titles(api, CAROL) == ["From Bob"]
+    assert sorted(await titles(api, CAROL)) == ["From Alice", "From Bob"]
     assert await titles(api, BOB) == []
+    # Nor does a dialog open since before he left give it back.
+    stale = await share(api, ALICE, "t2", [bob, carol], replaces=replaces(given), version=None)
+    assert (stale.status_code, stale.json()["changed"]) == (409, True)
+    assert await titles(api, BOB) == []
+
+
+@needs_database
+@pytest.mark.parametrize("row_security", [True, False])
+@pytest.mark.parametrize(
+    "meanwhile",
+    ["DELETE FROM chat_shares", "UPDATE chat_shares SET revision = revision + 1"],
+)
+async def test_a_change_that_wins_the_race_is_not_overwritten(database, row_security, meanwhile):
+    """The share is read before it is locked, so it can change or go in between."""
+    async with (
+        Client(database, SECRET) as (api, app),
+        await psycopg.AsyncConnection.connect(database) as other,
+        await psycopg.AsyncConnection.connect(database, autocommit=True) as watch,
+    ):
+        bob, carol = await join(api, ALICE, BOB, CAROL)
+        assert await app.state.storage_ready()
+        app.state.storage.row_security = row_security
+        await save(api, ALICE, "t1", ask("Rate?"), answer("8%."))
+        assert (await share(api, ALICE, "t1", [bob])).status_code == 200
+        await other.execute(meanwhile)
+        answers: list[httpx.Response] = []
+
+        async def lose():
+            answers.append(await share(api, ALICE, "t1", [carol]))
+
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(lose)
+            with anyio.fail_after(10):
+                while not await (
+                    await watch.execute(
+                        """
+                        SELECT 1 FROM pg_stat_activity
+                        WHERE datname = current_database() AND wait_event_type = 'Lock'"""
+                    )
+                ).fetchone():
+                    await anyio.sleep(0.02)
+            await other.commit()
+        assert (answers[0].status_code, answers[0].json()["changed"]) == (409, True)
+        now = (await api.get("/chats/t1/share", headers=ALICE)).json()["share"]
+        if meanwhile.startswith("DELETE"):
+            assert now is None
+        else:
+            assert (now["revision"], [u["id"] for u in now["users"]]) == (2, [bob])
+        assert await titles(api, CAROL) == []
+
+
+@needs_database
+async def test_sharing_stopping_and_removals_at_once_dont_deadlock(api):
+    bob, carol = await join(api, ALICE, BOB, CAROL)
+    member = f"/workspaces/{DEFAULT_WS}/members"
+    group = await api.post("/access/groups", headers=ALICE, json={"parentId": None, "name": "Fab"})
+    back = {"userId": bob, "role": "member", "access": "none"}
+    for n in range(8):
+        chat = f"t{n}"
+        await save(api, ALICE, chat, ask("Rate?"), answer("8%."))
+        assert (await share(api, ALICE, chat, [bob, carol])).status_code == 200
+        answers: list[httpx.Response] = []
+
+        async def send(method: str, path: str, answers=answers):
+            answers.append(await api.request(method, path, headers=ALICE))
+
+        async def regroup(chat=chat, answers=answers):
+            answers.append(await share(api, ALICE, chat, groups=[group.json()["id"]]))
+
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(regroup)
+            tasks.start_soon(send, "DELETE", f"{member}/{bob}")
+            tasks.start_soon(send, "DELETE", f"/chats/{chat}/share" if n % 2 else f"/chats/{chat}")
+        assert all(a.status_code in (200, 404, 409) for a in answers), [a.text for a in answers]
+        assert (await api.post(member, headers=ALICE, json=back)).status_code == 201
 
 
 @needs_database

@@ -31,6 +31,7 @@ from .run_report import js_json
 
 MAX_AUDIENCE = 200
 MAX_PAGE = 100
+SHARE_CHANGED = "What this chat shares changed since you opened it; look again before you share"
 # Chats from before the agent kept its workspace note out of the transcript
 # (repair_chat_history.py) have it inside the user's message, with the open
 # file's text. Cut from the first opening tag to the last closing one, so text
@@ -67,19 +68,21 @@ def _calls(message: dict[str, Any]) -> list[str]:
 def _turn(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """
     What a turn (all that follows a user message) shares: its answer, with the
-    names of its steps. The answer is what the chat shows with the steps
-    folded (groupSteps in the web app's agent-steps.ts): once Claude has taken
-    a step, only the last text is the answer, and earlier text is a working
-    note, which may repeat what a tool returned.
+    names of its steps. Once Claude has taken a step, only text after the last
+    one is the answer. Earlier text is a working note, which may repeat what a
+    tool returned, so a turn stopped during a step has no answer, although the
+    owner's chat shows its last note (groupSteps in the web app's agent-steps.ts).
     """
     texts = [(i, said(m)) for i, m in enumerate(messages) if m.get("role") == "assistant"]
     texts = [(i, text) for i, text in texts if js_trim(text)]
     steps = [name for m in messages for name in _calls(m) if not _private_step(name)]
+    worked = [i for i, m in enumerate(messages) if m.get("role") == "reasoning" or _calls(m)]
+    if worked:
+        # A message's own calls come after its text, so that text is a note too.
+        texts = [(i, text) for i, text in texts if i > worked[-1]][-1:]
     if not texts:
         return [{"role": "assistant", "text": "", "steps": steps}] if steps else []
-    last = texts[-1][0]
-    worked = any(m.get("role") == "reasoning" or _calls(m) for m in messages[:last])
-    answers = [text for _, text in (texts[-1:] if worked else texts)]
+    answers = [text for _, text in texts]
     return [
         {"role": "assistant", "text": text, "steps": steps if n == len(answers) - 1 else []}
         for n, text in enumerate(answers)
@@ -175,6 +178,16 @@ async def get_share(
     }
 
 
+async def _hold_owner(conn: AsyncConnection, workspace_id: str, user_id: str) -> None:
+    """
+    Holds the workspace and the owner's membership until the transaction ends.
+    Every change to a share takes them first, then the chat, then the share: a
+    member's removal holds the workspace before it changes shares
+    (workspaces.py, remove_member), and the other order deadlocks with it.
+    """
+    await conn.execute("SELECT lock_workspace_member(%s, %s)", (workspace_id, user_id))
+
+
 async def _hold_audience(
     conn: AsyncConnection, workspace_id: str, users: Collection[str], groups: Collection[str]
 ) -> None:
@@ -222,15 +235,14 @@ async def set_share(
         raise ChatShareError("Choose at least one person or group to share with")
     if len(people) + len(teams) > MAX_AUDIENCE:
         raise ChatShareError(f"Share with at most {MAX_AUDIENCE} people and groups")
+    await _hold_owner(conn, workspace_id, user_id)
     await _hold_audience(conn, workspace_id, people, teams)
     now = await preview(conn, workspace_id, user_id, chat_id, lock=True)
     if now is None:
         return None
     share = await get_share(conn, workspace_id, user_id, chat_id)
     if ((share["id"], share["revision"]) if share else None) != replaces:
-        raise ChatShareChangedError(
-            "What this chat shares changed since you opened it; look again before you share"
-        )
+        raise ChatShareChangedError(SHARE_CHANGED)
     if version is None and share is None:
         raise ChatShareError("Sharing a chat needs the version you previewed")
     if version is not None and version != now["version"]:
@@ -258,9 +270,16 @@ async def set_share(
         share_id = str(row[0])
     else:
         share_id = share["id"]
-        await conn.execute(
-            "UPDATE chat_shares SET revision = revision + 1 WHERE id = %s", (share_id,)
+        # Read above without a lock: a removal of one of its people may have
+        # changed it since, or something else deleted it.
+        cur = await conn.execute(
+            """
+            UPDATE chat_shares SET revision = revision + 1
+            WHERE id = %s AND revision = %s RETURNING id""",
+            (share_id, share["revision"]),
         )
+        if await cur.fetchone() is None:
+            raise ChatShareChangedError(SHARE_CHANGED)
         if version is not None and version != share["version"]:
             await conn.execute(
                 """
@@ -283,6 +302,14 @@ async def remove_share(
     conn: AsyncConnection, workspace_id: str, user_id: str, chat_id: str
 ) -> str | None:
     """Stops sharing one of the user's chats: the share's id, or None when it wasn't shared."""
+    await _hold_owner(conn, workspace_id, user_id)
+    # Before the share, as set_share takes them.
+    await conn.execute(
+        """
+        SELECT 1 FROM chats WHERE id = %s AND user_id = %s AND workspace_id = %s
+        FOR NO KEY UPDATE""",
+        (chat_id, user_id, workspace_id),
+    )
     cur = await conn.execute(
         "DELETE FROM chat_shares WHERE chat_id = %s AND owner_id = %s AND workspace_id = %s RETURNING id",
         (chat_id, user_id, workspace_id),

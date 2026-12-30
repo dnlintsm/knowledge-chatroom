@@ -631,8 +631,8 @@ question; each can be opened again, renamed, archived or deleted.
   (issue #465, `services/api/api/chat_shares.py`, `044_chat_shares.sql`). The copy lives in
   `chat_shares`, apart from the chat, so the owner-only rule above does not change.
   `shared_messages` builds it from the saved messages and keeps only what it knows is fine to
-  share: the user's text, each turn's answer (what the chat shows with its steps folded) and
-  the names of its steps. `GET /chats/<id>/share` previews it, and `PUT` names the preview's
+  share: the user's text, each turn's answer (its text after the last step, so a turn
+  stopped during a step has none) and the names of its steps. `GET /chats/<id>/share` previews it, and `PUT` names the preview's
   `version` and the share it `replaces`, by id and revision, so nobody shares messages they
   haven't seen. The copy stays as it was until the owner makes a new one. `chat_shares_with`
   is the one rule for who a copy is shared with, used by the queries and by row-level
