@@ -119,6 +119,7 @@ export interface PluginDraftRecord {
   skippedBinaryCount?: number;
   newName: string;
   incomingUpdate: boolean;
+  saveConflict: boolean;
   seenProposalsSig: string;
 }
 
@@ -128,6 +129,7 @@ export const EMPTY_PLUGIN_DRAFT: PluginDraftRecord = {
   savedFiles: {},
   newName: "",
   incomingUpdate: false,
+  saveConflict: false,
   seenProposalsSig: "",
 };
 
@@ -152,6 +154,7 @@ export function updatePluginDraftMap(
     !next.skippedBinaryCount &&
     next.newName === "" &&
     !next.incomingUpdate &&
+    !next.saveConflict &&
     next.seenProposalsSig === "";
   if (empty) {
     if (!(key in map)) return map;

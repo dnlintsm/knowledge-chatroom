@@ -563,16 +563,30 @@ test("plugins: Plugin Studio builds an Agent Plugins 1.0 package and inspects bu
   await rawEditor.fill(validMcpSource);
   await expect(studio.getByTestId("plugin-save-button")).toBeEnabled();
 
-  // Verify generated Agent Plugins 1.0 root plugin.json in Source view.
+  // Hand-editing server access in Source plugin.json must sync to Package view and survive Save.
   await studio.getByTestId("plugin-file-plugin.json").click();
-  const manifestSource = await rawEditor.inputValue();
-  expect(manifestSource).toContain("https://agent-plugins.org/schemas/1.0.0/plugin.schema.json");
-  expect(manifestSource).toContain('"storage"');
-  expect(manifestSource).toContain('"1.0.1"');
+  const manifestBeforeHandEdit = await rawEditor.inputValue();
+  expect(manifestBeforeHandEdit).toContain("https://agent-plugins.org/schemas/1.0.0/plugin.schema.json");
+  expect(manifestBeforeHandEdit).toContain('"storage"');
+  expect(manifestBeforeHandEdit).toContain('"1.0.1"');
+  const withMemoryAccess = manifestBeforeHandEdit.replace('"storage"', '"storage", "memory"');
+  await rawEditor.fill(withMemoryAccess);
+  await studio.getByTestId("plugin-view-package").click();
+  await expect(studio.getByTestId("plugin-server-access-0-memory")).toBeChecked();
 
   // Save writes plugins/wafer-kit/ locally and switches to workspace:wafer-kit Studio tab.
   await studio.getByTestId("plugin-save-button").click();
   await expect(page.getByRole("tab", { name: /wafer-kit/ })).toBeVisible();
+  await studio.getByTestId("plugin-file-plugin.json").click();
+  const savedManifestSource = await studio.getByTestId("plugin-raw-editor").inputValue();
+  expect(savedManifestSource).toContain('"memory"');
+  expect(savedManifestSource).toContain('"storage"');
+
+  // Opening the new-plugin builder a second time starts clean with starter files instead of wafer-kit.
+  await page.getByRole("button", { name: "New skill" }).click();
+  await page.getByTestId("studio-start-plugin").click();
+  await expect(studio.getByTestId("plugin-name-input")).toHaveValue("new-plugin");
+  await expect(studio.getByTestId("plugin-save-button")).toBeEnabled();
 });
 
 test("plugins: the skills don't wait for the plugin list", async ({ page }) => {

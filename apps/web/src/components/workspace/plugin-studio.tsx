@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -35,7 +35,7 @@ import { workspaceUrl } from "@/lib/workspace-request";
 import { useAssistantName } from "./assistant-name";
 import { useCurrentWorkspace } from "./current-workspace";
 import { Diff } from "./review-panel";
-import { apiFetch, fileUrl, proposalText, type Proposal } from "./server-files";
+import { apiFetch, fileUrl, listServerFiles, proposalText, type Proposal } from "./server-files";
 import {
   ACCESS_KINDS,
   MAX_MCP_HEADERS,
@@ -46,7 +46,9 @@ import {
   manifestPathFor,
   mcpPathFor,
   parsePluginPackage,
+  rebaseDraftBaseShas,
   resolveExpectedSha,
+  restoreSavedFilesOnRename,
   serializeMcpConfig,
   serializePluginManifest,
   validateMcpServers,
@@ -181,7 +183,12 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
 
-  const { drafts, baseShas, savedFiles, newName, incomingUpdate, skippedBinaryCount } = draftRecord;
+  const { drafts, baseShas, savedFiles, newName, incomingUpdate, saveConflict, skippedBinaryCount } =
+    draftRecord;
+  const draftsRef = useRef(drafts);
+  useEffect(() => {
+    draftsRef.current = drafts;
+  }, [drafts]);
 
   // Surface a skipped-binary notice set when copying a read-only plugin onto this tab.
   useEffect(() => {
@@ -247,22 +254,20 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
     [currentDraftKey, updatePluginDraftRecord],
   );
 
-  const clearDrafts = useCallback(() => {
-    updatePluginDraftRecord(currentDraftKey, (prev) => ({
-      ...prev,
-      drafts: {},
-      baseShas: {},
-      savedFiles: {},
-      editedManifest: undefined,
-      editedServers: undefined,
-      editedSkills: undefined,
-      incomingUpdate: false,
-    }));
-  }, [currentDraftKey, updatePluginDraftRecord]);
-
-  const setIncomingUpdate = useCallback(
-    (next: boolean) => {
-      updatePluginDraftRecord(currentDraftKey, (prev) => ({ ...prev, incomingUpdate: next }));
+  const clearDrafts = useCallback(
+    (options: { resetNewName?: boolean } = {}) => {
+      updatePluginDraftRecord(currentDraftKey, (prev) => ({
+        ...prev,
+        drafts: {},
+        baseShas: {},
+        savedFiles: {},
+        editedManifest: undefined,
+        editedServers: undefined,
+        editedSkills: undefined,
+        newName: options.resetNewName ? "" : prev.newName,
+        incomingUpdate: false,
+        saveConflict: false,
+      }));
     },
     [currentDraftKey, updatePluginDraftRecord],
   );
@@ -605,17 +610,28 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
   const updateRawFile = useCallback(
     (relPath: string, nextContent: string) => {
       const skillMatch = /^skills\/([^/]+)\/SKILL\.md$/.exec(relPath);
+      const touchesConfig = relPath === pkg.manifestPath || relPath === pkg.mcpPath;
       updateDraftFiles(
         { [relPath]: nextContent },
         {
-          editedManifest: relPath === pkg.manifestPath || relPath === pkg.mcpPath ? null : undefined,
-          editedServers: relPath === pkg.mcpPath ? null : undefined,
+          editedManifest: touchesConfig ? null : undefined,
+          editedServers: touchesConfig ? null : undefined,
           editedSkill: skillMatch ? { name: skillMatch[1], doc: null } : undefined,
         },
       );
     },
     [pkg.manifestPath, pkg.mcpPath, updateDraftFiles],
   );
+
+  const keepMineAfterConflict = useCallback(() => {
+    updatePluginDraftRecord(currentDraftKey, (prev) => ({
+      ...prev,
+      baseShas: rebaseDraftBaseShas(prev.drafts, currentServerSha),
+      incomingUpdate: false,
+      saveConflict: false,
+    }));
+    setNotice(null);
+  }, [currentDraftKey, currentServerSha, updatePluginDraftRecord]);
 
   const updateManifest = useCallback(
     (nextManifest: PluginManifestDraft) => {
@@ -681,6 +697,31 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
   );
 
   const handleNameChange = (value: string) => {
+    const prevSlug = slugifySkillName(newName);
+    const nextSlug = slugifySkillName(value);
+    const folderChanged = isNew && prevSlug !== nextSlug && Object.keys(savedFiles).length > 0;
+    if (folderChanged) {
+      updatePluginDraftRecord(currentDraftKey, (prev) => {
+        const restored = restoreSavedFilesOnRename(prev);
+        if (pkg.manifestError) {
+          return { ...restored, newName: value };
+        }
+        const nextManifest = { ...manifest, name: value };
+        const targetManifestPath = manifestPathFor(nextManifest.format);
+        return {
+          ...restored,
+          newName: value,
+          drafts: {
+            ...restored.drafts,
+            [targetManifestPath]: serializePluginManifest(nextManifest, servers),
+          },
+          baseShas: { ...restored.baseShas, [targetManifestPath]: null },
+          editedManifest: nextManifest,
+        };
+      });
+      setNotice(null);
+      return;
+    }
     setNewName(value);
     if (pkg.manifestError) return;
     updateManifest({ ...manifest, name: value });
@@ -688,7 +729,9 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
 
   const handleFormatSwitch = (nextFormat: ManifestFormat) => {
     if (!isNew || nextFormat === manifest.format || pkg.manifestError || pkg.mcpError) return;
-    const nextManifest: PluginManifestDraft = { ...manifest, format: nextFormat };
+    const nextExtra = { ...manifest.extra };
+    if (nextFormat === "agent-plugins") delete nextExtra.$schema;
+    const nextManifest: PluginManifestDraft = { ...manifest, format: nextFormat, extra: nextExtra };
     const targetManifestPath = manifestPathFor(nextFormat);
     const targetMcpPath = mcpPathFor(nextFormat);
     const updates: Record<string, string> = {
@@ -810,24 +853,56 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
     const entries = Object.entries(drafts);
     if (entries.length === 0) return;
 
-    // Ensure new plugin manifest name matches the slugified folder name
-    const finalEntries = entries.map(([rel, content]) => {
-      if (isNew && rel === pkg.manifestPath) {
-        return [rel, serializePluginManifest({ ...manifest, name: targetName }, servers)] as const;
+    // Ensure new plugin manifest name matches the slugified folder name while
+    // preserving the exact Source text when it already matches.
+    const finalEntries = entries.map(([rel, originalContent]) => {
+      if (isNew && rel === pkg.manifestPath && manifest.name.trim() !== targetName) {
+        const normalized = serializePluginManifest({ ...manifest, name: targetName }, servers);
+        return [rel, originalContent, normalized] as const;
       }
-      return [rel, content] as const;
+      return [rel, originalContent, originalContent] as const;
     });
+    const sentDrafts = new Map(finalEntries.map(([rel, originalContent]) => [rel, originalContent]));
 
     const prefix = isNew ? `plugins/${targetName}/` : (folderPrefix ?? `plugins/${targetName}/`);
+    const resumingPartialSave =
+      isNew && Object.values(savedFiles).some((saved) => saved.path.startsWith(prefix));
+
     setBusy(true);
     setNotice(null);
     let wroteAny = false;
     try {
+      // Refuse creating a new plugin whose folder already exists (e.g. a Claude Code
+      // plugin at plugins/<name>/.claude-plugin/plugin.json), since writing a root
+      // plugin.json beside it would silently take over the existing plugin.
+      if (isNew && !resumingPartialSave) {
+        if (ws.files.some((f) => f.path.startsWith(prefix))) {
+          throw new FileExistsError(prefix);
+        }
+        if (ws.storageMode === "server") {
+          const [rootFiles, existingDetail] = await Promise.all([
+            listServerFiles(null),
+            apiFetch(`/api/plugins/${encodeURIComponent(`workspace:${targetName}`)}/detail`, {
+              cache: "no-store",
+            }),
+          ]);
+          if (rootFiles === "starting") {
+            throw new StudioError("pluginSaveFailed");
+          }
+          if (
+            (Array.isArray(rootFiles) && rootFiles.some((f) => f.path.startsWith(prefix))) ||
+            existingDetail.ok
+          ) {
+            throw new FileExistsError(prefix);
+          }
+        }
+      }
+
       if (ws.storageMode === "local") {
-        for (const [rel, content] of finalEntries) {
+        for (const [rel, , content] of finalEntries) {
           ws.write(`${prefix}${rel}`, content);
         }
-        clearDrafts();
+        clearDrafts({ resetNewName: isNew });
         if (isNew) {
           ws.close(NEW_PLUGIN_TAB);
           ws.open(pluginStudioTab(`workspace:${targetName}`));
@@ -836,7 +911,7 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
         return;
       }
 
-      for (const [rel, content] of finalEntries) {
+      for (const [rel, originalContent, content] of finalEntries) {
         const path = `${prefix}${rel}`;
         const expectedSha = resolveExpectedSha(rel, baseShas, baseFilesMap.get(rel)?.sha256 ?? null);
         const headers: Record<string, string> = { "Content-Type": contentTypeFor(rel) };
@@ -865,7 +940,7 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
           const nextSha = typeof written?.sha256 === "string" ? written.sha256 : null;
           wroteAny = true;
           updatePluginDraftRecord(currentDraftKey, (prev) =>
-            applySavedFileToDraft(prev, rel, { path, content, sha256: nextSha }),
+            applySavedFileToDraft(prev, rel, { path, content, sha256: nextSha }, originalContent),
           );
         } else {
           const url = `${fileUrl(path, null)}?propose&note=${encodeURIComponent(`Update plugin ${targetName}`)}`;
@@ -880,18 +955,39 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
           }
           wroteAny = true;
           updatePluginDraftRecord(currentDraftKey, (prev) =>
-            applySavedFileToDraft(prev, rel, { path, content, sha256: null }),
+            applySavedFileToDraft(prev, rel, { path, content, sha256: null }, originalContent),
           );
         }
       }
 
-      clearDrafts();
+      const hasNewerEdits = Object.entries(draftsRef.current).some(
+        ([rel, text]) => !sentDrafts.has(rel) || sentDrafts.get(rel) !== text,
+      );
+
       await Promise.all([ws.refresh(), skillsCtx.reload()]);
-      if (isNew) {
+      if (isNew && !hasNewerEdits) {
+        clearDrafts({ resetNewName: true });
         ws.close(NEW_PLUGIN_TAB);
         ws.open(pluginStudioTab(`workspace:${targetName}`));
       } else {
-        await loadDetail();
+        if (!isNew) await loadDetail();
+        updatePluginDraftRecord(currentDraftKey, (prev) => {
+          if (Object.keys(prev.drafts).length > 0) {
+            return { ...prev, incomingUpdate: false, saveConflict: false };
+          }
+          return {
+            ...prev,
+            drafts: {},
+            baseShas: {},
+            savedFiles: {},
+            editedManifest: undefined,
+            editedServers: undefined,
+            editedSkills: undefined,
+            newName: isNew ? "" : prev.newName,
+            incomingUpdate: false,
+            saveConflict: false,
+          };
+        });
       }
       setNotice({
         kind: "ok",
@@ -899,7 +995,10 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
         values: { name: targetName },
       });
     } catch (err) {
-      if (wroteAny && !isNew) {
+      if (err instanceof FileChangedError) {
+        await Promise.all([ws.refresh(), skillsCtx.reload(), loadDetail()]).catch(() => {});
+        updatePluginDraftRecord(currentDraftKey, (prev) => ({ ...prev, saveConflict: true }));
+      } else if (wroteAny && !isNew) {
         await Promise.all([ws.refresh(), skillsCtx.reload(), loadDetail()]).catch(() => {});
       }
       setNotice(failure(err, canDirectSave ? "pluginSaveFailed" : "proposalFailed"));
@@ -1238,18 +1337,35 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
       </header>
 
       {/* Banners */}
-      {incomingUpdate && (
+      {(incomingUpdate || saveConflict) && (
         <div
           role="alert"
           data-testid="plugin-incoming-update"
           className="flex flex-wrap items-center gap-2 border-b border-amber-500/40 bg-amber-500/10 px-5 py-2 text-label"
         >
           <AlertTriangle className="size-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
-          <span className="flex-1">{t("conflict", { assistantName })}</span>
-          <Button variant="outline" size="xs" onClick={clearDrafts}>
-            {t("useNew")}
+          <span className="flex-1">
+            {saveConflict ? t("saveConflictBanner") : t("conflict", { assistantName })}
+          </span>
+          <Button
+            variant="outline"
+            size="xs"
+            data-testid="plugin-conflict-use-latest"
+            disabled={busy}
+            onClick={() => {
+              clearDrafts();
+              setNotice(null);
+            }}
+          >
+            {t(saveConflict ? "useLatest" : "useNew")}
           </Button>
-          <Button variant="ghost" size="xs" onClick={() => setIncomingUpdate(false)}>
+          <Button
+            variant="ghost"
+            size="xs"
+            data-testid="plugin-conflict-keep-mine"
+            disabled={busy}
+            onClick={keepMineAfterConflict}
+          >
             {t("keep")}
           </Button>
         </div>

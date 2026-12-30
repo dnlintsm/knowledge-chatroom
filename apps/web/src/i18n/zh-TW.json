@@ -440,6 +440,8 @@
     "pluginTrustNote": "僅支援遠端 HTTP/SSE 伺服器（不可執行本機指令或讀取環境變數）。工作區外掛的伺服器須發布至市集並由市集管理員核准後才會啟用。",
     "pluginCopiedSkippedBinary": "已複製文字檔案；略過 {count} 個二進位檔案，需手動補上。",
     "fixInSourceHint": "請先至「原始碼」分頁修正 JSON 語法錯誤，再於此表單編輯。",
+    "saveConflictBanner": "編輯期間伺服器上的外掛已更新。請先比對差異，再選擇改用最新版本，或保留你的編輯作為基礎後重新儲存。",
+    "useLatest": "改用最新版本",
     "mcpIssue_maxServers": "一個外掛最多可宣告 8 個 MCP 伺服器。",
     "mcpIssue_invalidServerName": "名稱須為英文字母、數字、_ 或 -（最多 64 字元，不可為 copilotkit）。",
     "mcpIssue_duplicateServerName": "伺服器名稱重複。",

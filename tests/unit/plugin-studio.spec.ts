@@ -11,11 +11,14 @@ import {
   captureDraftBaseShas,
   createStarterPluginFiles,
   parsePluginPackage,
+  rebaseDraftBaseShas,
   resolveExpectedSha,
+  restoreSavedFilesOnRename,
   serializeMcpConfig,
   serializePluginManifest,
   validateMcpServers,
   type McpServerDraft,
+  type PluginSavedFile,
 } from "../../apps/web/src/components/workspace/plugin-studio-model";
 
 test.describe("plugin-studio-model", () => {
@@ -118,8 +121,10 @@ test.describe("plugin-studio-model", () => {
   });
 
   test("reads and preserves Claude Code .claude-plugin/plugin.json and .mcp.json format", () => {
+    const claudeSchema = "https://json.schemastore.org/claude-code-plugin-manifest.json";
     const parsed = parsePluginPackage({
       [CLAUDE_PLUGIN_MANIFEST]: JSON.stringify({
+        $schema: claudeSchema,
         name: "legacy-kit",
         description: "Claude Code plugin",
         chatroom: { servers: { scale: { access: ["storage"] } } },
@@ -137,7 +142,7 @@ test.describe("plugin-studio-model", () => {
     expect(parsed.servers[0].type).toBe("streamable-http");
 
     const serializedManifest = JSON.parse(serializePluginManifest(parsed.manifest, parsed.servers));
-    expect(serializedManifest.$schema).toBeUndefined();
+    expect(serializedManifest.$schema).toBe(claudeSchema);
     expect(serializedManifest.chatroom).toEqual({ servers: { scale: { access: ["storage"] } } });
 
     const serializedMcp = JSON.parse(serializeMcpConfig(parsed.servers, "claude-code")!);
@@ -176,7 +181,7 @@ test.describe("plugin-studio-model", () => {
     expect(duplicate.map((i) => i.code)).toEqual(["duplicateServerName"]);
   });
 
-  test("preserves original draft base SHA across reloads and drops saved files on partial save", () => {
+  test("preserves original draft base SHA across reloads, handles partial saves, in-flight edits, conflict rebase, and rename", () => {
     const initialShas = captureDraftBaseShas({}, ["plugin.json", "mcp.json"], (rel) =>
       rel === "plugin.json" ? "sha-v1" : null,
     );
@@ -188,12 +193,19 @@ test.describe("plugin-studio-model", () => {
     expect(resolveExpectedSha("plugin.json", afterSecondEdit, "sha-v2")).toBe("sha-v1");
     expect(resolveExpectedSha("mcp.json", afterSecondEdit, "sha-other")).toBeNull();
 
+    // Rebasing after a 412 conflict updates every dirty file's base SHA to the newly loaded server SHA.
+    const rebased = rebaseDraftBaseShas(
+      { "plugin.json": '{"name":"kit","version":"1.1.0"}\n' },
+      (rel) => (rel === "plugin.json" ? "sha-v2" : null),
+    );
+    expect(rebased).toEqual({ "plugin.json": "sha-v2" });
+
     // After plugin.json succeeds and mcp.json fails, plugin.json leaves drafts and records its new sha.
     const afterPartial = applySavedFileToDraft(
       {
         drafts: { "plugin.json": '{"name":"kit"}\n', "mcp.json": '{"mcpServers":{}}\n' },
         baseShas: afterSecondEdit,
-        savedFiles: {} as Record<string, { path: string; content: string; sha256: string | null }>,
+        savedFiles: {} as Record<string, PluginSavedFile>,
       },
       "plugin.json",
       { path: "plugins/kit/plugin.json", content: '{"name":"kit"}\n', sha256: "sha-new" },
@@ -201,6 +213,32 @@ test.describe("plugin-studio-model", () => {
     expect(Object.keys(afterPartial.drafts)).toEqual(["mcp.json"]);
     expect(afterPartial.baseShas).toEqual({ "mcp.json": null });
     expect(afterPartial.savedFiles["plugin.json"]?.sha256).toBe("sha-new");
+
+    // Renaming a new plugin after a partial save moves written files back to drafts with null base SHAs.
+    const renamed = restoreSavedFilesOnRename(afterPartial);
+    expect(Object.keys(renamed.drafts).sort()).toEqual(["mcp.json", "plugin.json"]);
+    expect(renamed.baseShas).toEqual({ "mcp.json": null, "plugin.json": null });
+    expect(renamed.savedFiles).toEqual({});
+
+    // Text typed while a save PUT is in flight is kept, and its expected If-Match sha advances to sha-sent.
+    const afterInFlightEdit = applySavedFileToDraft(
+      {
+        drafts: { "plugin.json": '{"name":"kit","description":"first and more"}\n' },
+        baseShas: { "plugin.json": "sha-v1" },
+        savedFiles: {} as Record<string, PluginSavedFile>,
+      },
+      "plugin.json",
+      {
+        path: "plugins/kit/plugin.json",
+        content: '{"name":"kit","description":"first"}\n',
+        sha256: "sha-sent",
+      },
+      '{"name":"kit","description":"first"}\n',
+    );
+    expect(afterInFlightEdit.drafts["plugin.json"]).toBe(
+      '{"name":"kit","description":"first and more"}\n',
+    );
+    expect(afterInFlightEdit.baseShas["plugin.json"]).toBe("sha-sent");
   });
 
   test("pendingPlugins resolves workspace:<manifestName> when folder name differs from manifest name", () => {

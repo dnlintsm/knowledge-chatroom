@@ -171,8 +171,13 @@ export function parsePluginPackage(
         manifestError = "plugin.json must be a JSON object";
       } else {
         const extra: Record<string, unknown> = {};
+        const excluded = new Set(
+          format === "agent-plugins"
+            ? ["$schema", "name", "description", "version", "chatroom", "extensions"]
+            : ["name", "description", "version", "chatroom", "extensions"],
+        );
         for (const [k, v] of Object.entries(parsed)) {
-          if (!["$schema", "name", "description", "version", "chatroom", "extensions"].includes(k)) {
+          if (!excluded.has(k)) {
             extra[k] = v;
           }
         }
@@ -294,12 +299,15 @@ export function serializePluginManifest(
   const out: Record<string, unknown> = {};
   if (manifest.format === "agent-plugins") {
     out.$schema = AGENT_PLUGIN_SCHEMA;
+  } else if (typeof manifest.extra.$schema === "string") {
+    out.$schema = manifest.extra.$schema;
   }
   if (manifest.name.trim()) out.name = manifest.name.trim();
   if (manifest.version.trim()) out.version = manifest.version.trim();
   if (manifest.description.trim()) out.description = manifest.description.trim();
 
   for (const [k, v] of Object.entries(manifest.extra)) {
+    if (k === "$schema" && manifest.format === "agent-plugins") continue;
     if (!(k in out)) out[k] = v;
   }
 
@@ -478,8 +486,25 @@ export function resolveExpectedSha(
 }
 
 /**
- * Updates draft maps immediately after one file in a multi-file save succeeds,
- * so a subsequent failure does not resend If-None-Match: * for already-written files.
+ * Rebases every currently dirty file's expected sha256 onto the latest loaded
+ * server version so the user can retry saving after reviewing a 412 conflict.
+ */
+export function rebaseDraftBaseShas(
+  drafts: Record<string, string>,
+  currentServerSha: (rel: string) => string | null,
+): Record<string, string | null> {
+  const next: Record<string, string | null> = {};
+  for (const rel of Object.keys(drafts)) {
+    next[rel] = currentServerSha(rel);
+  }
+  return next;
+}
+
+/**
+ * Updates draft maps immediately after one file in a multi-file save succeeds.
+ * Drops the file's draft only when it still equals `expectedDraftContent` (the
+ * text captured before the PUT started); if the user typed more while the PUT
+ * was in flight, preserves their newer text and advances its If-Match sha.
  */
 export function applySavedFileToDraft<
   T extends {
@@ -487,15 +512,52 @@ export function applySavedFileToDraft<
     baseShas: Record<string, string | null>;
     savedFiles: Record<string, PluginSavedFile>;
   },
->(prev: T, rel: string, saved: PluginSavedFile): T {
+>(prev: T, rel: string, saved: PluginSavedFile, expectedDraftContent = saved.content): T {
   const nextDrafts = { ...prev.drafts };
-  delete nextDrafts[rel];
   const nextBaseShas = { ...prev.baseShas };
-  delete nextBaseShas[rel];
+  if (!(rel in nextDrafts) || nextDrafts[rel] === expectedDraftContent) {
+    delete nextDrafts[rel];
+    delete nextBaseShas[rel];
+  } else {
+    nextBaseShas[rel] = saved.sha256;
+  }
   return {
     ...prev,
     drafts: nextDrafts,
     baseShas: nextBaseShas,
     savedFiles: { ...prev.savedFiles, [rel]: saved },
+  };
+}
+
+/**
+ * When a new plugin is renamed after a partially completed save, move the
+ * previously written files back into drafts with null base SHAs so the new
+ * target folder creates all files cleanly with If-None-Match: *.
+ */
+export function restoreSavedFilesOnRename<
+  T extends {
+    drafts: Record<string, string>;
+    baseShas: Record<string, string | null>;
+    savedFiles: Record<string, PluginSavedFile>;
+  },
+>(prev: T): T {
+  const entries = Object.entries(prev.savedFiles);
+  if (entries.length === 0) return prev;
+  const nextDrafts = { ...prev.drafts };
+  const nextBaseShas: Record<string, string | null> = {};
+  for (const rel of Object.keys(nextDrafts)) {
+    nextBaseShas[rel] = null;
+  }
+  for (const [rel, saved] of entries) {
+    if (!(rel in nextDrafts)) {
+      nextDrafts[rel] = saved.content;
+    }
+    nextBaseShas[rel] = null;
+  }
+  return {
+    ...prev,
+    drafts: nextDrafts,
+    baseShas: nextBaseShas,
+    savedFiles: {},
   };
 }
