@@ -2,16 +2,27 @@ import { test, expect } from "@playwright/test";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
 import {
   chosenLevels,
-  filterPlugins,
-  panelSections,
+  filterPluginItems,
+  hubChatMenuPlugins,
+  isItemEnabled,
+  itemSummaryMode,
   pendingSkills,
+  planItemToggle,
   pluginGroups,
+  pluginListItems,
   type PluginInfo,
   resolveMode,
   serverMode,
   serverProblem,
-  showPluginSearch,
+  workspaceSkillId,
 } from "../../apps/web/src/components/workspace/plugin-groups";
+import {
+  isBuiltInTab,
+  isPluginTab,
+  PLUGIN_HUB_TAB,
+  pluginIdFromTab,
+  pluginTab,
+} from "../../apps/web/src/components/workspace/types";
 import { proposalsAuthor } from "../../apps/web/src/components/workspace/fallback-labels";
 import en from "../../apps/web/src/i18n/en.json";
 import zh from "../../apps/web/src/i18n/zh-TW.json";
@@ -137,78 +148,6 @@ test("a server's mode is its plugin's most specific choice, else its own default
   expect(serverMode({ ...lab, configured: false, defaultMode: null }, modes)).toBeNull();
 });
 
-test("plugin filters count unfiltered rows and preserve mixed packages and server-only results", () => {
-  const lab = plugin("deployment:lab", [], [{ ...papersServer, name: "lab", label: "Run batch" }]);
-  const papers = plugin("builtin:papers", ["paper-search"], [papersServer]);
-  const groups = pluginGroups(SKILLS, [lab, papers]);
-  expect(showPluginSearch(pluginGroups(SKILLS, [papers]))).toBe(false);
-  expect(showPluginSearch(groups)).toBe(true);
-  const mcp = filterPlugins(groups, "MCP", "");
-  expect(mcp.map((g) => g.plugin.id)).toEqual(["deployment:lab", "builtin:papers"]);
-  expect(mcp[1].visibleSkills.map((s) => s.name)).toEqual(["paper-search"]);
-  expect(filterPlugins(groups, "MCP", " run BATCH ")[0].plugin.id).toBe(lab.id);
-  const skills = filterPlugins(groups, "Skills", "/paper");
-  expect(skills).toHaveLength(1);
-  expect(skills[0].plugin).toBe(papers);
-  expect(skills[0].visibleServers).toEqual([]);
-  expect(filterPlugins(groups, "All", "absent")).toEqual([]);
-});
-
-test("Auto uses personal modes before chat overrides, respecting skill and server restrictions", () => {
-  const id = "workspace:checks";
-  const checks = { ...plugin(id, [], [
-    { ...papersServer, configured: false },
-    { ...papersServer, approval: "awaiting" },
-    papersServer,
-  ]), userMode: "auto" as const, chatMode: "off" as const };
-  const groups = pluginGroups([
-    { ...skill("inspect", id), argumentHint: "lot id" },
-    { ...skill("manual", id), modelInvocable: false },
-    { ...skill("paused", id), userMode: "off" },
-  ], [checks]);
-  const [result] = filterPlugins(groups, "Auto", "");
-  expect(result.visibleSkills.map((s) => s.name)).toEqual(["inspect"]);
-  expect(result.visibleServers).toEqual([papersServer]);
-  expect(filterPlugins(groups, "All", "LOT ID")[0].visibleSkills).toEqual(result.visibleSkills);
-  expect(groups[0].skills).toHaveLength(3);
-});
-
-const sectionsOf = (skills: Parameters<typeof pluginGroups>[0], plugins: Parameters<typeof pluginGroups>[1], filter: Parameters<typeof filterPlugins>[1] = "All", query = "") => {
-  const groups = pluginGroups(skills, plugins);
-  const { folds, sections } = panelSections(groups, filterPlugins(groups, filter, query));
-  return { folds, sections: sections.map((s) => [s.id, s.packages.map((g) => g.plugin.id), s.skills.map((k) => k.name), s.folder?.id ?? null]) };
-};
-
-test("few skills: tools and packages, then workflows", () => {
-  const lab = plugin("deployment:lab", [], [{ ...papersServer, name: "lab" }]);
-  const papers = plugin("builtin:papers", ["paper-search"], [papersServer]);
-  expect(sectionsOf([...SKILLS, skill("sweep", "workspace:sweep")], [lab, papers])).toEqual({
-    folds: false,
-    sections: [
-      // Servers without skills, a mixed plugin, and a workspace folder with one skill keep their headers.
-      ["packages", ["deployment:lab", "builtin:papers", "workspace:sweep"], [], null],
-      ["workflows", [], ["tldr", "report", "tidy"], "workspace:skills"],
-    ],
-  });
-  // Nothing to show leaves the section out.
-  expect(sectionsOf([skill("tldr", "builtin:tldr")], []).sections).toEqual([["workflows", [], ["tldr"], null]]);
-});
-
-test("from eight skills on the groups fold, whatever the filters leave", () => {
-  const seven = [...SKILLS, ...["a", "b", "c"].map((n) => skill(n, "workspace:skills"))];
-  expect(sectionsOf(seven, []).folds).toBe(false);
-  const eight = [...seven, skill("d", "workspace:skills")];
-  expect(sectionsOf(eight, [plugin("builtin:papers", ["paper-search"], [papersServer])])).toEqual({
-    folds: true,
-    sections: [
-      ["packages", ["builtin:papers"], [], null],
-      ["workspace", [], ["tidy", "a", "b", "c", "d"], "workspace:skills"],
-      ["other", [], ["tldr", "report"], null],
-    ],
-  });
-  expect(sectionsOf(eight, [], "All", "/tldr")).toEqual({ folds: true, sections: [["other", [], ["tldr"], null]] });
-});
-
 test("why a server gives no tools yet", () => {
   expect(serverProblem(papersServer)).toBeNull();
   expect(serverProblem({ ...papersServer, configured: false })).toBe("unconfigured");
@@ -253,3 +192,100 @@ test("proposed skill changes count by folder, plugin folders too, and name one p
   expect(labels(en.plugins)).toEqual(["Several people", "Your draft", "Several people", "Alice"]);
   expect(labels({ ...en.plugins, ...zh.plugins })).toEqual(["多位成員", "你的草稿", "多位成員", "Alice"]);
 });
+
+test("pluginListItems keeps packages unified and expands workspace/skills into individual cards", () => {
+  const papers = plugin("builtin:papers", ["paper-search"], [papersServer]);
+  const lab = plugin("deployment:lab", [], [{ ...papersServer, name: "lab" }]);
+  const items = pluginListItems(
+    [...SKILLS, skill("weekly", "workspace:skills"), skill("sweep", "workspace:cleanup")],
+    [papers, lab],
+  );
+  expect(items.map((i) => [i.id, i.kind, i.skills.length, i.servers.length])).toEqual([
+    ["builtin:papers", "plugin", 1, 1],
+    ["deployment:lab", "plugin", 0, 1],
+    ["builtin:tldr", "plugin", 1, 0],
+    ["hub:report", "plugin", 1, 0],
+    ["workspace:cleanup", "plugin", 1, 0],
+    [workspaceSkillId("tidy"), "workspace-skill", 1, 0],
+    [workspaceSkillId("weekly"), "workspace-skill", 1, 0],
+  ]);
+});
+
+test("planItemToggle turns packages and workspace skills off cleanly and restores defaults on re-enable", () => {
+  const papersPlugin = plugin("builtin:papers", ["paper-search"], [papersServer]);
+  const papersSkill = { ...skill("paper-search", "builtin:papers"), userMode: "auto" as const };
+  const [papersItem] = pluginListItems([papersSkill], [papersPlugin]);
+
+  expect(isItemEnabled(papersItem)).toBe(true);
+  // Turning off sets plugin off and clears active skill-level override so nothing stays enabled.
+  expect(planItemToggle(papersItem, false)).toEqual({
+    pluginMode: { id: "builtin:papers", mode: "off" },
+    skillModes: [{ name: "paper-search", mode: null }],
+  });
+
+  // Turning back on restores natural default (null) when workspace isn't Off.
+  const offPapers = {
+    ...papersItem,
+    plugin: { ...papersPlugin, userMode: "off" as const },
+    skills: [{ ...papersSkill, userMode: "off" as const }],
+  };
+  expect(isItemEnabled(offPapers)).toBe(false);
+  expect(planItemToggle(offPapers, true)).toEqual({
+    pluginMode: { id: "builtin:papers", mode: null },
+    skillModes: [{ name: "paper-search", mode: null }],
+  });
+
+  // When workspace default is Off, turning ON explicitly sets "auto".
+  const wsOff = {
+    ...offPapers,
+    plugin: { ...papersPlugin, workspaceMode: "off" as const, userMode: null },
+    skills: [{ ...papersSkill, userMode: null }],
+  };
+  expect(isItemEnabled(wsOff)).toBe(false);
+  expect(planItemToggle(wsOff, true)).toEqual({
+    pluginMode: { id: "builtin:papers", mode: "auto" },
+    skillModes: [],
+  });
+
+  // Workspace skill whose modelInvocable is false falls back to manual when workspace is Off.
+  const wsFolder = { ...plugin("workspace:skills", ["only-slash"]), workspaceMode: "off" as const };
+  const [manualWs] = pluginListItems([{ ...skill("only-slash", "workspace:skills"), modelInvocable: false }], [wsFolder]);
+  expect(planItemToggle(manualWs, true)).toEqual({
+    skillModes: [{ name: "only-slash", mode: "manual" }],
+  });
+});
+
+test("filterPluginItems and hubChatMenuPlugins handle categories, search, and approved hub MCP servers", () => {
+  const approvedHub = plugin("hub:github", ["triage"], [
+    { ...papersServer, name: "github-remote", approval: "approved", url: "https://mcp.example.com/gh" },
+  ]);
+  const awaitingHub = plugin("hub:pending", ["check"], [
+    { ...papersServer, name: "pending-srv", configured: false, approval: "awaiting" },
+  ]);
+  const offHub = { ...approvedHub, id: "hub:muted", name: "muted", userMode: "off" as const };
+  expect(hubChatMenuPlugins([approvedHub, awaitingHub, offHub, plugin("builtin:papers", [], [papersServer])]).map((p) => p.id)).toEqual([
+    "hub:github",
+  ]);
+
+  const items = pluginListItems(
+    [
+      { ...skill("triage", "hub:github"), defaultMode: "manual" },
+      skill("tldr", "builtin:tldr"),
+    ],
+    [approvedHub, awaitingHub],
+  );
+  expect(filterPluginItems(items, "MCP", "").map((i) => i.id)).toEqual(["hub:github", "hub:pending"]);
+  expect(filterPluginItems(items, "All", "mcp.example.com").map((i) => i.id)).toEqual(["hub:github"]);
+  expect(filterPluginItems(items, "Auto", "").map((i) => i.id)).toEqual(["hub:github", "builtin:tldr"]);
+  expect(itemSummaryMode(items[0])).toBe("auto");
+});
+
+test("center editor tab helpers recognize Plugin Hub and Plugin Inspector tabs", () => {
+  expect(isBuiltInTab(PLUGIN_HUB_TAB)).toBe(true);
+  const tab = pluginTab("builtin:papers");
+  expect(isPluginTab(tab)).toBe(true);
+  expect(isBuiltInTab(tab)).toBe(true);
+  expect(pluginIdFromTab(tab)).toBe("builtin:papers");
+  expect(pluginIdFromTab(PLUGIN_HUB_TAB)).toBeNull();
+});
+

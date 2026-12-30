@@ -109,84 +109,6 @@ export function serverMode(
 export const PLUGIN_FILTERS = ["All", "MCP", "Skills", "Auto"] as const;
 export type PluginFilter = (typeof PLUGIN_FILTERS)[number];
 
-export function showPluginSearch(groups: PluginGroup[]) {
-  return groups.reduce((n, g) => n + g.skills.length + g.plugin.servers.length, 0) >= 6;
-}
-
-/** Keep the complete group for its header and actions, even if just one row matches. */
-export function filterPlugins(groups: PluginGroup[], filter: PluginFilter, query: string) {
-  const term = query.trim().toLowerCase();
-  const matches = (...values: (string | null)[]) => values.some((v) => v?.toLowerCase().includes(term));
-  const levels: ModeScope[] = ["user", "workspace"];
-  return groups.flatMap(({ plugin, skills }) => {
-    if (filter === "MCP" && !plugin.servers.length) return [];
-    const groupMatch = matches(plugin.name, plugin.title, plugin.description) ||
-      plugin.servers.some((s) => matches(s.name, s.label, s.chip));
-    const visibleSkills = skills.filter((s) =>
-      (filter !== "Auto" || resolveMode(s, levels, plugin) === "auto") &&
-      (groupMatch || matches("/" + s.name, s.description, s.argumentHint)),
-    );
-    const visibleServers = plugin.servers.filter((s) =>
-      filter !== "Skills" && (groupMatch || (filter === "MCP" && visibleSkills.length > 0)) &&
-      (filter !== "Auto" || (s.approval !== "awaiting" && s.approval !== "workspace" &&
-        serverMode(s, plugin, levels) === "auto")),
-    );
-    return visibleSkills.length || visibleServers.length
-      ? [{ plugin, skills, visibleSkills, visibleServers }]
-      : [];
-  });
-}
-
-export type PluginResult = ReturnType<typeof filterPlugins>[number];
-
-/** With this many skills, before filtering, the panel's groups fold. */
-export const FOLD_AT = 8;
-
-/**
- * A plugin that is one skill of the same name with no servers (each built-in
- * skill, each hub skill) is just that skill. A workspace plugin folder is
- * always a plugin: its header holds its Export and Publish.
- */
-export function isOneSkill({ plugin, skills }: PluginGroup): boolean {
-  return (
-    plugin.source !== "workspace" && skills.length === 1 && skills[0].name === plugin.name && !plugin.servers.length
-  );
-}
-
-export interface PanelSection {
-  /** Its name in the folded groups kept for the workspace. */
-  id: "packages" | "workflows" | "workspace" | "other";
-  /** Plugins with a header of their own: with servers, several skills, or a workspace folder. */
-  packages: PluginResult[];
-  /** Skills shown as rows straight in the section. */
-  skills: SkillInfo[];
-  /** The workspace's skills/ folder, in the section that lists its skills. */
-  folder: PluginInfo | null;
-}
-
-/**
- * The panel's sections for what the filters left. A workspace with few skills
- * has two, tools and workflows. From FOLD_AT skills on, packages come first
- * and the other skills go by where they come from. `groups` is everything, so
- * a search doesn't change the layout; a section with nothing to show is left out.
- */
-export function panelSections(groups: PluginGroup[], results: PluginResult[]): { folds: boolean; sections: PanelSection[] } {
-  const folds = groups.reduce((n, g) => n + g.skills.length, 0) >= FOLD_AT;
-  const packages = results.filter((g) => g.plugin.id !== WORKSPACE_SKILLS && !isOneSkill(g));
-  const workspace = results.filter((g) => g.plugin.id === WORKSPACE_SKILLS);
-  const single = results.filter(isOneSkill);
-  const section = (id: PanelSection["id"], from: PluginResult[]): PanelSection => ({
-    id,
-    packages: id === "packages" ? from : [],
-    skills: id === "packages" ? [] : from.flatMap((g) => g.visibleSkills),
-    folder: from.find((g) => g.plugin.id === WORKSPACE_SKILLS)?.plugin ?? null,
-  });
-  const sections = folds
-    ? [section("packages", packages), section("workspace", workspace), section("other", single)]
-    : [section("packages", packages), section("workflows", [...single, ...workspace])];
-  return { folds, sections: sections.filter((s) => s.packages.length || s.skills.length) };
-}
-
 export type ServerProblem = "awaiting" | "declared" | "unconfigured";
 
 /** Why a plugin's server gives no tools yet; null when it can. */
@@ -236,3 +158,184 @@ export function pendingSkills(
   }
   return [...byFolder.values()].sort((a, b) => a.name.localeCompare(b.name) || a.folder.localeCompare(b.folder));
 }
+
+/** Inspector/sidebar key for a standalone skill living in the workspace skills/ folder. */
+export const workspaceSkillId = (name: string) => `skill:${name}`;
+
+/**
+ * One uniform item in the Plugins sidebar: either a real plugin package (with 0..N
+ * skills and 0..M MCP servers) or an individual skill from workspace/skills/.
+ */
+export interface PluginListItem {
+  /** Tab/selection key: plugin.id for packages, "skill:<name>" for workspace/skills/ items. */
+  id: string;
+  kind: "plugin" | "workspace-skill";
+  name: string;
+  title: string;
+  description: string;
+  source: PluginInfo["source"];
+  plugin: PluginInfo;
+  skills: SkillInfo[];
+  servers: PluginInfo["servers"];
+  /** Present for hub plugins (shared pin across bundled skills). */
+  hubPin: SkillInfo["hub"];
+}
+
+/**
+ * Builds the flat, consistent list of items for the Plugins sidebar.
+ * Bundles (MCP + skills, multi-skill plugins, workspace plugins, deployment servers)
+ * and single-skill packages appear uniformly; workspace/skills/ entries expand into
+ * individual items so each workspace workflow can be toggled and inspected independently.
+ */
+export function pluginListItems(skills: SkillInfo[], plugins: PluginInfo[]): PluginListItem[] {
+  const groups = pluginGroups(skills, plugins);
+  const items: PluginListItem[] = [];
+  for (const { plugin, skills: own } of groups) {
+    if (plugin.id === WORKSPACE_SKILLS) {
+      for (const skill of own) {
+        items.push({
+          id: workspaceSkillId(skill.name),
+          kind: "workspace-skill",
+          name: skill.name,
+          title: skill.name,
+          description: skill.description,
+          source: "workspace",
+          plugin,
+          skills: [skill],
+          servers: [],
+          hubPin: null,
+        });
+      }
+      continue;
+    }
+    const singleSkill = own.length === 1 && !plugin.servers.length ? own[0] : null;
+    items.push({
+      id: plugin.id,
+      kind: "plugin",
+      name: plugin.name,
+      title: plugin.title,
+      description: plugin.description || singleSkill?.description || "",
+      source: plugin.source,
+      plugin,
+      skills: own,
+      servers: plugin.servers,
+      hubPin: plugin.source === "hub" ? (own.find((s) => s.hub)?.hub ?? null) : null,
+    });
+  }
+  return items;
+}
+
+/** Effective personal state for an item (before per-chat overrides): true if any capability is Auto or Manual. */
+export function isItemEnabled(item: PluginListItem, levels: ModeScope[] = ["user", "workspace"]): boolean {
+  if (item.kind === "workspace-skill") {
+    return resolveMode(item.skills[0], levels, item.plugin) !== "off";
+  }
+  const hasActiveSkill = item.skills.some((s) => resolveMode(s, levels, item.plugin) !== "off");
+  const hasActiveServer = item.servers.some((srv) => {
+    if (!srv.configured) return false;
+    return serverMode(srv, item.plugin, levels) !== "off";
+  });
+  if (item.skills.length > 0 || item.servers.some((s) => s.configured)) {
+    return hasActiveSkill || hasActiveServer;
+  }
+  // Plugin with only unconfigured/awaiting servers and no skills: reflect its mode choice.
+  const chosen = levels.map((l) => item.plugin[SCOPE_FIELD[l]]).find((m) => m !== null) ?? "manual";
+  return chosen !== "off";
+}
+
+/** Effective summary mode shown as subtle metadata on a sidebar card. */
+export function itemSummaryMode(item: PluginListItem, levels: ModeScope[] = ["user", "workspace"]): SkillMode {
+  if (item.kind === "workspace-skill") {
+    return resolveMode(item.skills[0], levels, item.plugin);
+  }
+  const modes: SkillMode[] = [
+    ...item.skills.map((s) => resolveMode(s, levels, item.plugin)),
+    ...item.servers
+      .map((srv) => serverMode(srv, item.plugin, levels))
+      .filter((m): m is SkillMode => m !== null),
+  ];
+  if (modes.includes("auto")) return "auto";
+  if (modes.includes("manual")) return "manual";
+  if (modes.length > 0) return "off";
+  return levels.map((l) => item.plugin[SCOPE_FIELD[l]]).find((m) => m !== null) ?? "manual";
+}
+
+export interface TogglePlan {
+  pluginMode?: { id: string; mode: SkillMode | null };
+  skillModes: { name: string; mode: SkillMode | null }[];
+}
+
+/**
+ * Computes the minimal user-scope mutations for a 2-state ON/OFF sidebar toggle.
+ * Turning ON prefers restoring natural defaults (null) when that already enables the item,
+ * falling back to "auto" (or "manual" when model-invocation is disallowed) if workspace/default is Off.
+ */
+export function planItemToggle(item: PluginListItem, nextOn: boolean): TogglePlan {
+  if (item.kind === "workspace-skill") {
+    const skill = item.skills[0];
+    if (!nextOn) {
+      return { skillModes: [{ name: skill.name, mode: "off" }] };
+    }
+    const inherited = resolveMode({ ...skill, userMode: null }, ["user", "workspace"], item.plugin);
+    if (inherited !== "off") {
+      return { skillModes: [{ name: skill.name, mode: null }] };
+    }
+    const fallback: SkillMode = skill.modelInvocable ? "auto" : "manual";
+    return { skillModes: [{ name: skill.name, mode: fallback }] };
+  }
+
+  if (!nextOn) {
+    // Turn the plugin Off and clear any skill-level user overrides that would stay active over it.
+    const skillModes = item.skills
+      .filter((s) => s.userMode !== null && s.userMode !== "off")
+      .map((s) => ({ name: s.name, mode: null as SkillMode | null }));
+    return { pluginMode: { id: item.plugin.id, mode: "off" }, skillModes };
+  }
+
+  // Turning ON: clear skill-level user "off" overrides first, then prefer restoring plugin default (null)
+  // if that already enables the plugin; otherwise explicitly enable as "auto".
+  const skillModes = item.skills
+    .filter((s) => s.userMode === "off")
+    .map((s) => ({ name: s.name, mode: null as SkillMode | null }));
+  const clearedPlugin: PluginInfo = { ...item.plugin, userMode: null };
+  const clearedItem: PluginListItem = {
+    ...item,
+    plugin: clearedPlugin,
+    skills: item.skills.map((s) => (s.userMode === "off" ? { ...s, userMode: null } : s)),
+  };
+  const restoredWorks = isItemEnabled(clearedItem, ["user", "workspace"]);
+  return {
+    pluginMode: { id: item.plugin.id, mode: restoredWorks ? null : "auto" },
+    skillModes,
+  };
+}
+
+/** Filters unified sidebar items by category pill and search query. */
+export function filterPluginItems(items: PluginListItem[], filter: PluginFilter, query: string): PluginListItem[] {
+  const term = query.trim().toLowerCase();
+  const matches = (...values: (string | null | undefined)[]) =>
+    term === "" || values.some((v) => v?.toLowerCase().includes(term));
+  return items.filter((item) => {
+    if (filter === "MCP" && item.servers.length === 0) return false;
+    if (filter === "Skills" && item.skills.length === 0) return false;
+    if (filter === "Auto" && itemSummaryMode(item, ["user", "workspace"]) !== "auto") return false;
+    return (
+      matches(item.name, item.title, item.description) ||
+      item.skills.some((s) => matches("/" + s.name, s.description, s.argumentHint)) ||
+      item.servers.some((s) => matches(s.name, s.label, s.chip, s.url))
+    );
+  });
+}
+
+/**
+ * Approved Hub plugins that bring their own MCP servers (which don't have entries in /api/tools)
+ * can still be toggled per-chat in the composer's "+" menu via PUT /api/plugins/{id}.
+ */
+export function hubChatMenuPlugins(plugins: PluginInfo[]): PluginInfo[] {
+  return plugins.filter(
+    (p) =>
+      p.source === "hub" &&
+      p.servers.some((s) => s.configured && s.approval === "approved" && serverMode(s, p, ["user", "workspace"]) !== "off"),
+  );
+}
+
