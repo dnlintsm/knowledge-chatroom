@@ -80,6 +80,10 @@ jobs:
             --set secrets.values.DATABASE_URL=postgres://x --set database.rowSecurityRole=app_rw --set api.image.tag=v0.4.1
           helm template ci "$CHART" "${split[@]}" --set image.tag=0.5.0 > /dev/null
           helm template ci "$CHART" "${split[@]}" --set image.tag=main-674089d > /dev/null
+          exchange=(-f "$CHART/ci/token-exchange-values.yaml")
+          refuses "tokenExchange in mcpServers needs api after 0.5.0, not 0.5.0" "${exchange[@]}" --set image.tag=0.5.0
+          refuses "tokenExchange in mcpServers needs api after 0.5.0, not v0.4.1" "${exchange[@]}" --set api.image.tag=v0.4.1
+          helm template ci "$CHART" "${exchange[@]}" --set image.tag=0.5.1 > /dev/null
           refuses "api.serviceAccount.name must differ" --set auth.mode=local \
             --set secrets.values.DATABASE_URL=postgres://x --set serviceAccount.name=kc --set api.serviceAccount.name=kc
           refuses "migrationSecret is only used by the migration Job" --set auth.mode=local \
@@ -116,6 +120,20 @@ jobs:
           [ -n "$api" ] && [ "$api" = "$agent" ] || { echo "::error::MCP_SERVERS differs: api=$api agent=$agent"; exit 1; }
           [ "$(jq -r '.mcpServers.papers.url' <<<"$agent")" = "http://papers:9200/mcp" ] \
             || { echo "::error::the agent's MCP_SERVERS lacks the papers server"; exit 1; }
+      - name: Keep servers with tokenExchange out of the agent's copy
+        run: |
+          set -euo pipefail
+          # The 0.4.0 agent would call one with its static headers alone.
+          env() { yq "select(.kind == \"Deployment\" and .metadata.name == \"ci-knowledge-chatroom-$2\") | .spec.template.spec.containers[0].env[].name" < "$RUNNER_TEMP/$1-values.out.yaml"; }
+          mcp() { yq "select(.kind == \"Deployment\" and .metadata.name == \"ci-knowledge-chatroom-$1\") | .spec.template.spec.containers[0].env[] | select(.name == \"MCP_SERVERS\") | .value" < "$RUNNER_TEMP/token-exchange-values.out.yaml" | jq -c '.mcpServers | keys'; }
+          [ "$(mcp api)" = '["inventory","papers"]' ] || { echo "::error::api's MCP_SERVERS: $(mcp api)"; exit 1; }
+          [ "$(mcp agent)" = '["papers"]' ] || { echo "::error::the agent's MCP_SERVERS: $(mcp agent)"; exit 1; }
+          # Only api, and only with such a server, gets what it exchanges tokens with.
+          for name in OIDC_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET REFRESH_TOKEN_KEYS; do
+            grep -qx "$name" <<<"$(env token-exchange api)" || { echo "::error::api has no $name"; exit 1; }
+            ! grep -qx "$name" <<<"$(env oidc-split-accounts api)" || { echo "::error::api is given $name without need"; exit 1; }
+            ! grep -qx "$name" <<<"$(env token-exchange agent)" || { echo "::error::the agent is given $name"; exit 1; }
+          done
       - name: Keep the schema owner's login out of the api pods
         run: |
           set -euo pipefail

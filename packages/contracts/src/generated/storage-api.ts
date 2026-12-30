@@ -1010,6 +1010,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chats/{id}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** A chat's shared copy, and what sharing it now would show */
+        get: operations["getChatShare"];
+        /**
+         * Share a read-only copy of a chat, or change its share
+         * @description Names what it replaces: `replaces` is the share as it was read, null for a chat that
+         *     isn't shared, and `version` the preview's, for a new copy. 409 when either moved on. `users` and
+         *     `groups` replace who the copy is for: members of the workspace and its groups, at
+         *     least one and at most 200. They are checked first, so naming someone who left or a
+         *     deleted group answers 400, even when the share moved on too. A refused request
+         *     changes nothing.
+         */
+        put: operations["shareChat"];
+        post?: never;
+        /**
+         * Stop sharing a chat
+         * @description Answers the share's id. Deleting the chat stops sharing it too.
+         */
+        delete: operations["unshareChat"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chats/{id}/runs": {
         parameters: {
             query?: never;
@@ -1027,6 +1059,47 @@ export interface paths {
          * @description 403 when the id is someone else's chat. Bodies over 32 MiB answer 413.
          */
         post: operations["saveChatRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shared-chats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Copies of chats others share with the user, the latest first
+         * @description Shared with the user directly, or through a group or its sub-group. While its owner
+         *     isn't a member of the workspace, a copy isn't listed or opened. Storage tokens can't
+         *     reach shared chats.
+         */
+        get: operations["listSharedChats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shared-chats/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** One shared copy, for its owner and the people it is shared with */
+        get: operations["getSharedChat"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1630,6 +1703,10 @@ export interface paths {
          *     names it in every token it signs for the user (the `sid` claim). A token that names a
          *     sign-in is refused (401) once that has ended, whatever the token's own expiry. The
          *     app's `X-Knowledge-User` token only.
+         *
+         *     The body may carry the login provider's refresh token. It is kept, encrypted, only when a
+         *     server in MCP_SERVERS has `tokenExchange`, and goes when the sign-in does. No answer
+         *     ever holds it.
          */
         post: operations["startLoginSession"];
         delete?: never;
@@ -1676,6 +1753,13 @@ export interface paths {
          *     than the tokens they came from; tokens made for an outside service can't be traded.
          *     Without login it needs no storage token and gives only memory tokens, in the unsigned
          *     local form.
+         *
+         *     `exchange` asks for the login provider's access token for a server with `tokenExchange`
+         *     in MCP_SERVERS, which also says for what audience and scopes. It needs a storage token
+         *     that names a sign-in this server keeps, and that sign-in is checked again once the
+         *     provider has answered. Each server asked for this way has an entry in `exchanged`, also
+         *     in a 401 and a 503. A server with `tokenExchange` gets its other tokens only beside an
+         *     `ISSUED` one, so none when `exchange` isn't asked for, and only the kinds its entry turns on.
          */
         post: operations["tradeMcpTokens"];
         delete?: never;
@@ -2034,6 +2118,9 @@ export interface paths {
          *     app makes it): not the app's sign-in, and not a token an MCP server was given. Without
          *     storage (or while it starts) it still answers, with no skills and the servers in their
          *     MCP_SERVERS modes.
+         *
+         *     A server with `tokenExchange` is left out unless `supports` says the agent can send its
+         *     token: one that can't would connect with the entry's own headers alone.
          */
         get: operations["runPlugins"];
         put?: never;
@@ -2755,6 +2842,35 @@ export interface components {
             id: string;
             /** Format: date-time */
             expiresAt: string;
+        };
+        /** @description What came of `exchange` for each server asked for, by name. */
+        ExchangedTokens: {
+            [key: string]: components["schemas"]["ExchangedToken"];
+        };
+        ExchangedToken: {
+            /**
+             * @description - `ISSUED`: accessToken and expiresAt are set.
+             *     - `REAUTH_REQUIRED`: the user must sign in again. Their sign-in or the provider's session has
+             *       ended, or no refresh token of the provider's is kept for it (any more).
+             *     - `PERMISSION_DENIED`: the provider gives this user no token for this server, or not with its scopes.
+             *     - `RUN_EXPIRED`: the run's storage token has expired. Only a new run gets tokens.
+             *     - `TOKEN_SERVICE_UNAVAILABLE`: the provider can't be reached or the database didn't answer, or the provider
+             *       refused this deployment's settings (the server's log says which). Asking again may work.
+             *     - `NOT_CONFIGURED`: MCP_SERVERS has no server of this name with `tokenExchange`.
+             * @enum {string}
+             */
+            outcome: "ISSUED" | "REAUTH_REQUIRED" | "PERMISSION_DENIED" | "RUN_EXPIRED" | "TOKEN_SERVICE_UNAVAILABLE" | "NOT_CONFIGURED";
+            /** @description The provider's access token, issued for this server: its Authorization bearer. */
+            accessToken?: string;
+            /**
+             * Format: date-time
+             * @description Start no request with it after this: the first of the token's own expiry, the run's storage token's and the sign-in's.
+             */
+            expiresAt?: string;
+        };
+        McpTokensRefused: {
+            error: string;
+            exchanged?: components["schemas"]["ExchangedTokens"];
         };
         EndedSessions: {
             /** @description How many sign-ins ended. */
@@ -3484,6 +3600,61 @@ export interface components {
             createdAt: components["schemas"]["Timestamp"];
             updatedAt: components["schemas"]["Timestamp"];
             lastRunAt: components["schemas"]["Timestamp"] | null;
+            /** @description Whether the user shares a copy of it (GET /chats/{id}/share). */
+            shared: boolean;
+        };
+        ChatShare: {
+            /** @description The shared copy's id (GET /shared-chats/{id}). */
+            id: string;
+            /** @description Goes up with every change to the share. */
+            revision: number;
+            /** @description The copy's fingerprint. Another one than the preview's means the chat changed since. */
+            version: string;
+            createdAt: components["schemas"]["Timestamp"];
+            /** @description When the copy was last made. */
+            updatedAt: components["schemas"]["Timestamp"];
+            users: components["schemas"]["ChatSharePerson"][];
+            groups: components["schemas"]["ChatShareGroup"][];
+        };
+        ChatSharePerson: {
+            id: string;
+            name: string | null;
+        };
+        ChatShareGroup: {
+            id: string;
+            name: string;
+        };
+        ChatSharePreview: {
+            title: string | null;
+            version: string;
+            messages: components["schemas"]["SharedChatMessage"][];
+        };
+        SharedChat: {
+            id: string;
+            title: string | null;
+            /** @description When the copy was last made. */
+            updatedAt: components["schemas"]["Timestamp"];
+            owner: components["schemas"]["ChatSharePerson"];
+        };
+        /**
+         * @description What was asked, or what Claude answered. Tool arguments and results, thinking and
+         *     working notes, attachments, and steps about the owner's memory and past chats are left out.
+         */
+        SharedChatMessage: components["schemas"]["SharedChatQuestion"] | components["schemas"]["SharedChatAnswer"];
+        SharedChatQuestion: {
+            /** @enum {string} */
+            role: "user";
+            text: string;
+            /** @description How many files were attached. The files aren't shared. */
+            attachments: number;
+        };
+        SharedChatAnswer: {
+            /** @enum {string} */
+            role: "assistant";
+            /** @description Empty for a turn that ended without an answer. */
+            text: string;
+            /** @description The names of the tools Claude used in the turn, in order. */
+            steps: string[];
         };
         ChatRunMetadata: {
             lastRunId: string | null;
@@ -3731,7 +3902,7 @@ export interface components {
              */
             mode: "auto" | "manual";
             /** @description The tokens each run sends it; trade the run's own for them at POST /identity/mcp-tokens. */
-            access: ("identity" | "storage" | "memory")[];
+            access: ("identity" | "storage" | "memory" | "exchange")[];
             /** @description Its entry in the chat's + menu; null when it has none. */
             label: string | null;
             /** @description The chip's text while it is on in a chat. */
@@ -4310,6 +4481,19 @@ export interface components {
             };
             content: {
                 "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The chat, or its share, changed since the version or share the request names. Nothing was shared. */
+        ChatShareChanged: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    error: string;
+                    /** @enum {boolean} */
+                    changed: true;
+                };
             };
         };
         /**
@@ -6547,6 +6731,100 @@ export interface operations {
             503: components["responses"]["Starting"];
         };
     };
+    getChatShare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who the shared copy is for, null when the chat isn't shared, and the preview of a new copy. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        share: components["schemas"]["ChatShare"] | null;
+                        preview: components["schemas"]["ChatSharePreview"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    shareChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The share's id and revision. Both, as sharing again after stopping makes another share, whose revisions start over. */
+                    replaces: {
+                        id: string;
+                        revision: number;
+                    } | null;
+                    /** @description Needed to share a chat the first time. Without it the copy stays as it is. */
+                    version?: string | null;
+                    users: string[];
+                    groups: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description The share. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatShare"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ChatShareChanged"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    unshareChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["DeletedId"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
     listChatRuns: {
         parameters: {
             query?: {
@@ -6622,6 +6900,69 @@ export interface operations {
             401: components["responses"]["SignIn"];
             403: components["responses"]["Forbidden"];
             413: components["responses"]["TooLarge"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    listSharedChats: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description A previous page's nextCursor. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of shared chats. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        chats: components["schemas"]["SharedChat"][];
+                        nextCursor: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    getSharedChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The copy. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        chat: components["schemas"]["SharedChat"];
+                        messages: components["schemas"]["SharedChatMessage"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["StorageError"];
             503: components["responses"]["Starting"];
         };
@@ -7857,7 +8198,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description The login provider's refresh token for this sign-in. */
+                    refreshToken?: string;
+                };
+            };
+        };
         responses: {
             /** @description Kept. */
             201: {
@@ -7868,6 +8216,7 @@ export interface operations {
                     "application/json": components["schemas"]["LoginSession"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["SignIn"];
             /** @description This server keeps no sign-ins: it has no database, or login is off. */
             404: {
@@ -7961,7 +8310,7 @@ export interface operations {
                 "application/json": {
                     /** @description The tokens wanted, by server name. */
                     servers: {
-                        [key: string]: ("identity" | "storage" | "memory")[];
+                        [key: string]: ("identity" | "storage" | "memory" | "exchange")[];
                     };
                 };
             };
@@ -7981,11 +8330,29 @@ export interface operations {
                                 memory?: string;
                             };
                         };
+                        exchanged?: components["schemas"]["ExchangedTokens"];
                     };
                 };
             };
             400: components["responses"]["BadRequest"];
-            401: components["responses"]["SignIn"];
+            /** @description No valid run token, or the run's sign-in has ended; `exchanged` when `exchange` was asked for. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpTokensRefused"];
+                };
+            };
+            /** @description The run's sign-in can't be checked right now, so no server gets any token; `exchanged` when `exchange` was asked for. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpTokensRefused"];
+                };
+            };
         };
     };
     suggestFollowUps: {
@@ -8606,6 +8973,11 @@ export interface operations {
             query?: {
                 /** @description The chat; its modes apply. */
                 thread?: string;
+                /**
+                 * @description What the agent can do. `tokenExchange`: for a server with `exchange` in its access, it gets
+                 *     the token at POST /identity/mcp-tokens before each connection, and never connects without it.
+                 */
+                supports?: "tokenExchange";
             };
             header?: never;
             path?: never;

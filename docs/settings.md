@@ -43,6 +43,7 @@ The Next.js UI (`apps/web`, with `packages/contracts`).
 | `OIDC_CLIENT_ID` | required | The app's client id at the OpenID Connect provider; with `AUTH_MODE=oidc` the app refuses to start without it. |
 | `OIDC_CLIENT_SECRET` | unset | The client secret for the provider; unset, the app signs in as a public client protected by PKCE only. |
 | `OIDC_ISSUER` | required | The OpenID Connect provider's URL; with `AUTH_MODE=oidc` the app refuses to start without it, and it must be https except on localhost. |
+| `OIDC_OFFLINE_ACCESS` | unset | Only `true` also asks the provider for `offline_access`, so that servers with [`tokenExchange`](mcp-servers.md#tokens-the-chatroom-gets-from-keycloak) keep working after the provider's own session ends. The provider may refuse the sign-in of a user who isn't allowed it. |
 | `RULES_API_URL` | unset | Rules API the server calls for Generate Rules (`GET <url>?run=<title>&experiment=<id>`); unset, the built-in mock answers, and the file says its rules are a sample. |
 | `STORAGE_TOKEN_SECONDS` | `3600` | Lifetime of the storage and memory tokens signed for a remote backend: whole seconds from 60 to 86400, else signing fails. api-py must have the same value. |
 | `UI_DEFAULT_LOCALE` | `en` | Default interface language, `en` or `zh-TW`. Invalid values fall back to English. A browser choice in Settings → Appearance takes priority across workspaces. [Translation coverage](i18n.md). |
@@ -63,6 +64,7 @@ Storage, access, skills, memory and search (`services/api`).
 | `ANTHROPIC_MODEL` | unset | Main model name used when `CLAUDE_MODEL` is unset; here it only decides the small model's fallback. |
 | `API_PY_HOST` | `127.0.0.1` | Address the server listens on. |
 | `API_PY_PORT` | `8000` | Port the server listens on; anything but a number from 1 to 65535 stops startup. |
+| `AUTH_ALLOW_HTTP` | unset | Only `true` lets `OIDC_ISSUER` use plain http on hosts other than localhost, in production too; read only when a server in `MCP_SERVERS` has `tokenExchange`. |
 | `AUTH_MODE` | required | `oidc` (login) or `local` (no login, one user); startup is refused unless this or `AUTH_SECRET` is set; same value on every process. |
 | `AUTH_SECRET` | required | The app's signing secret, at least 32 characters; required when `AUTH_MODE=oidc`, refused when `AUTH_MODE=local`; must equal the web app's. |
 | `BUILTIN_PLUGINS_DIR` | services/api/plugins under the repository root (found from the code's own location) | Folder the built-in plugins (and their skills) are read from, one plugin folder each. |
@@ -76,7 +78,7 @@ Storage, access, skills, memory and search (`services/api`).
 | `EMBEDDING_MODEL` | `Xenova/multilingual-e5-small` | Model for search by meaning; `off` leaves search to words only. |
 | `HUB_ADMINS` | unset | Emails or login subjects, split by commas or spaces, who moderate the skill hub and verify memory packs. |
 | `MAX_UPLOAD_BYTES` | `52428800` | Largest file one upload may add, in bytes; a value that is not a positive number stops startup. |
-| `MCP_SERVERS` | unset | Outside MCP servers as JSON or a path to a JSON file; unset serves an empty tools menu. Chat runs get their servers from here too (`GET /plugins/run`), so agent-py needs no copy. |
+| `MCP_SERVERS` | unset | Outside MCP servers as JSON or a path to a JSON file; unset serves an empty tools menu. Chat runs get their servers from here too (`GET /plugins/run`), so agent-py needs no copy. An entry with [`tokenExchange`](mcp-servers.md#tokens-the-chatroom-gets-from-keycloak) needs login, `DATABASE_URL`, the `OIDC_*` settings and `REFRESH_TOKEN_KEYS`, or startup is refused. |
 | `MEMORY` | unset | Turns on each user's memory routes when `on`, `1`, `true` or `yes` (any case); anything else is off. |
 | `MEMORY_IDLE_MINUTES` | `10` | Minutes a chat must be quiet before the learner reads it; an invalid or negative value falls back to 10. |
 | `MEMORY_LEARN` | unset | Learning from quiet chats runs with memory on unless this is `off`, `0`, `false` or `no` (any case). |
@@ -84,11 +86,15 @@ Storage, access, skills, memory and search (`services/api`).
 | `MIGRATION_DATABASE_URL` | unset | Read only by `python -m api.migrate`: the account that owns the schema (DDL), beside a `DATABASE_URL` for data only. With it the command also grants `knowledge_user` its privileges (unless `ROW_SECURITY_ROLE` names another role) and sets up search by meaning for the `EMBEDDING_*` settings, which it then needs too. Give it to the migrate step, not the server. |
 | `MIGRATIONS` | unset | `off` makes the server wait for another process to apply the SQL migrations; any other value applies them at startup when the server's database account may change the schema, and otherwise also waits. |
 | `MIGRATIONS_DIR` | services/api/migrations under the repository root (found from the code's own location) | Folder of SQL migrations to apply and expect in the database. |
+| `OIDC_CLIENT_ID` | unset | The web app's client id at the login provider, for exchanging tokens; read only when a server in `MCP_SERVERS` has `tokenExchange`, and then required. |
+| `OIDC_CLIENT_SECRET` | unset | That client's secret; read and required in the same case. |
+| `OIDC_ISSUER` | unset | The login provider's URL, the same as the web app's; read and required in the same case. Must be https except on localhost. |
 | `PIPELINE_KEY_MAX_DAYS` | `365` | The longest a pipeline key may last, in whole days from 1 to 3650; anything else stops startup. |
 | `PIPELINES` | unset | `on` lets Members make pipelines (`/pipelines`) and lets their keys reach the storage routes; anything else answers 404 there and refuses keys. |
 | `SIMILARITY_PROVIDER` | unset | Process rankings are disabled by default. Use `mock` for samples or a trusted Python module for [private rankings](similarity.md). |
 | `PLATFORM_ADMINS` | unset | Emails or login subjects, split by commas or spaces, who see the workspace inventory and may add an Owner; unset means nobody. |
 | `RECOVERY_IDLE_DAYS` | `90` | Days since last sign-in within which a member counts as holding Full access; must be a whole number of at least 1. |
+| `REFRESH_TOKEN_KEYS` | unset | Keys the sign-ins' refresh tokens are encrypted with in the database, at least 32 characters each, split by commas or spaces: the first encrypts, all decrypt ([changing the key](mcp-servers.md#tokens-the-chatroom-gets-from-keycloak)). Required when a server in `MCP_SERVERS` has `tokenExchange`; must not hold `AUTH_SECRET`. |
 | `ROW_SECURITY` | `optional` | `required` refuses to serve storage unless Postgres row-level security is enforced; `optional` only logs it; other values stop startup. |
 | `ROW_SECURITY_ROLE` | `knowledge_user` | The restricted role each signed-in user's queries switch to. Another role is one the database's admins manage: nothing is granted to it, row-level security is required, and storage isn't served while the role lacks a privilege the server needs. Must be a lower-case role name; also read by `python -m api.migrate`. |
 | `S3_ACCESS_KEY_ID` | unset | Access key for the blob store; without both keys boto3 looks for credentials itself. |

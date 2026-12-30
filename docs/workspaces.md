@@ -157,6 +157,8 @@ Admin membership. Everyone who passes today's check keeps passing (see Backfill)
 | Hand an Experiment over to another maintainer | Its maintainer; an Owner or Admin for a shared or archived one, never a draft | n/a (#255) |
 | Rerun an Experiment as your own | The source Experiment visible to you, and Can view on the node where the new run goes | Same (since #188) |
 | Your own chats and memory | Membership only | Same, minus the membership check |
+| Share a copy of your own chat with members and groups | Membership only | - |
+| Read a shared copy of a chat | Being its owner, or someone it is shared with (directly or through a group) | - |
 | Read and add comments on an Experiment and its Runs; reopen a thread | The Experiment visible to you, while it isn't archived (reading stays open) | n/a (docs/discussion.md) |
 | Edit or delete a comment | Its author, while the Experiment isn't archived | n/a |
 | Remove someone else's comment (audited with its text) | Its maintainer; an Owner or Admin on one that isn't a draft | n/a |
@@ -557,10 +559,10 @@ What stays, unchanged:
   Experiment they maintain shows its maintainer as "no longer a member" and can be handed
   over (below).
 - Their own drafts, chats, memory notes and settings in the workspace. Nobody else can see
-  them, as before.
+  them, as before. Copies of chats they shared can't be opened while they aren't a member.
 
 If they are added again, what was given to them stays gone (grants, groups, collaborator
-places). What is **their own** comes back: their chats, memory and the Experiments they
+places, chats shared with them). What is **their own** comes back: their chats, memory and the Experiments they
 still maintain, drafts included, as their chats do. Maintaining is responsibility for
 their own work, not access someone granted, and it still needs Can view on the node,
 which only a new grant gives them. An Experiment handed over while they were away stays

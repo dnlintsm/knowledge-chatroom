@@ -51,6 +51,12 @@ statements is a vulnerability; a consequence of one is not.
   workspace Owner for a member. A sign-in is for the whole app, so an Owner's sign-out also
   reaches the member's other workspaces, where it only means signing in again. Without a
   database nothing is kept, and a cookie lasts until it expires.
+- **The login provider's refresh tokens** are kept by `services/api` only when a server in
+  `MCP_SERVERS` has `tokenExchange`, one per sign-in, encrypted with `REFRESH_TOKEN_KEYS`, and
+  are deleted with the sign-in, or within an hour after it expires. Whoever has both the
+  database and that key can act as those people at the provider until their sessions end there,
+  so keep the two apart. The web app passes the token on at sign-in and doesn't keep it. No
+  route gives it out.
 - **The object store** is private by default. With `S3_PUBLIC_URL` set, browsers fetch
   pictures, PDF, audio and video through short-lived signed links; everything else is served
   or downloaded through the app.
@@ -75,6 +81,13 @@ statements is a vulnerability; a consequence of one is not.
 - **A workspace Member** sees the names of the other members, the nodes shared with them,
   and their own chats and memory. They cannot see another member's chats or personal
   memory. Neither can an Owner.
+- **A shared chat** is a read-only copy its owner makes for people and groups in the same
+  workspace, after a preview of it. It holds the questions, Claude's answers and the names of
+  the steps, never tool arguments or results, thinking, attachments, or steps about memory and
+  past chats. Claude's answers can still quote a file or a memory note its viewers can't open,
+  and nothing detects that: the owner decides from the preview. The audit log records who
+  shared with whom, by id, without the chat's name or text. Claude and pipelines can neither
+  share a chat nor read a shared one.
 - **A viewer on a node** reads its files and may propose changes. **An editor** also writes,
   deletes (history is kept), and accepts or rejects proposals. **An owner** of a node also
   deletes it and manages who it is shared with.
@@ -127,6 +140,13 @@ statements is a vulnerability; a consequence of one is not.
   Only the API server reads `MCP_SERVERS`; the chat agent gets each run's entries from it
   (`GET /plugins/run`, which answers only a chat run's storage token) with `${VAR}` left
   unfilled, so keep a server's secrets in variables, set where they are used.
+- **An MCP server with `tokenExchange`** gets an access token the provider issued for that
+  server and the user, only for a run whose sign-in `services/api` still keeps. That is checked
+  before and after the provider is asked. When it can't be, the run gets no token for any
+  server. The caller names a server; its audience and scopes, and which other tokens it may
+  have beside that one, come from `MCP_SERVERS` alone. The entry goes only to an agent that
+  says it can send the token, so one that can't never calls the server without it. A token
+  already given out works until it expires, minutes later, also after a sign-out.
 - **A hub plugin's own MCP server** (its `mcp.json` / `.mcp.json`) is in no run, and gets no token, until a
   hub admin approves that server of that plugin at its exact URL. A version that moves it to
   another URL waits for approval again. The plugin only asks for tokens (identity, storage,

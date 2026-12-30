@@ -33,7 +33,7 @@ from api.plugin_catalog import (
 )
 from api.skill_catalog import SkillFile, chosen_mode, describe, skill_from_files, with_plugin
 from api.skills_routes import RUN_TOKEN
-from api.tools import ExternalServer, ToolsSettings, ToolUi, servers_from_env
+from api.tools import ExternalServer, TokenExchange, ToolsSettings, ToolUi, servers_from_env
 
 pytestmark = [pytest.mark.anyio]
 needs_storage = pytest.mark.skipif(
@@ -344,7 +344,8 @@ def test_workspace_plugin_folders():
 
 @needs_storage
 async def test_plugins_route(database):
-    tools = ToolsSettings(servers={"lab": server("Lab tools")})
+    erp = replace(server("ERP"), exchange=TokenExchange("erp-mcp"))
+    tools = ToolsSettings(servers={"lab": server("Lab tools"), "erp": erp})
     async with Client(database, SECRET, s3=s3(), tools=tools) as (api, _app):
         md_tidy = md("tidy")
         assert (
@@ -381,6 +382,11 @@ async def test_plugins_route(database):
         paper = next(s for s in run.json()["skills"] if s["name"] == "paper-search")
         assert paper["plugin"] == "builtin:papers"
         assert [s["name"] for s in run.json()["servers"]] == ["lab"]
+        able = await api.get(
+            "/plugins/run?thread=t1&supports=tokenExchange",
+            headers=storage_token("kc|alice", "remote"),
+        )
+        assert [s["name"] for s in able.json()["servers"]] == ["lab", "erp"]
         # /skills/run answers as before, with each skill's plugin too.
         old = await api.get("/skills/run?thread=t1", headers=storage_token("kc|alice", "remote"))
         assert next(s for s in old.json()["skills"] if s["name"] == "tidy") == tidy
@@ -526,6 +532,54 @@ async def test_an_upgrade_keeps_builtin_skills_dir(database, tmp_path: Path):
         assert "tldr" in {s["name"] for s in run["skills"]}, "the shipped plugins still load"
         plugins = {p["id"] for p in (await api.get("/plugins", headers=ALICE)).json()["plugins"]}
         assert "builtin:house-style" in plugins
+
+
+async def test_a_server_with_token_exchange_goes_only_to_agents_that_say_they_can_send_it():
+    """
+    An agent that can't would connect with the entry's own headers alone. That
+    is every agent from before this, which names nothing it supports.
+    """
+    erp = ExternalServer(
+        type="http",
+        url="https://gateway.example.com/erp/mcp",
+        storage_access=True,
+        exchange=TokenExchange("erp-mcp"),
+        ui=ToolUi("ERP", "ERP", None, None, "auto", ()),
+        config={
+            "type": "http",
+            "url": "https://gateway.example.com/erp/mcp",
+            "headers": {"x-gateway-key": "Bearer ${GATEWAY_KEY}"},
+        },
+    )
+    tools = ToolsSettings(servers={"erp": erp, "lab": server("Lab tools")})
+    app = create_app(
+        Settings(database_url=None, auth_secret=SECRET, migrations_dir=Path("."), tools=tools)
+    )
+    run_token = storage_token("kc|alice", "remote")
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://api") as api,
+    ):
+        for query in ("", "?supports=", "?supports=other", "?exchange=true"):
+            run = await api.get(f"/plugins/run{query}", headers=run_token)
+            assert [s["name"] for s in run.json()["servers"]] == ["lab"], query
+            assert "gateway" not in run.text
+        run = await api.get("/plugins/run?supports=tokenExchange", headers=run_token)
+        found = {s["name"]: s for s in run.json()["servers"]}
+        assert list(found) == ["erp", "lab"]
+        assert found["erp"]["access"] == ["exchange", "storage"]
+        assert found["erp"]["config"] == erp.config
+        # Not in the Plugins view either: no chat can use it yet.
+        listed = (await api.get("/plugins", headers=ALICE)).json()["plugins"]
+        assert "deployment:lab" in {p["id"] for p in listed} and "gateway" not in str(listed)
+        assert "deployment:erp" not in {p["id"] for p in listed}
+
+    # Withheld, it still keeps its name from a hub plugin's server.
+    declared = DeclaredServer("erp", "http", "https://hub.example.com/mcp", granted=())
+    hub = PluginManifest("other", "", None, (), declared=(declared,))
+    layers = {"hub:other": {"user": "auto"}}
+    assert [s["name"] for s in run_servers([], tools.servers, layers, [hub])] == ["lab"]
+    assert [s["name"] for s in run_servers([], {}, layers, [hub])] == ["erp"]
 
 
 async def test_without_storage_plugins_list_the_servers():

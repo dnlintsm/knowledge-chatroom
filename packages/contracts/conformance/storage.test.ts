@@ -861,6 +861,43 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("GET", `/chats/${chatId}/runs?limit=1`, { headers: bob, expect: 404 });
     await call("GET", `/chats/${chatId}/runs?limit=1&cursor=invalid`, { headers: alice, expect: 400 });
     await call("PATCH", `/chats/${chatId}`, { headers: alice, json: { name: "Renamed", archived: true }, expect: 200 });
+
+    // A shared, read-only copy.
+    const talk = [
+      { id: "m1", role: "user", content: "What is the etch rate?" },
+      { id: "m2", role: "assistant", content: "", toolCalls: [{ id: "c1", type: "function", function: { name: "read_file", arguments: "{}" } }] },
+      { id: "m3", role: "tool", toolCallId: "c1", content: "tool result" },
+      { id: "m4", role: "assistant", content: "8% per minute." },
+    ];
+    await call("POST", `/chats/${chatId}/runs`, { headers: alice, json: { agentId: "default", runId: "r3", events: [], messages: talk }, expect: 201 });
+    type Share = { share: Schema["ChatShare"] | null; preview: Schema["ChatSharePreview"] };
+    const { preview, share: none } = (await call<Share>("GET", `/chats/${chatId}/share`, { headers: alice, expect: 200 })).data;
+    assert.equal(none, null);
+    assert.deepEqual(preview.messages, [
+      { role: "user", text: "What is the etch rate?", attachments: 0 },
+      { role: "assistant", text: "8% per minute.", steps: ["read_file"] },
+    ]);
+    const users = (await call<{ users: { id: string; name: string | null }[] }>("GET", "/access/users", { headers: alice, expect: 200 })).data.users;
+    const bobId = users.find((u) => u.name === "bob")!.id;
+    const asked = { replaces: null, version: preview.version, users: [bobId], groups: [] };
+    await call("GET", `/chats/${chatId}/share`, { headers: bob, expect: 404 });
+    await call("PUT", `/chats/${chatId}/share`, { headers: alice, json: { ...asked, users: [] }, expect: 400 });
+    await call("PUT", `/chats/${chatId}/share`, { headers: alice, json: { ...asked, version: "another" }, expect: 409 });
+    const share = (await call<Schema["ChatShare"]>("PUT", `/chats/${chatId}/share`, { headers: alice, json: asked, expect: 200 })).data;
+    await call("PUT", `/chats/${chatId}/share`, { headers: alice, json: asked, expect: 409 });
+    const replaces = { id: share.id, revision: share.revision };
+    await call("PUT", `/chats/${chatId}/share`, { headers: alice, json: { ...asked, replaces }, expect: 200 });
+    await call("GET", `/chats/${chatId}/share`, { headers: alice, expect: 200 });
+    const listed = (await call<{ chats: Schema["SharedChat"][] }>("GET", "/shared-chats?limit=5", { headers: bob, expect: 200 })).data;
+    assert.ok(listed.chats.some((c) => c.id === share.id));
+    await call("GET", "/shared-chats?cursor=nope", { headers: bob, expect: 400 });
+    await call("GET", "/shared-chats", { headers: storageToken("conformance|alice"), expect: 403 });
+    const opened = (await call<{ messages: Schema["SharedChatMessage"][] }>("GET", `/shared-chats/${share.id}`, { headers: bob, expect: 200 })).data;
+    assert.deepEqual(opened.messages, preview.messages);
+    await call("GET", `/chats/${chatId}`, { headers: bob, expect: 404 });
+    await call("DELETE", `/chats/${chatId}/share`, { headers: alice, expect: 200 });
+    await call("DELETE", `/chats/${chatId}/share`, { headers: alice, expect: 404 });
+    await call("GET", `/shared-chats/${share.id}`, { headers: bob, expect: 404 });
     await call("DELETE", `/chats/${chatId}`, { headers: alice, expect: 200 });
   });
 
@@ -883,6 +920,7 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     const as = (sid?: string) => ({ "X-Knowledge-User": signIdentityToken({ ...bob, ...(sid ? { sid } : {}), exp: now() + 600 }, SECRET!) });
     const signIn = async () => (await call<{ id: string }>("POST", "/identity/sessions", { headers: as(), expect: 201 })).data.id;
     const [first, second, third] = [await signIn(), await signIn(), await signIn()];
+    await call("POST", "/identity/sessions", { headers: as(), json: { refreshToken: 1 }, expect: 400 });
 
     const seen = await call<{ id: string }>("GET", "/identity/session", { headers: as(first), expect: 200 });
     assert.equal(seen.data.id, first);
@@ -927,6 +965,13 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     assert.deepEqual(Object.keys(traded.data.tokens.lab).sort(), ["identity", "memory", "storage"]);
     assert.deepEqual(Object.keys(traded.data.tokens.papers), ["identity"]);
     await call("POST", "/identity/mcp-tokens", { headers: remote, json: { servers: { lab: ["root"] } }, expect: 400 });
+    // Only a server with tokenExchange gets the login provider's token.
+    const exchanged = await call<{ exchanged: Record<string, { outcome: string }> }>("POST", "/identity/mcp-tokens", {
+      headers: remote,
+      json: { servers: { lab: ["exchange"] } },
+      expect: 200,
+    });
+    assert.deepEqual(exchanged.data.exchanged, { lab: { outcome: "NOT_CONFIGURED" } });
     await call("POST", "/identity/mcp-tokens", { headers: storageToken("conformance|alice"), json: { servers: { lab: ["identity"] } }, expect: 401 });
     await call("POST", "/identity/mcp-tokens", { json: { servers: {} }, expect: 401 });
     const input = { threadId: `conformance-${stamp}`, runId: "s1", messages: [], tools: [], context: [] };

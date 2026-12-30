@@ -22,7 +22,8 @@ from . import (
 )
 
 # Route groups:
-# - /access, /nodes, /files, /experiments, /runs, /proposals, /search, /chats, /comments (storage_routes.py)
+# - /access, /nodes, /files, /experiments, /runs, /proposals, /search, /chats, /shared-chats,
+#   /comments (storage_routes.py)
 # - /skills and /hub (skills_routes.py), and /tools (tools.py; no storage needed)
 # - /memory (memory_routes.py, with MEMORY=on)
 # - /identity/public-key, /identity/mcp-tokens and /suggest (server_routes.py; no storage needed)
@@ -49,6 +50,7 @@ STORAGE_PREFIXES = (
     "/proposals",
     "/search",
     "/chats",
+    "/shared-chats",
     "/skills",
     "/hub",
     "/plugins",

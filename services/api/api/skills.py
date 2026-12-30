@@ -406,13 +406,18 @@ class SkillService:
         return [(skill, mode) for skill, mode in run if mode != "off"]
 
     async def servers_for_run(
-        self, user_id: str, servers: Mapping[str, ExternalServer], thread_id: str | None = None
+        self,
+        user_id: str,
+        servers: Mapping[str, ExternalServer],
+        thread_id: str | None = None,
+        *,
+        exchange: bool = False,
     ) -> builtins.list[dict[str, Any]]:
         """The MCP servers a run for this user (in this chat) gets: every one not off, and the installed hub plugins' approved ones that are on (plugin_catalog.run_servers)."""
         (in_hub, _), layers = await asyncio.gather(
             self.hub_catalog(user_id), self.plugin_layers(user_id, thread_id)
         )
-        return run_servers(self.builtin_plugins, servers, layers, hub=in_hub)
+        return run_servers(self.builtin_plugins, servers, layers, hub=in_hub, exchange=exchange)
 
     async def set_plugin_mode(
         self,

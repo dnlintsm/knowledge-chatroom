@@ -20,6 +20,7 @@ from api.app import create_app
 from api.config import ConfigError, Settings, settings_from_env
 from api.tools import (
     ExternalServer,
+    TokenExchange,
     ToolAnswer,
     ToolsSettings,
     call_timeout_seconds,
@@ -42,6 +43,12 @@ LAB = {
         "icon": "book",
         "tools": ["search", "save", "search"],
     },
+}
+
+ERP = {
+    "url": "https://gateway.example.com/erp/mcp",
+    "headers": {"x-gateway-key": "Bearer ${GATEWAY_KEY}"},
+    "tokenExchange": {"audience": " erp-mcp ", "scopes": ["erp.read", "erp.read"]},
 }
 
 
@@ -133,6 +140,29 @@ def test_mcp_servers_parse_like_mcp_ts(tmp_path: Path, caplog: pytest.LogCapture
         ("x", {"url": "http://x/mcp", "ui": {"label": "X", "mode": "always"}}),
         ("x", {"url": "http://x/mcp", "ui": {"label": "X", "tools": ["no spaces"]}}),
         ("x", {"url": "http://x/mcp", "ui": {"label": "X", "tools": "search"}}),
+        # tokenExchange that can't be met leaves the server out; it is never called without.
+        ("x", {"type": "sse", "url": "http://x/mcp", "tokenExchange": {"audience": "x"}}),
+        ("x", {"type": "stdio", "command": "run", "tokenExchange": {"audience": "x"}}),
+        ("x", {"url": "http://x/mcp", "tokenExchange": None}),
+        ("x", {"url": "http://x/mcp", "tokenExchange": True}),
+        ("x", {"url": "http://x/mcp", "tokenExchange": {}}),
+        ("x", {"url": "http://x/mcp", "tokenExchange": {"audience": " "}}),
+        ("x", {"url": "http://x/mcp", "tokenExchange": {"audience": ["x"]}}),
+        ("x", {"url": "http://x/mcp", "tokenExchange": {"audience": "x", "scope": "read"}}),
+        ("x", {"url": "http://x/mcp", "tokenExchange": {"audience": "x", "scopes": "read"}}),
+        ("x", {"url": "http://x/mcp", "tokenExchange": {"audience": "x", "scopes": ["a b"]}}),
+        (
+            "x",
+            {"url": "http://x/mcp", "tokenExchange": {"audience": "x"}, "forwardIdentity": True},
+        ),
+        (
+            "x",
+            {
+                "url": "http://x/mcp",
+                "tokenExchange": {"audience": "x"},
+                "headers": {"AUTHORIZATION": "Bearer k"},
+            },
+        ),
     ],
 )
 def test_bad_servers_are_skipped(name: str, config: Any, caplog: pytest.LogCaptureFixture):
@@ -220,6 +250,18 @@ async def test_menu():
         assert (await client.get("/tools/", headers=ALICE)).status_code == 200
     async with api(lab_tools(), secret=None) as client:
         assert (await client.get("/tools")).status_code == 200  # no login: everyone is one user
+
+
+async def test_a_server_with_token_exchange_is_not_in_the_menu_nor_called():
+    recorder = Recorder(ToolAnswer({}, "{}", False))
+    found = servers({"lab": LAB, "erp": {**ERP, "ui": {"label": "ERP", "tools": ["read"]}}})
+    assert found["erp"].exchange == TokenExchange("erp-mcp", ("erp.read",))
+    async with api(ToolsSettings(servers=found), call=recorder) as http:
+        menu = (await http.get("/tools", headers=ALICE)).json()["tools"]
+        assert [t["server"] for t in menu] == ["lab"]
+        refused = await http.post("/tools/erp/read", headers=ALICE, json={})
+        assert refused.status_code == 404 and recorder.calls == []
+        assert (await http.post("/tools/lab/search", headers=ALICE, json={})).status_code == 200
 
 
 async def test_refusals():

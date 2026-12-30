@@ -31,6 +31,36 @@ class LoginSession(BaseModel):
     expiresAt: AwareDatetime
 
 
+class ExchangedToken(BaseModel):
+    outcome: Literal[
+        "ISSUED",
+        "REAUTH_REQUIRED",
+        "PERMISSION_DENIED",
+        "RUN_EXPIRED",
+        "TOKEN_SERVICE_UNAVAILABLE",
+        "NOT_CONFIGURED",
+    ]
+    """
+    - `ISSUED`: accessToken and expiresAt are set.
+    - `REAUTH_REQUIRED`: the user must sign in again. Their sign-in or the provider's session has
+      ended, or no refresh token of the provider's is kept for it (any more).
+    - `PERMISSION_DENIED`: the provider gives this user no token for this server, or not with its scopes.
+    - `RUN_EXPIRED`: the run's storage token has expired. Only a new run gets tokens.
+    - `TOKEN_SERVICE_UNAVAILABLE`: the provider can't be reached or the database didn't answer, or the provider
+      refused this deployment's settings (the server's log says which). Asking again may work.
+    - `NOT_CONFIGURED`: MCP_SERVERS has no server of this name with `tokenExchange`.
+
+    """
+    accessToken: str | None = None
+    """
+    The provider's access token, issued for this server: its Authorization bearer.
+    """
+    expiresAt: AwareDatetime | None = None
+    """
+    Start no request with it after this: the first of the token's own expiry, the run's storage token's and the sign-in's.
+    """
+
+
 class EndedSessions(BaseModel):
     ended: int
     """
@@ -690,6 +720,51 @@ class ChatSummary(BaseModel):
     createdAt: Timestamp
     updatedAt: Timestamp
     lastRunAt: Timestamp | None
+    shared: bool
+    """
+    Whether the user shares a copy of it (GET /chats/{id}/share).
+    """
+
+
+class ChatSharePerson(BaseModel):
+    id: str
+    name: str | None
+
+
+class ChatShareGroup(BaseModel):
+    id: str
+    name: str
+
+
+class SharedChat(BaseModel):
+    id: str
+    title: str | None
+    updatedAt: Timestamp
+    """
+    When the copy was last made.
+    """
+    owner: ChatSharePerson
+
+
+class SharedChatQuestion(BaseModel):
+    role: Literal["user"]
+    text: str
+    attachments: int
+    """
+    How many files were attached. The files aren't shared.
+    """
+
+
+class SharedChatAnswer(BaseModel):
+    role: Literal["assistant"]
+    text: str
+    """
+    Empty for a turn that ended without an answer.
+    """
+    steps: list[str]
+    """
+    The names of the tools Claude used in the turn, in order.
+    """
 
 
 class ChatRunMetadata(BaseModel):
@@ -942,7 +1017,7 @@ class RunServer(BaseModel):
     """
     auto: in every run; manual: only in runs with its chip on (knowledge_chatroom.tools, or chipOn). Off servers are left out.
     """
-    access: list[Literal["identity", "storage", "memory"]]
+    access: list[Literal["identity", "storage", "memory", "exchange"]]
     """
     The tokens each run sends it; trade the run's own for them at POST /identity/mcp-tokens.
     """
@@ -1724,6 +1799,40 @@ class DeleteChatResponse(BaseModel):
     """
 
 
+class Replaces(BaseModel):
+    """
+    The share's id and revision. Both, as sharing again after stopping makes another share, whose revisions start over.
+    """
+
+    id: str
+    revision: int
+
+
+class ShareChatRequest(BaseModel):
+    replaces: Replaces | None
+    """
+    The share's id and revision. Both, as sharing again after stopping makes another share, whose revisions start over.
+    """
+    version: str | None = None
+    """
+    Needed to share a chat the first time. Without it the copy stays as it is.
+    """
+    users: list[str]
+    groups: list[str]
+
+
+class ShareChatResponse(BaseModel):
+    error: str
+    changed: Literal[True]
+
+
+class UnshareChatResponse(BaseModel):
+    deleted: str
+    """
+    The id.
+    """
+
+
 class ListChatRunsResponse(BaseModel):
     runs: list[ChatRun]
     nextCursor: str | None = None
@@ -1748,6 +1857,11 @@ class SaveChatRunRequest(BaseModel):
     """
     The chat's name if it has none yet.
     """
+
+
+class ListSharedChatsResponse(BaseModel):
+    chats: list[SharedChat]
+    nextCursor: str | None
 
 
 class ListWorkspacesResponse(BaseModel):
@@ -1983,9 +2097,17 @@ class GetIdentityPublicKeyResponse(BaseModel):
     """
 
 
+class StartLoginSessionRequest(BaseModel):
+    refreshToken: str | None = None
+    """
+    The login provider's refresh token for this sign-in.
+    """
+
+
 class TradeMcpTokensRequest(BaseModel):
     servers: Annotated[
-        dict[str, list[Literal["identity", "storage", "memory"]]], Field(max_length=32)
+        dict[str, list[Literal["identity", "storage", "memory", "exchange"]]],
+        Field(max_length=32),
     ]
     """
     The tokens wanted, by server name.
@@ -1996,10 +2118,6 @@ class Tokens(BaseModel):
     identity: str | None = None
     storage: str | None = None
     memory: str | None = None
-
-
-class TradeMcpTokensResponse(BaseModel):
-    tokens: dict[str, Tokens]
 
 
 class ListToolsResponse(BaseModel):
@@ -2408,6 +2526,17 @@ class CallMemoryToolResponse(BaseModel):
     """
 
 
+type ExchangedTokens = dict[str, ExchangedToken]
+"""
+What came of `exchange` for each server asked for, by name.
+"""
+
+
+class McpTokensRefused(BaseModel):
+    error: str
+    exchanged: ExchangedTokens | None = None
+
+
 class MemberRemoval(BaseModel):
     grants: int
     """
@@ -2691,6 +2820,36 @@ class ExperimentUpload(BaseModel):
     files: list[FileInfo]
 
 
+class ChatShare(BaseModel):
+    id: str
+    """
+    The shared copy's id (GET /shared-chats/{id}).
+    """
+    revision: int
+    """
+    Goes up with every change to the share.
+    """
+    version: str
+    """
+    The copy's fingerprint. Another one than the preview's means the chat changed since.
+    """
+    createdAt: Timestamp
+    updatedAt: Timestamp
+    """
+    When the copy was last made.
+    """
+    users: list[ChatSharePerson]
+    groups: list[ChatShareGroup]
+
+
+type SharedChatMessage = SharedChatQuestion | SharedChatAnswer
+"""
+What was asked, or what Claude answered. Tool arguments and results, thinking and
+working notes, attachments, and steps about the owner's memory and past chats are left out.
+
+"""
+
+
 class PluginInfo(BaseModel):
     id: str
     """
@@ -2823,6 +2982,11 @@ class ListReadsOfRunResponse(BaseModel):
     reads: list[RunRead]
 
 
+class GetSharedChatResponse(BaseModel):
+    chat: SharedChat
+    messages: list[SharedChatMessage]
+
+
 class ListWorkspaceMembersResponse(BaseModel):
     members: list[WorkspaceMember]
 
@@ -2834,6 +2998,11 @@ class ListPipelinesResponse(BaseModel):
 class CreatePipelineResponse(BaseModel):
     pipeline: Pipeline
     key: NewPipelineKey
+
+
+class TradeMcpTokensResponse(BaseModel):
+    tokens: dict[str, Tokens]
+    exchanged: ExchangedTokens | None = None
 
 
 class RunSkillsResponse(BaseModel):
@@ -2896,6 +3065,12 @@ class RunExecution(BaseModel):
     finishedBy: FinishedBy | None = None
 
 
+class ChatSharePreview(BaseModel):
+    title: str | None
+    version: str
+    messages: list[SharedChatMessage]
+
+
 class HubDetail(HubListing):
     versions: list[HubVersion]
     version: int
@@ -2920,6 +3095,11 @@ class HubDetail(HubListing):
     """
     The MCP servers the version shown brings in its .mcp.json.
     """
+
+
+class GetChatShareResponse(BaseModel):
+    share: ChatShare | None
+    preview: ChatSharePreview
 
 
 class ListPlatformWorkspacesResponse(BaseModel):

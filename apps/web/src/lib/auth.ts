@@ -228,6 +228,14 @@ export function safeReturnTo(value: string | null): string {
   return path.startsWith("//") ? "/" : path;
 }
 
+/**
+ * What a sign-in asks the provider for. OIDC_OFFLINE_ACCESS=true also asks for a
+ * refresh token that outlasts the provider's own session (or, at some providers,
+ * for any at all), for MCP servers with `tokenExchange` (docs/mcp-servers.md).
+ */
+export const loginScope = (env: Record<string, string | undefined> = process.env) =>
+  `openid email profile${env.OIDC_OFFLINE_ACCESS === "true" ? " offline_access" : ""}`;
+
 let provider: Promise<oidc.Configuration> | null = null;
 
 /** The provider's settings, discovered once from OIDC_ISSUER. */

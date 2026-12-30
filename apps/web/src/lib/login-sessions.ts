@@ -15,10 +15,11 @@ export interface KeptSession {
   exp: number;
 }
 
-const call = (method: string, path: string, user: SessionUser) =>
+const call = (method: string, path: string, user: SessionUser, body?: object) =>
   fetch(`${localAgentUrl()}${path}`, {
     method,
-    headers: { [IDENTITY_HEADER]: identityHeader(user) },
+    headers: { [IDENTITY_HEADER]: identityHeader(user), ...(body ? { "Content-Type": "application/json" } : {}) },
+    body: body && JSON.stringify(body),
     cache: "no-store",
     signal: AbortSignal.timeout(10_000),
   });
@@ -28,9 +29,16 @@ async function unexpected(res: Response): Promise<never> {
   throw new Error(`the API server answered ${res.status}${body?.error ? `: ${body.error}` : ""}`);
 }
 
-/** Keeps a new sign-in of `user`; null on a server that keeps none (no database). Throws when it can't be kept. */
-export async function startSession({ sub, email, name }: SessionUser): Promise<KeptSession | null> {
-  const res = await call("POST", "/identity/sessions", { sub, email, name });
+/**
+ * Keeps a new sign-in of `user`; null on a server that keeps none (no database).
+ * Throws when it can't be kept. The provider's refresh token goes along: the API
+ * server keeps it for MCP servers with `tokenExchange`, and ignores it when there are none.
+ */
+export async function startSession(
+  { sub, email, name }: SessionUser,
+  refreshToken?: string,
+): Promise<KeptSession | null> {
+  const res = await call("POST", "/identity/sessions", { sub, email, name }, { refreshToken });
   if (res.status === 404) return null;
   if (res.status !== 201) return unexpected(res);
   const { id, expiresAt } = (await res.json()) as components["schemas"]["LoginSession"];

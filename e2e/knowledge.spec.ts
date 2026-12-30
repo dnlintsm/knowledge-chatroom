@@ -253,7 +253,16 @@ test("search", async ({ page, request }) => {
   await page.goto("/");
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("searchbox", { name: "Search files" }).fill("387 nm");
+  // The box takes focus when the panel opens, and its 2px focus ring is drawn
+  // outside it: the scrolling list must leave room above it, or the ring is
+  // cut off at the header's edge.
+  const searchbox = page.getByRole("searchbox", { name: "Search files" });
+  await expect(searchbox).toBeFocused();
+  const header = await page.getByTestId("side-panel").locator("header").boundingBox();
+  const box = await searchbox.locator("xpath=..").boundingBox();
+  if (!header || !box) throw new Error("search panel not laid out");
+  expect(box.y - (header.y + header.height)).toBeGreaterThanOrEqual(2);
+  await searchbox.fill("387 nm");
   const results = page.getByTestId("search-result");
   await expect(results).toHaveCount(2);
   // From the workspace root, the module's note is nearer.
