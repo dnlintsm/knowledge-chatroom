@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useId, useState, useSyncExternalStore } from "react";
-import { History, MessageSquarePlus, MessagesSquare, PanelRightClose } from "lucide-react";
+import { History, MessageSquarePlus, MessagesSquare } from "lucide-react";
 import {
   CopilotChat,
   CopilotChatMessageView,
@@ -156,7 +156,7 @@ export function ChatPane() {
 
 function ChatPaneView() {
   const t = useTranslations("chat");
-  const { chat, panes } = useWorkbench();
+  const { chat } = useWorkbench();
   // Past chats show in place of the conversation (on phones the list slides
   // over it). Picking one, or starting a new one, changes the thread, which
   // brings the conversation back.
@@ -197,15 +197,6 @@ function ChatPaneView() {
         </IconButton>
         {!history && !sharedChat && <ShareChatButton />}
         <StepsModeButton />
-        <IconButton
-          data-testid="collapse-chat-pane"
-          title={t("hideChat")}
-          aria-label={t("hideChat")}
-          className="max-lg:hidden"
-          onClick={() => panes.hide("chat")}
-        >
-          <PanelRightClose />
-        </IconButton>
       </header>
 
       {history && (
