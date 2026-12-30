@@ -20,6 +20,7 @@ import { workspaceFetch } from "@/lib/workspace-request";
  */
 export const generateRules: ActionDef = {
   id: "generate-rules",
+  applies: ({ run }) => run !== null,
   // Opening the rules needs to see the run; generating them writes a file.
   requiredRole: ({ workspace }) => (workspace.getFile(RULES_FILE) ? "viewer" : "editor"),
   agentInvocable: true,
@@ -48,6 +49,7 @@ export class RulesApiError extends Error {
 }
 
 async function generateOrOpenRules({ run, workbench, workspace }: ActionContext): Promise<string | void> {
+  if (!run) return;
   const path = RULES_FILE;
   if (workspace.getFile(path)) {
     workbench.editor.open(path);
