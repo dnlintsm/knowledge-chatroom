@@ -334,12 +334,23 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
       }
       const data = (await res.json()) as PluginDetail;
       setDetail(data);
+      updatePluginDraftRecord(currentDraftKey, (prev) =>
+        Object.keys(prev.savedFiles).length === 0 ? prev : { ...prev, savedFiles: {} },
+      );
     } catch {
       setLoadError({ key: "pluginLoadFailed" });
     } finally {
       setLoading(false);
     }
-  }, [isNew, pluginId, threadId, ws.storageMode, localFiles.length]);
+  }, [
+    isNew,
+    pluginId,
+    threadId,
+    ws.storageMode,
+    localFiles.length,
+    currentDraftKey,
+    updatePluginDraftRecord,
+  ]);
 
   useEffect(() => {
     void loadDetail();
@@ -876,10 +887,11 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
       // plugin at plugins/<name>/.claude-plugin/plugin.json), since writing a root
       // plugin.json beside it would silently take over the existing plugin.
       if (isNew && !resumingPartialSave) {
-        if (ws.files.some((f) => f.path.startsWith(prefix))) {
-          throw new FileExistsError(prefix);
-        }
-        if (ws.storageMode === "server") {
+        if (ws.storageMode === "local") {
+          if (ws.files.some((f) => f.path.startsWith(prefix))) {
+            throw new FileExistsError(prefix);
+          }
+        } else {
           const [rootFiles, existingDetail] = await Promise.all([
             listServerFiles(null),
             apiFetch(`/api/plugins/${encodeURIComponent(`workspace:${targetName}`)}/detail`, {
@@ -960,34 +972,33 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
         }
       }
 
+      await Promise.all([ws.refresh(), skillsCtx.reload()]);
       const hasNewerEdits = Object.entries(draftsRef.current).some(
         ([rel, text]) => !sentDrafts.has(rel) || sentDrafts.get(rel) !== text,
       );
-
-      await Promise.all([ws.refresh(), skillsCtx.reload()]);
+      if (!isNew) {
+        await loadDetail();
+      }
+      updatePluginDraftRecord(currentDraftKey, (prev) => {
+        if (Object.keys(prev.drafts).length > 0) {
+          return { ...prev, incomingUpdate: false, saveConflict: false };
+        }
+        return {
+          ...prev,
+          drafts: {},
+          baseShas: {},
+          savedFiles: {},
+          editedManifest: undefined,
+          editedServers: undefined,
+          editedSkills: undefined,
+          newName: isNew ? "" : prev.newName,
+          incomingUpdate: false,
+          saveConflict: false,
+        };
+      });
       if (isNew && !hasNewerEdits) {
-        clearDrafts({ resetNewName: true });
         ws.close(NEW_PLUGIN_TAB);
         ws.open(pluginStudioTab(`workspace:${targetName}`));
-      } else {
-        if (!isNew) await loadDetail();
-        updatePluginDraftRecord(currentDraftKey, (prev) => {
-          if (Object.keys(prev.drafts).length > 0) {
-            return { ...prev, incomingUpdate: false, saveConflict: false };
-          }
-          return {
-            ...prev,
-            drafts: {},
-            baseShas: {},
-            savedFiles: {},
-            editedManifest: undefined,
-            editedServers: undefined,
-            editedSkills: undefined,
-            newName: isNew ? "" : prev.newName,
-            incomingUpdate: false,
-            saveConflict: false,
-          };
-        });
       }
       setNotice({
         kind: "ok",
