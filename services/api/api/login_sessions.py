@@ -23,6 +23,7 @@ nothing is kept, and the app's cookie lasts until it expires.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime
 from typing import Any
@@ -45,7 +46,23 @@ router = APIRouter()
 # A sign-in ends a week after it began, used or not.
 SESSION_DAYS = 7
 MAX_BODY_BYTES = 64 * 1024
+FORGET_SECONDS = 60 * 60
+FORGET_EXPIRED = "DELETE FROM login_sessions WHERE expires_at <= now()"
 NOT_KEPT = "Sign-ins are not kept on this server: it has no database, or login is off"
+
+
+async def forget_expired(pool: AsyncConnectionPool) -> None:
+    """
+    Deletes expired sign-ins, and their refresh tokens with them, for as long as
+    the server runs: nobody may sign in for a while.
+    """
+    while True:
+        try:
+            async with pool.connection() as conn:
+                await conn.execute(FORGET_EXPIRED)
+        except Exception as err:  # Next time, as the database may be down.
+            logger.warning("[sessions] can't delete expired sign-ins: %s", err)
+        await asyncio.sleep(FORGET_SECONDS)
 
 
 async def start(
@@ -59,7 +76,7 @@ async def start(
     expires. Expired ones, anyone's, go.
     """
     async with pool.connection() as conn, conn.transaction():
-        await conn.execute("DELETE FROM login_sessions WHERE expires_at <= now()")
+        await conn.execute(FORGET_EXPIRED)
         cur = await conn.execute(
             """
             INSERT INTO login_sessions (user_id, expires_at)

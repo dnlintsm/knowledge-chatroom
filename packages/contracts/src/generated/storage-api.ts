@@ -1685,7 +1685,8 @@ export interface paths {
          *     in MCP_SERVERS, which also says for what audience and scopes. It needs a storage token
          *     that names a sign-in this server keeps, and that sign-in is checked again once the
          *     provider has answered. Each server asked for this way has an entry in `exchanged`, also
-         *     in a 401; one without an `ISSUED` token gets none of its other tokens either.
+         *     in a 401 and a 503. A server with `tokenExchange` gets its other tokens only beside an
+         *     `ISSUED` one, so none when `exchange` isn't asked for, and only the kinds its entry turns on.
          */
         post: operations["tradeMcpTokens"];
         delete?: never;
@@ -2756,10 +2757,10 @@ export interface components {
             /**
              * @description - `ISSUED`: accessToken and expiresAt are set.
              *     - `REAUTH_REQUIRED`: the user must sign in again. Their sign-in or the provider's session has
-             *       ended, or the provider's refresh token wasn't kept for it.
+             *       ended, or no refresh token of the provider's is kept for it (any more).
              *     - `PERMISSION_DENIED`: the provider gives this user no token for this server, or not with its scopes.
              *     - `RUN_EXPIRED`: the run's storage token has expired. Only a new run gets tokens.
-             *     - `TOKEN_SERVICE_UNAVAILABLE`: the provider or the database didn't answer, or the provider
+             *     - `TOKEN_SERVICE_UNAVAILABLE`: the provider can't be reached or the database didn't answer, or the provider
              *       refused this deployment's settings (the server's log says which). Asking again may work.
              *     - `NOT_CONFIGURED`: MCP_SERVERS has no server of this name with `tokenExchange`.
              * @enum {string}
@@ -8002,6 +8003,15 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             /** @description No valid run token, or the run's sign-in has ended; `exchanged` when `exchange` was asked for. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpTokensRefused"];
+                };
+            };
+            /** @description The run's sign-in can't be checked right now, so no server gets any token; `exchanged` when `exchange` was asked for. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

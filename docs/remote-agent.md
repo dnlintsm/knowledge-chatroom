@@ -283,7 +283,8 @@ An outside MCP server's memory token (`memoryAccess`, `via` `mcp:<name>`) gets o
      are only in the answer to `GET /plugins/run?supports=tokenExchange`, with `exchange` in
      `access`. Ask for the kind `exchange` at `POST /identity/mcp-tokens`, beside the others in
      `access`. The answer then has `exchanged: {"<name>": {outcome, accessToken, expiresAt}}`,
-     also when it is a 401. Only `ISSUED` has a token:
+     also when it is a 401 or a 503. Such a server gets its other tokens only beside an
+     `ISSUED` one, so ask for them together. Only `ISSUED` has a token:
 
      | `outcome` | What to do |
      | --- | --- |
@@ -291,8 +292,10 @@ An outside MCP server's memory token (`memoryAccess`, `via` `mcp:<name>`) gets o
      | `REAUTH_REQUIRED` | The user must sign in again |
      | `PERMISSION_DENIED` | The user may not use this server. Asking again won't help |
      | `RUN_EXPIRED` | The run's storage token has expired. Only a new run gets tokens |
-     | `TOKEN_SERVICE_UNAVAILABLE` | The login provider or the database didn't answer, or the deployment is set up wrong (the API server's log says which). It may work later |
+     | `TOKEN_SERVICE_UNAVAILABLE` | The login provider can't be reached or the database didn't answer, or the deployment is set up wrong (the API server's log says which). It may work later |
      | `NOT_CONFIGURED` | `MCP_SERVERS` has no such server with `tokenExchange` |
+
+     A 503 means the sign-in can't be checked right now, and no server gets any token.
 
      **Without `ISSUED`, don't contact the server at all**, not even to list its tools, and run
      without it. Send the token to that server's own address only (follow no redirect to another

@@ -19,7 +19,7 @@ import psycopg
 import pytest
 from support import DEFAULT_WS, SECRET, URL, Client
 
-from api import token_exchange, tokens
+from api import login_sessions, token_exchange, tokens
 from api.config import ConfigError, settings_from_env
 from api.refresh_tokens import Cipher
 from api.token_exchange import ExchangeSettings
@@ -55,7 +55,9 @@ class Provider:
         self.refused: dict[str, tuple[int, dict[str, Any]]] = {}
         # Run while the provider works on a refresh or an exchange, before it answers.
         self.during: dict[str, Any] = {}
-        self.lose_answer = False
+        # Raised, or answered, once the provider has acted on a refresh.
+        self.instead: Exception | httpx.Response | None = None
+        self.sent: list[str] = []
         self.answer: dict[str, Any] = {}
         self.busy = self.most_busy = 0
 
@@ -84,6 +86,7 @@ class Provider:
         return httpx.Response(200, json=given)
 
     async def _refresh(self, token: str) -> httpx.Response:
+        self.sent.append(token)
         self.busy += 1
         self.most_busy = max(self.most_busy, self.busy)
         await asyncio.sleep(0.02)
@@ -95,8 +98,10 @@ class Provider:
         self.good = {f"refresh-{self.refreshes}"}
         if act := self.during.get("refresh"):
             await act()
-        if self.lose_answer:
-            raise httpx.ReadError("the connection dropped")
+        if isinstance(self.instead, Exception):
+            raise self.instead
+        if self.instead:
+            return self.instead
         body = {"access_token": "for the app", "refresh_token": f"refresh-{self.refreshes}"}
         return httpx.Response(200, json={**body, "token_type": "Bearer", "expires_in": 300})
 
@@ -264,20 +269,76 @@ async def test_a_sign_in_that_cant_be_checked_gets_nothing(chat, monkeypatch):
     assert await chat.outcome(run) == "TOKEN_SERVICE_UNAVAILABLE"
     chat.state.storage_ready = ready
 
+
+@needs_database
+@pytest.mark.anyio
+@pytest.mark.parametrize("failing", [1, 2])
+async def test_nothing_is_given_out_when_the_sign_in_cant_be_checked(chat, monkeypatch, failing):
+    sid = await chat.sign_in()
+    access = chat.state.storage.access
+    real, calls = access.session_expiry, 0
+
+    async def fails(*args: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == failing:
+            raise psycopg.OperationalError("the database went away")
+        return await real(*args)
+
+    async def sign_out() -> None:
+        await chat.sql("DELETE FROM login_sessions")
+
+    if failing == 2:
+        chat.provider.during["exchange"] = sign_out
+    monkeypatch.setattr(access, "session_expiry", fails)
+    # One server with tokenExchange and one without, whose tokens don't come from the provider.
+    batch = {"erp": ["exchange", "storage"], "lab": ["identity", "storage"]}
+    answer = await chat.ask(signed(sid), **batch)
+    assert answer.status_code == 503
+    assert set(answer.json()) == {"error", "exchanged"}
+    assert answer.json()["exchanged"] == {"erp": {"outcome": "TOKEN_SERVICE_UNAVAILABLE"}}
+    assert len(chat.provider.exchanges) == failing - 1
+
+
+@needs_database
+@pytest.mark.anyio
+async def test_a_failure_of_the_store_gives_out_nothing(chat, monkeypatch):
+    run = signed(await chat.sign_in())
+
     async def broken(*_: Any) -> None:
         raise psycopg.OperationalError("the database went away")
 
-    real = chat.state.storage.access.session_expiry
-    calls = 0
+    monkeypatch.setattr(chat.state.token_exchange.refresh, "lease", broken)
+    answer = await chat.ask(run, erp=["exchange"], lab=["identity"])
+    assert answer.status_code == 503 and "tokens" not in answer.json()
+    # Without tokenExchange in it, a request doesn't depend on that store.
+    assert (await chat.ask(run, lab=["identity"])).status_code == 200
 
-    async def fails_after_the_exchange(*args: Any) -> Any:
-        nonlocal calls
-        calls += 1
-        return await (real if calls == 1 else broken)(*args)
 
-    monkeypatch.setattr(chat.state.storage.access, "session_expiry", fails_after_the_exchange)
-    assert await chat.outcome(run) == "TOKEN_SERVICE_UNAVAILABLE"
-    assert len(chat.provider.exchanges) == 1
+@needs_database
+@pytest.mark.anyio
+async def test_a_protected_server_gets_only_what_its_entry_allows(chat):
+    run = signed(await chat.sign_in())
+    # Without asking for the token it requires, nothing.
+    for kinds in (["storage"], ["identity", "storage"], []):
+        answer = await chat.ask(run, erp=kinds, lab=["identity"])
+        assert answer.status_code == 200 and "exchanged" not in answer.json()
+        assert answer.json()["tokens"]["erp"] == {}
+        assert set(answer.json()["tokens"]["lab"]) == {"identity"}
+    assert chat.provider.refreshes == 0
+    # With it, the kinds its entry turns on, and no other.
+    answer = await chat.ask(
+        run, erp=["exchange", "identity", "storage"], hr=["exchange", "storage"]
+    )
+    assert {n: one["outcome"] for n, one in answer.json()["exchanged"].items()} == {
+        "erp": "ISSUED",
+        "hr": "ISSUED",
+    }
+    assert set(answer.json()["tokens"]["erp"]) == {"storage"}
+    assert answer.json()["tokens"]["hr"] == {}
+    # An ordinary server still gets what is asked for.
+    answer = await chat.ask(run, lab=["identity", "storage"])
+    assert set(answer.json()["tokens"]["lab"]) == {"identity", "storage"}
 
 
 @needs_database
@@ -402,36 +463,72 @@ async def test_requests_of_one_sign_in_refresh_one_at_a_time(chat):
 
 @needs_database
 @pytest.mark.anyio
-async def test_a_lost_answer_after_the_token_changed_means_signing_in_again(chat):
+@pytest.mark.parametrize(
+    "instead",
+    [
+        httpx.ReadError("the connection dropped"),
+        httpx.ReadTimeout("no answer in time"),
+        httpx.RemoteProtocolError("disconnected without a response"),
+        httpx.WriteError("the connection dropped"),
+        httpx.Response(502),
+        httpx.Response(504),
+        httpx.Response(200, text="not JSON"),
+    ],
+    ids=lambda one: type(one).__name__ + str(getattr(one, "status_code", "")),
+)
+async def test_a_token_that_may_be_used_up_is_never_sent_again(chat, instead):
     run = signed(await chat.sign_in())
-    chat.provider.lose_answer = True
-    assert await chat.outcome(run) == "TOKEN_SERVICE_UNAVAILABLE"
-    chat.provider.lose_answer = False
-    # Only now is it known that the kept token was used up; it is dropped.
-    assert await chat.stored() == "refresh-0"
+    chat.provider.instead = instead
     assert await chat.outcome(run) == "REAUTH_REQUIRED"
-    assert await chat.stored() is None
+    assert await chat.sql("SELECT 1 FROM login_refresh_tokens") == []
+    chat.provider.instead = None
     assert await chat.outcome(run) == "REAUTH_REQUIRED"
-    # The sign-in itself goes on.
+    assert chat.provider.sent == ["refresh-0"]
+    # The sign-in itself goes on, and signing in again brings a new token.
     assert (await chat.ask(run, lab=["identity"])).status_code == 200
+    chat.provider.good = {"refresh-new"}
+    assert await chat.outcome(signed(await chat.sign_in("refresh-new"))) == "ISSUED"
 
 
 @needs_database
 @pytest.mark.anyio
-async def test_an_answer_lost_before_the_token_changed_costs_nothing(chat):
+@pytest.mark.parametrize(
+    ("asked", "instead"),
+    [
+        ("GET", httpx.Response(503)),
+        ("GET", httpx.ReadTimeout("no answer in time")),
+        ("POST", httpx.ConnectError("refused")),
+        ("POST", httpx.ConnectTimeout("unreachable")),
+        ("POST", httpx.PoolTimeout("too many requests")),
+        ("POST", httpx.Response(401, json={"error": "unauthorized_client"})),
+        ("POST", httpx.Response(429)),
+    ],
+    ids=lambda one: one if isinstance(one, str) else type(one).__name__,
+)
+async def test_a_token_the_provider_never_took_is_used_again(chat, asked, instead):
     run = signed(await chat.sign_in())
-    working, chat.state.token_exchange.provider = (
-        chat.state.token_exchange.provider,
-        RealProvider(SETTINGS, httpx.MockTransport(lambda _: httpx.Response(503))),
+
+    async def turned_away(request: httpx.Request) -> httpx.Response:
+        if request.method != asked:
+            return await chat.provider(request)
+        if isinstance(instead, Exception):
+            raise instead
+        return instead
+
+    exchanger = chat.state.token_exchange
+    working, exchanger.provider = (
+        exchanger.provider,
+        RealProvider(SETTINGS, httpx.MockTransport(turned_away)),
     )
     assert await chat.outcome(run) == "TOKEN_SERVICE_UNAVAILABLE"
-    chat.state.token_exchange.provider = working
+    assert chat.provider.sent == []
+    exchanger.provider = working
     assert await chat.outcome(run) == "ISSUED"
 
 
 @needs_database
 @pytest.mark.anyio
-async def test_a_lease_whose_holder_died_runs_out(chat, monkeypatch):
+async def test_a_token_whose_request_died_is_never_sent_again(chat, monkeypatch):
     run = signed(await chat.sign_in())
     store = chat.state.token_exchange.refresh
     [(sid,)] = await chat.sql("SELECT id::text FROM login_sessions")
@@ -439,11 +536,12 @@ async def test_a_lease_whose_holder_died_runs_out(chat, monkeypatch):
     monkeypatch.setattr(token_exchange, "WAIT_SECONDS", 0.2)
     assert await chat.outcome(run) == "TOKEN_SERVICE_UNAVAILABLE"
     await chat.sql("UPDATE login_refresh_tokens SET lease_until = now() - interval '1 second'")
-    assert await chat.outcome(run) == "ISSUED"
-    # Should it come back after all, it can't write over the token kept since.
+    # Nobody can say whether it was sent.
+    assert await chat.outcome(run) == "REAUTH_REQUIRED"
+    assert chat.provider.sent == []
+    # Should that request come back after all, it brings nothing back.
     assert not await store.replace(dead, "refresh-late")
-    await store.drop(dead)
-    assert await chat.stored() == "refresh-1"
+    assert await chat.sql("SELECT 1 FROM login_refresh_tokens") == []
 
 
 @needs_database
@@ -477,6 +575,20 @@ async def test_a_refresh_token_is_encrypted_and_goes_with_its_sign_in(chat):
     assert held is not None and held.token == "refresh-0"
     await chat.api.delete("/identity/session", headers=app(sid=sid))
     assert await chat.sql("SELECT 1 FROM login_refresh_tokens") == []
+
+
+@needs_database
+@pytest.mark.anyio
+async def test_expired_sign_ins_go_without_anyone_signing_in(chat, monkeypatch):
+    expired, lasting = await chat.sign_in(), await chat.sign_in("refresh-1", "bob")
+    await chat.sql("UPDATE login_sessions SET expires_at = now() WHERE id = %s", expired)
+    assert len(await chat.sql("SELECT 1 FROM login_refresh_tokens")) == 2
+    monkeypatch.setattr(login_sessions, "FORGET_SECONDS", 0.01)
+    job = asyncio.create_task(login_sessions.forget_expired(chat.state.pool))
+    await asyncio.sleep(0.2)
+    job.cancel()
+    assert await chat.sql("SELECT id::text FROM login_sessions") == [(lasting,)]
+    assert len(await chat.sql("SELECT 1 FROM login_refresh_tokens")) == 1
 
 
 @needs_database

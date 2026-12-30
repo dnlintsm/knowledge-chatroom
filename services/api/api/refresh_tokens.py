@@ -6,9 +6,10 @@ server again except to the provider.
 
 A provider may accept a refresh token only once and answer with the next one. So
 a request leases the row, asks the provider without holding a database
-connection, and then writes the new token under its lease. If the answer is lost,
-the row keeps the old token. The next request tries it, and the provider says
-whether it is still good.
+connection, and then writes the new token under its lease. A token that may have
+been used is never sent again, since a provider can take that for theft and end
+its session: when the answer is lost, or a request dies with the lease, the row
+goes and the user signs in again.
 """
 
 from __future__ import annotations
@@ -97,15 +98,22 @@ class RefreshTokens:
         )
 
     async def lease(self, session_id: str, subject: str) -> Leased | None:
-        """The token of `subject`'s live sign-in; None when there is none. Raises Busy."""
+        """
+        The token of `subject`'s live sign-in; None when there is none, or when
+        the request that had it last never said what came of it. Raises Busy.
+        """
         async with self._pool.connection() as conn:
+            await conn.execute(
+                "DELETE FROM login_refresh_tokens WHERE session_id = %s AND lease_until <= now()",
+                (session_id,),
+            )
             cur = await conn.execute(
                 """
                 UPDATE login_refresh_tokens t
                 SET lease = gen_random_uuid(), lease_until = now() + make_interval(secs => %s)
                 FROM login_sessions s JOIN users u ON u.id = s.user_id
                 WHERE t.session_id = %s AND s.id = t.session_id AND u.subject = %s
-                  AND s.expires_at > now() AND (t.lease_until IS NULL OR t.lease_until <= now())
+                  AND s.expires_at > now() AND t.lease_until IS NULL
                 RETURNING t.lease, t.key_id, t.token""",
                 (LEASE_SECONDS, session_id, subject),
             )
@@ -127,8 +135,7 @@ class RefreshTokens:
     async def replace(self, held: Leased, token: str) -> bool:
         """
         Writes the token to use next and ends the lease. False when the row is no
-        longer this request's: the sign-in ended, or the lease ran out and
-        another request took it.
+        longer this request's: the sign-in ended, or the lease ran out.
         """
         key_id, data = self._cipher.encrypt(held.session_id, token)
         return await self._write(

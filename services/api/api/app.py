@@ -23,6 +23,7 @@ from psycopg_pool import AsyncConnectionPool
 from . import db, llm, similarity
 from .config import ConfigError, Settings, settings_from_env
 from .identity import RefuseSignedWithoutLogin
+from .login_sessions import forget_expired
 from .memory_agent import RECALL_TEXT
 from .memory_learn import MemoryLearner
 from .pipelines import Pipelines
@@ -96,6 +97,7 @@ async def _try_storage(app: FastAPI, pool: AsyncConnectionPool, settings: Settin
         app.state.row_security_refused = False
         _start_search(app, storage, settings)
         _start_learner(app, settings)
+        app.state.jobs.append(asyncio.create_task(forget_expired(pool)))
         if app.state.similarity:
             app.state.jobs.append(asyncio.create_task(app.state.similarity.worker(pool)))
         app.state.storage = storage

@@ -40,6 +40,11 @@ PROVIDER_SECONDS = 10
 # How long a request waits for another one's refresh of the same sign-in.
 WAIT_SECONDS = 15
 _POLL_SECONDS = 0.1
+# Less than half of PROVIDER_SECONDS, as it counts for TCP and for TLS: a provider that
+# can't be reached is then known to have been sent nothing.
+_CONNECT_SECONDS = 4
+# What httpx raises before any of a request is sent.
+_NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout, httpx.ProxyError)
 _LOOPBACK = {"localhost", "127.0.0.1", "::1"}
 _ACCESS_TOKEN = "urn:ietf:params:oauth:token-type:access_token"
 
@@ -68,9 +73,11 @@ class Issued:
 
 
 class Failed(Exception):
-    def __init__(self, outcome: Outcome) -> None:
+    def __init__(self, outcome: Outcome, *, unanswered: bool = False) -> None:
         super().__init__(outcome)
         self.outcome = outcome
+        # The provider may have acted on the request: it was sent, and no answer says what came of it.
+        self.unanswered = unanswered
 
 
 @dataclass(frozen=True)
@@ -146,9 +153,9 @@ def _said(answer: Mapping[str, Any]) -> str:
     return json.dumps(": ".join(str(p) for p in parts if p)[:300], ensure_ascii=False)
 
 
-def _unavailable(message: str, *args: Any) -> Failed:
+def _unavailable(message: str, *args: Any, unanswered: bool = False) -> Failed:
     logger.error(f"[token exchange] {message}", *args)
-    return Failed(Outcome.TOKEN_SERVICE_UNAVAILABLE)
+    return Failed(Outcome.TOKEN_SERVICE_UNAVAILABLE, unanswered=unanswered)
 
 
 class Provider:
@@ -161,7 +168,11 @@ class Provider:
         self._endpoint: str | None = None
         # No redirects: one could take a token to an address nobody configured.
         self._http = httpx.AsyncClient(
-            timeout=PROVIDER_SECONDS, transport=transport, follow_redirects=False
+            timeout=httpx.Timeout(
+                PROVIDER_SECONDS, connect=_CONNECT_SECONDS, pool=_CONNECT_SECONDS
+            ),
+            transport=transport,
+            follow_redirects=False,
         )
 
     async def close(self) -> None:
@@ -172,29 +183,37 @@ class Provider:
             async with asyncio.timeout(PROVIDER_SECONDS):
                 response = await self._http.request(method, url, **kwargs)
         except (TimeoutError, httpx.HTTPError) as err:
-            raise _unavailable("no answer from %s: %s", url, type(err).__name__) from None
+            raise _unavailable(
+                "no answer from %s: %s",
+                url,
+                type(err).__name__,
+                unanswered=not isinstance(err, _NOT_SENT),
+            ) from None
         try:
             body = response.json()
         except ValueError:
             body = None
         return response.status_code, body if isinstance(body, dict) else {}
 
-    async def endpoint(self) -> str:
-        """The token endpoint, from the issuer's configuration; read once."""
-        if self._endpoint is None:
-            issuer = self._settings.issuer
-            url = f"{issuer.rstrip('/')}/.well-known/openid-configuration"
-            status, found = await self._request("GET", url)
-            if status != 200 or found.get("issuer") != issuer:
-                raise _unavailable("%s isn't the configuration of OIDC_ISSUER (%s)", url, status)
-            try:
-                self._endpoint = _check_url(
-                    "The provider's token_endpoint",
-                    str(found.get("token_endpoint") or ""),
-                    self._settings.allow_http,
-                )
-            except ValueError as err:
-                raise _unavailable("%s", err) from None
+    async def find(self) -> str:
+        """
+        Reads the token endpoint from the issuer's configuration. Done before
+        each refresh, so a provider that is down is noticed while the refresh
+        token hasn't been sent and can be used again.
+        """
+        issuer = self._settings.issuer
+        url = f"{issuer.rstrip('/')}/.well-known/openid-configuration"
+        status, found = await self._request("GET", url)
+        if status != 200 or found.get("issuer") != issuer:
+            raise _unavailable("%s isn't the configuration of OIDC_ISSUER (%s)", url, status)
+        try:
+            self._endpoint = _check_url(
+                "The provider's token_endpoint",
+                str(found.get("token_endpoint") or ""),
+                self._settings.allow_http,
+            )
+        except ValueError as err:
+            raise _unavailable("%s", err) from None
         return self._endpoint
 
     async def _token(self, **form: str) -> tuple[int, dict[str, Any]]:
@@ -202,7 +221,8 @@ class Provider:
             "client_id": self._settings.client_id,
             "client_secret": self._settings.client_secret,
         }
-        return await self._request("POST", await self.endpoint(), data={**form, **client})
+        endpoint = self._endpoint or await self.find()
+        return await self._request("POST", endpoint, data={**form, **client})
 
     async def refresh(self, token: str) -> tuple[str, str | None]:
         """An access token for this server's own use, and the next refresh token when there is one."""
@@ -213,7 +233,11 @@ class Provider:
         if answer.get("error") == "invalid_grant":
             logger.info("[token exchange] refresh token refused: %s", _said(answer))
             raise Failed(Outcome.REAUTH_REQUIRED)
-        raise _unavailable("refresh failed (%s): %s", status, _said(answer))
+        # A redirect or a 4xx turns the request away. Anything else, a gateway's 502 or 504
+        # say, may come after the provider has used the token up.
+        raise _unavailable(
+            "refresh failed (%s): %s", status, _said(answer), unanswered=not 300 <= status < 500
+        )
 
     async def exchange(self, name: str, subject: str, wanted: TokenExchange) -> Issued:
         """A token for one server."""
@@ -265,8 +289,9 @@ def _no_permission(answer: Mapping[str, Any]) -> bool:
 class Exchanged:
     # By server name: {outcome} or {outcome: "ISSUED", accessToken, expiresAt}.
     servers: dict[str, dict[str, str]]
-    # The run itself gets no more tokens of any kind: its sign-in or its storage token is over.
-    over: bool = False
+    # Why the run gets no token of any kind, whatever it asked for: its sign-in or its storage
+    # token is over, or (TOKEN_SERVICE_UNAVAILABLE) the sign-in couldn't be checked.
+    stopped: Outcome | None = None
 
 
 def every(names: Iterable[str], outcome: Outcome) -> dict[str, dict[str, str]]:
@@ -292,6 +317,10 @@ class TokenExchanger:
         names = list(names)
         wanted = {name: self._wanted[name] for name in names if name in self._wanted}
         found = every(names, Outcome.NOT_CONFIGURED)
+
+        def stopped(outcome: Outcome) -> Exchanged:
+            return Exchanged({**found, **every(wanted, outcome)}, outcome)
+
         if not wanted:
             return Exchanged(found)
         sid, subject = claims.get("sid"), claims["sub"]
@@ -300,16 +329,19 @@ class TokenExchanger:
             return Exchanged({**found, **every(wanted, Outcome.REAUTH_REQUIRED)})
         try:
             made: dict[str, Issued | Outcome] = await self._exchange(sid, subject, wanted)
-            # The provider took its time: is there still a run to give them to?
-            until = await access.session_expiry(sid, subject)
         except Failed as err:
             made = dict.fromkeys(wanted, err.outcome)
+        # The provider took its time: is there still a run to give any token to?
+        try:
             until = await access.session_expiry(sid, subject)
+        except Exception:
+            logger.exception("[token exchange] can't check the sign-in again")
+            return stopped(Outcome.TOKEN_SERVICE_UNAVAILABLE)
         if until is None:
-            return Exchanged({**found, **every(wanted, Outcome.REAUTH_REQUIRED)}, over=True)
+            return stopped(Outcome.REAUTH_REQUIRED)
         now = time.time()
         if now >= claims["exp"]:
-            return Exchanged({**found, **every(wanted, Outcome.RUN_EXPIRED)}, over=True)
+            return stopped(Outcome.RUN_EXPIRED)
         for name, one in made.items():
             if isinstance(one, Outcome):
                 found[name] = {"outcome": one}
@@ -342,7 +374,7 @@ class TokenExchanger:
 
     async def _subject_token(self, sid: str, subject: str) -> str:
         """The user's access token to exchange, from the sign-in's refresh token."""
-        await self.provider.endpoint()  # not on the lease's time
+        await self.provider.find()  # not on the lease's time
         deadline = time.monotonic() + WAIT_SECONDS
         while True:
             try:
@@ -361,10 +393,14 @@ class TokenExchanger:
         try:
             token, following = await self.provider.refresh(held.token)
         except Failed as err:
+            if err.unanswered:
+                # Perhaps used up. Sending a one-time token again would make the provider end
+                # its session, so it is forgotten, though it might have been good.
+                await self.refresh.drop(held)
+                raise Failed(Outcome.REAUTH_REQUIRED) from None
             if err.outcome is Outcome.REAUTH_REQUIRED:
                 await self.refresh.drop(held)
             else:
-                # Perhaps used up, if only the answer was lost: the next request finds out.
                 await self.refresh.release(held)
             raise
         # Written even when it is the same one, so it moves to the newest key.

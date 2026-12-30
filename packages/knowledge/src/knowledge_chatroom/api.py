@@ -43,10 +43,10 @@ class ExchangedToken(BaseModel):
     """
     - `ISSUED`: accessToken and expiresAt are set.
     - `REAUTH_REQUIRED`: the user must sign in again. Their sign-in or the provider's session has
-      ended, or the provider's refresh token wasn't kept for it.
+      ended, or no refresh token of the provider's is kept for it (any more).
     - `PERMISSION_DENIED`: the provider gives this user no token for this server, or not with its scopes.
     - `RUN_EXPIRED`: the run's storage token has expired. Only a new run gets tokens.
-    - `TOKEN_SERVICE_UNAVAILABLE`: the provider or the database didn't answer, or the provider
+    - `TOKEN_SERVICE_UNAVAILABLE`: the provider can't be reached or the database didn't answer, or the provider
       refused this deployment's settings (the server's log says which). Asking again may work.
     - `NOT_CONFIGURED`: MCP_SERVERS has no server of this name with `tokenExchange`.
 

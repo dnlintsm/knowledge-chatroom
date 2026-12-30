@@ -32,10 +32,12 @@ from .storage_routes import (
 )
 from .suggest import AGUI_MEDIA_TYPE, accepts_protobuf, encode_sse, suggest
 from .token_exchange import Exchanged, Outcome, every
+from .tools import ExternalServer
 from .unserved import not_served
 
 logger = logging.getLogger("api")
 RUN_OVER = "The run's sign-in has ended, or its storage token has expired"
+CANT_CHECK = "The run's sign-in can't be checked right now"
 router = APIRouter()
 
 
@@ -73,7 +75,7 @@ def _expired_run(token: str | None, secret: str) -> bool:
 
 
 async def _exchange(request: Request, claims: dict[str, Any] | None, names: list[str]) -> Exchanged:
-    """The login provider's tokens for a run with login on; none when its sign-in can't be checked."""
+    """The login provider's tokens for a run with login on."""
     state = request.app.state
     exchanger = state.token_exchange
     if exchanger is None or claims is None:
@@ -83,7 +85,35 @@ async def _exchange(request: Request, claims: dict[str, Any] | None, names: list
             return await exchanger.issue(state.storage.access, claims, names)
     except Exception:
         logger.exception("[token exchange] request failed")
-    return Exchanged(every(names, Outcome.TOKEN_SERVICE_UNAVAILABLE))
+    # The sign-in wasn't checked again, so the run gets nothing at all.
+    unavailable = Outcome.TOKEN_SERVICE_UNAVAILABLE
+    return Exchanged(every(names, unavailable), unavailable)
+
+
+async def _signed_in(request: Request, claims: dict[str, Any]) -> bool | None:
+    """Whether the run's sign-in lasts; None when the database can't say."""
+    try:
+        if await still_signed_in(request, claims):
+            return True
+        return False if await request.app.state.storage_ready() else None
+    except Exception:
+        logger.exception("[mcp tokens] can't check the sign-in")
+        return None
+
+
+def _allowed(
+    server: ExternalServer | None, asked: set[str], made: dict[str, str], outcome: str | None
+) -> dict[str, str]:
+    """
+    The tokens of one server that it may have. One with `tokenExchange` gets
+    none without the token it requires, and only those its entry turns on.
+    """
+    if server is None or not server.exchange:
+        # Asked to exchange for a server that doesn't: something is set up wrong.
+        return {} if EXCHANGE in asked else made
+    if outcome != Outcome.ISSUED:
+        return {}
+    return {kind: token for kind, token in made.items() if kind in server.access}
 
 
 async def _run_tokens(
@@ -92,37 +122,39 @@ async def _run_tokens(
     """The tokens `given` asks for; with an outcome for each the login provider makes, also in a 401."""
     state = request.app.state
     secret: str | None = state.settings.auth_secret
-    asked = [name for name, kinds in (parse_request(given) or {}).items() if EXCHANGE in kinds]
+    wanted = parse_request(given) or {}
+    asked = [name for name, kinds in wanted.items() if EXCHANGE in kinds]
 
-    def refused(error: str, outcome: Outcome) -> tuple[int, dict[str, Any]]:
+    def refused(status: int, error: str, outcome: Outcome) -> tuple[int, dict[str, Any]]:
         exchanged = {"exchanged": every(asked, outcome)} if asked else {}
-        return 401, {"error": error, **exchanged}
+        return status, {"error": error, **exchanged}
 
     run = headers.get(tokens.STORAGE_HEADER)
     claims = tokens.verify(run, secret, tokens.STORAGE_AUDIENCE) if secret and run else None
     # Identity tokens go to servers that can't ask whether the sign-in lasts.
-    if claims and not await still_signed_in(request, claims):
-        known = await state.storage_ready()
-        return refused(
-            "Sign in first",
-            Outcome.REAUTH_REQUIRED if known else Outcome.TOKEN_SERVICE_UNAVAILABLE,
-        )
+    signed_in = await _signed_in(request, claims) if claims else True
+    if signed_in is None:
+        return refused(503, CANT_CHECK, Outcome.TOKEN_SERVICE_UNAVAILABLE)
+    if not signed_in:
+        return refused(401, "Sign in first", Outcome.REAUTH_REQUIRED)
     status, body = mcp_tokens(headers, given, secret)
     if status == 401 and secret and _expired_run(run, secret):
-        return refused(body["error"], Outcome.RUN_EXPIRED)
-    if status != 200 or not asked:
+        return refused(401, body["error"], Outcome.RUN_EXPIRED)
+    if status != 200:
         return status, body
-    exchanged = await _exchange(request, claims, asked)
-    if exchanged.over:
+    exchanged = await _exchange(request, claims, asked) if asked else Exchanged({})
+    if exchanged.stopped is Outcome.TOKEN_SERVICE_UNAVAILABLE:
+        return 503, {"error": CANT_CHECK, "exchanged": exchanged.servers}
+    if exchanged.stopped:
         return 401, {"error": RUN_OVER, "exchanged": exchanged.servers}
-    # A server gets none of its tokens without the one it requires.
+    servers = state.settings.tools.servers if state.settings.tools else {}
     made = {
-        name: {}
-        if name in exchanged.servers and exchanged.servers[name]["outcome"] != Outcome.ISSUED
-        else kinds
+        name: _allowed(
+            servers.get(name), wanted[name], kinds, exchanged.servers.get(name, {}).get("outcome")
+        )
         for name, kinds in body["tokens"].items()
     }
-    return 200, {"tokens": made, "exchanged": exchanged.servers}
+    return 200, {"tokens": made, **({"exchanged": exchanged.servers} if asked else {})}
 
 
 @router.api_route("/identity/mcp-tokens", methods=ALL_METHODS, include_in_schema=False)

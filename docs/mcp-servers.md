@@ -203,7 +203,8 @@ token (`GET /plugins/run?supports=tokenExchange`). Only a backend of your own ca
 The entry must be an `http` one. An entry with `sse` or `stdio`, with `forwardIdentity`, with an
 `Authorization` header (that is where the token goes) or with a mistake in `tokenExchange` is
 left out whole, and the API server's log says why. `storageAccess` and `memoryAccess` work
-beside it, and the server gets those tokens only along with the access token.
+beside it, and the server gets those tokens only along with the access token: the API server
+makes none of them for a request that doesn't ask for the exchange, or whose exchange fails.
 
 **Turn it on only when every API server has been upgraded.** One from 0.5.0 or before ignores
 `tokenExchange`: it lists the server and gives it to every agent, which then calls it with the
@@ -242,9 +243,20 @@ chatroom still works. Either raise those limits, or set `OIDC_OFFLINE_ACCESS=tru
 app to ask for a token that outlives the session. That one needs the realm role
 `offline_access` on every user: Keycloak refuses the sign-in of a user without it.
 
+**When the provider doesn't answer.** The API server never sends a refresh token twice when the
+first time may have counted: with **Revoke Refresh Token** on, Keycloak would take that for
+theft and end the session. It can't tell whether that is on. So when a refresh gets no usable
+answer (a timeout, a dropped connection, a 5xx, or the API server stopped in the middle), it
+forgets the token and the run gets `REAUTH_REQUIRED`. When Keycloak couldn't be reached at all,
+or turned the request away, the token is kept and a later run tries again. The API server reads
+Keycloak's configuration just before each refresh, so a restart or an outage is mostly noticed
+while the token is still safe.
+
 **What ends it.** Signing out of the chatroom, or an Owner ending a member's sign-ins, deletes
 the refresh token, and no more access tokens are made. It isn't revoked at Keycloak. An access
-token already given out works until it expires, by default within 5 minutes.
+token already given out works until it expires, by default within 5 minutes. An expired sign-in
+gets no more tokens at once, and is deleted with its refresh token within an hour, while an API
+server runs.
 
 **HTTPS.** The gateway or server receives a token that proves who the user is, so use `https`
 for its `url` in production. `OIDC_ISSUER` must be `https` too, except on localhost or with

@@ -6,7 +6,8 @@
 -- `token` is encrypted with the REFRESH_TOKEN_KEYS key that `key_id` names.
 -- `lease` names the request now using the token, until `lease_until`: a
 -- provider may accept each token once, so two must not use it at the same time.
--- Only the lease's holder may write the row.
+-- Only the lease's holder may write the row. Once a lease has run out the token
+-- may have been used, so the row is deleted.
 --
 -- As with login_sessions, only the service reads this table: APP_ROLE gets no
 -- privilege on it.

@@ -53,9 +53,10 @@ statements is a vulnerability; a consequence of one is not.
   database nothing is kept, and a cookie lasts until it expires.
 - **The login provider's refresh tokens** are kept by `services/api` only when a server in
   `MCP_SERVERS` has `tokenExchange`, one per sign-in, encrypted with `REFRESH_TOKEN_KEYS`, and
-  are deleted with the sign-in. Whoever has both the database and that key can act as those
-  people at the provider until their sessions end there, so keep the two apart. The web app
-  passes the token on at sign-in and doesn't keep it. No route gives it out.
+  are deleted with the sign-in, or within an hour after it expires. Whoever has both the
+  database and that key can act as those people at the provider until their sessions end there,
+  so keep the two apart. The web app passes the token on at sign-in and doesn't keep it. No
+  route gives it out.
 - **The object store** is private by default. With `S3_PUBLIC_URL` set, browsers fetch
   pictures, PDF, audio and video through short-lived signed links; everything else is served
   or downloaded through the app.
@@ -134,9 +135,10 @@ statements is a vulnerability; a consequence of one is not.
   unfilled, so keep a server's secrets in variables, set where they are used.
 - **An MCP server with `tokenExchange`** gets an access token the provider issued for that
   server and the user, only for a run whose sign-in `services/api` still keeps. That is checked
-  before and after the provider is asked, and refused when it can't be. The caller names a
-  server; its audience and scopes come from `MCP_SERVERS` alone. The entry goes only to an agent
-  that says it can send the token, so one that can't never calls the server without it. A token
+  before and after the provider is asked. When it can't be, the run gets no token for any
+  server. The caller names a server; its audience and scopes, and which other tokens it may
+  have beside that one, come from `MCP_SERVERS` alone. The entry goes only to an agent that
+  says it can send the token, so one that can't never calls the server without it. A token
   already given out works until it expires, minutes later, also after a sign-out.
 - **A hub plugin's own MCP server** (its `.mcp.json`) is in no run, and gets no token, until a
   hub admin approves that server of that plugin at its exact URL. A version that moves it to
