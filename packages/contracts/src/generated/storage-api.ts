@@ -1023,8 +1023,8 @@ export interface paths {
         get: operations["getChatShare"];
         /**
          * Share a read-only copy of a chat, or change its share
-         * @description Names what it replaces: `revision` is the share's, null for a chat that isn't shared,
-         *     and `version` the preview's, for a new copy. 409 when either moved on; then nothing
+         * @description Names what it replaces: `replaces` is the share as it was read, null for a chat that
+         *     isn't shared, and `version` the preview's, for a new copy. 409 when either moved on; then nothing
          *     changes. `users` and `groups` replace who the copy is for: members of the workspace
          *     and its groups, at least one and at most 200.
          */
@@ -4402,7 +4402,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description The chat, or its share, changed since the version or revision the request names. Nothing was shared. */
+        /** @description The chat, or its share, changed since the version or share the request names. Nothing was shared. */
         ChatShareChanged: {
             headers: {
                 [name: string]: unknown;
@@ -6693,7 +6693,11 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    revision: number | null;
+                    /** @description The share's id and revision. Both, as sharing again after stopping makes another share, whose revisions start over. */
+                    replaces: {
+                        id: string;
+                        revision: number;
+                    } | null;
                     /** @description Needed to share a chat the first time. Without it the copy stays as it is. */
                     version?: string | null;
                     users: string[];

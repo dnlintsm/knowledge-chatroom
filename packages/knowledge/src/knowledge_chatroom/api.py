@@ -1769,8 +1769,20 @@ class DeleteChatResponse(BaseModel):
     """
 
 
+class Replaces(BaseModel):
+    """
+    The share's id and revision. Both, as sharing again after stopping makes another share, whose revisions start over.
+    """
+
+    id: str
+    revision: int
+
+
 class ShareChatRequest(BaseModel):
-    revision: int | None
+    replaces: Replaces | None
+    """
+    The share's id and revision. Both, as sharing again after stopping makes another share, whose revisions start over.
+    """
     version: str | None = None
     """
     Needed to share a chat the first time. Without it the copy stays as it is.

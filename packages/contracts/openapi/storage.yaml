@@ -2039,8 +2039,8 @@ paths:
       operationId: shareChat
       summary: Share a read-only copy of a chat, or change its share
       description: |
-        Names what it replaces: `revision` is the share's, null for a chat that isn't shared,
-        and `version` the preview's, for a new copy. 409 when either moved on; then nothing
+        Names what it replaces: `replaces` is the share as it was read, null for a chat that
+        isn't shared, and `version` the preview's, for a new copy. 409 when either moved on; then nothing
         changes. `users` and `groups` replace who the copy is for: members of the workspace
         and its groups, at least one and at most 200.
       requestBody:
@@ -2049,9 +2049,17 @@ paths:
           application/json:
             schema:
               type: object
-              required: [revision, users, groups]
+              required: [replaces, users, groups]
               properties:
-                revision: { type: [integer, "null"] }
+                replaces:
+                  description: >-
+                    The share's id and revision. Both, as sharing again after stopping makes
+                    another share, whose revisions start over.
+                  type: [object, "null"]
+                  required: [id, revision]
+                  properties:
+                    id: { type: string }
+                    revision: { type: integer }
                 version:
                   description: Needed to share a chat the first time. Without it the copy stays as it is.
                   type: [string, "null"]
@@ -5477,7 +5485,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     ChatShareChanged:
-      description: The chat, or its share, changed since the version or revision the request names. Nothing was shared.
+      description: The chat, or its share, changed since the version or share the request names. Nothing was shared.
       content:
         application/json:
           schema:

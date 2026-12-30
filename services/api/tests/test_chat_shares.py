@@ -121,11 +121,15 @@ async def save(api, who, chat: str, *messages: dict, name: str = "Etch rate", ru
     assert saved.status_code == 201, saved.text
 
 
+def replaces(share: dict | None) -> dict | None:
+    return {"id": share["id"], "revision": share["revision"]} if share else None
+
+
 async def share(api, who, chat: str, users=(), groups=(), **body):
     """Shares what the owner sees now, as the dialog does; `body` replaces what it sends."""
     now = (await api.get(f"/chats/{chat}/share", headers=who)).json()
     sent = {
-        "revision": now["share"]["revision"] if now["share"] else None,
+        "replaces": replaces(now["share"]),
         "version": now["preview"]["version"],
         "users": list(users),
         "groups": list(groups),
@@ -201,12 +205,31 @@ async def test_only_what_was_previewed_is_shared(api):
     assert (stale.status_code, stale.json()["changed"]) == (409, True)
     assert await titles(api, BOB) == []
     # A share made, or changed, in another tab isn't replaced by one that didn't see it.
-    assert (await share(api, ALICE, "t1", [bob])).status_code == 200
-    assert (await share(api, ALICE, "t1", [bob], revision=None)).status_code == 409
-    assert (await share(api, ALICE, "t1", [bob], version=None)).json()["revision"] == 2
-    assert (await share(api, ALICE, "t1", [bob], revision=1)).status_code == 409
+    first = (await share(api, ALICE, "t1", [bob])).json()
+    assert (await share(api, ALICE, "t1", [bob], replaces=None)).status_code == 409
+    second = (await share(api, ALICE, "t1", [bob], version=None)).json()
+    assert (second["id"], second["revision"]) == (first["id"], 2)
+    old = replaces(first)
+    assert (await share(api, ALICE, "t1", [bob], replaces=old)).status_code == 409
     await api.delete("/chats/t1/share", headers=ALICE)
-    assert (await share(api, ALICE, "t1", [bob], revision=2)).status_code == 409
+    assert (await share(api, ALICE, "t1", [bob], replaces=replaces(second))).status_code == 409
+
+
+@needs_database
+async def test_people_picked_for_a_stopped_share_dont_get_the_next_one(api):
+    """Its revisions start over, so a tab open since before it names another share."""
+    bob, carol = await join(api, ALICE, BOB, CAROL)
+    await save(api, ALICE, "t1", ask("Rate?"), answer("8%."))
+    before = (await share(api, ALICE, "t1", [bob])).json()
+    await api.delete("/chats/t1/share", headers=ALICE)
+    await save(api, ALICE, "t1", ask("Rate?"), answer("8%."), ask("My salary?"), run="r2")
+    again = (await share(api, ALICE, "t1", [bob])).json()
+    assert again["revision"] == before["revision"]
+    stale = await share(api, ALICE, "t1", [carol], replaces=replaces(before), version=None)
+    assert (stale.status_code, stale.json()["changed"]) == (409, True)
+    assert await titles(api, CAROL) == []
+    now = (await api.get("/chats/t1/share", headers=ALICE)).json()["share"]
+    assert now == again
 
 
 @needs_database
@@ -217,7 +240,7 @@ async def test_two_first_shares_at_once_make_one(api):
     answers: list[int] = []
 
     async def one():
-        sent = {"revision": None, "version": version, "users": [bob], "groups": []}
+        sent = {"replaces": None, "version": version, "users": [bob], "groups": []}
         answers.append((await api.put("/chats/t1/share", headers=ALICE, json=sent)).status_code)
 
     async with anyio.create_task_group() as tasks:
@@ -314,9 +337,11 @@ async def test_refusals(api):
         ({"users": [nobody]}, "aren't a member"),
         ({"users": ["bob"]}, "Expected user and group ids"),
         ({"users": [bob], "version": None}, "version you previewed"),
-        ({"users": [1]}, "Expected {revision"),
-        ({"users": [bob], "revision": True}, "Expected {revision"),
-        ({"users": [bob], "version": 1}, "Expected {revision"),
+        ({"users": [1]}, "Expected {replaces"),
+        ({"users": [bob], "replaces": 1}, "Expected {replaces"),
+        ({"users": [bob], "replaces": {"id": "x"}}, "Expected {replaces"),
+        ({"users": [bob], "replaces": {"id": "x", "revision": True}}, "Expected {replaces"),
+        ({"users": [bob], "version": 1}, "Expected {replaces"),
     ):
         refused = await share(api, ALICE, "t1", **body)
         assert refused.status_code == 400 and words in refused.json()["error"], (body, refused.text)
@@ -333,7 +358,7 @@ async def test_refusals(api):
         ("GET", "/shared-chats/none"),
     ):
         assert (await api.request(method, path, headers=ALICE)).status_code == 404, path
-    sent = {"revision": None, "version": "x", "users": [bob], "groups": []}
+    sent = {"replaces": None, "version": "x", "users": [bob], "groups": []}
     assert (await api.put("/chats/none/share", headers=ALICE, json=sent)).status_code == 404
     assert (await api.put("/chats/t1/share", headers=BOB, json=sent)).status_code in (400, 404)
     for path in ("/chats/t1/share", "/shared-chats", "/shared-chats/x"):

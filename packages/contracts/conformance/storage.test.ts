@@ -879,12 +879,14 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     ]);
     const users = (await call<{ users: { id: string; name: string | null }[] }>("GET", "/access/users", { headers: alice, expect: 200 })).data.users;
     const bobId = users.find((u) => u.name === "bob")!.id;
-    const asked = { revision: null, version: preview.version, users: [bobId], groups: [] };
+    const asked = { replaces: null, version: preview.version, users: [bobId], groups: [] };
     await call("GET", `/chats/${chatId}/share`, { headers: bob, expect: 404 });
     await call("PUT", `/chats/${chatId}/share`, { headers: alice, json: { ...asked, users: [] }, expect: 400 });
     await call("PUT", `/chats/${chatId}/share`, { headers: alice, json: { ...asked, version: "another" }, expect: 409 });
     const share = (await call<Schema["ChatShare"]>("PUT", `/chats/${chatId}/share`, { headers: alice, json: asked, expect: 200 })).data;
     await call("PUT", `/chats/${chatId}/share`, { headers: alice, json: asked, expect: 409 });
+    const replaces = { id: share.id, revision: share.revision };
+    await call("PUT", `/chats/${chatId}/share`, { headers: alice, json: { ...asked, replaces }, expect: 200 });
     await call("GET", `/chats/${chatId}/share`, { headers: alice, expect: 200 });
     const listed = (await call<{ chats: Schema["SharedChat"][] }>("GET", "/shared-chats?limit=5", { headers: bob, expect: 200 })).data;
     assert.ok(listed.chats.some((c) => c.id === share.id));

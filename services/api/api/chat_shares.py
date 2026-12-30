@@ -7,7 +7,7 @@ to: tool arguments and results, thinking, the notes Claude writes between
 steps, attachments, and everything about the owner's memory and past chats.
 
 The owner shares what they previewed: a request names the preview's version
-and the revision of the share it replaces, and changes nothing when either
+and the share it replaces, and changes nothing when either
 moved on.
 
 As in chats.py, every query names its user and runs in that user's transaction
@@ -202,7 +202,7 @@ async def set_share(
     user_id: str,
     chat_id: str,
     *,
-    revision: int | None,
+    replaces: tuple[str, int] | None,
     version: str | None,
     users: list[str],
     groups: list[str],
@@ -210,8 +210,9 @@ async def set_share(
     """
     Shares one of the user's chats with `users` and `groups`, or changes its
     share: `version` makes a new copy, which must still be the one previewed,
-    and without it the copy stays. `revision` is the share this replaces, None
-    for a chat that isn't shared. None when the chat isn't the user's.
+    and without it the copy stays. `replaces` is the share this replaces, as
+    (id, revision), None for a chat that isn't shared: a share made after stopping starts
+    its revisions over. None when the chat isn't the user's.
     """
     if not all(is_uuid(i) for i in (*users, *groups)):
         raise ChatShareError("Expected user and group ids")
@@ -226,7 +227,7 @@ async def set_share(
     if now is None:
         return None
     share = await get_share(conn, workspace_id, user_id, chat_id)
-    if (share["revision"] if share else None) != revision:
+    if ((share["id"], share["revision"]) if share else None) != replaces:
         raise ChatShareChangedError(
             "What this chat shares changed since you opened it; look again before you share"
         )

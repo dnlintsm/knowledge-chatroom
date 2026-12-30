@@ -703,12 +703,21 @@ async def handle_chats(request: Request, session: Session) -> Response:
 
 
 SHARE_EXPECTED = (
-    "Expected {revision: number or null, version?: string, users: user ids, groups: group ids}"
+    "Expected {replaces: {id, revision} or null, version?: string, "
+    "users: user ids, groups: group ids}"
 )
 
 
 def _ids(value: Any) -> bool:
     return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _share_named(value: Any) -> bool:
+    return (
+        isinstance(value, dict)
+        and isinstance(value.get("id"), str)
+        and type(value.get("revision")) is int
+    )
 
 
 async def _chat_share(request: Request, session: Session, chat_id: str) -> Response:
@@ -720,16 +729,17 @@ async def _chat_share(request: Request, session: Session, chat_id: str) -> Respo
         body = await read_json(request)
         if (
             body is None
-            or "revision" not in body
-            or not (body["revision"] is None or type(body["revision"]) is int)
+            or "replaces" not in body
+            or not (body["replaces"] is None or _share_named(body["replaces"]))
             or not _absent_null_or_string(body, "version")
             or not _ids(body.get("users"))
             or not _ids(body.get("groups"))
         ):
             return error(400, SHARE_EXPECTED)
+        replaces = body["replaces"]
         share = await session.share_chat(
             chat_id,
-            revision=body["revision"],
+            replaces=(replaces["id"], replaces["revision"]) if replaces else None,
             version=body.get("version"),
             users=body["users"],
             groups=body["groups"],
