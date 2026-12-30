@@ -33,9 +33,11 @@ interface Draft {
   kind: ReportKind;
   message: string;
   shots: { blob: Blob; url: string }[];
+  /** Pictures picked and still being read. Sending waits for them, or they'd be left out. */
+  preparing: number;
   withDetails: boolean;
 }
-const EMPTY: Draft = { kind: "problem", message: "", shots: [], withDetails: true };
+const EMPTY: Draft = { kind: "problem", message: "", shots: [], preparing: 0, withDetails: true };
 
 /**
  * "Report a problem" on the icon rail (docs/reports.md), and the form it
@@ -92,6 +94,7 @@ function ReportDialog({
   const place = experiment ? "experiment" : node ? "node" : "workspace";
   const details: ReportDetails = reportDetails({ view, place, language, browser: navigator.userAgent });
   const busy = phase === "sending";
+  const ready = !busy && draft.preparing === 0 && !!draft.message.trim();
 
   // How long screenshots are kept is this deployment's setting. Without an answer the form says it without the number.
   useEffect(() => {
@@ -106,17 +109,19 @@ function ReportDialog({
 
   const addShots = async (files: Blob[]) => {
     setShotProblem(null);
-    const room = MAX_SCREENSHOTS - draft.shots.length;
+    const room = Math.max(MAX_SCREENSHOTS - draft.shots.length - draft.preparing, 0);
     if (files.length > room) setShotProblem("tooManyShots");
-    for (const file of files.slice(0, Math.max(room, 0))) {
+    const taken = files.slice(0, room);
+    setDraft((d) => ({ ...d, preparing: d.preparing + taken.length }));
+    for (const file of taken) {
+      let shot: Draft["shots"] = [];
       try {
         const blob = await pictureOnly(file);
-        setDraft((d) =>
-          d.shots.length < MAX_SCREENSHOTS ? { ...d, shots: [...d.shots, { blob, url: URL.createObjectURL(blob) }] } : d,
-        );
+        shot = [{ blob, url: URL.createObjectURL(blob) }];
       } catch {
         setShotProblem("notAnImage");
       }
+      setDraft((d) => ({ ...d, shots: [...d.shots, ...shot], preparing: d.preparing - 1 }));
     }
   };
   const dropShot = (url: string) => {
@@ -205,7 +210,7 @@ function ReportDialog({
             className="flex min-h-0 flex-col"
             onSubmit={(e) => {
               e.preventDefault();
-              if (draft.message.trim() && !busy) void send();
+              if (ready) void send();
             }}
           >
             <div className="min-h-0 space-y-4 overflow-y-auto p-4">
@@ -257,12 +262,14 @@ function ReportDialog({
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={busy || draft.shots.length >= MAX_SCREENSHOTS}
+                    disabled={busy || draft.shots.length + draft.preparing >= MAX_SCREENSHOTS}
                     onClick={() => picker.current?.click()}
                   >
                     <ImagePlus className="size-3.5" /> {t("addShot")}
                   </Button>
-                  <span className="text-xs text-[var(--muted-foreground)]">{t("shotHint", { count: MAX_SCREENSHOTS })}</span>
+                  <span role="status" className="text-xs text-[var(--muted-foreground)]">
+                    {draft.preparing ? t("preparingShot") : t("shotHint", { count: MAX_SCREENSHOTS })}
+                  </span>
                 </div>
                 {draft.shots.length > 0 && (
                   <ul aria-label={t("screenshots")} className="flex flex-wrap gap-2">
@@ -333,7 +340,7 @@ function ReportDialog({
                 <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={busy}>
                   {t("cancel")}
                 </Button>
-                <Button type="submit" size="sm" disabled={busy || !draft.message.trim()}>
+                <Button type="submit" size="sm" disabled={!ready}>
                   {busy ? t("sending") : t("send")}
                 </Button>
               </div>

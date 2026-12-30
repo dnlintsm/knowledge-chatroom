@@ -631,6 +631,7 @@
     "whatHappened": "發生了什麼事？",
     "whatIdea": "怎樣會更好？",
     "addShot": "加入螢幕截圖",
+    "preparingShot": "正在準備螢幕截圖…",
     "shotHint": "也可以直接貼上，最多 {count} 張。",
     "screenshots": "螢幕截圖",
     "shot": "螢幕截圖 {n}",

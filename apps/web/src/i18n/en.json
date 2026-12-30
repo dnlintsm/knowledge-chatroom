@@ -631,6 +631,7 @@
     "whatHappened": "What happened?",
     "whatIdea": "What would make this better?",
     "addShot": "Add screenshot",
+    "preparingShot": "Preparing the screenshot…",
     "shotHint": "Or paste one. Up to {count}.",
     "screenshots": "Screenshots",
     "shot": "Screenshot {n}",

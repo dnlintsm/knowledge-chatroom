@@ -1546,8 +1546,18 @@ test("someone reports a problem from inside the app, and a platform admin handle
   const form = bob.getByRole("dialog", { name: "Report a problem" });
   await expect(form.getByRole("button", { name: "Send" })).toBeDisabled();
   await form.getByLabel("What happened?").fill("The export button does nothing.\nI pressed it twice.");
+  // A picture still being read can't be left behind: Send waits for it.
+  await bob.evaluate(() => {
+    const read = window.createImageBitmap.bind(window) as (file: Blob) => Promise<ImageBitmap>;
+    const held = new Promise<void>((go) => window.addEventListener("test:read-pictures", () => go(), { once: true }));
+    window.createImageBitmap = ((file: Blob) => held.then(() => read(file))) as typeof window.createImageBitmap;
+  });
   await form.getByTestId("report-files").setInputFiles({ name: "one.png", mimeType: "image/png", buffer: picture });
+  await expect(form.getByRole("button", { name: "Send" })).toBeDisabled({ timeout: 5000 });
+  await expect(form.getByRole("status")).toContainText("Preparing the screenshot");
+  await bob.evaluate(() => window.dispatchEvent(new Event("test:read-pictures")));
   await expect(form.getByRole("img", { name: "Screenshot 1" })).toBeVisible();
+  await expect(form.getByRole("button", { name: "Send" })).toBeEnabled();
   await form.getByLabel("What happened?").evaluate((box, base64) => {
     const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
     const data = new DataTransfer();
