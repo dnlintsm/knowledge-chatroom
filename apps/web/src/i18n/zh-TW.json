@@ -2,6 +2,7 @@
   "settings": {
     "title": "設定",
     "close": "關閉",
+    "version": "版本 {version}",
     "sections": "設定分類",
     "account": "帳號",
     "appearance": "外觀",
@@ -52,7 +53,7 @@
     "logoutEverywhereHint": "結束你在所有瀏覽器的登入，包括此瀏覽器。Claude 進行中的對話將無法再存取你的檔案。",
     "platform": "平台",
     "platformPage": "平台管理頁面",
-    "platformHint": "此伺服器上的所有工作區，以及平台管理員名單。"
+    "platformHint": "此伺服器上的所有工作區、使用者的回報，以及平台管理員名單。"
   },
   "hidden": {
     "heading": "側邊欄中隱藏的檔案",

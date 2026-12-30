@@ -36,7 +36,7 @@ const nextConfig: NextConfig = {
   // Workspace package shipped as TypeScript source (packages/contracts).
   transpilePackages: ["@knowledge-chatroom/contracts"],
   env: {
-    // Shown in a report's details (src/lib/reports.ts), so its reader knows what the person was using.
+    // Shown in Settings and sent with a report's details (src/lib/app-version.ts).
     NEXT_PUBLIC_APP_VERSION: version,
     // NEXT_PUBLIC_* resolves at build time while the Runtime reads the project key
     // per request. Provide CPK_INTELLIGENCE_API_KEY during the host build so the

@@ -2,6 +2,7 @@
   "settings": {
     "title": "Settings",
     "close": "Close",
+    "version": "Version {version}",
     "sections": "Settings sections",
     "account": "Account",
     "appearance": "Appearance",
@@ -52,7 +53,7 @@
     "logoutEverywhereHint": "Ends your sign-ins in every browser, this one too. Claude's running chats lose access to your files.",
     "platform": "Platform",
     "platformPage": "Platform admin page",
-    "platformHint": "Every workspace on this server, and who its platform admins are."
+    "platformHint": "Every workspace on this server, what people reported, and who its platform admins are."
   },
   "hidden": {
     "heading": "Hidden files in the sidebar",

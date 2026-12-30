@@ -1,5 +1,7 @@
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
 
+import { APP_VERSION } from "./app-version";
+
 type Schema = components["schemas"];
 
 export type ReportKind = Schema["ReportKind"];
@@ -18,7 +20,6 @@ export const MAX_MESSAGE = 5000;
 export const MAX_SCREENSHOTS = 3;
 /** The image types a report takes, for the file picker. */
 export const SCREENSHOT_TYPES = "image/png,image/jpeg,image/webp";
-export const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? "";
 
 /** The explorer's views (layout.ts), as a report names them. */
 const SCREENS: Record<string, ReportDetails["screen"]> = {

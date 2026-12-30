@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Browser, Page } from "@playwright/test";
 import { test, expect, homeWorkspace, inWorkspace } from "./fixtures";
 import { expectStoredNote } from "./storage-assertions";
@@ -695,7 +696,11 @@ test("a platform admin the server names adds and removes others, who can't", asy
   // From Settings, to the Admins section: Alice is named on the server, so she can't be removed here.
   await alice.getByTestId("settings-button").click();
   const settings = alice.getByTestId("settings-dialog");
+  // Every section shows which version this is, as a report does.
+  const { version } = JSON.parse(readFileSync("apps/web/package.json", "utf8")) as { version: string };
+  await expect(settings).toContainText(`Version ${version}`);
   await settings.getByRole("button", { name: "Platform", exact: true }).click();
+  await shot(alice, "35f-settings-version");
   await settings.getByRole("button", { name: "Open" }).click();
   await expect(alice).toHaveURL(/\/platform$/);
   const sections = alice.getByRole("navigation", { name: "Platform sections" });

@@ -12,9 +12,9 @@ else. It needs server storage; without it the button isn't there.
   all). The browser draws each one anew before sending it, so what a file carries besides the
   picture, such as where a photo was taken, isn't sent.
 - **Technical details**, listed in the form and left out if they clear the checkbox: the app
-  version, which kind of screen was open, whether it was a node, an experiment or the
-  workspace's own files, the browser and the language. With them goes which workspace it was.
-  Names of files, nodes and experiments are never among them.
+  version (also at the bottom of Settings), which kind of screen was open, whether it was a
+  node, an experiment or the workspace's own files, the browser and the language. With them
+  goes which workspace it was. Names of files, nodes and experiments are never among them.
 
 The form says who can read it. Nothing from a chat is included. Someone may send 20 an hour.
 If sending fails, what was written stays in the form, with a button to copy it.
