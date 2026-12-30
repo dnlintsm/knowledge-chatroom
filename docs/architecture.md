@@ -631,6 +631,16 @@ question; each can be opened again, renamed, archived or deleted.
   workspace owners included; with row-level security Postgres enforces this too. Storage
   tokens (MCP servers, remote backends) can't reach chats. The follow-up chips' `suggester`
   runs are not kept.
+- A user can share a read-only copy of a chat with people and groups in its workspace
+  (issue #465, `services/api/api/chat_shares.py`, `044_chat_shares.sql`). The copy lives in
+  `chat_shares`, apart from the chat, so the owner-only rule above does not change.
+  `shared_messages` builds it from the saved messages and keeps only what it knows is fine to
+  share: the user's text, each turn's answer (its text after the last step, so a turn
+  stopped during a step has none) and the names of its steps. `GET /chats/<id>/share` previews it, and `PUT` names the preview's
+  `version` and the share it `replaces`, by id and revision, so nobody shares messages they
+  haven't seen. The copy stays as it was until the owner makes a new one. `chat_shares_with`
+  is the one rule for who a copy is shared with, used by the queries and by row-level
+  security; a copy closes while its owner isn't a member of the workspace.
 - With `CPK_INTELLIGENCE_API_KEY` set, CopilotKit Intelligence keeps threads instead.
 
 ### Personalized memory

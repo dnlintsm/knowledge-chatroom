@@ -117,8 +117,21 @@
                                     is someone else's
     PATCH  /chats/<id>              {name?, archived?}
     DELETE /chats/<id>              for good, with its runs
+    GET    /chats/<id>/share        {share, preview}: who the chat's shared copy is for
+                                    (null when it isn't shared), and what sharing it
+                                    now would show (chat_shares.py)
+    PUT    /chats/<id>/share        {replaces, version?, users, groups} -> the share:
+                                    `replaces` is {id, revision} of the share it
+                                    changes, null for none; `version` is the
+                                    preview's, for a new copy. 400 when someone or a
+                                    group it names is gone, which is checked first;
+                                    409 when the chat or its share changed since
+    DELETE /chats/<id>/share        stops sharing it
     Chats are their user's alone (017_chats.sql): workspace owners don't see
     them, and storage tokens can't reach them.
+
+    GET    /shared-chats            {chats, nextCursor}: copies others share with you
+    GET    /shared-chats/<id>       {chat, messages}: one shared copy
 
 Until the database has the migrations this server knows (db.py applies them
 as it starts), these answer 503; without a database, 404. Paths are read as
@@ -144,6 +157,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from . import tokens, uploads
 from .access import ROLES, AccessError, ForbiddenError, LastOwnerError, PipelineScope, is_uuid
 from .blobs import attachment_disposition
+from .chat_shares import ChatShareChangedError, ChatShareError
 from .chats import MAX_RUN_PAGE, ChatError, ChatTakenError
 from .comments import CommentChangedError, CommentError, CommentGoneError
 from .experiments import (
@@ -189,7 +203,7 @@ _BAD_ESCAPE = re.compile(r"%(?![0-9a-fA-F]{2})")
 # storage token's limits (agent_refusal) always see the section the handlers
 # act on.
 _OWN_PATH = re.compile(
-    r"^/(access|nodes|files|experiments|runs|proposals|search|chats|comments)(/|$)"
+    r"^/(access|nodes|files|experiments|runs|proposals|search|chats|shared-chats|comments)(/|$)"
 )
 # A file watch's keep-alive comment, so idle connections are not cut.
 HEARTBEAT_SECONDS = 25.0
@@ -265,7 +279,7 @@ def agent_refusal(request: Request) -> str | None:
     method = request.method
     section, *rest = raw_path(request).split("/")[1:]
     sub = "/".join(rest)
-    if section == "chats":
+    if section in ("chats", "shared-chats"):
         return "Chat history stays with its user: storage tokens can't reach it"
     if section == "experiments" and sub == "" and "deleted" in request.query_params:
         return DELETED_REFUSED
@@ -482,7 +496,7 @@ async def _serve(request: Request, handler, unserved=None) -> Response:
         return error(409, str(err), openProposal=err.proposal_id)
     except CommentGoneError as err:
         return error(409, str(err), gone=True)
-    except CommentChangedError as err:
+    except (CommentChangedError, ChatShareChangedError) as err:
         return error(409, str(err), changed=True)
     except LastOwnerError as err:
         return error(409, str(err))
@@ -501,6 +515,7 @@ async def _serve(request: Request, handler, unserved=None) -> Response:
         ProposalError,
         SearchError,
         ChatError,
+        ChatShareError,
         CommentError,
     ) as err:
         return error(400, str(err))
@@ -665,6 +680,8 @@ async def handle_chats(request: Request, session: Session) -> Response:
             for key in ("agentId", "runId", "parentRunId", "events", "messages", "name")
         }
         return json_response(201, await session.append_chat_run(chat_id, run))
+    if sub == "share":
+        return await _chat_share(request, session, chat_id)
     if sub:
         return error(404, "Not found")
 
@@ -686,6 +703,81 @@ async def handle_chats(request: Request, session: Session) -> Response:
         deleted = await session.remove_chat(chat_id)
         return json_response(200, {"deleted": chat_id}) if deleted else error(404, "Chat not found")
     return error(405, "Method not allowed")
+
+
+SHARE_EXPECTED = (
+    "Expected {replaces: {id, revision} or null, version?: string, "
+    "users: user ids, groups: group ids}"
+)
+
+
+def _ids(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _share_named(value: Any) -> bool:
+    return (
+        isinstance(value, dict)
+        and isinstance(value.get("id"), str)
+        and type(value.get("revision")) is int
+    )
+
+
+async def _chat_share(request: Request, session: Session, chat_id: str) -> Response:
+    """The shared copy of one of the user's chats: see it, set it, stop sharing."""
+    if request.method == "GET":
+        found = await session.chat_share(chat_id)
+        return json_response(200, found) if found else error(404, "Chat not found")
+    if request.method == "PUT":
+        body = await read_json(request)
+        if (
+            body is None
+            or "replaces" not in body
+            or not (body["replaces"] is None or _share_named(body["replaces"]))
+            or not _absent_null_or_string(body, "version")
+            or not _ids(body.get("users"))
+            or not _ids(body.get("groups"))
+        ):
+            return error(400, SHARE_EXPECTED)
+        replaces = body["replaces"]
+        share = await session.share_chat(
+            chat_id,
+            replaces=(replaces["id"], replaces["revision"]) if replaces else None,
+            version=body.get("version"),
+            users=body["users"],
+            groups=body["groups"],
+        )
+        return json_response(200, share) if share else error(404, "Chat not found")
+    if request.method == "DELETE":
+        share_id = await session.unshare_chat(chat_id)
+        return (
+            json_response(200, {"deleted": share_id})
+            if share_id
+            else error(404, "This chat isn't shared")
+        )
+    return error(405, "Method not allowed")
+
+
+@router.api_route("/shared-chats", methods=ALL_METHODS, include_in_schema=False)
+@router.api_route("/shared-chats/{rest:path}", methods=ALL_METHODS, include_in_schema=False)
+async def shared_chats_route(request: Request) -> Response:
+    return await _serve(request, handle_shared_chats)
+
+
+async def handle_shared_chats(request: Request, session: Session) -> Response:
+    share_id = "/".join(decode_component(p) for p in raw_path(request).split("/")[2:])
+    if request.method != "GET":
+        return error(405, "Method not allowed")
+    if share_id:
+        found = await session.shared_chat(share_id)
+        return json_response(200, found) if found else error(404, "Shared chat not found")
+    return json_response(
+        200,
+        await session.shared_chats(
+            limit=parse_int(first_param(request, "limit") or ""),
+            cursor=first_param(request, "cursor") or None,
+        ),
+    )
 
 
 @router.api_route("/proposals", methods=ALL_METHODS, include_in_schema=False)

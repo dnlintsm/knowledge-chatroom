@@ -690,6 +690,51 @@ class ChatSummary(BaseModel):
     createdAt: Timestamp
     updatedAt: Timestamp
     lastRunAt: Timestamp | None
+    shared: bool
+    """
+    Whether the user shares a copy of it (GET /chats/{id}/share).
+    """
+
+
+class ChatSharePerson(BaseModel):
+    id: str
+    name: str | None
+
+
+class ChatShareGroup(BaseModel):
+    id: str
+    name: str
+
+
+class SharedChat(BaseModel):
+    id: str
+    title: str | None
+    updatedAt: Timestamp
+    """
+    When the copy was last made.
+    """
+    owner: ChatSharePerson
+
+
+class SharedChatQuestion(BaseModel):
+    role: Literal["user"]
+    text: str
+    attachments: int
+    """
+    How many files were attached. The files aren't shared.
+    """
+
+
+class SharedChatAnswer(BaseModel):
+    role: Literal["assistant"]
+    text: str
+    """
+    Empty for a turn that ended without an answer.
+    """
+    steps: list[str]
+    """
+    The names of the tools Claude used in the turn, in order.
+    """
 
 
 class ChatRunMetadata(BaseModel):
@@ -1724,6 +1769,40 @@ class DeleteChatResponse(BaseModel):
     """
 
 
+class Replaces(BaseModel):
+    """
+    The share's id and revision. Both, as sharing again after stopping makes another share, whose revisions start over.
+    """
+
+    id: str
+    revision: int
+
+
+class ShareChatRequest(BaseModel):
+    replaces: Replaces | None
+    """
+    The share's id and revision. Both, as sharing again after stopping makes another share, whose revisions start over.
+    """
+    version: str | None = None
+    """
+    Needed to share a chat the first time. Without it the copy stays as it is.
+    """
+    users: list[str]
+    groups: list[str]
+
+
+class ShareChatResponse(BaseModel):
+    error: str
+    changed: Literal[True]
+
+
+class UnshareChatResponse(BaseModel):
+    deleted: str
+    """
+    The id.
+    """
+
+
 class ListChatRunsResponse(BaseModel):
     runs: list[ChatRun]
     nextCursor: str | None = None
@@ -1748,6 +1827,11 @@ class SaveChatRunRequest(BaseModel):
     """
     The chat's name if it has none yet.
     """
+
+
+class ListSharedChatsResponse(BaseModel):
+    chats: list[SharedChat]
+    nextCursor: str | None
 
 
 class ListWorkspacesResponse(BaseModel):
@@ -2691,6 +2775,36 @@ class ExperimentUpload(BaseModel):
     files: list[FileInfo]
 
 
+class ChatShare(BaseModel):
+    id: str
+    """
+    The shared copy's id (GET /shared-chats/{id}).
+    """
+    revision: int
+    """
+    Goes up with every change to the share.
+    """
+    version: str
+    """
+    The copy's fingerprint. Another one than the preview's means the chat changed since.
+    """
+    createdAt: Timestamp
+    updatedAt: Timestamp
+    """
+    When the copy was last made.
+    """
+    users: list[ChatSharePerson]
+    groups: list[ChatShareGroup]
+
+
+type SharedChatMessage = SharedChatQuestion | SharedChatAnswer
+"""
+What was asked, or what Claude answered. Tool arguments and results, thinking and
+working notes, attachments, and steps about the owner's memory and past chats are left out.
+
+"""
+
+
 class PluginInfo(BaseModel):
     id: str
     """
@@ -2804,6 +2918,11 @@ class ListReadsOfRunResponse(BaseModel):
     reads: list[RunRead]
 
 
+class GetSharedChatResponse(BaseModel):
+    chat: SharedChat
+    messages: list[SharedChatMessage]
+
+
 class ListWorkspaceMembersResponse(BaseModel):
     members: list[WorkspaceMember]
 
@@ -2877,6 +2996,12 @@ class RunExecution(BaseModel):
     finishedBy: FinishedBy | None = None
 
 
+class ChatSharePreview(BaseModel):
+    title: str | None
+    version: str
+    messages: list[SharedChatMessage]
+
+
 class HubDetail(HubListing):
     versions: list[HubVersion]
     version: int
@@ -2901,6 +3026,11 @@ class HubDetail(HubListing):
     """
     The MCP servers the version shown brings in its .mcp.json.
     """
+
+
+class GetChatShareResponse(BaseModel):
+    share: ChatShare | None
+    preview: ChatSharePreview
 
 
 class ListPlatformWorkspacesResponse(BaseModel):
