@@ -115,7 +115,7 @@ export function SearchPanel() {
   };
 
   return (
-    <div className="flex flex-col gap-2 px-3">
+    <div className="flex flex-col gap-2 px-3 pt-1">
       <label className="flex items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--card)] px-2 focus-within:ring-2 focus-within:ring-[var(--ring)]">
         <Search className="size-4 shrink-0 text-[var(--muted-foreground)]" />
         <input
@@ -125,7 +125,7 @@ export function SearchPanel() {
           placeholder={ui("searchFiles")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="h-8 min-w-0 flex-1 bg-transparent text-[13px] outline-none"
+          className="h-7 min-w-0 flex-1 bg-transparent text-[13px] outline-none"
         />
       </label>
       {ws.node && (
