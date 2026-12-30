@@ -234,6 +234,21 @@ def test_a_manual_server_is_left_out_without_its_chip(client, claude):
     assert "papers" in options.mcp_servers
 
 
+def test_no_tokens_are_made_for_a_manual_server_without_its_chip(client, claude, agent_server):
+    """A token for a server the run never calls is authority nobody asked for."""
+    agent_server.servers = [SERVERS[0], {**SERVERS[1], "access": ["identity"]}]
+    post(client, run_input([]))
+    (trade,) = agent_server.trades()
+    assert json.loads(trade.content) == {"servers": {"papers": ["identity"]}}
+    headers = claude.created[0].options.mcp_servers["papers"]["headers"]
+    assert headers == {"X-Knowledge-User": "identity-for-papers"}
+
+
+def test_a_run_whose_servers_need_no_tokens_asks_for_none(client, agent_server):
+    post(client, run_input([]))
+    assert agent_server.trades() == []
+
+
 def test_a_chip_saved_for_the_chat_is_on_without_the_browser_sending_it(
     client, claude, agent_server
 ):

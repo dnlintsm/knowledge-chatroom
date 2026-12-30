@@ -190,6 +190,13 @@ def chip_prompt(chips: Sequence[str], servers: Mapping[str, McpServer]) -> str:
     return "\n".join(lines)
 
 
+def servers_in_run(servers: Mapping[str, McpServer], chips: Sequence[str]) -> dict[str, McpServer]:
+    """The servers this run connects to: every auto one, and the manual ones with their chip on."""
+    return {
+        name: server for name, server in servers.items() if server.mode == "auto" or name in chips
+    }
+
+
 async def trade_tokens(
     storage: Storage, memory_token: str | None, servers: Mapping[str, McpServer]
 ) -> dict[str, dict[str, str]]:
@@ -214,11 +221,9 @@ async def trade_tokens(
 def run_servers(
     servers: Mapping[str, McpServer], chips: Sequence[str], tokens: Mapping[str, Mapping[str, str]]
 ) -> RunServers:
-    """The run's configs (manual servers only with their chip on, each with its tokens) and chip prompt."""
+    """The configs of the run's servers (servers_in_run), each with its tokens, and the chip prompt."""
     configs: dict[str, dict[str, Any]] = {}
     for name, server in servers.items():
-        if server.mode == "manual" and name not in chips:
-            continue
         config = dict(server.config)
         given = tokens.get(name) or {}
         added = {

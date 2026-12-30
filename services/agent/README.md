@@ -158,7 +158,8 @@ for a gateway) in this server's environment.
   leaves out a `"mode": "manual"` server unless its chip is on, and tells Claude to use
   the servers whose chips are on. For `forwardIdentity`, `storageAccess` and
   `memoryAccess` it trades the run's storage and memory tokens for the server's own at
-  the API server (`POST /identity/mcp-tokens`), since it holds no `AUTH_SECRET`.
+  the API server (`POST /identity/mcp-tokens`), since it holds no `AUTH_SECRET`. It asks
+  only for the servers the run connects to.
 - `agent/prompt.py`: the system prompt.
 
 ## Tests

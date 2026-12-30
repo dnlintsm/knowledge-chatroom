@@ -675,33 +675,29 @@ test("a link to a missing run shows the no-access page until you go elsewhere; a
   await expect(page).not.toHaveURL(/run=/);
 });
 
-test("the Actions block starts a new chat about the run", async ({ page, request }) => {
+test("the Actions block folds away and hides outside places with actions", async ({ page, request }) => {
   const run = await makeRun(request, "Etch actions", { "report.md": "# Etch actions report\n" });
   await gotoRun(page, run, "Etch actions report");
   await showFiles(page);
   const actions = page.getByTestId("actions");
   await expect(actions).toBeVisible();
+  await expect(actions.getByRole("button", { name: "New Chat" })).toHaveCount(0);
+  await expect(actions.getByRole("button", { name: "Generate Rules" })).toBeVisible();
   await send(page, "Hello there");
   await expect(page.getByTestId("copilot-assistant-message").first()).toBeVisible(reply);
   await expect(page.getByTestId("copilot-suggestion").first()).toBeVisible(reply);
   await shot(page, "09-actions");
 
-  // A double click starts one new chat, not two (the runner refuses quick repeats).
-  await actions.getByRole("button", { name: "New Chat" }).dblclick();
-  await expect(page.getByText("Hello there")).toHaveCount(0);
-  await expect(page.getByTestId("copilot-chat-textarea")).toBeFocused();
-  await expect(page.getByTestId("chat-context-run")).toContainText("Etch actions");
-
   // The block folds away and stays folded.
   await actions.getByRole("button", { name: "Actions" }).click();
-  await expect(actions.getByRole("button", { name: "New Chat" })).toBeHidden();
+  await expect(actions.getByRole("button", { name: "Generate Rules" })).toBeHidden();
   await page.reload();
   await expect(page.getByTestId("actions").getByRole("button", { name: "Actions" })).toHaveAttribute(
     "aria-expanded",
     "false",
   );
 
-  // Outside a run there are no actions.
+  // At the workspace root there are no actions.
   await page.getByRole("navigation", { name: "Location" }).getByRole("button", { name: "My workspace", exact: true }).click();
   await expect(page).not.toHaveURL(/experiment(_id)?=/);
   await expect(page.getByTestId("actions")).toHaveCount(0);

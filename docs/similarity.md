@@ -2,7 +2,7 @@
 
 Set `SIMILARITY_PROVIDER=mock` on the Python API and restart it with migrations
 042 and 043 applied. In Files at a **tech → module → loop → process** node, choose
-**Similarity** below the path. Switch on at least one dimension, choose 5, 10,
+**Similarity** in the **Actions** section at the bottom of the sidebar. Switch on at least one dimension, choose 5, 10,
 20 or 50 results and click **Find similar**. The mock uses deterministic sample
 names. Unset the variable to disable searches and hide the entry.
 
