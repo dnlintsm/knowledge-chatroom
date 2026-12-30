@@ -2773,6 +2773,10 @@ export interface components {
              */
             expiresAt?: string;
         };
+        McpTokensRefused: {
+            error: string;
+            exchanged?: components["schemas"]["ExchangedTokens"];
+        };
         EndedSessions: {
             /** @description How many sign-ins ended. */
             ended: number;
@@ -8002,10 +8006,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: string;
-                        exchanged?: components["schemas"]["ExchangedTokens"];
-                    };
+                    "application/json": components["schemas"]["McpTokensRefused"];
                 };
             };
         };

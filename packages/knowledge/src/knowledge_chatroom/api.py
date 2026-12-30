@@ -2448,6 +2448,11 @@ What came of `exchange` for each server asked for, by name.
 """
 
 
+class McpTokensRefused(BaseModel):
+    error: str
+    exchanged: ExchangedTokens | None = None
+
+
 class MemberRemoval(BaseModel):
     grants: int
     """
@@ -2859,11 +2864,6 @@ class CreatePipelineResponse(BaseModel):
 
 class TradeMcpTokensResponse(BaseModel):
     tokens: dict[str, Tokens]
-    exchanged: ExchangedTokens | None = None
-
-
-class TradeMcpTokensResponse1(BaseModel):
-    error: str
     exchanged: ExchangedTokens | None = None
 
 

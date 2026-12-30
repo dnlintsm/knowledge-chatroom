@@ -3377,12 +3377,7 @@ paths:
           description: "No valid run token, or the run's sign-in has ended; `exchanged` when `exchange` was asked for."
           content:
             application/json:
-              schema:
-                type: object
-                required: [error]
-                properties:
-                  error: { type: string }
-                  exchanged: { $ref: "#/components/schemas/ExchangedTokens" }
+              schema: { $ref: "#/components/schemas/McpTokensRefused" }
 
   /suggest:
     post:
@@ -5473,6 +5468,13 @@ components:
           type: string
           format: date-time
           description: "Start no request with it after this: the first of the token's own expiry, the run's storage token's and the sign-in's."
+
+    McpTokensRefused:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        exchanged: { $ref: "#/components/schemas/ExchangedTokens" }
 
     EndedSessions:
       type: object
