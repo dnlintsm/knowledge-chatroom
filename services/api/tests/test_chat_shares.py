@@ -20,7 +20,7 @@ from support import (
     user,
 )
 
-from api import db
+from api import chat_shares, db
 from api.chat_shares import shared_messages, shared_version
 
 pytestmark = [pytest.mark.anyio]
@@ -298,9 +298,104 @@ async def test_groups_share_with_their_sub_groups(api):
     assert await titles(api, BOB) == ["Etch rate"]
     await api.delete(f"/access/groups/{etch}/members/{bob}", headers=ALICE)
     assert await titles(api, BOB) == []
-    # A deleted group takes its place on the share with it.
-    await api.delete(f"/access/groups/{fab}", headers=ALICE)
-    assert (await api.get("/chats/t1/share", headers=ALICE)).json()["share"]["groups"] == []
+    # Deleting a group takes it and its sub-groups off the share, which moves on once.
+    listed = (await share(api, ALICE, "t1", groups=[etch, litho])).json()
+    await save(api, ALICE, "t2", ask("Rate?"), answer("8%."))
+    other = (await share(api, ALICE, "t2", [bob])).json()
+    assert (await api.delete(f"/access/groups/{fab}", headers=ALICE)).status_code == 200
+    now = (await api.get("/chats/t1/share", headers=ALICE)).json()["share"]
+    assert (now["groups"], now["revision"]) == ([], listed["revision"] + 1)
+    stale = await share(api, ALICE, "t1", [bob], replaces=replaces(listed), version=None)
+    assert (stale.status_code, stale.json()["changed"]) == (409, True)
+    assert (await api.get("/chats/t1/share", headers=ALICE)).json()["share"] == now
+    assert await titles(api, BOB) == ["Etch rate"]
+    # A share that didn't name them stays as it was.
+    assert (await api.get("/chats/t2/share", headers=ALICE)).json()["share"] == other
+
+
+async def blocked(watch: psycopg.AsyncConnection) -> None:
+    """Waits until a query in this database waits for a lock."""
+    query = """
+        SELECT 1 FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'"""
+    with anyio.fail_after(10):
+        while not await (await watch.execute(query)).fetchone():
+            await anyio.sleep(0.02)
+
+
+@needs_database
+@pytest.mark.parametrize("row_security", [True, False])
+async def test_deleting_a_parent_group_waits_for_a_share_with_its_sub_groups(
+    database, row_security, monkeypatch
+):
+    """Sharing holds the sub-groups by id; the deletion's cascade meets them as they were made."""
+    async with (
+        Client(database, SECRET) as (api, app),
+        await psycopg.AsyncConnection.connect(database, autocommit=True) as watch,
+    ):
+        assert await app.state.storage_ready()
+        app.state.storage.row_security = row_security
+        await save(api, ALICE, "t1", ask("Rate?"), answer("8%."))
+        fab, low, high = (f"{n}0000000-0000-4000-8000-000000000000" for n in (1, 2, 3))
+        for gid, parent, name in ((fab, None, "Fab"), (high, fab, "Etch"), (low, fab, "Litho")):
+            await watch.execute(
+                "INSERT INTO groups (id, workspace_id, parent_id, name) VALUES (%s, %s, %s, %s)",
+                (gid, DEFAULT_WS, parent, name),
+            )
+        hold, first_held, go_on = chat_shares._hold_audience, anyio.Event(), anyio.Event()
+
+        async def pausing(conn, workspace_id, users, groups):
+            await hold(conn, workspace_id, users, [low])
+            first_held.set()
+            await go_on.wait()
+            await hold(conn, workspace_id, users, groups)
+
+        monkeypatch.setattr(chat_shares, "_hold_audience", pausing)
+        answers: dict[str, httpx.Response] = {}
+
+        async def sharing():
+            answers["share"] = await share(api, ALICE, "t1", groups=[low, high])
+
+        async def deleting():
+            answers["delete"] = await api.delete(f"/access/groups/{fab}", headers=ALICE)
+
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(sharing)
+            await first_held.wait()
+            tasks.start_soon(deleting)
+            await blocked(watch)
+            go_on.set()
+        assert [answers[k].status_code for k in ("share", "delete")] == [200, 200], answers
+        now = (await api.get("/chats/t1/share", headers=ALICE)).json()["share"]
+        assert (now["groups"], now["revision"]) == ([], 2)
+
+
+@needs_database
+async def test_deleting_a_group_waits_for_a_rename_without_a_deadlock(api, database):
+    """A rename holds the group, then refers to the workspace in its audit entry."""
+    made = await api.post("/access/groups", headers=ALICE, json={"parentId": None, "name": "Fab"})
+    path = f"/access/groups/{made.json()['id']}"
+    async with (
+        await psycopg.AsyncConnection.connect(database) as other,
+        await psycopg.AsyncConnection.connect(database, autocommit=True) as watch,
+    ):
+        await other.execute("UPDATE groups SET name = 'Etch'")
+        answers: list[httpx.Response] = []
+
+        async def deleting():
+            answers.append(await api.delete(path, headers=ALICE))
+
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(deleting)
+            await blocked(watch)
+            await other.execute(
+                """
+                INSERT INTO audit_log (workspace_id, actor_type, action)
+                VALUES (%s, 'user', 'group.rename')""",
+                (DEFAULT_WS,),
+            )
+            await other.commit()
+        assert answers[0].status_code == 200, answers[0].text
 
 
 @needs_database
@@ -355,15 +450,7 @@ async def test_a_change_that_wins_the_race_is_not_overwritten(database, row_secu
 
         async with anyio.create_task_group() as tasks:
             tasks.start_soon(lose)
-            with anyio.fail_after(10):
-                while not await (
-                    await watch.execute(
-                        """
-                        SELECT 1 FROM pg_stat_activity
-                        WHERE datname = current_database() AND wait_event_type = 'Lock'"""
-                    )
-                ).fetchone():
-                    await anyio.sleep(0.02)
+            await blocked(watch)
             await other.commit()
         assert (answers[0].status_code, answers[0].json()["changed"]) == (409, True)
         now = (await api.get("/chats/t1/share", headers=ALICE)).json()["share"]

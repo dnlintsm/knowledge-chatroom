@@ -404,6 +404,17 @@ class AccessService:
             for gid, parent, name, members in rows
         ]
 
+    async def _hold_groups(self, conn: AsyncConnection) -> None:
+        """
+        Lets one request at a time add or delete groups, and waits for member
+        removals (workspaces.py, _lock). NO KEY: a transaction that only refers
+        to the workspace, as every audit entry does, isn't held up, and so can't
+        deadlock with a deletion that waits for a row it changed.
+        """
+        await conn.execute(
+            "SELECT 1 FROM workspaces WHERE id = %s FOR NO KEY UPDATE", (self.workspace_id,)
+        )
+
     async def create_group(
         self, parent_id: str | None, name: str, in_tx: Callable[..., Awaitable[Any]]
     ) -> str:
@@ -412,6 +423,7 @@ class AccessService:
             raise AccessError("Parent group not found")
         try:
             async with self.pool.connection() as conn, conn.transaction():
+                await self._hold_groups(conn)
                 cur = await conn.execute(
                     "INSERT INTO groups (workspace_id, parent_id, name) VALUES (%s, %s, %s) RETURNING id",
                     (self.workspace_id, parent_id, clean),
@@ -440,10 +452,31 @@ class AccessService:
             raise _explain(err) from err
 
     async def delete_group(self, group_id: str, in_tx: InTx) -> bool:
-        """Deletes the group, its sub-groups, their memberships and grants."""
+        """
+        Deletes the group, its sub-groups, their memberships and grants, and
+        their places on shared chats.
+        """
         if not is_uuid(group_id):
             return False
         async with self.pool.connection() as conn, conn.transaction():
+            await self._hold_groups(conn)
+            # By id, as sharing a chat holds them (chat_shares.py, _hold_audience):
+            # the deletion below goes through sub-groups in an order of its own.
+            cur = await conn.execute(
+                """
+                SELECT id FROM groups
+                WHERE workspace_id = %s AND path <@ (SELECT path FROM groups WHERE id = %s)
+                ORDER BY id FOR UPDATE""",
+                (self.workspace_id, group_id),
+            )
+            gone = [gid for (gid,) in await cur.fetchall()]
+            # A new revision, so a change made from the old list is refused.
+            await conn.execute(
+                """
+                UPDATE chat_shares SET revision = revision + 1
+                WHERE id IN (SELECT share_id FROM chat_share_access WHERE group_id = ANY (%s))""",
+                (gone,),
+            )
             cur = await conn.execute(
                 "DELETE FROM groups WHERE id = %s AND workspace_id = %s",
                 (group_id, self.workspace_id),
