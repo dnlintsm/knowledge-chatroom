@@ -50,7 +50,7 @@ SYSTEM_PROMPT = "\n".join(
         "  failed) and report (its report.md). Answer about that experiment unless told",
         "  otherwise. Without one, answer about the files where the user is.",
         "- Workbench: showPane / hidePane move the panes; listRuns and openRun list and switch",
-        "  experiments; listActions and runAction run the current experiment's Actions-block buttons. Use them",
+        "  experiments; listActions and runAction run the current place's Actions-block buttons. Use them",
         "  when the user asks for what they do, not on your own.",
         "- File references: when you mention a workspace file or lines in it, link them so",
         "  the user can click to open them beside the chat: [welcome.md](notes/welcome.md),",

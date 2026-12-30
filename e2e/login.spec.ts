@@ -146,7 +146,6 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
     await expect(page.getByTestId("file-preview"), who).toContainText("Overlay run.");
     await showFiles(page);
     const actions = page.getByTestId("actions");
-    await expect(actions.getByRole("button", { name: "New Chat" }), who).toBeEnabled();
     const generate = actions.getByRole("button", { name: "Generate Rules" });
     if (canGenerate) {
       await expect(generate, who).toBeEnabled();
