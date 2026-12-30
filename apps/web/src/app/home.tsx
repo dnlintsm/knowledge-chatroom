@@ -9,6 +9,7 @@ import { StepsDefaultContext } from "@/components/workspace/agent-steps-view";
 import { AssistantNameContext } from "@/components/workspace/assistant-name";
 import { CurrentWorkspaceContext, RenameWorkspaceContext } from "@/components/workspace/current-workspace";
 import { setSavedStateScope } from "@/components/workspace/local-persistence";
+import { KeepsChatsContext } from "@/components/workspace/shared-chats";
 import { useChatRenderers } from "@/hooks";
 import { DEFAULT_ASSISTANT_NAME } from "@/lib/assistant-name";
 import { recordVisit } from "@/lib/workspace-choice";
@@ -29,11 +30,14 @@ function ChatRenderers() {
 export function Home({
   chatSteps = "compact",
   assistantName = DEFAULT_ASSISTANT_NAME,
+  keepsChats = true,
   workspace = null,
   userKey = "local",
 }: {
   chatSteps?: StepsMode;
   assistantName?: string;
+  /** Whether the app keeps the chats itself (shared-chats.ts). */
+  keepsChats?: boolean;
   workspace?: WorkspaceInfo | null;
   /** Whose saved browser state this is: the login subject, "local" without login. */
   userKey?: string;
@@ -123,10 +127,12 @@ export function Home({
         <CopilotChatConfigurationProvider agentId="default" labels={labels}>
           <AssistantNameContext.Provider value={assistantName}>
             <StepsDefaultContext.Provider value={chatSteps}>
-              <WorkspaceProvider>
-                <ChatRenderers />
-                <Workspace />
-              </WorkspaceProvider>
+              <KeepsChatsContext.Provider value={keepsChats}>
+                <WorkspaceProvider>
+                  <ChatRenderers />
+                  <Workspace />
+                </WorkspaceProvider>
+              </KeepsChatsContext.Provider>
             </StepsDefaultContext.Provider>
           </AssistantNameContext.Provider>
         </CopilotChatConfigurationProvider>

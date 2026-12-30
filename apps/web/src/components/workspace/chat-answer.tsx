@@ -79,7 +79,8 @@ export function useAnswerReferences(content: string, streaming: boolean) {
 
 export const AnswerSources = SourcesContext.Provider;
 
-function AnswerLink({ href, className, children, node: _node, ...props }: ComponentProps<"a"> & { node?: unknown }) {
+/** A file link opens the file as the reader may see it; any other opens in a new tab. */
+export function AnswerLink({ href, className, children, node: _node, ...props }: ComponentProps<"a"> & { node?: unknown }) {
   const fileRef = parseFileRef(href);
   return fileRef ? <FileRefLink fileRef={fileRef}>{children}</FileRefLink> : (
     <a data-streamdown="link" href={href} rel="noreferrer" target="_blank" {...props}

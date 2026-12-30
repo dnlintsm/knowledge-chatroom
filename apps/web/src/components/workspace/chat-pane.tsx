@@ -33,7 +33,10 @@ import { resolveTurnNoticePlacements } from "./chat-turn-errors";
 import { useAssistantName } from "./assistant-name";
 import { AnswerSources, BrandMark, useAnswerReferences } from "./chat-answer";
 import { ChatHistory } from "./chat-history";
+import { ShareChatButton } from "./chat-share-dialog";
 import { useMemory } from "./memory";
+import { SharedChatView } from "./shared-chat-view";
+import { showSharedChat, useSharedChatId } from "./shared-chats";
 import { SkillChatInput } from "./skills";
 import { useWorkbench } from "./workbench";
 
@@ -158,6 +161,8 @@ function ChatPaneView() {
   const chatConfig = useCopilotChatConfiguration();
   const history = chatConfig?.drawerOpen ?? false;
   const setHistory = (open: boolean) => chatConfig?.setDrawerOpen(open);
+  // A chat someone shared shows there too, until the user goes back to their own.
+  const sharedChat = useSharedChatId();
   const threadId = chatConfig?.threadId;
   const [shownThread, setShownThread] = useState(threadId);
   useEffect(() => {
@@ -188,6 +193,7 @@ function ChatPaneView() {
         >
           <History />
         </IconButton>
+        {!history && !sharedChat && <ShareChatButton />}
         <StepsModeButton />
         <IconButton
           data-testid="collapse-chat-pane"
@@ -202,11 +208,22 @@ function ChatPaneView() {
 
       {history && (
         <div data-testid="chat-history" className="min-h-0 flex-1">
-          <ChatHistory onOpen={() => setHistory(false)} />
+          <ChatHistory
+            onOpen={() => {
+              showSharedChat(null);
+              setHistory(false);
+            }}
+            onOpenShared={() => setHistory(false)}
+          />
         </div>
       )}
-      {/* Kept mounted under the history so the conversation and its tools survive. */}
-      <div className={cn("relative min-h-0 flex-1", history && "hidden")}>
+      {sharedChat && !history && (
+        <div className="min-h-0 flex-1">
+          <SharedChatView key={sharedChat} id={sharedChat} />
+        </div>
+      )}
+      {/* Kept mounted under the history or a shared chat so the conversation and its tools survive. */}
+      <div className={cn("relative min-h-0 flex-1", (history || sharedChat) && "hidden")}>
         <CopilotChat
           attachments={{ enabled: true }}
           // A slot may be any component taking the input's props; the type asks for its statics too.

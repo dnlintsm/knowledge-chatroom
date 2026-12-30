@@ -50,7 +50,8 @@ work easier to find, understand, and reuse.
   PostgreSQL/S3 storage with optional OIDC login and viewer/editor/owner access.
   Workspace owners manage people, roles and groups in the Admin panel.
 - **Keep your chats** — each user's chat history is saved on the server, so chats can be
-  reopened, renamed or archived after a reload or restart.
+  reopened, renamed or archived after a reload or restart. With login on, share a read-only
+  copy of one with people and groups in the workspace.
 
 ## Screenshots
 
