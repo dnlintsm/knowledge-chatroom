@@ -8,6 +8,8 @@ import { SharedMessages } from "../../apps/web/src/components/workspace/shared-c
 import {
   audienceOf,
   canShareChats,
+  getSharedChat,
+  principalLabels,
   sameAudience,
   searchWithSharedChat,
   sharedChatFromSearch,
@@ -54,6 +56,55 @@ test("a share's people and groups go to the picker and back", () => {
   expect(sameAudience(chosen, ["group:g1", "user:u1"])).toBe(true);
   expect(sameAudience(chosen, ["user:u1"])).toBe(false);
   expect(sharedPrincipals(null)).toEqual([]);
+});
+
+test("people and groups with the same name read differently", () => {
+  const say = {
+    person: (p: { name: string | null; email?: string | null }) => p.name || p.email || "Unnamed member",
+    group: (path: string) => `${path} (group)`,
+  };
+  const groups = [
+    { id: "a", parentId: null, name: "Fab A", memberIds: [] },
+    { id: "b", parentId: null, name: "Fab B", memberIds: ["u2"] },
+    { id: "ae", parentId: "a", name: "Etch", memberIds: ["u1"] },
+    { id: "be", parentId: "b", name: "Etch", memberIds: [] },
+  ];
+  const label = (people: Parameters<typeof principalLabels>[0], among: Parameters<typeof principalLabels>[1] = groups) =>
+    Object.fromEntries(principalLabels(people, among, say));
+  expect(label([])).toEqual({
+    "group:a": "Fab A (group)",
+    "group:b": "Fab B (group)",
+    "group:ae": "Fab A › Etch (group)",
+    "group:be": "Fab B › Etch (group)",
+  });
+
+  // Members don't see each other's email, so groups tell them apart; Owners and Admins do.
+  const bobs = [{ id: "u1", name: "Bob" }, { id: "u2", name: "bob " }, { id: "u3", name: "Carol" }];
+  expect(label(bobs)).toMatchObject({ "user:u1": "Bob (Fab A › Etch)", "user:u2": "bob  (Fab B)", "user:u3": "Carol" });
+  expect(label(bobs.map((p) => ({ ...p, email: `${p.id}@example.com` })))).toMatchObject({
+    "user:u1": "Bob (u1@example.com)",
+    "user:u2": "bob  (u2@example.com)",
+    "user:u3": "Carol",
+  });
+
+  // Nothing else to go by, or a name made to look like another's label.
+  expect(label([{ id: "11111111-1", name: null }, { id: "22222222-2", name: null }], [])).toEqual({
+    "user:11111111-1": "Unnamed member #11111111",
+    "user:22222222-2": "Unnamed member #22222222",
+  });
+  expect(label([{ id: "u9", name: "Fab A (group)" }])).toMatchObject({ "user:u9": "Fab A (group) #u9", "group:a": "Fab A (group) #a" });
+});
+
+test("an id that isn't one is a chat that doesn't exist, whatever address it would make", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("nothing is requested"); };
+  try {
+    for (const id of [".", "..", "x", "?limit=1", "00000000-0000-4000-8000-00000000000/"]) {
+      await expect(getSharedChat(id)).rejects.toMatchObject({ status: 404 });
+    }
+  } finally {
+    globalThis.fetch = real;
+  }
 });
 
 test("a shared answer shows no raw HTML, loads no image and runs no script link", () => {

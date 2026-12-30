@@ -16,12 +16,14 @@ import {
   SharedChatRequestError,
   audienceOf,
   canShareChats,
-  getChatShare,
+  principalLabels,
+  readChatShare,
   sameAudience,
   setChatShare,
   sharedChatLink,
   sharedPrincipals,
   stopSharingChat,
+  type ChatCopy,
   type ChatShare,
   type ChatSharePreview,
   type Principal,
@@ -75,6 +77,7 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
   const titleId = useId();
   const [share, setShare] = useState<ChatShare | null>(null);
   const [preview, setPreview] = useState<ChatSharePreview | null>(null);
+  const [copy, setCopy] = useState<ChatCopy | null>(null);
   const [notSaved, setNotSaved] = useState(false);
   const [people, setPeople] = useState<Person[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
@@ -83,15 +86,17 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Message | null>(null);
   const [done, setDone] = useState<Message | null>(null);
-  const [copied, setCopied] = useState(false);
+  /** The link the clipboard got. Sharing again after stopping makes another. */
+  const [copied, setCopied] = useState<string | null>(null);
 
   const fail = useCallback((err: unknown) => setError({ text: err instanceof Error ? err.message : String(err) }), []);
 
   useEffect(() => {
-    getChatShare(chatId).then(
+    readChatShare(chatId).then(
       (now) => {
         setShare(now.share);
         setPreview(now.preview);
+        setCopy(now.copy);
         setChosen(sharedPrincipals(now.share));
       },
       (err) => {
@@ -126,7 +131,7 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
       // at again. A 400 can be that too: someone it was shared with left, or a
       // group was deleted, which takes them off the share.
       try {
-        const now = await getChatShare(chatId);
+        const now = await readChatShare(chatId);
         const moved = now.share?.id !== share?.id || now.share?.revision !== share?.revision;
         if (err.status === 400 && !moved) return fail(err);
         if (moved) {
@@ -135,6 +140,7 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
         }
         setShare(now.share);
         setPreview(now.preview);
+        setCopy(now.copy);
         setError({ key: "shareChanged" });
       } catch (again) {
         fail(again);
@@ -143,40 +149,40 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
       setBusy(false);
     }
   };
-  /** `copy` makes a new copy, of the preview; without it only who it is for changes. */
-  const save = (copy: boolean) =>
+  /** `renew` makes a new copy, of the preview; without it people get the stored one. */
+  const save = (renew: boolean) =>
     run(async () => {
       const saved = await setChatShare(chatId, {
         replaces: share,
-        version: copy && preview ? preview.version : null,
+        version: renew && preview ? preview.version : null,
         ...audienceOf(audience),
       });
       setShare(saved);
+      if (renew) setCopy(preview);
       setChosen(sharedPrincipals(saved));
       setPick("");
-      return { key: share && copy ? "shareUpdated" : "shareSaved" };
+      return { key: share && renew ? "shareUpdated" : "shareSaved" };
     });
   const stop = () =>
     run(async () => {
       await stopSharingChat(chatId);
       setShare(null);
+      setCopy(null);
       setChosen([]);
       setPick("");
       return { key: "shareStopped" };
     });
 
-  const nameOf = (principal: Principal) => {
-    const id = principal.slice(principal.indexOf(":") + 1);
-    if (principal.startsWith("group:")) {
-      return [...groups, ...(share?.groups ?? [])].find((g) => g.id === id)?.name ?? ui("unknownGroup");
-    }
-    const person = people.find((p) => p.id === id) ?? share?.users.find((p) => p.id === id);
-    return person ? personLabel(ui, person) : ui("unknownUser");
-  };
-  const choices = [
-    ...people.map((p) => ({ value: `user:${p.id}` as const, label: personLabel(ui, p) })),
-    ...groups.map((g) => ({ value: `group:${g.id}` as const, label: ui("groupChoice", { name: g.name }) })),
-  ].filter((c) => !chosen.includes(c.value));
+  // The share names its own, for when the lists haven't loaded or lack one.
+  const names = principalLabels(
+    [...people, ...(share?.users ?? []).filter((u) => !people.some((p) => p.id === u.id))],
+    [...groups, ...(share?.groups ?? []).filter((s) => !groups.some((g) => g.id === s.id))],
+    { person: (p) => personLabel(ui, p), group: (path) => ui("groupChoice", { name: path }) },
+  );
+  const nameOf = (principal: Principal) =>
+    names.get(principal) ?? ui(principal.startsWith("group:") ? "unknownGroup" : "unknownUser");
+  const choices = [...people.map((p) => `user:${p.id}` as const), ...groups.map((g) => `group:${g.id}` as const)]
+    .filter((p) => !chosen.includes(p));
   const add = () => {
     if (!pick) return;
     setChosen(audience);
@@ -207,7 +213,7 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
                   return (
                     <li key={principal} className="flex items-center gap-2 py-1">
                       <Icon aria-hidden="true" className="size-4 shrink-0 text-[var(--muted-foreground)]" />
-                      <span className="min-w-0 flex-1 truncate" title={name}>{name}</span>
+                      <span className="min-w-0 flex-1 wrap-anywhere">{name}</span>
                       <IconButton aria-label={ui("removeValue", { value: name })} disabled={busy}
                         onClick={() => setChosen(chosen.filter((p) => p !== principal))}>
                         <X />
@@ -224,11 +230,11 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
                 add();
               }}
             >
-              <select aria-label={ui("personOrGroup")} value={pick} disabled={busy}
+              <select aria-label={ui("personOrGroup")} value={pick} disabled={busy} title={pick ? nameOf(pick) : undefined}
                 onChange={(e) => setPick(e.target.value as Principal | "")}
                 className="h-8 min-w-0 flex-1 rounded border border-[var(--border)] bg-[var(--background)] px-2 text-sm">
                 <option value="">{ui("addAPersonOrGroup")}</option>
-                {choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                {choices.map((p) => <option key={p} value={p}>{nameOf(p)}</option>)}
               </select>
               <Button type="submit" variant="outline" size="sm" disabled={!pick || busy}>{t("shareAdd")}</Button>
             </form>
@@ -238,10 +244,10 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
                 <Input readOnly aria-label={t("shareLink")} value={link} onFocus={(e) => e.target.select()} className="h-8 min-w-0 flex-1" />
                 <Button type="button" variant="outline" size="sm"
                   onClick={() => {
-                    navigator.clipboard?.writeText(link).then(() => setCopied(true), () => {});
+                    navigator.clipboard?.writeText(link).then(() => setCopied(link), () => {});
                   }}>
-                  {copied ? <Check aria-hidden="true" className="size-3.5" /> : <Copy aria-hidden="true" className="size-3.5" />}
-                  {t(copied ? "shareCopied" : "shareCopy")}
+                  {copied === link ? <Check aria-hidden="true" className="size-3.5" /> : <Copy aria-hidden="true" className="size-3.5" />}
+                  {t(copied === link ? "shareCopied" : "shareCopy")}
                 </Button>
               </div>
             )}
@@ -250,6 +256,7 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
               <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-amber-500" />
               {t("shareWarning", { assistantName })}
             </p>
+            {stale && copy && <CopyPreview label={t("shareSeen")} copy={copy} testId="chat-share-copy" />}
             {stale && (
               <div className="flex items-center gap-2 rounded-md border border-[var(--border)] px-3 py-2" data-testid="chat-share-stale">
                 <p className="min-w-0 flex-1">{t("shareStale")}</p>
@@ -259,19 +266,8 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
                 </Button>
               </div>
             )}
-
-            <section aria-label={t(share && !stale ? "shareSeen" : "sharePreview")} className="min-w-0">
-              <h3 className="mb-1 text-label font-medium text-[var(--muted-foreground)]">{t(share && !stale ? "shareSeen" : "sharePreview")}</h3>
-              <div tabIndex={0} data-testid="chat-share-preview"
-                className="max-h-[36vh] min-h-24 overflow-y-auto rounded-md border border-[var(--border)] p-3 text-sm focus-visible:outline-2 focus-visible:-outline-offset-2">
-                {!preview ? !error && <p className="text-[var(--muted-foreground)]">{t("loading")}</p> : (
-                  <>
-                    <p className="mb-3 truncate font-semibold" title={preview.title ?? undefined}>{preview.title ?? t("untitled")}</p>
-                    {preview.messages.length ? <SharedMessages messages={preview.messages} preview /> : <p>{t("shareNothing")}</p>}
-                  </>
-                )}
-              </div>
-            </section>
+            <CopyPreview label={t(stale ? "shareUpdatePreview" : share ? "shareSeen" : "sharePreview")} copy={preview}
+              failed={error !== null} testId="chat-share-preview" />
           </>
         )}
 
@@ -296,5 +292,24 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
         </footer>
       </div>
     </ModalDialog>
+  );
+}
+
+/** A copy as the people it is for see it; null while it loads. */
+function CopyPreview({ label, copy, failed = false, testId }: { label: string; copy: ChatCopy | null; failed?: boolean; testId: string }) {
+  const t = useTranslations("chat");
+  return (
+    <section aria-label={label} className="min-w-0">
+      <h3 className="mb-1 text-label font-medium text-[var(--muted-foreground)]">{label}</h3>
+      <div tabIndex={0} data-testid={testId}
+        className="max-h-[36vh] min-h-24 overflow-y-auto rounded-md border border-[var(--border)] p-3 text-sm focus-visible:outline-2 focus-visible:-outline-offset-2">
+        {!copy ? !failed && <p className="text-[var(--muted-foreground)]">{t("loading")}</p> : (
+          <>
+            <p className="mb-3 font-semibold wrap-anywhere">{copy.title ?? t("untitled")}</p>
+            {copy.messages.length ? <SharedMessages messages={copy.messages} preview /> : <p>{t("shareNothing")}</p>}
+          </>
+        )}
+      </div>
+    </section>
   );
 }

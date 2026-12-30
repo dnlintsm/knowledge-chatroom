@@ -309,7 +309,11 @@ Intelligence keeps the chats (`CPK_INTELLIGENCE_API_KEY`).
 - The dialog shows exactly what they will see: the questions, the answers and the names of
   the steps. Tool results, thinking, attachments, and steps about memory or past chats stay
   out. An answer can still quote a file or a memory note they can't open, so read it first.
-- The copy doesn't follow the chat. After the chat goes on, the dialog offers **Update copy**.
+- The copy doesn't follow the chat. After the chat goes on or is renamed, the dialog shows both:
+  the stored copy, which people added with **Save changes** get too, and the one **Update copy**
+  gives everyone.
+- Groups are listed by their place (`Fab A › Etch`), and people of the same name by their email,
+  which only Owners and Admins see, or their groups.
 - They find it under **Shared with me** in the chat history, or open its link
   (`/w/<slug>?shared_chat_id=<id>`). File links in it open files in the place the reader is
   in, with the reader's own access.

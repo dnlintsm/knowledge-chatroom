@@ -1239,3 +1239,106 @@ test("a chat is shared read-only with a person, updated, and stopped", async ({ 
   await alice.context().close();
   await bob.context().close();
 });
+
+test("sharing a chat names who gets it and shows the copy they get", async ({ browser }) => {
+  const alice = await signIn(browser, "Alice Admin");
+  const bob = await signIn(browser, "Bob Builder");
+  await alice.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const created = await api(alice).post("/api/workspaces", { data: { name: `Copies lab ${Date.now()}` } });
+  expect(created.status()).toBe(201);
+  const ws = (await created.json()) as { id: string; slug: string };
+  const inWs = { "X-Knowledge-Workspace": ws.id };
+  const bobId = ((await (await api(bob).get("/api/access")).json()) as { me: { id: string } }).me.id;
+  expect((await api(alice).post(`/api/workspaces/${ws.id}/members`, { data: { userId: bobId, role: "member", access: "none" } })).status()).toBe(201);
+  const group = async (name: string, parentId: string | null) => {
+    const made = await api(alice).post("/api/access/groups", { headers: inWs, data: { parentId, name } });
+    expect(made.status()).toBe(201);
+    return ((await made.json()) as { id: string }).id;
+  };
+  const [fabA, fabB] = [await group("Fab A", null), await group("Fab B", null)];
+  const [etchA, etchB] = [await group("Etch", fabA), await group("Etch", fabB)];
+
+  await alice.goto(`/w/${ws.slug}`);
+  await expect(alice.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  await alice.getByTestId("copilot-chat-textarea").fill("What should I read next?");
+  await alice.getByTestId("copilot-send-button").click();
+  await expect(alice.getByTestId("copilot-suggestion").first()).toBeVisible({ timeout: 90_000 });
+  const threads = (await (await api(alice).get("/api/copilotkit/threads?agentId=default", { headers: inWs })).json()) as { threads: { id: string }[] };
+  const chat = threads.threads[0].id;
+  const rename = async (name: string) =>
+    expect((await api(alice).patch(`/api/copilotkit/threads/${chat}`, { headers: inWs, data: { agentId: "default", name } })).ok()).toBe(true);
+  const sharedWith = async () => {
+    const { share } = (await (await api(alice).get(`/api/chats/${chat}/share`, { headers: inWs })).json()) as {
+      share: { users: { id: string }[]; groups: { id: string }[] };
+    };
+    return { users: share.users.map((u) => u.id), groups: share.groups.map((g) => g.id) };
+  };
+  await rename("Confidential project");
+
+  // Two teams have the same name: each reads by its place, in the picker and once picked.
+  const dialog = alice.getByRole("dialog", { name: "Share chat" });
+  const picker = dialog.getByLabel("Person or group");
+  const recipients = dialog.getByRole("list", { name: "People with access" });
+  await alice.getByRole("button", { name: "Share chat" }).click();
+  await expect(picker.getByRole("option", { name: "Fab A › Etch (group)", exact: true })).toHaveAttribute("value", `group:${etchA}`);
+  await picker.selectOption({ label: "Fab B › Etch (group)" });
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(recipients.getByRole("listitem")).toHaveText(["Fab B › Etch (group)"]);
+  await dialog.getByRole("button", { name: "Share", exact: true }).click();
+  await expect(dialog.getByRole("status")).toContainText("Shared.");
+  expect(await sharedWith()).toEqual({ users: [], groups: [etchB] });
+
+  // "Copied" is about the link shown: sharing again makes another.
+  const link = dialog.getByLabel("Link to the shared chat");
+  const clipboard = () => alice.evaluate(() => navigator.clipboard.readText());
+  await dialog.getByRole("button", { name: "Copy link" }).click();
+  await expect(dialog.getByRole("button", { name: "Copied" })).toBeVisible();
+  const stopped = await link.inputValue();
+  expect(await clipboard()).toBe(stopped);
+  await dialog.getByRole("button", { name: "Stop sharing" }).click();
+  await expect(dialog.getByRole("status")).toContainText("Stopped sharing.");
+  await picker.selectOption({ label: "Fab B › Etch (group)" });
+  await dialog.getByRole("button", { name: "Share", exact: true }).click();
+  await expect(dialog.getByRole("status")).toContainText("Shared.");
+  expect(await link.inputValue()).not.toBe(stopped);
+  await expect(dialog.getByRole("button", { name: "Copied" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Copy link" }).click();
+  await expect(dialog.getByRole("button", { name: "Copied" })).toBeVisible();
+  const url = await link.inputValue();
+  expect(await clipboard()).toBe(url);
+  await dialog.getByRole("button", { name: "Close" }).click();
+
+  // The chat was renamed since. Saving who has it gives the new person the
+  // stored copy, and the dialog shows that one apart from the updated one.
+  await rename("Public notes");
+  await alice.getByRole("button", { name: "Share chat" }).click();
+  const stored = dialog.getByRole("region", { name: "What they see", exact: true });
+  const updated = dialog.getByRole("region", { name: "What they’ll see once you update the copy" });
+  await expect(stored).toContainText("Confidential project");
+  await expect(stored).not.toContainText("Public notes");
+  await expect(updated).toContainText("Public notes");
+  await picker.selectOption({ label: "Bob Builder" });
+  await shot(alice, "54-share-chat-two-copies");
+  await dialog.getByRole("button", { name: "Save changes" }).click();
+  await expect(dialog.getByRole("status")).toContainText("Shared.");
+  expect(await sharedWith()).toEqual({ users: [bobId], groups: [etchB] });
+  await expect(stored).toContainText("Confidential project");
+  await bob.goto(url);
+  const title = bob.getByTestId("shared-chat").getByRole("heading").first();
+  await expect(title).toHaveText("Confidential project");
+  await dialog.getByRole("button", { name: "Update copy" }).click();
+  await expect(dialog.getByRole("status")).toContainText("Copy updated.");
+  await expect(updated).toHaveCount(0);
+  await expect(stored).toContainText("Public notes");
+  await bob.reload();
+  await expect(title).toHaveText("Public notes");
+
+  // A link cut short or mistyped says the same as one that was stopped, and Back leaves it.
+  await bob.goto(`/w/${ws.slug}?shared_chat_id=.`);
+  await expect(bob.getByTestId("shared-chat-unavailable")).toContainText("You can’t open this chat");
+  await bob.getByRole("button", { name: "Back to your chat" }).click();
+  await expect(bob.getByTestId("copilot-chat-textarea")).toBeVisible();
+
+  await alice.context().close();
+  await bob.context().close();
+});

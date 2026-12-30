@@ -54,7 +54,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
 const shareUrl = (chatId: string) => `/api/chats/${encodeURIComponent(chatId)}/share`;
 
 /** Who your chat is shared with (null: nobody), and what sharing it now would show. */
-export const getChatShare = (chatId: string) =>
+const getChatShare = (chatId: string) =>
   request<{ share: ChatShare | null; preview: ChatSharePreview }>("GET", shareUrl(chatId));
 
 /**
@@ -79,14 +79,87 @@ export const listSharedChats = (cursor?: string) =>
     `/api/shared-chats${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
   );
 
-export const getSharedChat = (id: string) =>
-  request<{ chat: SharedChat; messages: SharedChatMessage[] }>("GET", `/api/shared-chats/${encodeURIComponent(id)}`);
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/**
+ * One shared copy, for who it is shared with and its owner. The id comes from
+ * the page's URL, and one like "." would make this another route's address.
+ */
+export async function getSharedChat(id: string): Promise<{ chat: SharedChat; messages: SharedChatMessage[] }> {
+  if (!UUID.test(id)) throw new SharedChatRequestError("Shared chat not found", 404);
+  return request("GET", `/api/shared-chats/${id}`);
+}
+
+/** What a copy shows, stored or not made yet. */
+export type ChatCopy = Pick<ChatSharePreview, "title" | "messages">;
+
+/**
+ * Your chat's share as it is now: `preview` is the copy sharing or updating
+ * would make, `copy` the stored one, which people added without updating get
+ * too. The copy is read after the share, so it can only be newer than it, and
+ * then the server refuses a change made from this (409).
+ */
+export async function readChatShare(
+  chatId: string,
+): Promise<{ share: ChatShare | null; preview: ChatSharePreview; copy: ChatCopy | null }> {
+  const { share, preview } = await getChatShare(chatId);
+  if (!share) return { share, preview, copy: null };
+  if (share.version === preview.version) return { share, preview, copy: preview };
+  try {
+    const { chat, messages } = await getSharedChat(share.id);
+    return { share, preview, copy: { title: chat.title, messages } };
+  } catch (err) {
+    // Stopped in between: read once more, for a chat that isn't shared.
+    if (!(err instanceof SharedChatRequestError && err.status === 404)) throw err;
+    const now = await getChatShare(chatId);
+    if (now.share) throw err;
+    return { ...now, copy: null };
+  }
+}
 
 /** People and groups as the share dialog picks them: "user:<id>" and "group:<id>". */
 export type Principal = `user:${string}` | `group:${string}`;
 
 export const sharedPrincipals = (share: ChatShare | null): Principal[] =>
   share ? [...share.users.map((u) => `user:${u.id}` as const), ...share.groups.map((g) => `group:${g.id}` as const)] : [];
+
+type Named = { id: string; name: string | null };
+
+/**
+ * What the dialog calls each person and group, no two alike: a group by its
+ * place in the group tree, since only siblings have different names, and
+ * people of the same name by their email, where the user may see it, or else
+ * their groups. Whatever is still the same gets the start of its id.
+ */
+export function principalLabels(
+  people: readonly (Named & { email?: string | null })[],
+  groups: readonly (Named & { parentId?: string | null; memberIds?: string[] })[],
+  say: { person: (person: Named & { email?: string | null }) => string; group: (path: string) => string },
+): Map<Principal, string> {
+  const byId = new Map(groups.map((g) => [g.id, g]));
+  const pathOf = (id: string) => {
+    const names: string[] = [];
+    for (let g = byId.get(id); g; g = g.parentId ? byId.get(g.parentId) : undefined) names.unshift(g.name ?? "");
+    return names.join(" › ");
+  };
+  const same = (label: string) => label.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
+  const repeated = (labels: Iterable<string>) => {
+    const seen = new Map<string, number>();
+    for (const label of labels) seen.set(same(label), (seen.get(same(label)) ?? 0) + 1);
+    return (label: string) => seen.get(same(label))! > 1;
+  };
+
+  const labels = new Map<Principal, string>();
+  const sameName = repeated(people.map(say.person));
+  for (const person of people) {
+    const name = say.person(person);
+    const more = person.email || groups.filter((g) => g.memberIds?.includes(person.id)).map((g) => pathOf(g.id)).join(", ");
+    labels.set(`user:${person.id}`, sameName(name) && more && more !== name ? `${name} (${more})` : name);
+  }
+  for (const group of groups) labels.set(`group:${group.id}`, say.group(pathOf(group.id)));
+  const alike = repeated(labels.values());
+  return new Map([...labels].map(([p, label]) => [p, alike(label) ? `${label} #${p.slice(p.indexOf(":") + 1).slice(0, 8)}` : label]));
+}
 
 export function audienceOf(principals: Principal[]): { users: string[]; groups: string[] } {
   const ids = (kind: string) => principals.filter((p) => p.startsWith(kind)).map((p) => p.slice(kind.length));
