@@ -341,7 +341,13 @@ export function useWorkspaceAgent() {
     parameters: z.object({}),
     handler: async () => {
       const { items } = latestActions.current;
-      if (!items.length) return { error: "There are no actions here." };
+      if (!items.length) {
+        return {
+          error: latest.current.experiment
+            ? "There are no actions here."
+            : "There are no actions here (experiment actions need an experiment open first).",
+        };
+      }
       return items.map(({ def, agentView: view }) => ({
         id: def.id,
         label: view.label,

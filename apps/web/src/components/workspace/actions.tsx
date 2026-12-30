@@ -169,7 +169,14 @@ export function ActionsProvider({
       const c = latest.current;
       const def = actions.find((a) => a.id === id);
       if (!def) return { ok: false, error: `No action "${id}"` };
-      if (!applies(def, c)) return { ok: false, error: `"${id}" isn't available here` };
+      if (!applies(def, c)) {
+        return {
+          ok: false,
+          error: c.run
+            ? `"${id}" isn't available here`
+            : `"${id}" isn't available here; experiment actions need an experiment open first`,
+        };
+      }
       if (by === "agent" && !def.agentInvocable) return { ok: false, error: `${assistantName} can't run "${id}"` };
       const required = roleFor(def, c);
       if (!hasRole(c.role, required)) {
