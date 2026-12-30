@@ -1308,10 +1308,71 @@ test("sharing a chat names who gets it and shows the copy they get", async ({ br
   expect(await clipboard()).toBe(url);
   await dialog.getByRole("button", { name: "Close" }).click();
 
+  // Until both the share and the people and groups are read, nothing can be
+  // given to anyone, whichever is late; stopping needs only the share.
+  await rename("Public notes");
+  const shareUrl = `**/api/chats/${chat}/share`;
+  const groupsUrl = "**/api/access/groups";
+  const late = async (url: string) => {
+    let release = () => {};
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    await alice.route(url, async (route) => {
+      await released;
+      await route.continue();
+    });
+    return release;
+  };
+  const locked = async () => {
+    await expect(picker).toBeDisabled();
+    await expect(recipients).toHaveCount(0);
+    for (const name of ["Add", "Share", "Save changes", "Update copy"]) {
+      const button = dialog.getByRole("button", { name, exact: true });
+      if (await button.count()) await expect(button).toBeDisabled();
+    }
+  };
+  const unlocked = async () => {
+    await expect(recipients.getByRole("listitem")).toHaveText(["Fab B › Etch (group)"]);
+    await expect(picker).toBeEnabled();
+    await expect(dialog.getByRole("button", { name: "Update copy" })).toBeEnabled();
+  };
+  const open = () => alice.getByRole("button", { name: "Share chat" }).click();
+  const close = () => dialog.getByRole("button", { name: "Close" }).click();
+
+  let release = await late(groupsUrl);
+  await open();
+  await expect(dialog.getByRole("button", { name: "Update copy" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Stop sharing" })).toBeEnabled();
+  await locked();
+  release();
+  await unlocked();
+  await alice.unroute(groupsUrl);
+  await close();
+
+  release = await late(shareUrl);
+  const groupsRead = alice.waitForResponse(groupsUrl);
+  await open();
+  await (await groupsRead).finished();
+  await expect(picker.getByRole("option", { name: "Fab A › Etch (group)" })).toBeAttached();
+  await locked();
+  release();
+  await unlocked();
+  await alice.unroute(shareUrl);
+  await close();
+
+  await alice.route(groupsUrl, (route) => route.fulfill({ status: 503, json: { error: "Starting" } }), { times: 1 });
+  await open();
+  await expect(dialog.getByRole("alert")).toContainText("Couldn’t load the people and groups");
+  await expect(dialog.getByRole("button", { name: "Stop sharing" })).toBeEnabled();
+  await locked();
+  await shot(alice, "55-share-chat-no-directory");
+  await dialog.getByRole("button", { name: "Try again" }).click();
+  await unlocked();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await close();
+
   // The chat was renamed since. Saving who has it gives the new person the
   // stored copy, and the dialog shows that one apart from the updated one.
-  await rename("Public notes");
-  await alice.getByRole("button", { name: "Share chat" }).click();
+  await open();
   const stored = dialog.getByRole("region", { name: "What they see", exact: true });
   const updated = dialog.getByRole("region", { name: "What they’ll see once you update the copy" });
   await expect(stored).toContainText("Confidential project");

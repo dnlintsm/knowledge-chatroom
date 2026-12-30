@@ -781,6 +781,7 @@
     "shareNothing": "There’s nothing to share yet.",
     "shareNotSaved": "This chat isn’t saved on the server yet, so there’s nothing to share. Try again in a moment.",
     "shareNobody": "To remove everyone, stop sharing.",
+    "shareNoDirectory": "Couldn’t load the people and groups here, so you can’t change who gets this chat yet.",
     "shareChanged": "The chat or its sharing changed since you opened this. Here is how it is now; check it, then try again.",
     "shareSaved": "Shared. They find it under “Shared with me”, or by the link.",
     "shareUpdated": "Copy updated.",

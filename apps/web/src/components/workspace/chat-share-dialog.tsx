@@ -63,12 +63,28 @@ export function ShareChatButton() {
   );
 }
 
+type Directory = { people: Person[]; groups: Group[] };
+const NO_ONE: Directory = { people: [], groups: [] };
+
+/** Everyone the user can share with: the workspace's groups and its other people. */
+async function readDirectory(): Promise<Directory> {
+  const [{ users }, { groups }, { me }] = await Promise.all([
+    access<{ users: Person[] }>("/users"),
+    access<{ groups: Group[] }>("/groups"),
+    access<{ me: { id: string } | null }>(""),
+  ]);
+  return { people: users.filter((p) => p.id !== me?.id), groups };
+}
+
 type Message = { text: string } | { key: "shareChanged" | "shareStopped" | "shareSaved" | "shareUpdated" };
 
 /**
  * Shares a read-only copy of one of the user's chats: who gets it, and exactly
  * what they see. A copy is only made of the preview on screen: when the chat
  * or its share changed meanwhile, the server refuses and this shows the new one.
+ * Nothing is given to anyone until both the share and the directory are read:
+ * without the directory, groups of the same name read alike, and without the
+ * share, who has it already isn't known. Stopping needs only the share.
  */
 export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: () => void }) {
   const t = useTranslations("chat");
@@ -79,8 +95,8 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
   const [preview, setPreview] = useState<ChatSharePreview | null>(null);
   const [copy, setCopy] = useState<ChatCopy | null>(null);
   const [notSaved, setNotSaved] = useState(false);
-  const [people, setPeople] = useState<Person[]>([]);
-  const [groups, setGroups] = useState<Group[]>([]);
+  const [directory, setDirectory] = useState<Directory | null>(null);
+  const [unread, setUnread] = useState<{ share?: string; directory?: boolean }>({});
   const [chosen, setChosen] = useState<Principal[]>([]);
   const [pick, setPick] = useState<Principal | "">("");
   const [busy, setBusy] = useState(false);
@@ -91,7 +107,8 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
 
   const fail = useCallback((err: unknown) => setError({ text: err instanceof Error ? err.message : String(err) }), []);
 
-  useEffect(() => {
+  const loadShare = useCallback(() => {
+    setUnread((u) => ({ ...u, share: undefined }));
     readChatShare(chatId).then(
       (now) => {
         setShare(now.share);
@@ -101,18 +118,25 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
       },
       (err) => {
         if (err instanceof SharedChatRequestError && err.status === 404) setNotSaved(true);
-        else fail(err);
+        else setUnread((u) => ({ ...u, share: err instanceof Error ? err.message : String(err) }));
       },
     );
-    Promise.all([
-      access<{ users: Person[] }>("/users"),
-      access<{ groups: Group[] }>("/groups"),
-      access<{ me: { id: string } | null }>(""),
-    ]).then(([u, g, who]) => {
-      setPeople(u.users.filter((p) => p.id !== who.me?.id));
-      setGroups(g.groups);
-    }, fail);
-  }, [chatId, fail]);
+  }, [chatId]);
+  const loadDirectory = useCallback(() => {
+    setDirectory(null);
+    setUnread((u) => ({ ...u, directory: undefined }));
+    readDirectory().then(setDirectory, () => setUnread((u) => ({ ...u, directory: true })));
+  }, []);
+  useEffect(() => {
+    loadShare();
+    loadDirectory();
+  }, [loadShare, loadDirectory]);
+
+  const { people, groups } = directory ?? NO_ONE;
+  const listed: Principal[] = [...people.map((p) => `user:${p.id}` as const), ...groups.map((g) => `group:${g.id}` as const)];
+  // One the share names but the directory doesn't was made after the directory was read.
+  const outdated = directory !== null && !sharedPrincipals(share).every((p) => listed.includes(p));
+  const ready = preview !== null && directory !== null && !outdated;
 
   // Someone picked but not added yet counts: Share with a name showing means them.
   const audience = pick ? [...chosen, pick] : chosen;
@@ -131,12 +155,14 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
       // at again. A 400 can be that too: someone it was shared with left, or a
       // group was deleted, which takes them off the share.
       try {
-        const now = await readChatShare(chatId);
+        const [now, list] = await Promise.all([readChatShare(chatId), readDirectory().catch(() => null)]);
         const moved = now.share?.id !== share?.id || now.share?.revision !== share?.revision;
         if (err.status === 400 && !moved) return fail(err);
         if (moved) {
           setChosen(sharedPrincipals(now.share));
           setPick("");
+          setDirectory(list);
+          setUnread({ directory: list === null });
         }
         setShare(now.share);
         setPreview(now.preview);
@@ -173,16 +199,13 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
       return { key: "shareStopped" };
     });
 
-  // The share names its own, for when the lists haven't loaded or lack one.
-  const names = principalLabels(
-    [...people, ...(share?.users ?? []).filter((u) => !people.some((p) => p.id === u.id))],
-    [...groups, ...(share?.groups ?? []).filter((s) => !groups.some((g) => g.id === s.id))],
-    { person: (p) => personLabel(ui, p), group: (path) => ui("groupChoice", { name: path }) },
-  );
+  const names = principalLabels(people, groups, {
+    person: (p) => personLabel(ui, p),
+    group: (path) => ui("groupChoice", { name: path }),
+  });
   const nameOf = (principal: Principal) =>
     names.get(principal) ?? ui(principal.startsWith("group:") ? "unknownGroup" : "unknownUser");
-  const choices = [...people.map((p) => `user:${p.id}` as const), ...groups.map((g) => `group:${g.id}` as const)]
-    .filter((p) => !chosen.includes(p));
+  const choices = listed.filter((p) => !chosen.includes(p));
   const add = () => {
     if (!pick) return;
     setChosen(audience);
@@ -205,7 +228,20 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
 
         {notSaved ? <p>{t("shareNotSaved")}</p> : (
           <>
-            {chosen.length > 0 && (
+            {(unread.share !== undefined || unread.directory || (outdated && !busy)) ? (
+              <div role="alert" className="flex items-center gap-2">
+                <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-[var(--destructive)]" />
+                <p className="min-w-0 flex-1">{unread.share ?? t("shareNoDirectory")}</p>
+                <Button type="button" variant="outline" size="sm"
+                  onClick={() => {
+                    if (unread.share !== undefined) loadShare();
+                    if (unread.directory || outdated) loadDirectory();
+                  }}>
+                  {t("sharedRetry")}
+                </Button>
+              </div>
+            ) : !ready && <p role="status" className="text-[var(--muted-foreground)]">{t("loading")}</p>}
+            {ready && chosen.length > 0 && (
               <ul aria-label={ui("peopleWithAccess")} className="divide-y divide-[var(--border)]">
                 {chosen.map((principal) => {
                   const Icon = principal.startsWith("group:") ? Users : User;
@@ -230,13 +266,13 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
                 add();
               }}
             >
-              <select aria-label={ui("personOrGroup")} value={pick} disabled={busy} title={pick ? nameOf(pick) : undefined}
+              <select aria-label={ui("personOrGroup")} value={pick} disabled={busy || !ready} title={pick ? nameOf(pick) : undefined}
                 onChange={(e) => setPick(e.target.value as Principal | "")}
-                className="h-8 min-w-0 flex-1 rounded border border-[var(--border)] bg-[var(--background)] px-2 text-sm">
+                className="h-8 min-w-0 flex-1 rounded border border-[var(--border)] bg-[var(--background)] px-2 text-sm disabled:opacity-50">
                 <option value="">{ui("addAPersonOrGroup")}</option>
                 {choices.map((p) => <option key={p} value={p}>{nameOf(p)}</option>)}
               </select>
-              <Button type="submit" variant="outline" size="sm" disabled={!pick || busy}>{t("shareAdd")}</Button>
+              <Button type="submit" variant="outline" size="sm" disabled={!pick || busy || !ready}>{t("shareAdd")}</Button>
             </form>
             {link && (
               <div className="flex items-center gap-2">
@@ -260,14 +296,14 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
             {stale && (
               <div className="flex items-center gap-2 rounded-md border border-[var(--border)] px-3 py-2" data-testid="chat-share-stale">
                 <p className="min-w-0 flex-1">{t("shareStale")}</p>
-                <Button type="button" variant="outline" size="sm" disabled={busy || !audience.length || !preview?.messages.length}
+                <Button type="button" variant="outline" size="sm" disabled={busy || !ready || !audience.length || !preview.messages.length}
                   onClick={() => void save(true)}>
                   {t("shareUpdate")}
                 </Button>
               </div>
             )}
             <CopyPreview label={t(stale ? "shareUpdatePreview" : share ? "shareSeen" : "sharePreview")} copy={preview}
-              failed={error !== null} testId="chat-share-preview" />
+              failed={unread.share !== undefined} testId="chat-share-preview" />
           </>
         )}
 
@@ -285,7 +321,7 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
           )}
           {!notSaved && (
             <Button type="button" size="sm" onClick={() => void save(!share)}
-              disabled={busy || !audience.length || (share ? !changed : !preview?.messages.length)}>
+              disabled={busy || !ready || !audience.length || (share ? !changed : !preview.messages.length)}>
               {t(share ? "shareSave" : "share")}
             </Button>
           )}
