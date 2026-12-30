@@ -1408,6 +1408,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/platform": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether the user is a platform admin
+         * @description For anyone signed in, so the app knows whether to offer the platform page. 403 for
+         *     storage tokens.
+         */
+        get: operations["getPlatformStanding"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform/admins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every platform admin, and what makes them one
+         * @description 403 for anyone who isn't a platform admin, and for storage tokens.
+         */
+        get: operations["listPlatformAdmins"];
+        put?: never;
+        /**
+         * Make someone who has signed in a platform admin (PLATFORM_ADMINS)
+         * @description Only admins PLATFORM_ADMINS names may (403 otherwise). The role is kept by account,
+         *     not by email. Adding someone already added changes nothing. 409 when
+         *     PLATFORM_ADMINS names them. Recorded in `GET /platform/activity`.
+         */
+        post: operations["addPlatformAdmin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform/admins/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Take away the platform admin role given on the page (PLATFORM_ADMINS)
+         * @description Only admins PLATFORM_ADMINS names may (403 otherwise). It ends at once. Someone
+         *     PLATFORM_ADMINS also names stays an admin through it; someone only it names is
+         *     refused with 409.
+         */
+        delete: operations["removePlatformAdmin"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Changes to who the platform admins are, newest first */
+        get: operations["listPlatformActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/platform/workspaces": {
         parameters: {
             query?: never;
@@ -1416,11 +1502,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Every workspace in the deployment, for its admins (PLATFORM_ADMINS)
+         * Every workspace in the deployment, for its platform admins
          * @description Active and archived, newest first, with no content: no node names, files,
-         *     Experiments, chats, or members beyond the Owners. 403 for anyone the server's
-         *     PLATFORM_ADMINS doesn't name (in local mode the local user is one), and for
-         *     storage tokens.
+         *     Experiments, chats, or members beyond the Owners. 403 for anyone who isn't a
+         *     platform admin (in local mode the local user is one), and for storage tokens.
          */
         get: operations["listPlatformWorkspaces"];
         put?: never;
@@ -1439,10 +1524,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Someone who has signed in, by email, to make an Owner (PLATFORM_ADMINS)
+         * Someone who has signed in, by email, to make an Owner or a platform admin
          * @description Exactly that email, case ignored. Whoever is not in any workspace is found too:
-         *     Owner recovery may name anyone who has signed in. 403 for anyone the server's
-         *     PLATFORM_ADMINS doesn't name, and for storage tokens.
+         *     Owner recovery may name anyone who has signed in. 403 for anyone who isn't a
+         *     platform admin, and for storage tokens.
          */
         get: operations["findPlatformUser"];
         put?: never;
@@ -1463,14 +1548,14 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Make someone an Owner of a workspace whose Owners can no longer sign in (PLATFORM_ADMINS)
+         * Make someone an Owner of a workspace whose Owners can no longer sign in (platform admins)
          * @description `userId` must have signed in; they become an Owner, and a member if they weren't
          *     one, under the workspace's lock. `fullAccess: true` also gives them, and only them,
          *     Full access on the workspace root. Audited in that workspace's log
          *     (`platform.owner`, and `grant.set` with `recovery: true`), with the deployment
          *     admin as the actor. Admins can't name themselves (400); being one gives no
-         *     membership. 403 for anyone the server's PLATFORM_ADMINS doesn't name, and for
-         *     storage tokens.
+         *     membership. 403 for anyone who isn't a platform admin, also when they stop being one
+         *     while the request runs, and for storage tokens.
          */
         post: operations["addPlatformWorkspaceOwner"];
         delete?: never;
@@ -2913,6 +2998,47 @@ export interface components {
             name: string | null;
             email: string | null;
             lastSeenAt: components["schemas"]["Timestamp"] | null;
+        };
+        PlatformAdmins: {
+            admins: components["schemas"]["PlatformAdmin"][];
+            /** @description Whether the caller may add and remove admins. */
+            managesAdmins: boolean;
+        };
+        /**
+         * @description A platform admin, by either or both sources: the server's PLATFORM_ADMINS (or the
+         *     local user without login), and being added on the page.
+         */
+        PlatformAdmin: {
+            /** @description Null for a PLATFORM_ADMINS entry that matches nobody who has signed in. */
+            id: string | null;
+            name: string | null;
+            email: string | null;
+            lastSeenAt: components["schemas"]["Timestamp"] | null;
+            /** @description Named on the server; when is not known. */
+            onServer: boolean;
+            /** @description The PLATFORM_ADMINS entry, when it matches nobody yet. */
+            entry: string | null;
+            /** @description When they were added on the page, and by whom; null when they weren't. */
+            added: components["schemas"]["PlatformAdminAdded"] | null;
+        };
+        PlatformAdminAdded: {
+            at: components["schemas"]["Timestamp"];
+            by: components["schemas"]["PlatformWorkspaceCreator"] | null;
+        };
+        PlatformPerson: {
+            id: string;
+            name: string | null;
+            email: string | null;
+        };
+        PlatformActivityEntry: {
+            id: string;
+            at: components["schemas"]["Timestamp"];
+            /** @enum {string} */
+            action: "admin.add" | "admin.remove";
+            /** @description Who did it; null once their account is gone. */
+            actor: components["schemas"]["PlatformPerson"] | null;
+            /** @description Who was added or removed; null once their account is gone. */
+            user: components["schemas"]["PlatformPerson"] | null;
         };
         Error: {
             error: string;
@@ -7625,6 +7751,168 @@ export interface operations {
             401: components["responses"]["SignIn"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    getPlatformStanding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the user may do. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Named in PLATFORM_ADMINS, added by such an admin, or the local user without login. */
+                        admin: boolean;
+                        /** @description Whether they add and remove admins: only those PLATFORM_ADMINS names, with login. */
+                        managesAdmins: boolean;
+                    };
+                };
+            };
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    listPlatformAdmins: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The admins. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformAdmins"];
+                };
+            };
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    addPlatformAdmin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    userId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The admins after. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformAdmins"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            /** @description PLATFORM_ADMINS names them, so it is changed on the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    removePlatformAdmin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The admins after. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformAdmins"];
+                };
+            };
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description PLATFORM_ADMINS names them, so it is changed on the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    listPlatformActivity: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the page before, for the entries after it. */
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entries. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        entries: components["schemas"]["PlatformActivityEntry"][];
+                        /** @description The next page's `before`; null on the last page. */
+                        next: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["StorageError"];
             503: components["responses"]["Starting"];
         };

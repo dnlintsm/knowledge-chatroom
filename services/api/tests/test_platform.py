@@ -1,4 +1,4 @@
-"""The workspace inventory and adding an Owner (step 4; platform.py).
+"""The platform admins, the workspace inventory and adding an Owner (platform.py).
 
 The rules any client sees (who may ask, no content, the audit, recovery
 without and with `fullAccess`) are in the conformance suite
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import time
 
+import anyio
 import psycopg
 import pytest
 from support import SECRET, URL, Client, join, storage_token, user
@@ -236,6 +237,180 @@ async def test_adding_someone_who_left_clears_their_departure(database):
             assert await cur.fetchone() == (0,)
         roles = (await api.get("/workspaces", headers=BOB)).json()["workspaces"]
         assert {"id": default, "role": "owner"}.items() <= roles[0].items()
+
+
+async def _signed_in(api, who, name: str) -> str:
+    """Their user id, once they have signed in (without joining a workspace)."""
+    assert (await api.get("/workspaces", headers=who)).status_code == 200
+    found = await api.get(f"/platform/users?email={name}@example.com", headers=ADMIN)
+    return found.json()["user"]["id"]
+
+
+async def test_the_list_shows_both_sources_and_entries_nobody_matches(database):
+    async with Client(database, SECRET, platform_admins="test|admin") as (api, _app):
+        admin_id = await _signed_in(api, ADMIN, "admin")
+        bob_id = await _signed_in(api, BOB, "bob")
+        added = await api.post("/platform/admins", headers=ADMIN, json={"userId": bob_id.upper()})
+        assert added.status_code == 200, added.text
+    # The server then names Bob too, and someone who has never signed in.
+    named = "test|admin, BOB@example.com, kc|nobody"
+    async with Client(database, SECRET, platform_admins=named) as (api, _app):
+        listed = (await api.get("/platform/admins", headers=BOB)).json()
+        assert listed["managesAdmins"] is True
+        admin, bob, nobody = listed["admins"]
+        assert (admin["id"], admin["onServer"], admin["added"]) == (admin_id, True, None)
+        assert (bob["id"], bob["onServer"], bob["added"]["by"]["id"]) == (bob_id, True, admin_id)
+        assert (nobody["id"], nobody["entry"], nobody["onServer"]) == (None, "kc|nobody", True)
+        # Adding him again is refused; removing takes away only the role given here.
+        again = await api.post("/platform/admins", headers=ADMIN, json={"userId": bob_id})
+        assert again.status_code == 409
+        removed = await api.delete(f"/platform/admins/{bob_id}", headers=ADMIN)
+        assert removed.status_code == 200
+        assert removed.json()["admins"][1]["added"] is None
+        assert (await api.get("/platform", headers=BOB)).json()["admin"] is True
+        assert (await api.delete(f"/platform/admins/{bob_id}", headers=ADMIN)).status_code == 409
+
+
+async def test_an_added_admin_keeps_the_role_when_the_setting_is_emptied(database):
+    async with Client(database, SECRET, platform_admins="test|admin") as (api, _app):
+        await _signed_in(api, ADMIN, "admin")
+        bob_id = await _signed_in(api, BOB, "bob")
+        await api.post("/platform/admins", headers=ADMIN, json={"userId": bob_id})
+    async with Client(database, SECRET) as (api, _app):
+        assert (await api.get("/platform/workspaces", headers=ADMIN)).status_code == 403
+        assert (await api.get("/platform", headers=BOB)).json() == {
+            "admin": True,
+            "managesAdmins": False,
+        }
+
+
+async def test_an_email_that_changes_hands_gives_nobody_the_role(database):
+    async with Client(database, SECRET, platform_admins="test|admin") as (api, _app):
+        await _signed_in(api, ADMIN, "admin")
+        bob_id = await _signed_in(api, BOB, "bob")
+        await api.post("/platform/admins", headers=ADMIN, json={"userId": bob_id})
+        taker = _app_token("test|taker", "bob@example.com")
+        assert (await api.get("/platform/workspaces", headers=taker)).status_code == 403
+        # And Bob keeps it without the address.
+        moved = _app_token("test|bob", "robert@example.com")
+        assert (await api.get("/platform/workspaces", headers=moved)).status_code == 200
+
+
+async def test_removing_an_admin_refuses_the_owner_they_are_making(database):
+    """Whichever comes first: the change waits for the removal, and is refused after it."""
+    async with Client(database, SECRET, platform_admins="test|admin") as (api, _app):
+        lab, _alice_id, bob_id = await _lab(api)
+        await _signed_in(api, ADMIN, "admin")
+        carol = user("test|carol", "Carol")
+        carol_id = await _signed_in(api, carol, "carol")
+        await api.post("/platform/admins", headers=ADMIN, json={"userId": carol_id})
+        answers = []
+
+        async def make_owner():
+            answers.append(
+                await api.post(
+                    f"/platform/workspaces/{lab}/owners", headers=carol, json={"userId": bob_id}
+                )
+            )
+
+        async with (
+            anyio.create_task_group() as tasks,
+            await psycopg.AsyncConnection.connect(database) as conn,
+            await psycopg.AsyncConnection.connect(database, autocommit=True) as watch,
+        ):
+            # A removal under way: Carol's request passes its first check, then waits.
+            await conn.execute("DELETE FROM platform_admins WHERE user_id = %s", (carol_id,))
+            tasks.start_soon(make_owner)
+            with anyio.fail_after(10):
+                while not await _waiting(watch):
+                    await anyio.sleep(0.02)
+            assert answers == []
+            await conn.commit()
+        assert answers[0].status_code == 403, answers[0].text
+        assert bob_id not in [o["id"] for o in (await _entry(api, lab))["owners"]]
+
+
+async def test_a_removal_waits_for_the_change_an_admin_is_making(database):
+    async with Client(database, SECRET, platform_admins="test|admin") as (api, _app):
+        lab, _alice_id, bob_id = await _lab(api)
+        await _signed_in(api, ADMIN, "admin")
+        carol = user("test|carol", "Carol")
+        carol_id = await _signed_in(api, carol, "carol")
+        await api.post("/platform/admins", headers=ADMIN, json={"userId": carol_id})
+        done: dict[str, int] = {}
+
+        async def make_owner():
+            path = f"/platform/workspaces/{lab}/owners"
+            answer = await api.post(path, headers=carol, json={"userId": bob_id})
+            done["owner"] = answer.status_code
+
+        async def remove():
+            answer = await api.delete(f"/platform/admins/{carol_id}", headers=ADMIN)
+            done["removal"] = answer.status_code
+
+        async with (
+            anyio.create_task_group() as tasks,
+            await psycopg.AsyncConnection.connect(database) as conn,
+            await psycopg.AsyncConnection.connect(database, autocommit=True) as watch,
+        ):
+            # Hold the workspace, so making the Owner stops after its check.
+            await conn.execute("SELECT 1 FROM workspaces WHERE id = %s FOR UPDATE", (lab,))
+            for waiting, start in enumerate((make_owner, remove), 1):
+                tasks.start_soon(start)
+                with anyio.fail_after(10):
+                    while await _waiting(watch) < waiting:
+                        await anyio.sleep(0.02)
+            assert done == {}
+            await conn.commit()
+        assert done == {"owner": 200, "removal": 200}
+        assert (await api.get("/platform/workspaces", headers=carol)).status_code == 403
+
+
+async def _waiting(conn) -> int:
+    """How many of this database's connections wait for another's lock."""
+    cur = await conn.execute(
+        "SELECT count(*) FROM pg_stat_activity "
+        "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+    )
+    return (await cur.fetchone())[0]
+
+
+async def test_adding_and_removing_at_once_leaves_the_log_agreeing_with_the_list(database):
+    async with Client(database, SECRET, platform_admins="test|admin") as (api, _app):
+        await _signed_in(api, ADMIN, "admin")
+        bob_id = await _signed_in(api, BOB, "bob")
+
+        async def change(add: bool):
+            if add:
+                answer = await api.post("/platform/admins", headers=ADMIN, json={"userId": bob_id})
+            else:
+                answer = await api.delete(f"/platform/admins/{bob_id}", headers=ADMIN)
+            assert answer.status_code in (200, 404), answer.text
+
+        async with anyio.create_task_group() as tasks:
+            for i in range(12):
+                tasks.start_soon(change, i % 2 == 0)
+        listed = (await api.get("/platform/admins", headers=ADMIN)).json()["admins"]
+        entries = (await api.get("/platform/activity", headers=ADMIN)).json()["entries"]
+        actions = [e["action"] for e in reversed(entries)]
+        assert actions == ["admin.add", "admin.remove"] * (len(actions) // 2) + ["admin.add"] * (
+            len(actions) % 2
+        )
+        assert any(a["id"] == bob_id for a in listed) is (actions[-1] == "admin.add")
+
+
+async def test_without_login_the_local_user_is_the_only_admin(database):
+    async with Client(database, SECRET) as (api, _app):
+        assert (await api.get("/workspaces", headers=BOB)).status_code == 200
+    async with await psycopg.AsyncConnection.connect(database) as conn:
+        cur = await conn.execute("SELECT id FROM users WHERE subject = 'test|bob'")
+        (bob_id,) = await cur.fetchone()  # pyrefly: ignore[not-iterable]
+    async with Client(database, None) as (api, _app):
+        assert (await api.get("/platform")).json() == {"admin": True, "managesAdmins": False}
+        listed = (await api.get("/platform/admins")).json()["admins"]
+        assert len(listed) == 1 and listed[0]["onServer"] is True
+        refused = await api.post("/platform/admins", json={"userId": str(bob_id)})
+        assert refused.status_code == 403 and "no login" in refused.json()["error"]
 
 
 def test_the_settings():

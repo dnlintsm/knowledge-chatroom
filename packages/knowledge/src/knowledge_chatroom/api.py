@@ -89,6 +89,12 @@ class PlatformWorkspaceCreator(BaseModel):
     name: str | None
 
 
+class PlatformPerson(BaseModel):
+    id: str
+    name: str | None
+    email: str | None
+
+
 class Error(BaseModel):
     error: str
     exists: Literal[True] | None = None
@@ -1984,6 +1990,21 @@ class RevokePipelineKeyResponse(BaseModel):
     revoked: Literal[True]
 
 
+class GetPlatformStandingResponse(BaseModel):
+    admin: bool
+    """
+    Named in PLATFORM_ADMINS, added by such an admin, or the local user without login.
+    """
+    managesAdmins: bool
+    """
+    Whether they add and remove admins: only those PLATFORM_ADMINS names, with login.
+    """
+
+
+class AddPlatformAdminRequest(BaseModel):
+    userId: str
+
+
 class User2(BaseModel):
     id: str
     name: str | None
@@ -2572,6 +2593,25 @@ class PlatformWorkspaceOwner(BaseModel):
     lastSeenAt: Timestamp | None
 
 
+class PlatformAdminAdded(BaseModel):
+    at: Timestamp
+    by: PlatformWorkspaceCreator | None
+
+
+class PlatformActivityEntry(BaseModel):
+    id: str
+    at: Timestamp
+    action: Literal["admin.add", "admin.remove"]
+    actor: PlatformPerson | None
+    """
+    Who did it; null once their account is gone.
+    """
+    user: PlatformPerson | None
+    """
+    Who was added or removed; null once their account is gone.
+    """
+
+
 class AccessSource(BaseModel):
     role: Role
     node: NamedNode | None
@@ -2981,6 +3021,14 @@ class CreatePipelineResponse(BaseModel):
     key: NewPipelineKey
 
 
+class ListPlatformActivityResponse(BaseModel):
+    entries: list[PlatformActivityEntry]
+    next: str | None
+    """
+    The next page's `before`; null on the last page.
+    """
+
+
 class TradeMcpTokensResponse(BaseModel):
     tokens: dict[str, Tokens]
     exchanged: ExchangedTokens | None = None
@@ -3009,6 +3057,34 @@ class PlatformWorkspace(BaseModel):
     access on the root, directly or through a group. The screen preselects
     `fullAccess` when not.
 
+    """
+
+
+class PlatformAdmin(BaseModel):
+    """
+    A platform admin, by either or both sources: the server's PLATFORM_ADMINS (or the
+    local user without login), and being added on the page.
+
+    """
+
+    id: str | None
+    """
+    Null for a PLATFORM_ADMINS entry that matches nobody who has signed in.
+    """
+    name: str | None
+    email: str | None
+    lastSeenAt: Timestamp | None
+    onServer: bool
+    """
+    Named on the server; when is not known.
+    """
+    entry: str | None
+    """
+    The PLATFORM_ADMINS entry, when it matches nobody yet.
+    """
+    added: PlatformAdminAdded | None
+    """
+    When they were added on the page, and by whom; null when they weren't.
     """
 
 
@@ -3089,6 +3165,14 @@ class ListPlatformWorkspacesResponse(BaseModel):
 
 class AddPlatformWorkspaceOwnerResponse(BaseModel):
     workspace: PlatformWorkspace
+
+
+class PlatformAdmins(BaseModel):
+    admins: list[PlatformAdmin]
+    managesAdmins: bool
+    """
+    Whether the caller may add and remove admins.
+    """
 
 
 class Provenance(BaseModel):

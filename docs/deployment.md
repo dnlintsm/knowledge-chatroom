@@ -66,10 +66,11 @@ Name people in these lists by login subject (`<issuer>|<subject>`) where you can
 email matches only when the login provider marked it verified; a provider that verifies
 emails but sends no `email_verified` claim needs `OIDC_ASSUME_EMAIL_VERIFIED=true` on the
 UI, or its users have no email here at all (the UI logs a line at each such sign-in).
-`PLATFORM_ADMINS` names the deployment admins who can inspect the
-[workspace inventory](workspaces.md#workspace-inventory) at `/platform` (also from the
-workspace switcher) and recover an Owner
-when a workspace's Owners can no longer sign in; nobody is one by default.
+`PLATFORM_ADMINS` names the first [platform admins](workspaces.md#platform-admins), who can
+inspect the [workspace inventory](workspaces.md#workspace-inventory) at `/platform` (also
+from the workspace switcher and Settings) and recover an Owner when a workspace's Owners can
+no longer sign in; nobody is one by default. They add others on that page, without a restart.
+Taking someone out of the setting doesn't remove the role if they were also added there.
 
 Expose the UI through HTTPS and keep both Python service ports private. For login,
 set `AUTH_MODE=oidc`, OIDC settings, `APP_URL`, and the same `AUTH_SECRET` on the UI

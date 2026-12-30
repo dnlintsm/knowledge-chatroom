@@ -16,6 +16,7 @@ export function withFallback(base: Messages, translation: { [K in keyof Messages
     studio: { ...base.studio, ...translation.studio },
     entry: { ...base.entry, ...translation.entry },
     inventory: { ...base.inventory, ...translation.inventory },
+    platform: { ...base.platform, ...translation.platform },
     similarity: { ...base.similarity, ...translation.similarity },
     files: { ...base.files, ...translation.files },
     access: { ...base.access, ...translation.access },

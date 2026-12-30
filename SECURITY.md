@@ -105,8 +105,12 @@ statements is a vulnerability; a consequence of one is not.
   notes Claude reads, are verified and yanked the same way. Only a workspace's owners publish
   either; its editors install skills, and a place's editors install packs there. Hub admins also
   approve the MCP servers a hub plugin brings, for the whole deployment (see below).
-- **A deployment admin** (`PLATFORM_ADMINS`) sees the workspace inventory and can recover an
-  Owner. Whoever can set environment variables or reach the database can do anything.
+- **A platform admin** sees the workspace inventory, which has every workspace's name and its
+  Owners' emails, and can make anyone but themselves an Owner with Full access. So two of them
+  could make each other Owners. Those the server names (`PLATFORM_ADMINS`) add and remove
+  others on `/platform/admins`; the ones added there can't, so the role doesn't spread by
+  itself. Each such change is logged for platform admins. Whoever can set environment
+  variables or reach the database can do anything.
 - Name people in these lists by login subject. An email is matched only when the login
   provider marked it verified.
 
