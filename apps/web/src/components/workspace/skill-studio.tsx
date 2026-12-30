@@ -381,11 +381,14 @@ export function SkillStudio({ skillName }: { skillName: string }) {
     (next: string | ((prev: string) => string)) => {
       updateDraftRecord(currentDraftKey, (prev) => {
         const value = typeof next === "function" ? next(prev.newName) : next;
-        const nameForDoc = slugifySkillName(value) || value.trim();
-        const nextEditedSop = prev.editedSop ? { ...prev.editedSop, name: nameForDoc } : undefined;
+        const slug = slugifySkillName(value);
+        if (!slug) {
+          return { ...prev, newName: value };
+        }
+        const nextEditedSop = prev.editedSop ? { ...prev.editedSop, name: slug } : undefined;
         const nextDrafts = { ...prev.drafts };
-        if ("SKILL.md" in nextDrafts && nameForDoc) {
-          nextDrafts["SKILL.md"] = withSkillName(nextDrafts["SKILL.md"], nameForDoc);
+        if ("SKILL.md" in nextDrafts) {
+          nextDrafts["SKILL.md"] = withSkillName(nextDrafts["SKILL.md"], slug);
         }
         return {
           ...prev,
