@@ -2,7 +2,7 @@ import { getTranslations } from "next-intl/server";
 import { NextResponse, type NextRequest } from "next/server";
 import * as oidc from "openid-client";
 
-import { appUrl, authSecret, loginCookie, oidcConfig, safeReturnTo } from "@/lib/auth";
+import { appUrl, authSecret, loginCookie, loginScope, oidcConfig, safeReturnTo } from "@/lib/auth";
 
 /** Starts a sign-in: sends the browser to the login provider. */
 export async function GET(req: NextRequest) {
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
   const nonce = oidc.randomNonce();
   const url = oidc.buildAuthorizationUrl(config, {
     redirect_uri: `${appUrl(req)}/api/auth/callback`,
-    scope: "openid email profile",
+    scope: loginScope(),
     code_challenge: await oidc.calculatePKCECodeChallenge(verifier),
     code_challenge_method: "S256",
     state,

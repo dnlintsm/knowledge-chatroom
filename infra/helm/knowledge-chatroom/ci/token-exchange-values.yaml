@@ -1,0 +1,29 @@
+# A server that takes the login provider's access tokens (tokenExchange), beside one that doesn't.
+image:
+  # tokenExchange needs an api after 0.5.0; a tag that isn't a version isn't checked.
+  tag: main-674089d
+auth:
+  mode: oidc
+  appUrl: https://knowledge.example.com
+  oidc:
+    issuer: https://login.example.com
+    clientId: knowledge-chatroom
+secrets:
+  values:
+    AUTH_SECRET: test-secret-at-least-thirty-two-characters
+    OIDC_CLIENT_SECRET: test-client-secret
+    REFRESH_TOKEN_KEYS: test-refresh-key-at-least-thirty-two-characters
+    DATABASE_URL: postgres://knowledge:test@db.example.com:5432/knowledge
+ingress:
+  enabled: false
+mcpServers:
+  mcpServers:
+    papers:
+      url: http://papers:9200/mcp
+      forwardIdentity: true
+    inventory:
+      url: https://gateway.example.com/inventory/mcp
+      headers:
+        x-litellm-api-key: Bearer ${GATEWAY_KEY}
+      tokenExchange:
+        audience: inventory-mcp

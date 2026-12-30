@@ -49,6 +49,10 @@ MEMORY_LEARN, MEMORY_IDLE_MINUTES
                      (memory_learn.py)
 MCP_SERVERS, TOOLS_CALL_TIMEOUT_MS, STORAGE_TOKEN_SECONDS
                      the "+" menu's tool servers and their calls (tools.py)
+OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, REFRESH_TOKEN_KEYS, AUTH_ALLOW_HTTP
+                     only for servers in MCP_SERVERS with tokenExchange: the
+                     login provider, the app's client there, and the keys the
+                     sign-ins' refresh tokens are encrypted with (token_exchange.py)
 PIPELINES            on: Members make pipelines, and their keys reach the storage
                      routes (pipelines.py); off, /pipelines answers 404
 PIPELINE_KEY_MAX_DAYS
@@ -70,6 +74,7 @@ from .paths import JS_SPACE
 from .semantic import EmbeddingSettings, embedding_settings
 
 if TYPE_CHECKING:
+    from .token_exchange import ExchangeSettings
     from .tools import ToolsSettings
 
 # services/api/api/config.py -> the repository root.
@@ -183,6 +188,8 @@ class Settings:
     # The "+" menu's tool servers (MCP_SERVERS); unset in the environment is an empty menu.
     # None (a Settings made without them, in tests) answers /tools 404.
     tools: ToolsSettings | None = None
+    # Access tokens from the login provider for servers with tokenExchange; None when there are none.
+    exchange: ExchangeSettings | None = None
 
 
 def settings_from_env(env: Mapping[str, str]) -> Settings:
@@ -190,9 +197,11 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
     if not port.isdigit() or not 0 < int(port) < 65536:
         raise ConfigError(f"API_PY_PORT must be a port number, not {port!r}")
     tools = _tools(env) or _tools({**env, "MCP_SERVERS": "{}"})
+    secret = auth_secret(env)
+    database_url = (env.get("DATABASE_URL") or "").strip() or None
     return Settings(
-        database_url=(env.get("DATABASE_URL") or "").strip() or None,
-        auth_secret=auth_secret(env),
+        database_url=database_url,
+        auth_secret=secret,
         migrations_dir=Path(env.get("MIGRATIONS_DIR") or DEFAULT_MIGRATIONS_DIR),
         migrations=env.get("MIGRATIONS") != "off",
         row_security_required=row_security_required(env) or row_security_role(env) != APP_ROLE,
@@ -210,6 +219,7 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         builtin_plugins_dir=Path(env.get("BUILTIN_PLUGINS_DIR") or DEFAULT_BUILTIN_PLUGINS_DIR),
         builtin_skills_dir=Path(legacy) if (legacy := env.get("BUILTIN_SKILLS_DIR")) else None,
         tools=tools,
+        exchange=_exchange(env, tools, secret, database_url),
         memory=bool(
             re.fullmatch(
                 r"(on|1|true|yes)", (env.get("MEMORY") or "").strip(f"{JS_SPACE}"), re.IGNORECASE
@@ -256,6 +266,20 @@ def _tools(env: Mapping[str, str]) -> ToolsSettings | None:
     try:
         return tools_settings_from_env(env)
     except ValueError as err:  # STORAGE_TOKEN_SECONDS
+        raise ConfigError(str(err)) from err
+
+
+def _exchange(
+    env: Mapping[str, str],
+    tools: ToolsSettings | None,
+    secret: str | None,
+    database_url: str | None,
+) -> ExchangeSettings | None:
+    from .token_exchange import exchange_settings
+
+    try:
+        return exchange_settings(env, tools.servers if tools else {}, secret, database_url)
+    except ValueError as err:
         raise ConfigError(str(err)) from err
 
 
