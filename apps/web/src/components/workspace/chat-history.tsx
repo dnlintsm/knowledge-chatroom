@@ -2,12 +2,15 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
-import { Archive, ArchiveRestore, Check, Pencil, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, Check, Pencil, Share2, Trash2, Users, X } from "lucide-react";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { Button } from "@/components/ui/button";
 import { ModalDialog } from "@/components/ui/modal-dialog";
+import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { ago, cn } from "@/lib/utils";
+import { ChatShareDialog, useCanShareChats } from "./chat-share-dialog";
 import { apiFetch } from "./server-files";
+import { SharedWithMe } from "./shared-chat-view";
 
 /**
  * The user's past chats, kept on the server per user: open one to
@@ -24,6 +27,8 @@ interface Thread {
   archived: boolean;
   updatedAt: string;
   lastRunAt?: string;
+  /** Whether a copy is shared. Missing where chats can't be: kept in memory, or by CopilotKit Intelligence. */
+  shared?: boolean;
 }
 
 const RUNTIME = "/api/copilotkit";
@@ -39,8 +44,27 @@ async function call(path: string, init?: RequestInit) {
   return res;
 }
 
-export function ChatHistory({ onOpen }: { onOpen: () => void }) {
+/** Your chats and, where people sign in, the ones shared with you. */
+export function ChatHistory({ onOpen, onOpenShared }: { onOpen: () => void; onOpenShared: () => void }) {
   const t = useTranslations("chat");
+  const canShare = useCanShareChats();
+  const [view, setView] = useState<"mine" | "shared">("mine");
+  if (!canShare) return <div className="flex h-full flex-col"><YourChats onOpen={onOpen} /></div>;
+  return (
+    <div className="flex h-full flex-col">
+      <SegmentedControl aria-label={t("chatLists")} className="mx-3 mb-1 pt-2">
+        <SegmentedControlItem selected={view === "mine"} onClick={() => setView("mine")}>{t("chats")}</SegmentedControlItem>
+        <SegmentedControlItem selected={view === "shared"} onClick={() => setView("shared")}>{t("sharedWithMe")}</SegmentedControlItem>
+      </SegmentedControl>
+      {view === "mine" ? <YourChats onOpen={onOpen} tabbed /> : <div className="flex min-h-0 flex-1 flex-col pt-1"><SharedWithMe onOpen={onOpenShared} /></div>}
+    </div>
+  );
+}
+
+/** `tabbed`: a tab above already says whose chats these are. */
+function YourChats({ onOpen, tabbed = false }: { onOpen: () => void; tabbed?: boolean }) {
+  const t = useTranslations("chat");
+  const canShare = useCanShareChats();
   const locale = useLocale();
   const relative = useMemo(() => new Intl.RelativeTimeFormat(locale, { numeric: "auto" }), [locale]);
   const config = useCopilotChatConfiguration();
@@ -52,6 +76,7 @@ export function ChatHistory({ onOpen }: { onOpen: () => void }) {
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [deleting, setDeleting] = useState<Thread | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [sharing, setSharing] = useState<string | null>(null);
 
   /** The first page, or with `cursor` the next one added below. */
   const load = useCallback(async (cursor?: string) => {
@@ -101,9 +126,9 @@ export function ChatHistory({ onOpen }: { onOpen: () => void }) {
     "flex size-6 shrink-0 items-center justify-center rounded text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer";
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center justify-between px-3 py-2 text-xs text-[var(--muted-foreground)]">
-        <span className="font-semibold uppercase tracking-wider">{t("chats")}</span>
+        {!tabbed && <span className="font-semibold uppercase tracking-wider">{t("chats")}</span>}
         <label className="flex cursor-pointer items-center gap-1.5">
           <input
             type="checkbox"
@@ -182,14 +207,22 @@ export function ChatHistory({ onOpen }: { onOpen: () => void }) {
                 <span className={cn("block truncate text-sm", thread.archived && "text-[var(--muted-foreground)]")}>
                   {name}
                 </span>
-                <span className="block text-[11px] text-[var(--muted-foreground)]">
+                <span className="flex items-center gap-1 text-[11px] text-[var(--muted-foreground)]">
                   {thread.archived ? t("archivedAt", { time }) : time}
+                  {canShare && thread.shared && (
+                    <span data-testid="chat-shared-mark" className="flex items-center gap-1">· <Users aria-hidden="true" className="size-3" /> {t("sharedMark")}</span>
+                  )}
                 </span>
               </span>
               <span
                 className="flex gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
                 onClick={(e) => e.stopPropagation()}
               >
+                {canShare && thread.shared !== undefined && (
+                  <button type="button" title={t("share")} aria-label={t("shareNamed", { name })} onClick={() => setSharing(thread.id)} className={iconButton}>
+                    <Share2 className="size-3.5" />
+                  </button>
+                )}
                 <button type="button" title={t("rename")} aria-label={t("renameNamed", { name })} onClick={() => setRenaming({ id: thread.id, name: thread.name ?? "" })} className={iconButton}>
                   <Pencil className="size-3.5" />
                 </button>
@@ -224,9 +257,19 @@ export function ChatHistory({ onOpen }: { onOpen: () => void }) {
       {deleting && (
         <ChatDeleteDialog
           name={deleting.name ?? t("untitled")}
+          shared={deleting.shared === true}
           busy={deleteBusy}
           onCancel={() => setDeleting(null)}
           onConfirm={() => void confirmRemove(deleting)}
+        />
+      )}
+      {sharing && (
+        <ChatShareDialog
+          chatId={sharing}
+          onClose={() => {
+            setSharing(null);
+            void load();
+          }}
         />
       )}
     </div>
@@ -236,11 +279,14 @@ export function ChatHistory({ onOpen }: { onOpen: () => void }) {
 /** Native modal delete confirmation with inner padding wrapper so padding clicks stay inside. */
 function ChatDeleteDialog({
   name,
+  shared,
   busy,
   onCancel,
   onConfirm,
 }: {
   name: string;
+  /** Others have a copy, which goes with it. */
+  shared: boolean;
   busy: boolean;
   onCancel: () => void;
   onConfirm: () => void;
@@ -272,7 +318,7 @@ function ChatDeleteDialog({
         </header>
         <div className="space-y-4 text-sm">
           <p className="text-[var(--muted-foreground)]">
-            {t("confirmDelete", { name })}
+            {t("confirmDelete", { name })} {shared && t("confirmDeleteShared")}
           </p>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onCancel}>

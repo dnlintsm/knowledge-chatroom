@@ -132,6 +132,8 @@ function threadRecord(chat: ChatSummary) {
     createdAt: chat.createdAt,
     updatedAt: chat.updatedAt,
     ...(chat.lastRunAt ? { lastRunAt: chat.lastRunAt } : {}),
+    // Ours, for the history list (chat-history.tsx).
+    ...(chat.shared !== undefined ? { shared: chat.shared } : {}),
   };
 }
 
