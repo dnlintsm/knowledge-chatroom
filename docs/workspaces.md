@@ -303,7 +303,8 @@ the workspace: add them first.
 
 Chats stay their owner's alone. To show one to others, its owner shares a **read-only copy**
 with people and groups in the workspace, from **Share chat** in the chat's header or in the
-chat history. It needs sign-in and server storage.
+chat history. It needs sign-in and server storage, and isn't there when CopilotKit
+Intelligence keeps the chats (`CPK_INTELLIGENCE_API_KEY`).
 
 - The dialog shows exactly what they will see: the questions, the answers and the names of
   the steps. Tool results, thinking, attachments, and steps about memory or past chats stay

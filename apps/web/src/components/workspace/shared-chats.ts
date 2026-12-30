@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { createContext, useSyncExternalStore } from "react";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
 import { apiFetch } from "./server-files";
 
@@ -17,6 +17,17 @@ export type ChatShare = Schema["ChatShare"];
 export type ChatSharePreview = Schema["ChatSharePreview"];
 export type SharedChat = Schema["SharedChat"];
 export type SharedChatMessage = Schema["SharedChatMessage"];
+
+/**
+ * Whether this app keeps the chats itself. False with CPK_INTELLIGENCE_API_KEY
+ * set (src/app/w/[slug]/page.tsx): CopilotKit Intelligence has them then, and
+ * the API server has no chat to share.
+ */
+export const KeepsChatsContext = createContext(true);
+
+/** Whether chats can be shared: there must be other people, and chats kept on the API server. */
+export const canShareChats = (at: { login: boolean; storageMode: "loading" | "server" | "local"; keepsChats: boolean }) =>
+  at.login && at.storageMode === "server" && at.keepsChats;
 
 /** What a refused request said. */
 export class SharedChatRequestError extends Error {

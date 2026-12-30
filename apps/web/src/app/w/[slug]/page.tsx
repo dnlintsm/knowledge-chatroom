@@ -49,18 +49,19 @@ export default async function WorkspacePage({
   // How much of each turn's steps the chat shows until a user picks.
   const chatSteps = stepsModeFrom(process.env.CHAT_STEPS);
   const assistantName = assistantNameFrom(process.env.ASSISTANT_NAME);
+  const keepsChats = !process.env.CPK_INTELLIGENCE_API_KEY;
   const userKey = user?.sub ?? "local";
 
   const found = await findWorkspace(user, slug);
   if (found.status === "signedOut") return signIn();
   if (found.status === "found") {
-    return <Home chatSteps={chatSteps} assistantName={assistantName} workspace={found.workspace} userKey={userKey} />;
+    return <Home chatSteps={chatSteps} assistantName={assistantName} keepsChats={keepsChats} workspace={found.workspace} userKey={userKey} />;
   }
   // No workspaces on this server (it has no storage): the default workspace's
   // page opens without an id, and its requests name none. A server that has
   // workspaces but didn't answer refuses such requests, so it waits for it.
   if (opensWithoutWorkspace(found, slug)) {
-    return <Home chatSteps={chatSteps} assistantName={assistantName} workspace={null} userKey={userKey} />;
+    return <Home chatSteps={chatSteps} assistantName={assistantName} keepsChats={keepsChats} workspace={null} userKey={userKey} />;
   }
   if (found.status === "unavailable") return <Unavailable slug={slug} />;
   if (found.mine.length === 0) {

@@ -7,6 +7,7 @@ import { GET } from "../../apps/web/src/app/api/chats/[id]/share/route";
 import { SharedMessages } from "../../apps/web/src/components/workspace/shared-chat-view";
 import {
   audienceOf,
+  canShareChats,
   sameAudience,
   searchWithSharedChat,
   sharedChatFromSearch,
@@ -30,6 +31,15 @@ test("the URL names the shared chat and keeps the rest", () => {
   expect(searchWithSharedChat("?experiment_id=x", "c1")).toBe("?experiment_id=x&shared_chat_id=c1");
   expect(searchWithSharedChat("?shared_chat_id=c1&experiment_id=x", null)).toBe("?experiment_id=x");
   expect(searchWithSharedChat("?shared_chat_id=c1", null)).toBe("");
+});
+
+test("chats can be shared only where people sign in and the API server keeps the chats", () => {
+  const here = { login: true, storageMode: "server", keepsChats: true } as const;
+  expect(canShareChats(here)).toBe(true);
+  expect(canShareChats({ ...here, login: false })).toBe(false);
+  expect(canShareChats({ ...here, storageMode: "local" })).toBe(false);
+  // CPK_INTELLIGENCE_API_KEY: CopilotKit Intelligence keeps them.
+  expect(canShareChats({ ...here, keepsChats: false })).toBe(false);
 });
 
 test("a share's people and groups go to the picker and back", () => {

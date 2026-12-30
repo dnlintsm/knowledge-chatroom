@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useContext, useEffect, useId, useState } from "react";
 import { Check, Copy, Share2, TriangleAlert, User, Users, X } from "lucide-react";
 import { useAgent, useCopilotChatConfiguration, UseAgentUpdate } from "@copilotkit/react-core/v2";
 import { Button } from "@/components/ui/button";
@@ -12,8 +12,10 @@ import { useAssistantName } from "./assistant-name";
 import { personLabel } from "./fallback-labels";
 import { SharedMessages } from "./shared-chat-view";
 import {
+  KeepsChatsContext,
   SharedChatRequestError,
   audienceOf,
+  canShareChats,
   getChatShare,
   sameAudience,
   setChatShare,
@@ -27,10 +29,10 @@ import {
 import { access, type Group, type Person } from "./sharing";
 import { useWorkspace } from "./store";
 
-/** Whether chats can be shared here: there must be other people, and chats kept on the server. */
 export function useCanShareChats(): boolean {
   const { account, storageMode } = useWorkspace();
-  return account.login && storageMode === "server";
+  const keepsChats = useContext(KeepsChatsContext);
+  return canShareChats({ login: account.login, storageMode, keepsChats });
 }
 
 /** Shares the open chat, once it has an answer. */
