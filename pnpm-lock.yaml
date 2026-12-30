@@ -177,8 +177,8 @@ importers:
   .:
     devDependencies:
       '@ag-ui/client':
-        specifier: 1.0.6
-        version: 1.0.6(zod@3.25.76)
+        specifier: 1.0.5
+        version: 1.0.5(zod@3.25.76)
       '@eslint/js':
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.17.0(jiti@2.7.0)(supports-color@8.1.1))
@@ -231,11 +231,11 @@ importers:
   apps/web:
     dependencies:
       '@ag-ui/client':
-        specifier: 1.0.6
-        version: 1.0.6(zod@3.25.76)
+        specifier: 1.0.5
+        version: 1.0.5(zod@3.25.76)
       '@ag-ui/core':
-        specifier: 1.0.6
-        version: 1.0.6(zod@3.25.76)
+        specifier: 1.0.5
+        version: 1.0.5(zod@3.25.76)
       '@copilotkit/react-core':
         specifier: 1.93.1
         version: 1.93.1(@cfworker/json-schema@4.1.1)(@types/mdast@4.0.4)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(micromark-util-types@2.0.3)(micromark@4.0.3(supports-color@8.1.1))(react-dom@19.3.1(react@19.3.1))(react-is@19.3.1)(react@19.3.1)(redux@5.0.1)(supports-color@8.1.1)(zod@3.25.76)
@@ -244,7 +244,7 @@ importers:
         version: 1.93.1(913edacbfb55833eb8dcd7c75e165321)
       '@copilotkit/shared':
         specifier: 1.93.1
-        version: 1.93.1(@ag-ui/core@1.0.6(zod@3.25.76))
+        version: 1.93.1(@ag-ui/core@1.0.5(zod@3.25.76))
       '@knowledge-chatroom/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -376,11 +376,6 @@ packages:
     peerDependencies:
       zod: ^3.25.18 || ^4.0.0
 
-  '@ag-ui/client@1.0.6':
-    resolution: {integrity: sha512-lJDAG5Oxzxd56QHuO0BUsLp8fwQNNBHnyWVUuo0OXYQDs9p1SDW3b/uPeLFmVk0WtNCZy/6GT+6IPl0lXCKm8w==}
-    peerDependencies:
-      zod: ^3.25.18 || ^4.0.0
-
   '@ag-ui/core@1.0.5':
     resolution: {integrity: sha512-W7xg7E/bVco3svYxZCp3CMqJ6/fB15U7yAaMS3mhLCwwlJXFzZJ/bGwMqnNrx6Afmj1WmnjFKzliYds+KFXMMQ==}
     peerDependencies:
@@ -389,21 +384,8 @@ packages:
       zod:
         optional: true
 
-  '@ag-ui/core@1.0.6':
-    resolution: {integrity: sha512-R3g9Jqbo2YzxbLMGkafkcUdZL/9Kjgp1LxrmyxfHxQGprGmiVc1vEIb23q8EyONtkHwpZABAM/TkxyK3Z3n+BA==}
-    peerDependencies:
-      zod: ^3.25.18 || ^4.0.0
-    peerDependenciesMeta:
-      zod:
-        optional: true
-
   '@ag-ui/encoder@1.0.5':
     resolution: {integrity: sha512-SKg5jOF2FCVMcl1nSNlk4hZdX9jV5Jg2nce5+jxY7lLSsMkBNMXvEpxZdQ1oWef3YI8OJCyB3cADUI3eyzplhA==}
-    peerDependencies:
-      zod: ^3.25.18 || ^4.0.0
-
-  '@ag-ui/encoder@1.0.6':
-    resolution: {integrity: sha512-K7ZfM3ki7MU5MFk6o4zARnrT8AF8PWtG48cqgW7wkrEDEaZdIhRcUUC+llD8A5Q0C5Rthbwd5vfgbGFmi7IQAQ==}
     peerDependencies:
       zod: ^3.25.18 || ^4.0.0
 
@@ -427,11 +409,6 @@ packages:
 
   '@ag-ui/proto@1.0.5':
     resolution: {integrity: sha512-HFtYEapXepL3VtCkN2YS1KO5wndjJ8+86d3Qag3EeGp1EKxljZW/hRWN3HiILUTVI5cJ3CqGXBycE1/IAKQsGA==}
-    peerDependencies:
-      zod: ^3.25.18 || ^4.0.0
-
-  '@ag-ui/proto@1.0.6':
-    resolution: {integrity: sha512-D4eu3zvUfJCEuwiolursFZhXgC9UUDfQ6EceGTnsW8HrajmNMBLHWG6FjIgGZgZj1foYWeYP8GDMYc7ITbwWkg==}
     peerDependencies:
       zod: ^3.25.18 || ^4.0.0
 
@@ -5515,24 +5492,7 @@ snapshots:
       uuid: 11.1.1
       zod: 3.25.76
 
-  '@ag-ui/client@1.0.6(zod@3.25.76)':
-    dependencies:
-      '@ag-ui/core': 1.0.6(zod@3.25.76)
-      '@ag-ui/encoder': 1.0.6(zod@3.25.76)
-      '@ag-ui/proto': 1.0.6(zod@3.25.76)
-      '@types/uuid': 10.0.0
-      compare-versions: 6.1.1
-      fast-json-patch: 3.1.1
-      rxjs: 7.8.1
-      untruncate-json: 0.0.1
-      uuid: 11.1.1
-      zod: 3.25.76
-
   '@ag-ui/core@1.0.5(zod@3.25.76)':
-    optionalDependencies:
-      zod: 3.25.76
-
-  '@ag-ui/core@1.0.6(zod@3.25.76)':
     optionalDependencies:
       zod: 3.25.76
 
@@ -5540,12 +5500,6 @@ snapshots:
     dependencies:
       '@ag-ui/core': 1.0.5(zod@3.25.76)
       '@ag-ui/proto': 1.0.5(zod@3.25.76)
-      zod: 3.25.76
-
-  '@ag-ui/encoder@1.0.6(zod@3.25.76)':
-    dependencies:
-      '@ag-ui/core': 1.0.6(zod@3.25.76)
-      '@ag-ui/proto': 1.0.6(zod@3.25.76)
       zod: 3.25.76
 
   '@ag-ui/langgraph@0.0.46(@ag-ui/client@1.0.5(zod@3.25.76))(@ag-ui/core@1.0.5(zod@3.25.76))(@opentelemetry/api@1.9.1)(openai@7.39.0(@aws-sdk/credential-provider-node@3.972.94)(@smithy/signature-v4@5.7.5)(undici@6.29.1)(ws@8.23.2)(zod@3.25.76))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(ws@8.23.2)':
@@ -5592,12 +5546,6 @@ snapshots:
       '@ag-ui/core': 1.0.5(zod@3.25.76)
       '@bufbuild/protobuf': 2.16.0
       '@protobuf-ts/protoc': 2.11.1
-      zod: 3.25.76
-
-  '@ag-ui/proto@1.0.6(zod@3.25.76)':
-    dependencies:
-      '@ag-ui/core': 1.0.6(zod@3.25.76)
-      '@bufbuild/protobuf': 2.16.0
       zod: 3.25.76
 
   '@ai-sdk/anthropic@2.0.109(zod@3.25.76)':
@@ -6244,24 +6192,6 @@ snapshots:
       '@ag-ui/a2ui-middleware': 0.0.16(@ag-ui/client@1.0.5(zod@3.25.76))(rxjs@7.8.1)
       '@ag-ui/client': 1.0.5(zod@3.25.76)
       '@ag-ui/core': 1.0.5(zod@3.25.76)
-      '@copilotkit/license-verifier': 0.5.0
-      '@segment/analytics-node': 2.3.0
-      '@standard-schema/spec': 1.1.0
-      clarinet: 0.12.6
-      graphql: 16.14.2
-      partial-json: 0.1.7
-      rxjs: 7.8.1
-      uuid: 11.1.1
-      zod: 3.25.76
-      zod-to-json-schema: 3.25.2(zod@3.25.76)
-    transitivePeerDependencies:
-      - encoding
-
-  '@copilotkit/shared@1.93.1(@ag-ui/core@1.0.6(zod@3.25.76))':
-    dependencies:
-      '@ag-ui/a2ui-middleware': 0.0.16(@ag-ui/client@1.0.5(zod@3.25.76))(rxjs@7.8.1)
-      '@ag-ui/client': 1.0.5(zod@3.25.76)
-      '@ag-ui/core': 1.0.6(zod@3.25.76)
       '@copilotkit/license-verifier': 0.5.0
       '@segment/analytics-node': 2.3.0
       '@standard-schema/spec': 1.1.0
