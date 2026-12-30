@@ -37,6 +37,9 @@ PLATFORM_ADMINS      who sees the workspace inventory and may add an Owner to a
                      nobody; the local user always may)
 RECOVERY_IDLE_DAYS   how recently a member must have signed in to count as
                      holding Full access in the inventory (default 90)
+REPORT_RETENTION_DAYS
+                     how long after a report is fixed or closed its screenshots
+                     are kept (default 90; reports.py)
 SKILL_SCRIPTS        on: skills' scripts run (on the chat agent, which
                      runs chats; /skills here says so)
 BUILTIN_PLUGINS_DIR  the built-in plugins and their skills (default services/api/plugins
@@ -173,6 +176,8 @@ class Settings:
     # The deployment's admins (PLATFORM_ADMINS, as given), and RECOVERY_IDLE_DAYS (platform.py).
     platform_admins: str | None = None
     recovery_idle_days: int = 90
+    # Days a fixed or closed report keeps its screenshots (REPORT_RETENTION_DAYS, reports.py).
+    report_retention_days: int = 90
     skill_scripts: bool = False
     builtin_plugins_dir: Path = DEFAULT_BUILTIN_PLUGINS_DIR
     # Built-in skills in the layout before plugins, kept working for deployments that set it.
@@ -214,7 +219,8 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         hub_admins=env.get("HUB_ADMINS"),
         workspace_creators=env.get("WORKSPACE_CREATORS"),
         platform_admins=env.get("PLATFORM_ADMINS"),
-        recovery_idle_days=_recovery_idle_days(env),
+        recovery_idle_days=_days(env, "RECOVERY_IDLE_DAYS", 90),
+        report_retention_days=_days(env, "REPORT_RETENTION_DAYS", 90),
         skill_scripts=env.get("SKILL_SCRIPTS") == "on",
         builtin_plugins_dir=Path(env.get("BUILTIN_PLUGINS_DIR") or DEFAULT_BUILTIN_PLUGINS_DIR),
         builtin_skills_dir=Path(legacy) if (legacy := env.get("BUILTIN_SKILLS_DIR")) else None,
@@ -292,10 +298,11 @@ def max_upload_bytes(env: Mapping[str, str]) -> int:
     return int(match.group(1))
 
 
-def _recovery_idle_days(env: Mapping[str, str]) -> int:
-    value = (env.get("RECOVERY_IDLE_DAYS") or "").strip()
+def _days(env: Mapping[str, str], name: str, default: int) -> int:
+    """A setting that is a whole number of days from 1 to 36500, else startup is refused."""
+    value = (env.get(name) or "").strip()
     if not value:
-        return 90
-    if not value.isdigit() or int(value) < 1:
-        raise ConfigError(f"RECOVERY_IDLE_DAYS must be a whole number of days, not {value!r}")
+        return default
+    if not (value.isascii() and value.isdigit()) or not 1 <= int(value) <= 36500:
+        raise ConfigError(f"{name} must be a whole number of days, not {value!r}")
     return int(value)

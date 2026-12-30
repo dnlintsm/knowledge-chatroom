@@ -140,7 +140,7 @@ async def test_an_email_two_accounts_share_names_nobody(database):
         admin_id = await _signed_in(api, ADMIN, "admin")
         for who in (bob, bob2):
             standing = await api.get("/platform", headers=who)
-            assert standing.json() == {"admin": False, "managesAdmins": False}
+            assert standing.json() == {"admin": False, "managesAdmins": False, "newReports": None}
             refused = await api.post("/platform/admins", headers=who, json={"userId": alice_id})
             assert refused.status_code == 403
         added = await api.post("/platform/admins", headers=ADMIN, json={"userId": alice_id})
@@ -159,11 +159,11 @@ async def test_an_email_two_accounts_share_names_nobody(database):
         added = await api.post("/platform/admins", headers=ADMIN, json={"userId": bob_id})
         assert added.status_code == 200, added.text
         standing = await api.get("/platform", headers=bob)
-        assert standing.json() == {"admin": True, "managesAdmins": False}
+        assert standing.json() == {"admin": True, "managesAdmins": False, "newReports": 0}
     # Naming his subject does, whoever else has the address.
     async with Client(database, SECRET, platform_admins="test|bob") as (api, _app):
         standing = await api.get("/platform", headers=bob)
-        assert standing.json() == {"admin": True, "managesAdmins": True}
+        assert standing.json() == {"admin": True, "managesAdmins": True, "newReports": 0}
         removed = await api.delete(f"/platform/admins/{alice_id}", headers=bob)
         assert removed.status_code == 200
         assert (await api.get("/platform", headers=bob2)).json()["admin"] is False
@@ -331,6 +331,7 @@ async def test_an_added_admin_keeps_the_role_when_the_setting_is_emptied(databas
         assert (await api.get("/platform", headers=BOB)).json() == {
             "admin": True,
             "managesAdmins": False,
+            "newReports": 0,
         }
 
 
@@ -456,7 +457,11 @@ async def test_without_login_the_local_user_is_the_only_admin(database):
         cur = await conn.execute("SELECT id FROM users WHERE subject = 'test|bob'")
         (bob_id,) = await cur.fetchone()  # pyrefly: ignore[not-iterable]
     async with Client(database, None) as (api, _app):
-        assert (await api.get("/platform")).json() == {"admin": True, "managesAdmins": False}
+        assert (await api.get("/platform")).json() == {
+            "admin": True,
+            "managesAdmins": False,
+            "newReports": 0,
+        }
         listed = (await api.get("/platform/admins")).json()["admins"]
         assert len(listed) == 1 and listed[0]["onServer"] is True
         refused = await api.post("/platform/admins", json={"userId": str(bob_id)})

@@ -944,6 +944,9 @@ For local setup, see [Development](development.md).
   (`038_service_policy.sql`, `current_user = session_user`) for an account that only reads
   and writes data. A user's transaction has switched role, so only the per-user policies
   apply to it.
+- **Reports** (`services/api/api/reports.py`, `047_reports.sql`): problems and ideas people
+  send from inside the app, for the platform admins ([Reports](reports.md)). They belong to
+  no workspace, and their screenshots are kept apart from files so they can be deleted.
 - **Download links**: set `S3_PUBLIC_URL` to the object store's address as browsers reach it
   (e.g. `http://localhost:8333` with `docker compose`, or `https://s3.<region>.amazonaws.com`)
   and images and other binary files download straight from the store. After the access

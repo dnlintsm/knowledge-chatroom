@@ -100,10 +100,83 @@ class PlatformWorkspaceCreator(BaseModel):
     name: str | None
 
 
+type ReportKind = Literal["problem", "idea"]
+
+
+type ReportStatus = Literal["new", "planned", "fixed", "closed"]
+
+
+class ReportDetails(BaseModel):
+    """
+    What the app adds to a report. It names no file, node or Experiment, which the
+    report's readers may have no access to: only which kind of screen it was.
+
+    """
+
+    version: Annotated[str, Field(max_length=400)]
+    """
+    The app's version.
+    """
+    screen: Literal[
+        "files", "search", "knowledge", "experiments", "plugins", "memory", "other"
+    ]
+    """
+    Which view the explorer showed; `other` for a page outside the workspace.
+    """
+    place: Literal["workspace", "node", "experiment"]
+    """
+    Whether that was the workspace's own files, a knowledge node or an Experiment.
+    """
+    browser: Annotated[str, Field(max_length=400)]
+    """
+    The browser's user agent.
+    """
+    language: Annotated[str, Field(max_length=400)]
+    """
+    The language the app is shown in.
+    """
+
+
+class NewReportScreenshot(BaseModel):
+    data: Annotated[str, Field(json_schema_extra={"contentEncoding": "base64"})]
+    """
+    A PNG
+    """
+
+
+class ReportScreenshot(BaseModel):
+    id: str
+    mime: Literal["image/png", "image/jpeg", "image/webp"]
+    size: int
+
+
+class PlatformReportWorkspace(BaseModel):
+    id: str
+    name: str
+
+
+class PlatformReportChange(BaseModel):
+    """
+    At least one of status, fixedVersion and note.
+    """
+
+    revision: int
+    """
+    The one the admin saw.
+    """
+    status: ReportStatus | None = None
+    fixedVersion: Annotated[str | None, Field(max_length=50)] = None
+    note: Annotated[str | None, Field(max_length=5000)] = None
+
+
 class PlatformStanding(BaseModel):
     admin: bool
     """
     Named in PLATFORM_ADMINS, added by such an admin, or the local user without login.
+    """
+    newReports: int | None
+    """
+    How many reports are new; null for anyone but an admin.
     """
     managesAdmins: bool
     """
@@ -2596,6 +2669,109 @@ class PlatformWorkspaceOwner(BaseModel):
     name: str | None
     email: str | None
     lastSeenAt: Timestamp | None
+
+
+class NewReport(BaseModel):
+    kind: ReportKind
+    message: Annotated[str, Field(max_length=5000, min_length=1)]
+    workspaceId: str | None
+    """
+    The workspace it is about, which the user belongs to; null for none.
+    """
+    details: ReportDetails | None
+    """
+    Null when the person took them out.
+    """
+    screenshots: Annotated[list[NewReportScreenshot], Field(max_length=3)]
+
+
+class Report(BaseModel):
+    """
+    A report as its sender sees it.
+    """
+
+    id: str
+    kind: ReportKind
+    message: str
+    details: ReportDetails | None
+    """
+    Null when the person took them out.
+    """
+    status: ReportStatus
+    fixedVersion: str | None
+    createdAt: Timestamp
+    attachments: list[ReportScreenshot]
+    screenshotsDeletedAt: Timestamp | None
+    """
+    When its screenshots were deleted, REPORT_RETENTION_DAYS after it was fixed or closed.
+    """
+
+
+class ReportPage(BaseModel):
+    screenshotDays: int
+    """
+    How many days a report keeps its screenshots once it is fixed or closed (REPORT_RETENTION_DAYS).
+    """
+    reports: list[Report]
+    next: str | None
+    """
+    The next page's `before`; null on the last page.
+    """
+
+
+class ReportAnswer(BaseModel):
+    report: Report
+
+
+class PlatformReport(BaseModel):
+    """
+    A report as the platform admins see it.
+    """
+
+    id: str
+    kind: ReportKind
+    message: str
+    details: ReportDetails | None
+    """
+    Null when the person took them out.
+    """
+    status: ReportStatus
+    fixedVersion: str | None
+    createdAt: Timestamp
+    attachments: list[ReportScreenshot]
+    screenshotsDeletedAt: Timestamp | None
+    """
+    When its screenshots were deleted, REPORT_RETENTION_DAYS after it was fixed or closed.
+    """
+    from_: Annotated[PlatformPerson | None, Field(alias="from")]
+    """
+    Who sent it; null once their account is gone.
+    """
+    workspace: PlatformReportWorkspace | None
+    """
+    The workspace it was sent from, unless the person took the details out.
+    """
+    note: str | None
+    """
+    The admins' own; its sender never gets it.
+    """
+    revision: int
+    """
+    Goes up with every change.
+    """
+    updatedAt: Timestamp
+
+
+class PlatformReportPage(BaseModel):
+    reports: list[PlatformReport]
+    next: str | None
+    """
+    The next page's `before`; null on the last page.
+    """
+
+
+class PlatformReportAnswer(BaseModel):
+    report: PlatformReport
 
 
 class PlatformAdminAdded(BaseModel):

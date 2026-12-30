@@ -323,6 +323,56 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("GET", "/platform/activity?before=soon", { headers: platform, expect: 400 });
   });
 
+  step("reports", async () => {
+    const platform = user("conformance|platform", "platform");
+    const pixels = Buffer.from("89504e470d0a1a0a00", "hex");
+    const details: Schema["ReportDetails"] = { version: "0.5.0", screen: "files", place: "node", browser: "A browser", language: "en" };
+    const report: Schema["NewReport"] = {
+      kind: "problem", message: `The list is empty ${stamp}`, workspaceId: workspace, details,
+      screenshots: [{ data: pixels.toString("base64") }],
+    };
+    const sent = (await call<Schema["ReportAnswer"]>("POST", "/reports", { headers: bob, json: report, expect: 201 })).data.report;
+    await call("POST", "/reports", { headers: alice, json: { ...report, kind: "idea", workspaceId: null, details: null, screenshots: [] }, expect: 201 });
+    await call("POST", "/reports", { headers: bob, json: { ...report, message: " " }, expect: 400 });
+    await call("POST", "/reports", { headers: bob, json: { ...report, screenshots: [{ data: Buffer.alloc(5 * 1024 * 1024 + 1).toString("base64") }] }, expect: 413 });
+    await call("POST", "/reports", { json: report, expect: 401 });
+    // Claude, acting for someone, neither sends nor reads them.
+    await call("POST", "/reports", { headers: storageToken("conformance|bob"), json: report, expect: 403 });
+    await call("GET", "/reports", { headers: storageToken("conformance|bob"), expect: 403 });
+    await call("GET", "/platform/reports", { headers: storageToken("conformance|platform"), expect: 403 });
+
+    const image = `/reports/${sent.id}/attachments/${sent.attachments[0].id}`;
+    for (const headers of [bob, platform]) {
+      const { res } = await call("GET", image, { headers, expect: 200 });
+      assert.equal(res.headers.get("content-security-policy"), "sandbox");
+      assert.equal(res.headers.get("cache-control"), "no-store");
+    }
+    await call("GET", image, { headers: alice, expect: 404 });
+    await call("GET", image, { headers: storageToken("conformance|bob"), expect: 403 });
+
+    const all = await call<Schema["PlatformReportPage"]>("GET", "/platform/reports?status=new&kind=problem&limit=1", { headers: platform, expect: 200 });
+    const [seen] = all.data.reports;
+    assert.deepEqual([seen.id, seen.from?.email, seen.workspace?.id], [sent.id, "bob@example.com", workspace]);
+    await call("GET", "/platform/reports", { headers: bob, expect: 403 });
+    await call("GET", "/platform/reports?status=lost", { headers: platform, expect: 400 });
+    const one = `/platform/reports/${sent.id}`;
+    const change = { revision: seen.revision, status: "fixed", fixedVersion: "0.6.0", note: "For the admins only" };
+    await call("PATCH", one, { headers: bob, json: change, expect: 403 });
+    await call("PATCH", one, { headers: platform, json: { ...change, status: "lost" }, expect: 400 });
+    await call("PATCH", one, { headers: platform, json: change, expect: 200 });
+    await call("PATCH", one, { headers: platform, json: change, expect: 409 });
+    // `field not in the spec` would name the note here.
+    const own = await call<Schema["ReportPage"]>("GET", "/reports?limit=1", { headers: bob, expect: 200 });
+    assert.deepEqual([own.data.reports[0].status, own.data.reports[0].fixedVersion], ["fixed", "0.6.0"]);
+    assert.ok(!own.text.includes(change.note));
+    await call("GET", "/reports?before=soon", { headers: bob, expect: 400 });
+    await call("DELETE", one, { headers: bob, expect: 403 });
+    await call("DELETE", one, { headers: platform, expect: 204 });
+    await call("DELETE", one, { headers: platform, expect: 404 });
+    await call("PATCH", one, { headers: platform, json: change, expect: 404 });
+    await call("GET", image, { headers: bob, expect: 404 });
+  });
+
   step("knowledge nodes", async () => {
     tech = (await call<Schema["KnowledgeNode"]>("POST", "/nodes", { headers: alice, json: { parentId: null, name: `Tech ${stamp}` }, expect: 201 })).data;
     mod = (await call<Schema["KnowledgeNode"]>("POST", "/nodes", { headers: alice, json: { parentId: tech.id, name: "Module" }, expect: 201 })).data;

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { ArrowLeft } from "lucide-react";
 
+import { Badge } from "@/components/ui/badge";
 import { usePlatformStanding } from "@/hooks/use-platform-standing";
 import { platformFetch, type PlatformAnswer } from "@/lib/platform";
 import { cn } from "@/lib/utils";
@@ -13,6 +14,7 @@ import { DEFAULT_SLUG } from "@/lib/workspace-request";
 
 const SECTIONS = [
   { id: "workspaces", href: "/platform" },
+  { id: "reports", href: "/platform/reports" },
   { id: "admins", href: "/platform/admins" },
   { id: "activity", href: "/platform/activity" },
 ] as const;
@@ -38,14 +40,16 @@ export function PlatformPage({
   children: ReactNode;
 }) {
   const t = useTranslations("platform");
-  const { standing, failed, answered } = usePlatformStanding();
+  const { standing, failed, answered, refresh } = usePlatformStanding();
   const api = useCallback<PlatformApi>(
     async (path, init) => {
       const answer = await platformFetch<never>(path, init);
       answered(answer.status);
+      // A report was handled or deleted, so fewer may be new.
+      if (init?.method && path.startsWith("/reports/") && answer.status < 300 && answer.status > 0) void refresh();
       return answer;
     },
-    [answered],
+    [answered, refresh],
   );
   const message = useMemo(() => {
     if (standing) return standing.admin ? null : t("refused");
@@ -91,6 +95,11 @@ export function PlatformPage({
                   )}
                 >
                   {t(id)}
+                  {id === "reports" && !!standing.newReports && (
+                    <Badge className="ml-1.5 px-1.5" title={t("newReports", { count: standing.newReports })}>
+                      {standing.newReports}
+                    </Badge>
+                  )}
                 </Link>
               ))}
             </nav>

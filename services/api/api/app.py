@@ -29,6 +29,7 @@ from .memory_learn import MemoryLearner
 from .pipelines import Pipelines
 from .platform import Platform, parse_admins
 from .refresh_tokens import Cipher, RefreshTokens
+from .reports import keep_clean
 from .routes import ROUTERS, STORAGE_PREFIXES
 from .search import SearchService
 from .semantic import SemanticIndex, remote_host
@@ -98,6 +99,10 @@ async def _try_storage(app: FastAPI, pool: AsyncConnectionPool, settings: Settin
         _start_search(app, storage, settings)
         _start_learner(app, settings)
         app.state.jobs.append(asyncio.create_task(forget_expired(pool)))
+        if storage.blobs:
+            app.state.jobs.append(
+                asyncio.create_task(keep_clean(pool, storage.blobs, settings.report_retention_days))
+            )
         if app.state.similarity:
             app.state.jobs.append(asyncio.create_task(app.state.similarity.worker(pool)))
         app.state.storage = storage

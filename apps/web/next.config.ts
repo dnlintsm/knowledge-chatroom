@@ -3,6 +3,8 @@ import dotenv from "dotenv";
 import createNextIntlPlugin from "next-intl/plugin";
 import type { NextConfig } from "next";
 
+import { version } from "./package.json";
+
 // The repository root: one .env for the UI and the agent, and the folder the
 // standalone build traces files from (pnpm keeps packages in its node_modules).
 const REPO_ROOT = path.resolve(__dirname, "../..");
@@ -34,6 +36,8 @@ const nextConfig: NextConfig = {
   // Workspace package shipped as TypeScript source (packages/contracts).
   transpilePackages: ["@knowledge-chatroom/contracts"],
   env: {
+    // Shown in a report's details (src/lib/reports.ts), so its reader knows what the person was using.
+    NEXT_PUBLIC_APP_VERSION: version,
     // NEXT_PUBLIC_* resolves at build time while the Runtime reads the project key
     // per request. Provide CPK_INTELLIGENCE_API_KEY during the host build so the
     // browser gate matches the managed Runtime configuration.

@@ -288,6 +288,7 @@ function AddAdminDialog({
       <ul className="mb-4 list-disc space-y-1 pl-4 text-xs text-[var(--muted-foreground)]">
         <li>{t("canSee")}</li>
         <li>{t("canRecover")}</li>
+        <li>{t("canReadReports")}</li>
       </ul>
     </AdminDialogBox>
   );

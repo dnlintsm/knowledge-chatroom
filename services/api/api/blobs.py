@@ -156,6 +156,35 @@ class BlobStore:
 
         return await asyncio.to_thread(run)
 
+    # Objects under a key of their own, which unlike a blob can be deleted
+    # (reports.py).
+
+    async def put_object(self, key: str, data: bytes, mime: str) -> None:
+        def run() -> None:
+            self._client.put_object(
+                Bucket=self.bucket, Key=key, Body=data, ContentType=mime, ContentLength=len(data)
+            )
+
+        await asyncio.to_thread(run)
+
+    async def get_object(self, key: str) -> bytes:
+        def run() -> bytes:
+            return self._client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+
+        return await asyncio.to_thread(run)
+
+    async def delete_object(self, key: str) -> None:
+        """Deletes the object; fine when it isn't there."""
+
+        def run() -> None:
+            try:
+                self._client.delete_object(Bucket=self.bucket, Key=key)
+            except Exception as err:
+                if not is_not_found(err):
+                    raise
+
+        await asyncio.to_thread(run)
+
     async def download_url(
         self, sha256: str, mime: str, filename: str, *, attachment: bool = False
     ) -> str | None:
