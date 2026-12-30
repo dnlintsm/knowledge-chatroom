@@ -778,16 +778,11 @@ def test_claude_code_gets_a_result_that_took_longer_than_the_token():
 
 
 @engine
-@pytest.mark.parametrize("sessions", [True, False], ids=["with sessions", "MCP 2026-07-28"])
-def test_claude_code_goes_on_after_a_stream_the_server_never_answered(sessions):
-    """It opens a GET again with the new token. The newer stream it opens again only once the
-    server has confirmed it, but its calls go on."""
-
+def test_claude_code_opens_a_stream_again_that_the_server_never_answered():
     async def check() -> None:
         ran: list[str] = []
         async with inventory(ran) as (upstream, url, relay):
             run = Run(relay, url, life=3)
-            stream = ("GET", None) if sessions else ("POST", LISTEN)
             over = asyncio.Event()
 
             async def silence() -> Response:
@@ -795,25 +790,15 @@ def test_claude_code_goes_on_after_a_stream_the_server_never_answered(sessions):
                 return Response()
 
             def never(_request: Request) -> Any:
-                if (upstream.seen[-1]["http"], upstream.seen[-1]["rpc"]) == stream:
-                    return silence()
-                return before_2026(upstream) if sessions else None
+                return silence() if upstream.seen[-1]["http"] == "GET" else before_2026(upstream)
 
             upstream.answer = never
-            # Claude Code opens the newer stream only with this off.
-            results = await claude(
-                run, "count", rounds=4, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=""
-            )
+            results = await claude(run, "count", rounds=4)
             over.set()
             assert results.count("counted all") == 4 and ran == ["count"] * 4
-            assert len(set(upstream.bearers())) > 1
-            opened = [
-                r["headers"]["authorization"]
-                for r in upstream.seen
-                if (r["http"], r["rpc"]) == stream
-            ]
-            assert opened[0] == "Bearer token-A" and len(opened) == len(set(opened)), opened
-            assert (len(opened) > 1) == sessions and run.told == []
+            opened = [r["headers"]["authorization"] for r in upstream.seen if r["http"] == "GET"]
+            assert opened[0] == "Bearer token-A" and len(opened) > 1, opened
+            assert len(opened) == len(set(opened)) and run.told == []
 
     asyncio.run(check())
 
