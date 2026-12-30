@@ -14,6 +14,7 @@ import {
   Palette,
   Puzzle,
   Settings,
+  ShieldCheck,
   Sparkles,
   Sun,
   User,
@@ -22,6 +23,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { ModalDialog } from "@/components/ui/modal-dialog";
+import { usePlatformStanding } from "@/hooks/use-platform-standing";
 import { useTheme } from "@/hooks/use-theme";
 import { cn } from "@/lib/utils";
 import { isLocale, languages } from "@/i18n/locale";
@@ -38,17 +40,18 @@ import { pluginGroups, resolveMode, WORKSPACE_SKILLS } from "./plugin-groups";
 import { GroupSetting, ModeSelect, PluginServerLine, useSkills } from "./skills";
 import { useWorkspace } from "./store";
 import { useWorkbench } from "./workbench";
+import { useLeave } from "./workspace-switcher";
 import type { SidebarView } from "./layout";
 
 /**
  * Settings, from the gear at the bottom of the icon rail: one place for this
  * user's own choices, which also live where they are used (the chat header's
  * steps switch, the Plugins and Memory panels). Everything here goes through
- * the same contexts and API calls as those places; the Admin panel only opens
- * from here, it isn't copied.
+ * the same contexts and API calls as those places; the Admin panel and the
+ * platform page only open from here, they aren't copied.
  */
 
-type SectionId = "account" | "appearance" | "skills" | "memory" | "workspace";
+type SectionId = "account" | "appearance" | "skills" | "memory" | "workspace" | "platform";
 
 const SECTIONS: { id: SectionId; icon: LucideIcon }[] = [
   { id: "account", icon: User },
@@ -56,6 +59,7 @@ const SECTIONS: { id: SectionId; icon: LucideIcon }[] = [
   { id: "skills", icon: Puzzle },
   { id: "memory", icon: Brain },
   { id: "workspace", icon: UserCog },
+  { id: "platform", icon: ShieldCheck },
 ];
 
 /** The gear at the bottom of the icon rail, and the dialog it opens. */
@@ -63,6 +67,7 @@ export function SettingsButton() {
   const t = useTranslations("settings");
   const [open, setOpen] = useState(false);
   const [admin, setAdmin] = useState(false);
+  const { leave, prompt } = useLeave();
   const gear = useRef<HTMLButtonElement>(null);
   // Closing Settings puts focus back on the gear (not when it hands over to the Admin panel).
   const wasOpen = useRef(false);
@@ -92,22 +97,39 @@ export function SettingsButton() {
             setOpen(false);
             setAdmin(true);
           }}
+          onOpenPlatform={() => {
+            setOpen(false);
+            leave("/platform");
+          }}
         />
       )}
       {admin && <AdminDialog onClose={() => setAdmin(false)} />}
+      {prompt}
     </>
   );
 }
 
-function SettingsDialog({ onClose, onOpenAdmin }: { onClose: () => void; onOpenAdmin: () => void }) {
+function SettingsDialog({
+  onClose,
+  onOpenAdmin,
+  onOpenPlatform,
+}: {
+  onClose: () => void;
+  onOpenAdmin: () => void;
+  onOpenPlatform: () => void;
+}) {
   const t = useTranslations("settings");
   const { account, rootRole, storageMode } = useWorkspace();
   const workspace = useCurrentWorkspace();
   const memory = useMemory();
   const { sidebar } = useWorkbench();
+  const { standing } = usePlatformStanding();
   const showsAdmin = account.login && storageMode === "server" && managesWorkspace(workspace, rootRole);
   const sections = SECTIONS.filter(
-    ({ id }) => (id !== "memory" || memory.status !== "unavailable") && (id !== "workspace" || showsAdmin),
+    ({ id }) =>
+      (id !== "memory" || memory.status !== "unavailable") &&
+      (id !== "workspace" || showsAdmin) &&
+      (id !== "platform" || standing?.admin === true),
   );
   const [section, setSection] = useState<SectionId>("account");
   const shown = sections.find((s) => s.id === section) ?? sections[0];
@@ -171,6 +193,13 @@ function SettingsDialog({ onClose, onOpenAdmin }: { onClose: () => void; onOpenA
             {shown.id === "skills" && <SkillsSection onOpenPlugins={() => openView("skills")} />}
             {shown.id === "memory" && <MemorySection onOpenMemory={() => openView("memory")} />}
             {shown.id === "workspace" && <WorkspaceSection onOpenAdmin={onOpenAdmin} />}
+            {shown.id === "platform" && (
+              <Row label={t("platformPage")} hint={t("platformHint")}>
+                <button type="button" onClick={onOpenPlatform} className={linkButton}>
+                  <ShieldCheck className="size-3.5" /> {t("open")}
+                </button>
+              </Row>
+            )}
           </section>
         </div>
       </div>

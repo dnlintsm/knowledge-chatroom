@@ -303,6 +303,24 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("GET", "/platform/workspaces", { headers: storageToken("conformance|platform"), expect: 403 });
     await call("GET", "/platform/users?email=nobody-at-all@example.com", { headers: platform, expect: 404 });
     await call("GET", "/platform/users?email=bob@example.com", { headers: alice, expect: 403 });
+    // Who the platform admins are: the ones PLATFORM_ADMINS names add others.
+    await call("GET", "/platform", { headers: platform, expect: 200 });
+    await call("GET", "/platform", { headers: storageToken("conformance|platform"), expect: 403 });
+    await call("GET", "/platform/admins", { headers: alice, expect: 403 });
+    await call("POST", "/platform/admins", { headers: platform, json: { userId: bobId }, expect: 200 });
+    await call("POST", "/platform/admins", { headers: platform, json: { userId: 1 }, expect: 400 });
+    const admins = await call<Schema["PlatformAdmins"]>("GET", "/platform/admins", { headers: platform, expect: 200 });
+    const onServer = admins.data.admins.find((a) => a.email === "platform@example.com");
+    assert.ok(onServer?.id && onServer.onServer && !onServer.added);
+    await call("POST", "/platform/admins", { headers: platform, json: { userId: onServer.id }, expect: 409 });
+    await call("DELETE", `/platform/admins/${onServer.id}`, { headers: platform, expect: 409 });
+    await call("DELETE", `/platform/admins/${aliceId}`, { headers: platform, expect: 404 });
+    await call("DELETE", `/platform/admins/${bobId}`, { headers: bob, expect: 403 });
+    await call("DELETE", `/platform/admins/${bobId}`, { headers: platform, expect: 200 });
+    const activity = await call<{ entries: Schema["PlatformActivityEntry"][]; next: string | null }>("GET", "/platform/activity?limit=1", { headers: platform, expect: 200 });
+    assert.equal(activity.data.entries[0].action, "admin.remove");
+    await call("GET", `/platform/activity?before=${activity.data.next}`, { headers: platform, expect: 200 });
+    await call("GET", "/platform/activity?before=soon", { headers: platform, expect: 400 });
   });
 
   step("knowledge nodes", async () => {

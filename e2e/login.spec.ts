@@ -633,12 +633,12 @@ test("the workspace inventory is for the deployment's admins, who add Owners but
 
   // Bob isn't an admin: no menu item, and the page refuses him.
   await bob.goto("/platform");
-  await expect(bob.getByTestId("workspace-inventory").getByRole("alert")).toContainText("Only the deployment's admins");
+  await expect(bob.getByTestId("platform-page").getByRole("alert")).toContainText("Only platform admins can open this page.");
   await expect(bob.getByRole("table", { name: "Workspaces" })).toHaveCount(0);
 
   // Alice opens it from the switcher: her new workspace, with her as its Owner, and no content.
   await alice.getByRole("button", { name: "Switch workspace" }).click();
-  await alice.getByRole("menuitem", { name: "Workspace inventory" }).click();
+  await alice.getByRole("menuitem", { name: "Platform admin" }).click();
   await expect(alice).toHaveURL(/\/platform$/);
   const inventory = alice.getByRole("table", { name: "Workspaces" });
   await alice.getByRole("searchbox", { name: "Find a workspace" }).fill(name);
@@ -682,6 +682,117 @@ test("the workspace inventory is for the deployment's admins, who add Owners but
   // Bob now has it, as an Owner.
   const mine = (await (await api(bob).get("/api/workspaces")).json()) as { workspaces: { name: string; role: string }[] };
   expect(mine.workspaces.find((w) => w.name === name)?.role).toBe("owner");
+
+  await alice.context().close();
+  await bob.context().close();
+});
+
+test("a platform admin the server names adds and removes others, who can't", async ({ browser }) => {
+  // PLATFORM_ADMINS names Alice here (playwright.config.ts).
+  const alice = await signIn(browser, "Alice Admin");
+  const bob = await signIn(browser, "Bob Builder");
+
+  // From Settings, to the Admins section: Alice is named on the server, so she can't be removed here.
+  await alice.getByTestId("settings-button").click();
+  const settings = alice.getByTestId("settings-dialog");
+  await settings.getByRole("button", { name: "Platform", exact: true }).click();
+  await settings.getByRole("button", { name: "Open" }).click();
+  await expect(alice).toHaveURL(/\/platform$/);
+  const sections = alice.getByRole("navigation", { name: "Platform sections" });
+  await sections.getByRole("link", { name: "Admins" }).click();
+  await expect(alice).toHaveURL(/\/platform\/admins$/);
+  const admins = alice.getByRole("table", { name: "Admins" });
+  await expect(admins.getByRole("row", { name: "Alice Admin" })).toContainText("Set on the server");
+  await expect(admins.getByRole("button", { name: "Remove Alice Admin" })).toHaveCount(0);
+
+  // She adds Bob, found by his email.
+  await alice.getByRole("button", { name: "Add an admin" }).click();
+  const add = alice.getByRole("dialog", { name: "Add an admin" });
+  await add.getByLabel("Their email").fill("alice@example.com");
+  await add.getByRole("button", { name: "Find" }).click();
+  await expect(add.getByTestId("found-person")).toContainText("Already a platform admin.");
+  await expect(add.getByRole("button", { name: "Make platform admin" })).toBeDisabled();
+  await add.getByLabel("Their email").fill("bob@example.com");
+  await expect(add.getByTestId("found-person")).toHaveCount(0);
+  await add.getByRole("button", { name: "Find" }).click();
+  await expect(add.getByTestId("found-person")).toContainText("Bob Builder");
+  await shot(alice, "35b-platform-admin-add");
+  await add.getByRole("button", { name: "Make platform admin" }).click();
+  await expect(add).toHaveCount(0);
+  await expect(alice.getByRole("status")).toContainText("Bob Builder is now a platform admin.");
+  await expect(admins.getByRole("row", { name: "Bob Builder" })).toContainText("Added by Alice Admin");
+  await shot(alice, "35c-platform-admins");
+
+  // Bob's page is already open: his switcher offers the page the next time it is opened.
+  await bob.getByRole("button", { name: "Switch workspace" }).click();
+  await bob.getByRole("menuitem", { name: "Platform admin" }).click();
+  await expect(bob.getByRole("table", { name: "Workspaces" })).toBeVisible();
+  await bob.getByRole("link", { name: "Admins" }).click();
+  await expect(bob.getByRole("row", { name: "Bob Builder" })).toBeVisible();
+  await expect(bob.getByTestId("platform-page")).toContainText("Only admins set on the server");
+  await expect(bob.getByRole("button", { name: /^(Add an admin|Remove)/ })).toHaveCount(0);
+
+  // Bob opens Activity, told there is another page so he has something to ask for.
+  let pagesRefused = false;
+  let asked = 0;
+  await bob.route("**/api/platform/activity*", async (route) => {
+    asked++;
+    if (pagesRefused) return route.fulfill({ status: 403, json: { error: "Refused" } });
+    const answer = await route.fetch();
+    if (!answer.ok()) return route.fulfill({ response: answer });
+    return route.fulfill({ response: answer, json: { ...(await answer.json()), next: "1" } });
+  });
+  const bobsPage = bob.getByTestId("platform-page");
+  await bob.getByRole("link", { name: "Activity" }).click();
+  const seenByBob = bob.getByRole("list", { name: "Activity" });
+  await expect(seenByBob).toContainText("Alice Admin made Bob Builder a platform admin");
+
+  // Refused although he is still one: the page asks once more, then stays closed, not in a loop.
+  pagesRefused = true;
+  asked = 0;
+  await bob.getByRole("button", { name: "Show more" }).click();
+  await expect(bobsPage.getByRole("alert")).toContainText("This page isn't available right now.");
+  await expect(seenByBob).toHaveCount(0);
+  expect(asked).toBe(2);
+  pagesRefused = false;
+  await bob.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(seenByBob).toContainText("Alice Admin made Bob Builder a platform admin");
+
+  // Alice removes him while he has it open.
+  await admins.getByRole("button", { name: "Remove Bob Builder" }).click();
+  const remove = alice.getByRole("dialog", { name: "Remove Bob Builder" });
+  await expect(remove).toContainText("stops being a platform admin right away");
+  await remove.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(alice.getByRole("status")).toContainText("Bob Builder is no longer a platform admin.");
+  // His next request is refused: what he had loaded goes, though asking who he is fails.
+  await bob.route("**/api/platform", (route) => route.fulfill({ status: 503, json: { error: "Starting" } }));
+  await bob.getByRole("button", { name: "Show more" }).click();
+  await expect(bobsPage.getByRole("alert")).toContainText("This page isn't available right now.");
+  await expect(seenByBob).toHaveCount(0);
+  await expect(bob.getByRole("navigation", { name: "Platform sections" })).toHaveCount(0);
+  // Looking at the page again, with an answer this time, says why.
+  await bob.unroute("**/api/platform");
+  await bob.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(bobsPage.getByRole("alert")).toContainText("Only platform admins can open this page.");
+  await expect(seenByBob).toHaveCount(0);
+
+  // Both changes are in Activity.
+  await sections.getByRole("link", { name: "Activity" }).click();
+  const activity = alice.getByRole("list", { name: "Activity" }).getByRole("listitem");
+  await expect(activity.nth(0)).toContainText("Alice Admin removed Bob Builder as a platform admin");
+  await expect(activity.nth(1)).toContainText("Alice Admin made Bob Builder a platform admin");
+  await shot(alice, "35d-platform-activity");
+
+  // On a phone, in the dark theme and Chinese, the page itself doesn't scroll sideways.
+  await alice.context().addCookies([
+    { name: "knowledge-chatroom.locale", value: "zh-TW", url: new URL("/", alice.url()).href },
+  ]);
+  await alice.emulateMedia({ colorScheme: "dark" });
+  await alice.setViewportSize({ width: 390, height: 844 });
+  await alice.goto("/platform/admins");
+  await expect(alice.getByRole("row", { name: "Alice Admin" })).toContainText("由伺服器設定");
+  expect(await alice.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await shot(alice, "35e-platform-admins-phone");
 
   await alice.context().close();
   await bob.context().close();

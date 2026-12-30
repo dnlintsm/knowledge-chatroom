@@ -817,6 +817,85 @@ describe("workspaces: inventory and Owner recovery (#255)", { skip: !enabled && 
   });
 });
 
+describe("workspaces: platform admins (#472)", { skip: !enabled && "STORAGE_URL and AUTH_SECRET not set" }, () => {
+  // PLATFORM_ADMINS names workspaces|platform; nell and omar have only signed in.
+  const admin = user("workspaces|platform", "wsplatform");
+  const nell = user("workspaces|nell", "nell");
+  const omar = user("workspaces|omar", "omar");
+  type Admin = { id: string | null; email: string | null; onServer: boolean; entry: string | null; added: { at: string; by: { id: string } | null } | null };
+  type Admins = { admins: Admin[]; managesAdmins: boolean };
+  type Entry = { id: string; action: string; actor: { id: string } | null; user: { id: string } | null };
+  let ids = { admin: "", nell: "", omar: "" };
+  const need = () => assert.ok(ids.admin && ids.nell && ids.omar, "needs the first test to pass");
+  const list = (headers = admin) => ok<Admins>(200, "GET", "/platform/admins", { headers });
+
+  test("setup: everyone signs in, and the admin finds them by email", async () => {
+    for (const who of [admin, nell, omar]) await ok(200, "GET", "/workspaces", { headers: who });
+    const find = async (name: string) => (await ok<{ user: { id: string } }>(200, "GET", `/platform/users?email=${name}@example.com`, { headers: admin })).user.id;
+    ids = { admin: await find("wsplatform"), nell: await find("nell"), omar: await find("omar") };
+  });
+
+  test("anyone signed in may ask whether they are one; nobody else learns more", async () => {
+    need();
+    await ok(401, "GET", "/platform");
+    assert.deepEqual(await ok(200, "GET", "/platform", { headers: nell }), { admin: false, managesAdmins: false });
+    assert.deepEqual(await ok(200, "GET", "/platform", { headers: admin }), { admin: true, managesAdmins: true });
+    for (const path of ["/platform/admins", "/platform/activity"]) {
+      await ok(401, "GET", path);
+      await ok(403, "GET", path, { headers: nell });
+      await ok(403, "GET", path, { headers: storageToken("workspaces|platform") });
+    }
+    await ok(403, "POST", "/platform/admins", { headers: nell, json: { userId: ids.nell } });
+    await ok(403, "POST", "/platform/admins", { headers: storageToken("workspaces|platform"), json: { userId: ids.nell } });
+  });
+
+  test("an added admin sees the inventory and recovers Owners, but doesn't change who the admins are", async () => {
+    need();
+    await ok(200, "POST", "/platform/admins", { headers: admin, json: { userId: ids.nell } });
+    assert.deepEqual(await ok(200, "GET", "/platform", { headers: nell }), { admin: true, managesAdmins: false });
+    const { admins, managesAdmins } = await list(nell);
+    assert.equal(managesAdmins, false);
+    const entry = admins.find((a) => a.id === ids.nell);
+    assert.equal(entry?.onServer, false);
+    assert.equal(entry?.added?.by?.id, ids.admin);
+    assert.equal(admins.find((a) => a.id === ids.admin)?.onServer, true);
+    await ok(200, "GET", "/platform/workspaces", { headers: nell });
+    await ok(403, "POST", "/platform/admins", { headers: nell, json: { userId: ids.omar } });
+    await ok(403, "DELETE", `/platform/admins/${ids.nell}`, { headers: nell });
+    // Claude, acting for her, reaches none of it.
+    await ok(403, "GET", "/platform/admins", { headers: storageToken("workspaces|nell") });
+  });
+
+  test("the ones PLATFORM_ADMINS names, unknown people and people who aren't admins are refused", async () => {
+    need();
+    await ok(409, "POST", "/platform/admins", { headers: admin, json: { userId: ids.admin } });
+    await ok(409, "DELETE", `/platform/admins/${ids.admin}`, { headers: admin });
+    await ok(400, "POST", "/platform/admins", { headers: admin, json: { userId: NO_SUCH_WORKSPACE } });
+    await ok(400, "POST", "/platform/admins", { headers: admin, json: { userId: "nell@example.com" } });
+    await ok(404, "DELETE", `/platform/admins/${ids.omar}`, { headers: admin });
+    await ok(405, "PUT", "/platform/admins", { headers: admin });
+  });
+
+  test("removing ends it at once, and each change is logged once", async () => {
+    need();
+    // Adding her again changes nothing.
+    await ok(200, "POST", "/platform/admins", { headers: admin, json: { userId: ids.nell } });
+    await ok(200, "DELETE", `/platform/admins/${ids.nell}`, { headers: admin });
+    await ok(403, "GET", "/platform/workspaces", { headers: nell });
+    assert.ok(!(await list()).admins.some((a) => a.id === ids.nell));
+    const about: Entry[] = [];
+    let before = "";
+    do {
+      const page: { entries: Entry[]; next: string | null } = await ok(200, "GET", `/platform/activity?limit=1${before && `&before=${before}`}`, { headers: admin });
+      about.push(...page.entries);
+      before = page.next ?? "";
+    } while (before);
+    assert.equal(new Set(about.map((e) => e.id)).size, about.length);
+    const hers = about.filter((e) => e.user?.id === ids.nell);
+    assert.deepEqual(hers.map((e) => [e.action, e.actor?.id]), [["admin.remove", ids.admin], ["admin.add", ids.admin]]);
+  });
+});
+
 // Pipelines (docs/pipeline-identities.md): keys that act for their owner,
 // narrowed to places and operations, sent the way the web app forwards them.
 // The backend must serve pipelines (PIPELINES=on). A request already accepted

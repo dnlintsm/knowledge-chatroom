@@ -3,9 +3,10 @@
 import { useTranslations } from "next-intl";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArchiveRestore, Check, ChevronDown, KeyRound, LayoutList, LogOut, Plus, Settings } from "lucide-react";
+import { ArchiveRestore, Check, ChevronDown, KeyRound, LogOut, Plus, Settings, ShieldCheck } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { usePlatformStanding } from "@/hooks/use-platform-standing";
 import { cn } from "@/lib/utils";
 import { readRecent, switcherSections, workspacePath } from "@/lib/workspace-choice";
 import { isAborted, workspaceFetch, type WorkspaceInfo } from "@/lib/workspace-request";
@@ -27,8 +28,7 @@ import { LeaveWorkspaceDialog, WorkspaceSettingsDialog } from "./workspace-setti
  * It also opens the current workspace's settings (Owners and
  * Admins), its pipelines (when the server serves them), leaving it (with
  * login), and lists the archived workspaces the
- * user owns, to restore. The deployment's admins (PLATFORM_ADMINS) also get
- * the workspace inventory.
+ * user owns, to restore. Platform admins also get the platform page.
  */
 export function WorkspaceSwitcher({ onRoot, current }: { onRoot: () => void; current: boolean }) {
   const t = useTranslations("entry");
@@ -78,7 +78,7 @@ export function WorkspaceSwitcher({ onRoot, current }: { onRoot: () => void; cur
             setOpen(false);
             setCreating(true);
           }}
-          onInventory={() => {
+          onPlatform={() => {
             setOpen(false);
             leave("/platform");
           }}
@@ -133,14 +133,14 @@ function SwitcherMenu({
   onSettings,
   onPipelines,
   onLeave,
-  onInventory,
+  onPlatform,
 }: {
   current: WorkspaceInfo;
   onPick: (workspace: WorkspaceInfo) => void;
   onCreate: () => void;
   onClose: () => void;
-  /** The workspace inventory, offered only to the deployment's admins. */
-  onInventory: () => void;
+  /** The platform page, offered only to platform admins. */
+  onPlatform: () => void;
   /** The current workspace's settings, for its Owners and Admins. */
   onSettings?: () => void;
   /** The current workspace's pipelines, when the server serves them. */
@@ -156,7 +156,9 @@ function SwitcherMenu({
   // Whether the server lets this user create one (WORKSPACE_CREATORS); unknown until listed.
   const [canCreate, setCanCreate] = useState(false);
   const [error, setError] = useState<{ name: string; detail?: string } | "list" | null>(null);
-  const deploymentAdmin = useDeploymentAdmin();
+  // Asked each time the menu opens: admins come and go while a page is open.
+  const { standing } = usePlatformStanding();
+  const platformAdmin = standing?.admin === true;
   const menu = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -290,7 +292,7 @@ function SwitcherMenu({
           </ul>
         </>
       )}
-      {(onSettings || onPipelines || onLeave || canCreate || deploymentAdmin) && <div className="my-1 border-t border-[var(--border)]" />}
+      {(onSettings || onPipelines || onLeave || canCreate || platformAdmin) && <div className="my-1 border-t border-[var(--border)]" />}
       {onSettings && (
         <button type="button" role="menuitem" onClick={onSettings} className={action}>
           <Settings className="size-3.5" /> {t("settings")}
@@ -311,38 +313,13 @@ function SwitcherMenu({
           <Plus className="size-3.5" /> {t("create")}
         </button>
       )}
-      {deploymentAdmin && (
-        <button type="button" role="menuitem" onClick={onInventory} className={action}>
-          <LayoutList className="size-3.5" /> {t("inventory")}
+      {platformAdmin && (
+        <button type="button" role="menuitem" onClick={onPlatform} className={action}>
+          <ShieldCheck className="size-3.5" /> {t("platform")}
         </button>
       )}
     </div>
   );
-}
-
-let adminOnce: Promise<boolean> | null = null;
-
-/**
- * Whether the server names this user a deployment admin (PLATFORM_ADMINS),
- * asked once per page by trying the inventory: anyone else gets a 403.
- */
-function useDeploymentAdmin(): boolean {
-  const [admin, setAdmin] = useState(false);
-  useEffect(() => {
-    let live = true;
-    adminOnce ??= fetch("/api/platform/workspaces", { cache: "no-store" }).then(
-      (res) => res.ok,
-      () => {
-        adminOnce = null;
-        return false;
-      },
-    );
-    void adminOnce.then((yes) => live && setAdmin(yes));
-    return () => {
-      live = false;
-    };
-  }, []);
-  return admin;
 }
 
 /**

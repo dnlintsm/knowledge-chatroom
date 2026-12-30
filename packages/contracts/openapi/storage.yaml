@@ -2907,16 +2907,133 @@ paths:
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
+  /platform:
+    get:
+      tags: [platform]
+      operationId: getPlatformStanding
+      summary: Whether the user is a platform admin
+      description: |
+        For anyone signed in, so the app knows whether to offer the platform page. 403 for
+        storage tokens.
+      responses:
+        "200":
+          description: What the user may do.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlatformStanding" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /platform/admins:
+    get:
+      tags: [platform]
+      operationId: listPlatformAdmins
+      summary: Every platform admin, and what makes them one
+      description: 403 for anyone who isn't a platform admin, and for storage tokens.
+      responses:
+        "200":
+          description: The admins.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlatformAdmins" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+    post:
+      tags: [platform]
+      operationId: addPlatformAdmin
+      summary: Make someone who has signed in a platform admin (PLATFORM_ADMINS)
+      description: |
+        Only admins PLATFORM_ADMINS names may (403 otherwise). The role is kept by account,
+        not by email. Adding someone already added changes nothing. 409 when
+        PLATFORM_ADMINS names them. Recorded in `GET /platform/activity`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              properties:
+                userId: { type: string }
+      responses:
+        "200":
+          description: The admins after.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlatformAdmins" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: PLATFORM_ADMINS names them, so it is changed on the server.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /platform/admins/{id}:
+    delete:
+      tags: [platform]
+      operationId: removePlatformAdmin
+      summary: Take away the platform admin role given on the page (PLATFORM_ADMINS)
+      description: |
+        Only admins PLATFORM_ADMINS names may (403 otherwise). It ends at once. Someone
+        PLATFORM_ADMINS also names stays an admin through it; someone only it names is
+        refused with 409.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: The admins after.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlatformAdmins" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: PLATFORM_ADMINS names them, so it is changed on the server.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /platform/activity:
+    get:
+      tags: [platform]
+      operationId: listPlatformActivity
+      summary: Changes to who the platform admins are, newest first
+      parameters:
+        - name: before
+          in: query
+          description: The `next` of the page before, for the entries after it.
+          schema: { type: string, pattern: "^[0-9]+$" }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: The entries.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlatformActivityPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
   /platform/workspaces:
     get:
       tags: [platform]
       operationId: listPlatformWorkspaces
-      summary: Every workspace in the deployment, for its admins (PLATFORM_ADMINS)
+      summary: Every workspace in the deployment, for its platform admins
       description: |
         Active and archived, newest first, with no content: no node names, files,
-        Experiments, chats, or members beyond the Owners. 403 for anyone the server's
-        PLATFORM_ADMINS doesn't name (in local mode the local user is one), and for
-        storage tokens.
+        Experiments, chats, or members beyond the Owners. 403 for anyone who isn't a
+        platform admin (in local mode the local user is one), and for storage tokens.
       responses:
         "200":
           description: The workspaces.
@@ -2938,11 +3055,11 @@ paths:
     get:
       tags: [platform]
       operationId: findPlatformUser
-      summary: Someone who has signed in, by email, to make an Owner (PLATFORM_ADMINS)
+      summary: Someone who has signed in, by email, to make an Owner or a platform admin
       description: |
         Exactly that email, case ignored. Whoever is not in any workspace is found too:
-        Owner recovery may name anyone who has signed in. 403 for anyone the server's
-        PLATFORM_ADMINS doesn't name, and for storage tokens.
+        Owner recovery may name anyone who has signed in. 403 for anyone who isn't a
+        platform admin, and for storage tokens.
       parameters:
         - name: email
           in: query
@@ -2957,13 +3074,7 @@ paths:
                 type: object
                 required: [user]
                 properties:
-                  user:
-                    type: object
-                    required: [id, name, email]
-                    properties:
-                      id: { type: string }
-                      name: { type: [string, "null"] }
-                      email: { type: [string, "null"] }
+                  user: { $ref: "#/components/schemas/PlatformPerson" }
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -2974,15 +3085,15 @@ paths:
     post:
       tags: [platform]
       operationId: addPlatformWorkspaceOwner
-      summary: Make someone an Owner of a workspace whose Owners can no longer sign in (PLATFORM_ADMINS)
+      summary: Make someone an Owner of a workspace whose Owners can no longer sign in (platform admins)
       description: |
         `userId` must have signed in; they become an Owner, and a member if they weren't
         one, under the workspace's lock. `fullAccess: true` also gives them, and only them,
         Full access on the workspace root. Audited in that workspace's log
         (`platform.owner`, and `grant.set` with `recovery: true`), with the deployment
         admin as the actor. Admins can't name themselves (400); being one gives no
-        membership. 403 for anyone the server's PLATFORM_ADMINS doesn't name, and for
-        storage tokens.
+        membership. 403 for anyone who isn't a platform admin, also when they stop being one
+        while the request runs, and for storage tokens.
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -5779,6 +5890,89 @@ components:
         lastSeenAt:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+
+    PlatformStanding:
+      type: object
+      required: [admin, managesAdmins]
+      properties:
+        admin: { type: boolean, description: "Named in PLATFORM_ADMINS, added by such an admin, or the local user without login." }
+        managesAdmins: { type: boolean, description: "Whether they add and remove admins: only those PLATFORM_ADMINS names, with login." }
+
+    PlatformAdmins:
+      type: object
+      required: [admins, managesAdmins]
+      properties:
+        admins:
+          type: array
+          items: { $ref: "#/components/schemas/PlatformAdmin" }
+        managesAdmins: { type: boolean, description: Whether the caller may add and remove admins. }
+
+    PlatformAdmin:
+      type: object
+      description: |
+        A platform admin, by either or both sources: the server's PLATFORM_ADMINS (or the
+        local user without login), and being added on the page.
+      required: [id, name, email, lastSeenAt, onServer, entry, added]
+      properties:
+        id: { type: [string, "null"], description: "Null for a PLATFORM_ADMINS entry that names nobody: no account matches, or several share the email." }
+        name: { type: [string, "null"] }
+        email: { type: [string, "null"] }
+        lastSeenAt:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        onServer: { type: boolean, description: Named on the server; when is not known. }
+        entry: { type: [string, "null"], description: "The PLATFORM_ADMINS entry, when it names nobody." }
+        added:
+          description: When they were added on the page, and by whom; null when they weren't.
+          oneOf:
+            - $ref: "#/components/schemas/PlatformAdminAdded"
+            - type: "null"
+
+    PlatformAdminAdded:
+      type: object
+      required: [at, by]
+      properties:
+        at: { $ref: "#/components/schemas/Timestamp" }
+        by:
+          oneOf:
+            - $ref: "#/components/schemas/PlatformWorkspaceCreator"
+            - type: "null"
+
+    PlatformPerson:
+      type: object
+      required: [id, name, email]
+      properties:
+        id: { type: string }
+        name: { type: [string, "null"] }
+        email: { type: [string, "null"] }
+
+    PlatformActivityPage:
+      type: object
+      required: [entries, next]
+      properties:
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/PlatformActivityEntry" }
+        next: { type: [string, "null"], description: The next page's `before`; null on the last page. }
+
+    PlatformActivityEntry:
+      type: object
+      required: [id, at, action, actor, user]
+      properties:
+        id: { type: string }
+        at: { $ref: "#/components/schemas/Timestamp" }
+        action: { type: string, enum: [admin.add, admin.remove] }
+        actor:
+          description: Who did it; null once their account is gone.
+          oneOf:
+            - $ref: "#/components/schemas/PlatformPerson"
+            - type: "null"
+        user:
+          description: Who was added or removed; null once their account is gone.
+          oneOf:
+            - $ref: "#/components/schemas/PlatformPerson"
             - type: "null"
 
     Error:
