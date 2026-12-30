@@ -1216,8 +1216,43 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("GET", `/plugins/${id}/export`, { headers: alice, expect: 400 });
     await call("GET", `/plugins/${encodeURIComponent("workspace:no-such-plugin")}/export`, { headers: alice, expect: 404 });
     await call("GET", `/plugins/${ownId}/export`, { expect: 401 });
+    const detail = await call<Schema["PluginDetail"]>("GET", `/plugins/${encodeURIComponent("workspace:workspace-skills")}/detail`, { headers: alice, expect: 200 });
+    assert.equal(detail.data.manifestFormat, "claude-code");
+    assert.equal(detail.data.folder, "plugins/workspace-skills/");
+    assert.ok(detail.data.files.some((f) => f.path === ".claude-plugin/plugin.json"));
+    await call("GET", `/plugins/${encodeURIComponent("workspace:workspace-skills")}/detail`, { headers: bob, expect: 404 });
+    await call("GET", `/plugins/${encodeURIComponent("workspace:no-such-plugin")}/detail`, { headers: alice, expect: 404 });
+    await call("GET", `/plugins/${encodeURIComponent("workspace:workspace-skills")}/detail`, { expect: 401 });
     // The later steps see the workspace as it was.
     for (const path of [`plugins/workspace-skills/skills/${skill}/SKILL.md`, "plugins/workspace-skills/.claude-plugin/plugin.json"]) {
+      await call("DELETE", `/files/${path}`, { headers: alice, expect: 200 });
+    }
+    // Agent Plugins 1.0 layout (root plugin.json + mcp.json with streamable-http).
+    const apKit = `${skill}-ap`;
+    const asJson = { ...alice, "Content-Type": "application/json" };
+    await call("PUT", `/files/plugins/${apKit}/plugin.json`, {
+      headers: asJson,
+      body: JSON.stringify({
+        $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        name: apKit,
+        version: "1.0.0",
+        description: "Agent Plugins 1.0 conformance test",
+        extensions: { chatroom: { servers: { probe: { access: ["storage"] } } } },
+      }),
+      expect: 200,
+    });
+    await call("PUT", `/files/plugins/${apKit}/mcp.json`, {
+      headers: asJson,
+      body: JSON.stringify({
+        $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+        mcpServers: { probe: { type: "streamable-http", url: "https://probe.example.com/mcp" } },
+      }),
+      expect: 200,
+    });
+    const apDetail = await call<Schema["PluginDetail"]>("GET", `/plugins/${encodeURIComponent(`workspace:${apKit}`)}/detail`, { headers: alice, expect: 200 });
+    assert.equal(apDetail.data.manifestFormat, "agent-plugins");
+    assert.equal(apDetail.data.plugin?.servers[0]?.url, "https://probe.example.com/mcp");
+    for (const path of [`plugins/${apKit}/mcp.json`, `plugins/${apKit}/plugin.json`]) {
       await call("DELETE", `/files/${path}`, { headers: alice, expect: 200 });
     }
   });

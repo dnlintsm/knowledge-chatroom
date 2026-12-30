@@ -18,6 +18,8 @@ from test_files import s3
 from api.app import create_app
 from api.config import Settings, settings_from_env
 from api.plugin_catalog import (
+    AGENT_PLUGIN_MCP_SCHEMA,
+    AGENT_PLUGIN_SCHEMA,
     DeclaredServer,
     PluginManifest,
     builtin_plugins,
@@ -759,7 +761,7 @@ async def test_workspace_plugins(database):
             (await api.post("/skills/import", headers=BOB, content=zipped(plugin)), (403, {"error": "Importing skills needs editor access to the workspace"})),
             (await api.post("/skills/import", headers=ALICE, content=zipped(plugin)), (409, {"error": "The workspace already has a plugin folder plugins/tidy/"})),
             (await api.post("/skills/import", headers=ALICE, content=zipped({**plugin, "tidy/hooks/hooks.json": b"{}"})), (400, {"error": "This app doesn't run a plugin's hooks or LSP servers, and reads its MCP servers from .mcp.json only: remove hooks"})),
-            (await api.post("/skills/import", headers=ALICE, content=zipped({"notes/a.md": b"x"})), (400, {"error": "The zip needs a SKILL.md, or a plugin's .claude-plugin/plugin.json, at its top or in a single folder"})),
+            (await api.post("/skills/import", headers=ALICE, content=zipped({"notes/a.md": b"x"})), (400, {"error": "The zip needs a SKILL.md, or a plugin's plugin.json or .claude-plugin/plugin.json, at its top or in a single folder"})),
         ]:  # fmt: skip
             assert (answer.status_code, answer.json()) == expected
         # A plugin at the top of the zip is named by its plugin.json, else the zip's name.
@@ -1068,3 +1070,412 @@ def test_a_hub_plugins_servers_are_held_until_approved():
         ("workspace", False, None),
         ("workspace", False, None),
     ]
+
+
+def test_agent_plugins_1_0_root_manifest_and_mcp_json(tmp_path: Path):
+    """Agent Plugins 1.0 root plugin.json + mcp.json work alongside Claude Code's layout."""
+    manifest_json = {
+        "$schema": AGENT_PLUGIN_SCHEMA,
+        "name": "wafer-kit",
+        "version": "1.2.0",
+        "description": "Wafer inspection plugin",
+        "author": {"name": "Fab Team"},
+        "keywords": ["metrology"],
+        "extensions": {
+            "com.other.client": {"anything": [1, 2, 3]},
+            "io.knowledge-chatroom": {
+                "servers": {"metrology": {"access": ["storage", "identity"]}}
+            },
+        },
+    }
+    mcp_json = {
+        "$schema": AGENT_PLUGIN_MCP_SCHEMA,
+        "mcpServers": {
+            "metrology": {
+                "type": "streamable-http",
+                "url": "https://metrology.example.com/mcp",
+                "headers": {"X-Line": "fab-1"},
+            },
+            "events": {
+                "type": "sse",
+                "url": "https://events.example.com/sse",
+            },
+        },
+    }
+    files = [
+        SkillFile("plugin.json", json.dumps(manifest_json).encode()),
+        SkillFile("mcp.json", json.dumps(mcp_json).encode()),
+        SkillFile("skills/wafer-check/SKILL.md", md("wafer-check")),
+    ]
+
+    # plugin_files parses Agent Plugins 1.0 and normalizes streamable-http -> http for runtime config.
+    parsed, kept, commands = plugin_files(files, "wafer-kit")
+    assert (parsed.name, parsed.version, parsed.manifest_path, commands) == (
+        "wafer-kit",
+        "1.2.0",
+        "plugin.json",
+        [],
+    )
+    assert [f.path for f in kept] == ["plugin.json", "mcp.json", "skills/wafer-check/SKILL.md"]
+    assert parsed.declared == (
+        DeclaredServer(
+            "metrology",
+            "http",
+            "https://metrology.example.com/mcp",
+            (("X-Line", "fab-1"),),
+            ("identity", "storage"),
+        ),
+        DeclaredServer("events", "sse", "https://events.example.com/sse"),
+    )
+    assert parsed.declared[0].config == {
+        "type": "http",
+        "url": "https://metrology.example.com/mcp",
+        "headers": {"X-Line": "fab-1"},
+    }
+
+    # extensions.chatroom also works for token requests.
+    alt_manifest = parse_manifest(
+        {
+            "$schema": AGENT_PLUGIN_SCHEMA,
+            "name": "wafer-kit",
+            "extensions": {"chatroom": {"servers": {"metrology": {"access": ["memory"]}}}},
+        },
+        "wafer-kit",
+        manifest_path="plugin.json",
+    )
+    assert alt_manifest.access == (("metrology", ("memory",)),)
+
+    # Non-object extensions is ignored per Agent Plugins 1.0 §8.1.
+    assert parse_manifest({"name": "ok", "extensions": "ignored"}, "ok").name == "ok"
+
+    # Workspace and hub discovery both read root plugin.json + mcp.json.
+    ws_manifests, ws_skills = workspace_plugins(
+        [(f"plugins/wafer-kit/{f.path}", f.data) for f in files]
+    )
+    assert len(ws_manifests) == 1
+    assert ws_manifests[0].manifest_path == "plugin.json"
+    assert [d.name for d in ws_manifests[0].declared] == ["metrology", "events"]
+    assert [(s.name, s.plugin, s.path) for s in ws_skills] == [
+        ("wafer-check", "wafer-kit", "plugins/wafer-kit/skills/wafer-check/SKILL.md")
+    ]
+
+    hm = hub_manifest(
+        "wafer-kit",
+        files,
+        {("metrology", "https://metrology.example.com/mcp"): ("storage",)},
+    )
+    assert hm.manifest_path == "plugin.json"
+    assert hm.declared[0].granted == ("storage",)
+    assert hm.declared[1].granted is None
+
+    # Built-in folder with root plugin.json loads alongside Claude Code built-in folders.
+    (tmp_path / "root-kit" / "skills" / "inspect").mkdir(parents=True)
+    (tmp_path / "root-kit" / "plugin.json").write_text(
+        json.dumps({"$schema": AGENT_PLUGIN_SCHEMA, "name": "root-kit", "description": "Root"})
+    )
+    (tmp_path / "root-kit" / "skills" / "inspect" / "SKILL.md").write_bytes(md("inspect"))
+    write_plugin(tmp_path, "claude-kit", {"name": "claude-kit", "description": "Claude"}, ["tidy"])
+    bi_plugins, bi_skills = builtin_plugins(tmp_path)
+    assert [(p.name, p.manifest_path) for p in bi_plugins] == [
+        ("claude-kit", ".claude-plugin/plugin.json"),
+        ("root-kit", "plugin.json"),
+    ]
+    assert {s.name for s in bi_skills} == {"inspect", "tidy"}
+
+    # Dual-manifest folder: root plugin.json takes precedence over .claude-plugin/plugin.json.
+    dual_manifests, _ = workspace_plugins(
+        [
+            (
+                "plugins/dual/plugin.json",
+                json.dumps({"name": "dual", "description": "Root"}).encode(),
+            ),
+            (
+                "plugins/dual/.claude-plugin/plugin.json",
+                json.dumps({"name": "dual", "description": "Claude"}).encode(),
+            ),
+            (
+                "plugins/dual/mcp.json",
+                json.dumps(
+                    {
+                        "$schema": AGENT_PLUGIN_MCP_SCHEMA,
+                        "mcpServers": {
+                            "api": {
+                                "type": "streamable-http",
+                                "url": "https://root.example.com/mcp",
+                            }
+                        },
+                    }
+                ).encode(),
+            ),
+            (
+                "plugins/dual/.mcp.json",
+                json.dumps(
+                    {
+                        "mcpServers": {
+                            "api": {"type": "http", "url": "https://legacy.example.com/mcp"}
+                        }
+                    }
+                ).encode(),
+            ),
+        ]
+    )
+    assert dual_manifests[0].description == "Root"
+    assert dual_manifests[0].declared[0].url == "https://root.example.com/mcp"
+
+    # Claude Code manifests (.claude-plugin/plugin.json) ignore their own $schema URL.
+    claude_schema = "https://json.schemastore.org/claude-code-plugin-manifest.json"
+    cc_manifest = parse_manifest(
+        {"$schema": claude_schema, "name": "cc-kit", "description": "Legacy Claude plugin"},
+        "cc-kit",
+        manifest_path=".claude-plugin/plugin.json",
+    )
+    assert cc_manifest.name == "cc-kit"
+    assert cc_manifest.description == "Legacy Claude plugin"
+    cc_ws_manifests, cc_ws_skills = workspace_plugins(
+        [
+            (
+                "plugins/cc-kit/.claude-plugin/plugin.json",
+                json.dumps(
+                    {"$schema": claude_schema, "name": "cc-kit", "description": "Claude kit"}
+                ).encode(),
+            ),
+            ("plugins/cc-kit/skills/hello/SKILL.md", md("hello")),
+        ]
+    )
+    assert [m.name for m in cc_ws_manifests] == ["cc-kit"]
+    assert [s.name for s in cc_ws_skills] == ["hello"]
+    cc_hub = hub_manifest(
+        "cc-kit",
+        [
+            SkillFile(
+                ".claude-plugin/plugin.json",
+                json.dumps(
+                    {"$schema": claude_schema, "name": "cc-kit", "description": "Hub Claude kit"}
+                ).encode(),
+            )
+        ],
+    )
+    assert cc_hub.description == "Hub Claude kit"
+    cc_imported, _cc_files, _cc_cmds = plugin_files(
+        [
+            SkillFile(
+                ".claude-plugin/plugin.json",
+                json.dumps({"$schema": claude_schema, "name": "cc-kit"}).encode(),
+            ),
+            SkillFile("skills/hello/SKILL.md", md("hello")),
+        ],
+        "cc-kit",
+    )
+    assert cc_imported.name == "cc-kit"
+
+    # Validation errors on Agent Plugins 1.0 files.
+    with pytest.raises(ValueError, match=r"\$schema must be"):
+        parse_manifest(
+            {"$schema": "https://agent-plugins.org/schemas/2.0.0/plugin.schema.json", "name": "x"},
+            "x",
+            manifest_path="plugin.json",
+        )
+    with pytest.raises(ValueError, match=r"mcp\.json: \$schema must be"):
+        declared_servers(
+            [
+                SkillFile(
+                    "mcp.json",
+                    json.dumps(
+                        {
+                            "$schema": "https://agent-plugins.org/schemas/2.0.0/mcp.schema.json",
+                            "mcpServers": {},
+                        }
+                    ).encode(),
+                )
+            ],
+            parse_manifest({"name": "x"}, "x", manifest_path="plugin.json"),
+        )
+    with pytest.raises(ValueError, match="only the deployment runs commands"):
+        declared_servers(
+            [
+                SkillFile(
+                    "mcp.json",
+                    json.dumps(
+                        {"mcpServers": {"local": {"type": "stdio", "command": "./bin/srv"}}}
+                    ).encode(),
+                )
+            ],
+            parse_manifest({"name": "x"}, "x", manifest_path="plugin.json"),
+        )
+    with pytest.raises(ValueError, match="duplicate header names"):
+        declared_servers(
+            [
+                SkillFile(
+                    "mcp.json",
+                    json.dumps(
+                        {
+                            "mcpServers": {
+                                "api": {
+                                    "type": "streamable-http",
+                                    "url": "https://api.example.com/mcp",
+                                    "headers": {"X-Key": "1", "x-key": "2"},
+                                }
+                            }
+                        }
+                    ).encode(),
+                )
+            ],
+            parse_manifest({"name": "x"}, "x", manifest_path="plugin.json"),
+        )
+    with pytest.raises(ValueError, match="from mcp.json only: remove hooks.json"):
+        plugin_files(
+            [
+                SkillFile("plugin.json", b'{"name": "x"}'),
+                SkillFile("hooks.json", b"{}"),
+            ],
+            "x",
+        )
+
+
+@needs_storage
+async def test_agent_plugin_import_publish_fork_and_detail(database):
+    """Agent Plugins 1.0 import/publish/fork and GET /plugins/{id}/detail across sources."""
+    tools = ToolsSettings(servers={"papers": server("Search papers")})
+    async with Client(database, SECRET, s3=s3(), tools=tools) as (api, _app):
+        await join(api, ALICE, BOB)
+        # 1. Built-in plugin detail.
+        bi = await api.get("/plugins/builtin%3Apapers/detail", headers=ALICE)
+        assert bi.status_code == 200, bi.text
+        bi_body = bi.json()
+        assert bi_body["id"] == "builtin:papers"
+        assert bi_body["folder"] is None
+        assert bi_body["manifestFormat"] == "claude-code"
+        assert any(f["path"] == ".claude-plugin/plugin.json" for f in bi_body["files"])
+        assert any(f["path"] == "skills/paper-search/SKILL.md" for f in bi_body["files"])
+
+        # 2. Import an Agent Plugins 1.0 zip (root plugin.json + mcp.json + skill).
+        pkg = {
+            "wafer-kit/plugin.json": json.dumps(
+                {
+                    "$schema": AGENT_PLUGIN_SCHEMA,
+                    "name": "wafer-kit",
+                    "version": "1.0.0",
+                    "description": "Wafer inspection kit",
+                    "extensions": {"chatroom": {"servers": {"metrology": {"access": ["storage"]}}}},
+                }
+            ).encode(),
+            "wafer-kit/mcp.json": json.dumps(
+                {
+                    "$schema": AGENT_PLUGIN_MCP_SCHEMA,
+                    "mcpServers": {
+                        "metrology": {
+                            "type": "streamable-http",
+                            "url": "https://metrology.example.com/mcp",
+                        }
+                    },
+                }
+            ).encode(),
+            "wafer-kit/skills/wafer-check/SKILL.md": md("wafer-check"),
+        }
+        imported = await api.post("/skills/import", headers=ALICE, content=zipped(pkg))
+        assert (imported.status_code, imported.json()) == (
+            201,
+            {
+                "name": "wafer-kit",
+                "path": "plugins/wafer-kit/plugin.json",
+                "files": 3,
+                "plugin": "workspace:wafer-kit",
+                "commands": [],
+            },
+        )
+
+        # 3. GET /plugins/workspace:wafer-kit/detail returns files, format, and flags.
+        detail = await api.get("/plugins/workspace%3Awafer-kit/detail", headers=ALICE)
+        assert detail.status_code == 200, detail.text
+        body = detail.json()
+        assert body["id"] == "workspace:wafer-kit"
+        assert body["folder"] == "plugins/wafer-kit/"
+        assert body["manifestFormat"] == "agent-plugins"
+        assert [f["path"] for f in body["files"]] == [
+            "mcp.json",
+            "plugin.json",
+            "skills/wafer-check/SKILL.md",
+        ]
+        assert body["plugin"]["servers"][0]["url"] == "https://metrology.example.com/mcp"
+        # Unauthorized user gets 404, not 403.
+        assert (
+            await api.get("/plugins/workspace%3Awafer-kit/detail", headers=BOB)
+        ).status_code == 404
+        assert (
+            await api.get("/plugins/workspace%3Ano-such/detail", headers=ALICE)
+        ).status_code == 404
+        assert (
+            await api.post("/plugins/workspace%3Awafer-kit/detail", headers=ALICE)
+        ).status_code == 405
+
+        # 4. Proposed-only workspace plugin draft also loads via /plugins/{id}/detail.
+        prop = await api.put(
+            "/files/plugins/draft-kit/plugin.json?propose",
+            headers={**ALICE, "Content-Type": "application/json"},
+            content=json.dumps({"$schema": AGENT_PLUGIN_SCHEMA, "name": "draft-kit"}).encode(),
+        )
+        assert prop.status_code in (200, 201), prop.text
+        draft_detail = await api.get("/plugins/workspace%3Adraft-kit/detail", headers=ALICE)
+        assert draft_detail.status_code == 200, draft_detail.text
+        assert draft_detail.json()["plugin"] is None
+        assert draft_detail.json()["folder"] == "plugins/draft-kit/"
+        assert draft_detail.json()["manifestFormat"] == "agent-plugins"
+        assert draft_detail.json()["files"] == []
+
+        # 5. Publish, install, inspect hub detail, and fork preserves root plugin.json.
+        pub = await api.post("/hub", headers=ALICE, json={"plugin": "wafer-kit"})
+        assert pub.status_code == 201, pub.text
+        for path in ("skills/wafer-check/SKILL.md", "mcp.json", "plugin.json"):
+            assert (
+                await api.delete(f"/files/plugins/wafer-kit/{path}", headers=ALICE)
+            ).status_code == 200
+        assert (await api.put("/hub/wafer-kit/install", headers=ALICE, json={})).status_code == 200
+        hub_detail = await api.get("/plugins/hub%3Awafer-kit/detail", headers=ALICE)
+        assert hub_detail.status_code == 200, hub_detail.text
+        assert hub_detail.json()["manifestFormat"] == "agent-plugins"
+        assert any(f["path"] == "mcp.json" for f in hub_detail.json()["files"])
+        forked = await api.post("/hub/wafer-kit/fork", headers=ALICE)
+        assert (forked.status_code, forked.json()) == (
+            201,
+            {"name": "wafer-kit", "path": "plugins/wafer-kit/plugin.json"},
+        )
+
+        # 6. MCP-only Agent Plugins 1.0 plugin can be published and exported too.
+        await api.put(
+            "/files/plugins/mcp-only/plugin.json",
+            headers={**ALICE, "Content-Type": "application/json"},
+            content=json.dumps({"$schema": AGENT_PLUGIN_SCHEMA, "name": "mcp-only"}).encode(),
+        )
+        await api.put(
+            "/files/plugins/mcp-only/mcp.json",
+            headers={**ALICE, "Content-Type": "application/json"},
+            content=json.dumps(
+                {
+                    "$schema": AGENT_PLUGIN_MCP_SCHEMA,
+                    "mcpServers": {
+                        "gauge": {"type": "streamable-http", "url": "https://gauge.example.com/mcp"}
+                    },
+                }
+            ).encode(),
+        )
+        pub_mcp = await api.post("/hub", headers=ALICE, json={"plugin": "mcp-only"})
+        assert pub_mcp.status_code == 201, pub_mcp.text
+
+        # 7. Workspace plugin whose folder differs from manifest name resolves via folder too.
+        await api.put(
+            "/files/plugins/folder-kit/plugin.json",
+            headers={**ALICE, "Content-Type": "application/json"},
+            content=json.dumps(
+                {
+                    "$schema": AGENT_PLUGIN_SCHEMA,
+                    "name": "named-kit",
+                    "description": "Folder differs from manifest name",
+                }
+            ).encode(),
+        )
+        by_folder = await api.get("/plugins/workspace%3Afolder-kit/detail", headers=ALICE)
+        assert by_folder.status_code == 200, by_folder.text
+        folder_body = by_folder.json()
+        assert folder_body["folder"] == "plugins/folder-kit/"
+        assert folder_body["plugin"]["id"] == "workspace:named-kit"
+        assert [f["path"] for f in folder_body["files"]] == ["plugin.json"]

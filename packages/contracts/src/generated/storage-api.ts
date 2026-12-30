@@ -1869,11 +1869,12 @@ export interface paths {
         put?: never;
         /**
          * Add a skill or a plugin from a .zip to the workspace (editors)
-         * @description A skill (a SKILL.md) goes to skills/<name>/. A plugin in Claude Code's layout (a
-         *     .claude-plugin/plugin.json) goes to plugins/<name>/: each commands/<name>.md becomes the skill
-         *     skills/<name>/SKILL.md that only people start, and a plugin with hooks or MCP or LSP servers of
-         *     its own (hooks/, .mcp.json, .lsp.json, or those keys in plugin.json) is refused, since this app
-         *     runs none of them. Either may be at the top of the .zip or in one folder.
+         * @description A skill (a SKILL.md) goes to skills/<name>/. A plugin in Agent Plugins 1.0 layout
+         *     (root plugin.json + optional mcp.json) or Claude Code's layout (.claude-plugin/plugin.json +
+         *     optional .mcp.json) goes to plugins/<name>/: each commands/<name>.md becomes the skill
+         *     skills/<name>/SKILL.md that only people start, and a plugin with hooks or LSP servers
+         *     (hooks/, hooks.json, .lsp.json, or those keys in plugin.json) or non-remote MCP servers is
+         *     refused. Either may be at the top of the .zip or in one folder.
          */
         post: operations["importSkill"];
         delete?: never;
@@ -2073,6 +2074,26 @@ export interface paths {
          *     nothing to export (400).
          */
         get: operations["exportPlugin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/{id}/detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The plugin's id (<source>:<name>), as GET /plugins names it. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Full files, manifest format and scan flags for a plugin (or proposed workspace plugin) */
+        get: operations["getPluginDetail"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3831,6 +3852,21 @@ export interface components {
         };
         PluginList: {
             plugins: components["schemas"]["PluginInfo"][];
+        };
+        PluginDetail: {
+            /** @description The plugin's id (<source>:<name>). */
+            id: string;
+            plugin: components["schemas"]["PluginInfo"] | null;
+            /** @description The workspace folder path (plugins/<folder>/), or null for non-workspace plugins. */
+            folder: string | null;
+            /**
+             * @description agent-plugins (root plugin.json), claude-code (.claude-plugin/plugin.json), or none.
+             * @enum {string}
+             */
+            manifestFormat: "agent-plugins" | "claude-code" | "none";
+            files: components["schemas"]["SkillContentFile"][];
+            flags: components["schemas"]["ScanFlag"][];
+            proposedFlags: components["schemas"]["ScanFlag"][];
         };
         RunSkill: {
             name: string;
@@ -8503,7 +8539,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         name: string;
-                        /** @description Its SKILL.md, or the plugin's .claude-plugin/plugin.json, in the workspace. */
+                        /** @description Its SKILL.md, or the plugin's plugin.json / .claude-plugin/plugin.json, in the workspace. */
                         path: string;
                         files: number;
                         /** @description The plugin it is now in: `workspace:<name>` for a plugin, else `workspace:skills`. */
@@ -8892,6 +8928,37 @@ export interface operations {
                 };
                 content: {
                     "application/zip": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    getPluginDetail: {
+        parameters: {
+            query?: {
+                /** @description Include this chat's modes in `plugin`. */
+                thread?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The plugin's id (<source>:<name>), as GET /plugins names it. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plugin's details and package files. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginDetail"];
                 };
             };
             400: components["responses"]["BadRequest"];

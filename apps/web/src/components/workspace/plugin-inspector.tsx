@@ -45,7 +45,7 @@ import {
   type SkillInfo,
   type SkillMode,
 } from "./skills";
-import { PLUGIN_HUB_TAB, skillTab } from "./types";
+import { PLUGIN_HUB_TAB, pluginStudioTab, skillTab } from "./types";
 import { useWorkbench } from "./workbench";
 
 const MODES: SkillMode[] = ["auto", "manual", "off"];
@@ -251,6 +251,19 @@ export function PluginInspector({ pluginId }: { pluginId: string }) {
               {t("openStudio")}
             </Button>
           )}
+          {item.kind === "plugin" &&
+            item.source !== "deployment" &&
+            (item.source === "workspace" || !singleSkill || item.servers.length > 0) && (
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="inspector-open-plugin-studio"
+                onClick={() => editor.open(pluginStudioTab(item.plugin.id))}
+              >
+                <Puzzle className="size-3.5" />
+                {t("openPluginStudio")}
+              </Button>
+            )}
           {item.kind === "plugin" && (item.skills.length > 0 || item.source === "workspace") && (
             <a
               data-testid="plugin-export"
