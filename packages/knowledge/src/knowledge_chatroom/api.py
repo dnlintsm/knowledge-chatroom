@@ -31,6 +31,36 @@ class LoginSession(BaseModel):
     expiresAt: AwareDatetime
 
 
+class ExchangedToken(BaseModel):
+    outcome: Literal[
+        "ISSUED",
+        "REAUTH_REQUIRED",
+        "PERMISSION_DENIED",
+        "RUN_EXPIRED",
+        "TOKEN_SERVICE_UNAVAILABLE",
+        "NOT_CONFIGURED",
+    ]
+    """
+    - `ISSUED`: accessToken and expiresAt are set.
+    - `REAUTH_REQUIRED`: the user must sign in again. Their sign-in or the provider's session has
+      ended, or no refresh token of the provider's is kept for it (any more).
+    - `PERMISSION_DENIED`: the provider gives this user no token for this server, or not with its scopes.
+    - `RUN_EXPIRED`: the run's storage token has expired. Only a new run gets tokens.
+    - `TOKEN_SERVICE_UNAVAILABLE`: the provider can't be reached or the database didn't answer, or the provider
+      refused this deployment's settings (the server's log says which). Asking again may work.
+    - `NOT_CONFIGURED`: MCP_SERVERS has no server of this name with `tokenExchange`.
+
+    """
+    accessToken: str | None = None
+    """
+    The provider's access token, issued for this server: its Authorization bearer.
+    """
+    expiresAt: AwareDatetime | None = None
+    """
+    Start no request with it after this: the first of the token's own expiry, the run's storage token's and the sign-in's.
+    """
+
+
 class EndedSessions(BaseModel):
     ended: int
     """
@@ -987,7 +1017,7 @@ class RunServer(BaseModel):
     """
     auto: in every run; manual: only in runs with its chip on (knowledge_chatroom.tools, or chipOn). Off servers are left out.
     """
-    access: list[Literal["identity", "storage", "memory"]]
+    access: list[Literal["identity", "storage", "memory", "exchange"]]
     """
     The tokens each run sends it; trade the run's own for them at POST /identity/mcp-tokens.
     """
@@ -2067,9 +2097,17 @@ class GetIdentityPublicKeyResponse(BaseModel):
     """
 
 
+class StartLoginSessionRequest(BaseModel):
+    refreshToken: str | None = None
+    """
+    The login provider's refresh token for this sign-in.
+    """
+
+
 class TradeMcpTokensRequest(BaseModel):
     servers: Annotated[
-        dict[str, list[Literal["identity", "storage", "memory"]]], Field(max_length=32)
+        dict[str, list[Literal["identity", "storage", "memory", "exchange"]]],
+        Field(max_length=32),
     ]
     """
     The tokens wanted, by server name.
@@ -2080,10 +2118,6 @@ class Tokens(BaseModel):
     identity: str | None = None
     storage: str | None = None
     memory: str | None = None
-
-
-class TradeMcpTokensResponse(BaseModel):
-    tokens: dict[str, Tokens]
 
 
 class ListToolsResponse(BaseModel):
@@ -2490,6 +2524,17 @@ class CallMemoryToolResponse(BaseModel):
     """
     Whether the run's later changes wait in the inbox (reading a shared note or a past chat sets it).
     """
+
+
+type ExchangedTokens = dict[str, ExchangedToken]
+"""
+What came of `exchange` for each server asked for, by name.
+"""
+
+
+class McpTokensRefused(BaseModel):
+    error: str
+    exchanged: ExchangedTokens | None = None
 
 
 class MemberRemoval(BaseModel):
@@ -2934,6 +2979,11 @@ class ListPipelinesResponse(BaseModel):
 class CreatePipelineResponse(BaseModel):
     pipeline: Pipeline
     key: NewPipelineKey
+
+
+class TradeMcpTokensResponse(BaseModel):
+    tokens: dict[str, Tokens]
+    exchanged: ExchangedTokens | None = None
 
 
 class RunSkillsResponse(BaseModel):

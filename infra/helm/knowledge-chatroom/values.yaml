@@ -53,8 +53,12 @@ secrets:
   values:
     # web and api. At least 32 characters; required with auth.mode=oidc, refused with local.
     AUTH_SECRET: ""
-    # web. Unset signs in as a public client protected by PKCE only.
+    # web. Unset signs in as a public client protected by PKCE only. api gets it too, and
+    # needs it, when a server in mcpServers has tokenExchange.
     OIDC_CLIENT_SECRET: ""
+    # api, only when a server in mcpServers has tokenExchange: what the sign-ins' refresh
+    # tokens are encrypted with (docs/mcp-servers.md). Not AUTH_SECRET.
+    REFRESH_TOKEN_KEYS: ""
     # api. Required unless postgresql.enabled. The account for data (DML) is enough
     # when `migrationSecret` below has the schema owner's.
     DATABASE_URL: ""
@@ -122,7 +126,8 @@ embedding:
 # Outside MCP servers for the chat (MCP_SERVERS), as an object. api serves the "+" menu
 # from it and, after 0.4.0, hands each chat run its servers; the agent gets a copy too,
 # because agents up to 0.4.0 read it themselves. A ${VAR} in a server's headers must be
-# set on the agent too (agent.extraEnv).
+# set on the agent too (agent.extraEnv). The agent's copy leaves out servers with
+# tokenExchange, which those agents would call without the token.
 mcpServers: {}
 # mcpServers:
 #   mcpServers:

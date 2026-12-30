@@ -1,6 +1,7 @@
 """Sign-ins the server keeps, so they can be ended before they expire.
 
-    POST   /identity/sessions   the app, once someone has signed in -> 201 {id, expiresAt}
+    POST   /identity/sessions   {refreshToken?}: the app, once someone has signed in
+                                -> 201 {id, expiresAt}
     GET    /identity/session    the request's own sign-in -> 200 {id, expiresAt}
     DELETE /identity/session    ends it (sign out); ?all=true ends all of the user's -> 200 {ended}
 
@@ -12,12 +13,17 @@ makes for the user (the `sid` claim). identity.py accepts a token that names a
 sign-in only while that sign-in is here, so ending it stops the cookie, the
 run's storage and memory tokens, and the tokens made from those, at once.
 
+The app also hands over the login provider's refresh token. It is kept, encrypted
+and with the sign-in (refresh_tokens.py), only when a server in MCP_SERVERS has
+`tokenExchange`; otherwise it is ignored.
+
 Only the app's X-Knowledge-User token reaches these routes. Without a database
 nothing is kept, and the app's cookie lasts until it expires.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime
 from typing import Any
@@ -30,6 +36,8 @@ from psycopg_pool import AsyncConnectionPool
 from . import tokens
 from .access import iso
 from .identity import identify
+from .refresh_tokens import RefreshTokens
+from .request_body import parse_json, read_body
 from .unserved import ALL_METHODS, not_served
 
 logger = logging.getLogger("api")
@@ -37,13 +45,38 @@ router = APIRouter()
 
 # A sign-in ends a week after it began, used or not.
 SESSION_DAYS = 7
+MAX_BODY_BYTES = 64 * 1024
+FORGET_SECONDS = 60 * 60
+FORGET_EXPIRED = "DELETE FROM login_sessions WHERE expires_at <= now()"
 NOT_KEPT = "Sign-ins are not kept on this server: it has no database, or login is off"
 
 
-async def start(pool: AsyncConnectionPool, user_id: str) -> tuple[str, datetime]:
-    """Keeps a new sign-in; its id and when it expires. Expired ones, anyone's, go."""
+async def forget_expired(pool: AsyncConnectionPool) -> None:
+    """
+    Deletes expired sign-ins, and their refresh tokens with them, for as long as
+    the server runs: nobody may sign in for a while.
+    """
+    while True:
+        try:
+            async with pool.connection() as conn:
+                await conn.execute(FORGET_EXPIRED)
+        except Exception as err:  # Next time, as the database may be down.
+            logger.warning("[sessions] can't delete expired sign-ins: %s", err)
+        await asyncio.sleep(FORGET_SECONDS)
+
+
+async def start(
+    pool: AsyncConnectionPool,
+    user_id: str,
+    kept: RefreshTokens | None = None,
+    refresh_token: str | None = None,
+) -> tuple[str, datetime]:
+    """
+    Keeps a new sign-in, and its refresh token in `kept`; its id and when it
+    expires. Expired ones, anyone's, go.
+    """
     async with pool.connection() as conn, conn.transaction():
-        await conn.execute("DELETE FROM login_sessions WHERE expires_at <= now()")
+        await conn.execute(FORGET_EXPIRED)
         cur = await conn.execute(
             """
             INSERT INTO login_sessions (user_id, expires_at)
@@ -51,6 +84,8 @@ async def start(pool: AsyncConnectionPool, user_id: str) -> tuple[str, datetime]
             (user_id, SESSION_DAYS),
         )
         session_id, expires_at = await cur.fetchone()  # pyrefly: ignore[not-iterable]
+        if kept and refresh_token:
+            await kept.keep(conn, str(session_id), refresh_token)
     return str(session_id), expires_at
 
 
@@ -63,6 +98,18 @@ async def end_all(conn: AsyncConnection, user_id: str) -> int:
     )
     (ended,) = await cur.fetchone()  # pyrefly: ignore[not-iterable]
     return ended
+
+
+async def _refresh_token(request: Request) -> str | None:
+    """The refresh token in the body, which may be missing; ValueError when the body isn't {refreshToken?}."""
+    body = await read_body(request, MAX_BODY_BYTES)
+    if body is None:
+        raise ValueError
+    given = parse_json(body.decode()) if body else {}
+    token = given.get("refreshToken") if isinstance(given, dict) else 0
+    if token is not None and not isinstance(token, str):
+        raise ValueError
+    return token or None
 
 
 def _send(status: int, body: Any) -> JSONResponse:
@@ -91,7 +138,19 @@ async def sessions_route(request: Request) -> Response:
             return _send(401, {"error": "Sign in first"})
         pool = state.storage.pool
         if starting:
-            session_id, expires_at = await start(pool, principal.user_id)
+            exchanger = state.token_exchange
+            try:
+                token = await _refresh_token(request)
+            except ValueError:
+                return _send(400, {"error": "Send {refreshToken?: string}"})
+            if exchanger and not token:
+                logger.warning(
+                    "[sessions] the login provider gave the app no refresh token, so MCP servers "
+                    "with tokenExchange won't work for this sign-in (docs/mcp-servers.md)"
+                )
+            session_id, expires_at = await start(
+                pool, principal.user_id, exchanger.refresh if exchanger else None, token
+            )
             return _send(201, {"id": session_id, "expiresAt": iso(expires_at)})
         if principal.session is None:
             return _send(401, {"error": "The request names no sign-in"})

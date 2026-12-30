@@ -107,7 +107,8 @@ Each pod gets only the keys it needs, as environment variables of the same name:
 | Key | Given to |
 | --- | --- |
 | `AUTH_SECRET` | `web`, `api` (with `auth.mode=oidc` only) |
-| `OIDC_CLIENT_SECRET` | `web` |
+| `OIDC_CLIENT_SECRET` | `web`, and `api` when a server in `mcpServers` has `tokenExchange` |
+| `REFRESH_TOKEN_KEYS` | `api`, when a server in `mcpServers` has `tokenExchange` |
 | `DATABASE_URL` | `api`, and the migration Job when there is no `MIGRATION_DATABASE_URL` |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` | `api`, `agent` |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | `api` |
@@ -171,7 +172,9 @@ web:
 `extraEnv` takes full entries (for `valueFrom`), and `envFrom` takes whole ConfigMaps or Secrets.
 `mcpServers` sets `MCP_SERVERS` from a YAML object, on `api` and on `agent`: the 0.4.0 agent
 reads its chat runs' servers from its own `MCP_SERVERS`, and later ones get them from `api`
-and ignore the copy. A `${VAR}` named in a server's
+and ignore the copy. The agent's copy leaves out servers with
+[`tokenExchange`](mcp-servers.md#tokens-the-chatroom-gets-from-keycloak), and the chart refuses
+one with an `api` image of 0.5.0 or earlier. A `${VAR}` named in a server's
 headers must be set on both `api` and `agent`, for example through `extraEnv` from a Secret.
 
 ## Migrations

@@ -11,6 +11,9 @@ trades the run's own tokens for them here:
       with the run's X-Knowledge-Storage (and X-Knowledge-Memory) tokens, both
       `via` "remote" as the app makes them, answers {tokens: {<name>: {<kind>: token}}}
 
+The kind "exchange" asks for the login provider's access token instead. It isn't
+made here: server_routes.py answers it from token_exchange.py.
+
 Each token made reaches no further than the one it came from: the same user
 (and chat), expiring no later and ending with the same sign-in. Tokens made for an outside service (`via`
 "mcp:...") can't be traded. Without login there are no identity or storage
@@ -30,13 +33,14 @@ from typing import Any
 from . import tokens
 from .run_report import js_order
 
-KINDS = ("identity", "storage", "memory")
+EXCHANGE = "exchange"
+KINDS = ("identity", "storage", "memory", EXCHANGE)
 _NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 MAX_SERVERS = 32
 MAX_BODY_BYTES = 16 * 1024
 # As long as this API's own identity tokens for MCP servers last (TOOL_IDENTITY_SECONDS in tools.py).
 IDENTITY_SECONDS = 60 * 60
-BAD_REQUEST = 'Send {servers: {<name>: ["identity" | "storage" | "memory"]}}'
+BAD_REQUEST = 'Send {servers: {<name>: ["identity" | "storage" | "memory" | "exchange"]}}'
 NEEDS_STORAGE = (
     "This needs the run's X-Knowledge-Storage token, as the app sends it to a remote backend"
 )
