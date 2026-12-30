@@ -144,6 +144,76 @@ export function withSkillName(markdown: string, name: string): string {
   return `${bom}---${eol}${nameLine}${eol}---${eol}${eol}${body}`;
 }
 
+export interface DraftRenameFile {
+  id: string;
+  relPath: string;
+  isText: boolean;
+  text?: string;
+}
+
+export type DraftRenameOutcome =
+  | { ok: true; proposed: string[] }
+  | { ok: false; proposed: string[]; error?: string };
+
+/**
+ * Renames an unapproved draft skill by proposing every file under the new folder
+ * (updating SKILL.md's frontmatter `name:`), and only after every file succeeds,
+ * withdrawing the old proposals and stopping any active draft trial.
+ */
+export async function renameDraftFiles(options: {
+  files: DraftRenameFile[];
+  targetName: string;
+  targetPrefix: string;
+  loadText: (id: string) => Promise<string>;
+  loadBinary: (id: string) => Promise<{ body: ArrayBuffer; contentType: string }>;
+  proposeFile: (
+    path: string,
+    body: string | ArrayBuffer,
+    contentType: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
+  withdrawProposal: (id: string) => Promise<void>;
+  stopTrial?: () => Promise<void>;
+}): Promise<DraftRenameOutcome> {
+  const proposed: string[] = [];
+  for (const file of options.files) {
+    const newPath = `${options.targetPrefix}${file.relPath}`;
+    try {
+      let body: string | ArrayBuffer;
+      let contentType: string;
+      if (file.isText) {
+        const raw = file.text !== undefined ? file.text : await options.loadText(file.id);
+        body = file.relPath === "SKILL.md" ? withSkillName(raw, options.targetName) : raw;
+        contentType = file.relPath.endsWith(".md")
+          ? "text/markdown; charset=utf-8"
+          : "text/plain; charset=utf-8";
+      } else {
+        const loaded = await options.loadBinary(file.id);
+        body = loaded.body;
+        contentType = loaded.contentType;
+      }
+      const res = await options.proposeFile(newPath, body, contentType);
+      if (!res.ok) {
+        return { ok: false, proposed, error: res.error };
+      }
+      proposed.push(newPath);
+    } catch (err) {
+      return {
+        ok: false,
+        proposed,
+        error: err instanceof Error ? err.message : undefined,
+      };
+    }
+  }
+
+  for (const file of options.files) {
+    await options.withdrawProposal(file.id);
+  }
+  if (options.stopTrial) {
+    await options.stopTrial();
+  }
+  return { ok: true, proposed };
+}
+
 export function parseSkillSop(markdown: string, fallbackName = ""): SkillSopDocument {
   const normalized = markdown.replace(/\r\n/g, "\n");
   const fmMatch = FRONTMATTER_RE.exec(normalized);

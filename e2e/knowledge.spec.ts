@@ -479,6 +479,72 @@ test("Skill Studio saves blank skills under their chosen names and keeps both li
   }
 });
 
+test("Skill Studio renames an unapproved draft skill before approval", async ({ page, request }) => {
+  const stamp = Date.now();
+  const oldDraft = `ai-draft-${stamp}`;
+  const newDraft = `team-draft-${stamp}`;
+  const mdHeaders = { "Content-Type": "text/markdown" };
+
+  try {
+    expect(
+      (
+        await request.put(`/api/files/skills/${oldDraft}/SKILL.md?propose`, {
+          headers: mdHeaders,
+          data: `---\nname: ${oldDraft}\ndescription: Draft SOP\n---\n\n# Draft SOP\n`,
+        })
+      ).status(),
+    ).toBe(201);
+    expect(
+      (
+        await request.put(`/api/files/skills/${oldDraft}/reference/check.md?propose`, {
+          headers: mdHeaders,
+          data: "# Checklist\n",
+        })
+      ).status(),
+    ).toBe(201);
+
+    await page.goto("/");
+    await page.getByRole("button", { name: "Plugins", exact: true }).click();
+    await page.getByRole("button", { name: new RegExp(oldDraft) }).click();
+
+    const studio = page.getByTestId("skill-studio");
+    await expect(studio.getByRole("heading", { name: `/${oldDraft}`, exact: true })).toBeVisible();
+    await studio.getByTestId("skill-rename-button").click();
+    const dialog = page.getByTestId("skill-rename-dialog");
+    await expect(dialog).toContainText(`withdraws the /${oldDraft} proposals`);
+    await dialog.getByTestId("skill-rename-input").fill(newDraft);
+    await dialog.getByTestId("skill-rename-confirm").click();
+
+    await expect(studio.getByRole("heading", { name: `/${newDraft}`, exact: true })).toBeVisible();
+
+    const proposalsRes = await request.get("/api/proposals?status=open");
+    expect(proposalsRes.ok()).toBe(true);
+    const open = ((await proposalsRes.json()) as { proposals: Array<{ id: string; path: string }> })
+      .proposals;
+    expect(open.filter((p) => p.path.startsWith(`skills/${oldDraft}/`))).toHaveLength(0);
+    const moved = open.filter((p) => p.path.startsWith(`skills/${newDraft}/`));
+    expect(moved.map((p) => p.path).sort()).toEqual([
+      `skills/${newDraft}/SKILL.md`,
+      `skills/${newDraft}/reference/check.md`,
+    ]);
+    const mainProp = moved.find((p) => p.path === `skills/${newDraft}/SKILL.md`)!;
+    expect(await (await request.get(`/api/proposals/${mainProp.id}/content`)).text()).toContain(
+      `name: ${newDraft}`,
+    );
+  } finally {
+    const proposalsRes = await request.get("/api/proposals?status=open");
+    if (proposalsRes.ok()) {
+      const open = ((await proposalsRes.json()) as { proposals: Array<{ id: string; path: string }> })
+        .proposals;
+      for (const p of open) {
+        if (p.path.startsWith(`skills/${oldDraft}/`) || p.path.startsWith(`skills/${newDraft}/`)) {
+          await request.post(`/api/proposals/${p.id}/withdraw`).catch(() => {});
+        }
+      }
+    }
+  }
+});
+
 test("Plugin Studio resolves 412 conflicts, protects existing folders, and keeps in-flight edits", async ({
   page,
   request,

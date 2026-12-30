@@ -300,6 +300,8 @@
     "renameSaveFirst": "請先儲存或捨棄目前修改，再重新命名。",
     "renamePending": "請先處理待簽核提案，再重新命名。",
     "renameFailed": "無法重新命名此技能。",
+    "renameDraftNote": "這會將草稿檔案以新名稱重新送出提案，撤回 /{name} 的提案，並停止此對話中 /{name} 的草稿試跑。",
+    "renameDraftPartial": "無法完成草稿重新命名。原本的草稿已保留，但以下檔案已送出提案：{files}。",
     "savedLocal": "已儲存 skills/{name}/。",
     "saved": "已儲存 {name} 並立即生效。",
     "proposed": "已送出 {name} 草稿提案。你可以先在此對話試跑，或等待編輯者或擁有者簽核。",

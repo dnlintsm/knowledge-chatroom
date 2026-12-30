@@ -300,6 +300,8 @@
     "renameSaveFirst": "Save or discard your edits before renaming.",
     "renamePending": "Decide open proposals before renaming.",
     "renameFailed": "Couldn’t rename this skill.",
+    "renameDraftNote": "This submits your draft files under the new name, withdraws the /{name} proposals, and stops any trial of /{name} in this chat.",
+    "renameDraftPartial": "Couldn’t finish renaming the draft. Your old draft was kept, but these files were already proposed: {files}.",
     "savedLocal": "Saved skills/{name}/.",
     "saved": "Saved and activated {name}.",
     "proposed": "Submitted a draft of {name}. Try it in this chat or wait for an Editor or Owner to approve it.",
