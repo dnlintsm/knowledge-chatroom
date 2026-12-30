@@ -311,8 +311,7 @@ class Relay:
         grant, until = found
         # A tool's own answer may take longer than the token lasts. A stream that waits for news
         # ends with it, whether or not the server has begun to answer. Claude Code opens it
-        # again, and the token is checked again; only a subscriptions/listen that the server
-        # never confirmed it leaves closed, whatever the answer is.
+        # again, and the token is checked again.
         waits = request.method == "GET" or (
             isinstance(given, dict) and given.get("method") == "subscriptions/listen"
         )
