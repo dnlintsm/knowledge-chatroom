@@ -765,7 +765,7 @@
     "shareNamed": "分享「{name}」",
     "shareChat": "分享對話",
     "shareNotYet": "對話有回答後即可分享",
-    "shareHint": "你選擇的人會得到這個對話的唯讀副本。",
+    "shareHint": "你選擇的人會收到這個對話的唯讀副本。",
     "shareWarning": "{assistantName} 的回答可能引用了這些人無法開啟的檔案或記憶。分享前請先看過預覽。",
     "sharePreview": "他們會看到的內容",
     "shareSeen": "他們看到的內容",
