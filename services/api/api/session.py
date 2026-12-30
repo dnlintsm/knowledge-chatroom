@@ -19,7 +19,17 @@ from typing import Any
 
 from psycopg import AsyncConnection
 
-from . import chats, comments, experiments, imports, nodes, proposals, restriction, runs
+from . import (
+    chat_shares,
+    chats,
+    comments,
+    experiments,
+    imports,
+    nodes,
+    proposals,
+    restriction,
+    runs,
+)
 from .access import (
     AccessError,
     AccessService,
@@ -2332,7 +2342,71 @@ class Session:
 
     async def remove_chat(self, chat_id: str) -> bool:
         async with self.scoped() as conn:
+            await self._stop_sharing(conn, chat_id)
             return await chats.remove_chat(conn, self.ws, self.principal.user_id, chat_id)
+
+    # Shared chats: read-only copies (chat_shares.py). The audit log names the
+    # share and its people by id, never the chat's name or text, which Owners
+    # and Admins can't read.
+
+    async def chat_share(self, chat_id: str) -> dict[str, Any] | None:
+        """{share, preview} of one of the user's chats; None when it isn't theirs."""
+        who = (self.ws, self.principal.user_id, chat_id)
+        async with self.scoped() as conn:
+            preview = await chat_shares.preview(conn, *who)
+            if preview is None:
+                return None
+            return {"share": await chat_shares.get_share(conn, *who), "preview": preview}
+
+    async def share_chat(
+        self,
+        chat_id: str,
+        *,
+        revision: int | None,
+        version: str | None,
+        users: list[str],
+        groups: list[str],
+    ) -> dict[str, Any] | None:
+        async with self.scoped() as conn:
+            share = await chat_shares.set_share(
+                conn,
+                self.ws,
+                self.principal.user_id,
+                chat_id,
+                revision=revision,
+                version=version,
+                users=users,
+                groups=groups,
+            )
+            if share is not None:
+                target = {
+                    "share": share["id"],
+                    "users": [u["id"] for u in share["users"]],
+                    "groups": [g["id"] for g in share["groups"]],
+                    # Whether a copy was made, or only its people changed.
+                    "copied": version is not None,
+                }
+                await self._audit("chat.share", target)(conn)
+            return share
+
+    async def unshare_chat(self, chat_id: str) -> str | None:
+        """Stops sharing one of the user's chats; None when it wasn't shared."""
+        async with self.scoped() as conn:
+            return await self._stop_sharing(conn, chat_id)
+
+    async def _stop_sharing(self, conn: AsyncConnection, chat_id: str) -> str | None:
+        share_id = await chat_shares.remove_share(conn, self.ws, self.principal.user_id, chat_id)
+        if share_id is not None:
+            await self._audit("chat.unshare", {"share": share_id})(conn)
+        return share_id
+
+    async def shared_chats(self, **options: Any) -> dict[str, Any]:
+        async with self.scoped() as conn:
+            return await chat_shares.shared_with(conn, self.ws, self.principal.user_id, **options)
+
+    async def shared_chat(self, share_id: str) -> dict[str, Any] | None:
+        async with self.scoped() as conn:
+            return await chat_shares.get_shared(conn, self.ws, self.principal.user_id, share_id)
 
     async def search(
         self,

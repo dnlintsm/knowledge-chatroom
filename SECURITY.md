@@ -69,6 +69,13 @@ statements is a vulnerability; a consequence of one is not.
 - **A workspace Member** sees the names of the other members, the nodes shared with them,
   and their own chats and memory. They cannot see another member's chats or personal
   memory. Neither can an Owner.
+- **A shared chat** is a read-only copy its owner makes for people and groups in the same
+  workspace, after a preview of it. It holds the questions, Claude's answers and the names of
+  the steps, never tool arguments or results, thinking, attachments, or steps about memory and
+  past chats. Claude's answers can still quote a file or a memory note its viewers can't open,
+  and nothing detects that: the owner decides from the preview. The audit log records who
+  shared with whom, by id, without the chat's name or text. Claude and pipelines can neither
+  share a chat nor read a shared one.
 - **A viewer on a node** reads its files and may propose changes. **An editor** also writes,
   deletes (history is kept), and accepts or rejects proposals. **An owner** of a node also
   deletes it and manages who it is shared with.

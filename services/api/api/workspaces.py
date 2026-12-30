@@ -363,6 +363,14 @@ class Workspaces:
                 (workspace_id, user_id),
             )
             collaborations = cur.rowcount
+            # What others shared with them too. What they shared stays, closed while
+            # they aren't a member (044_chat_shares.sql, chat_shares_with).
+            await conn.execute(
+                """
+                DELETE FROM chat_share_access a USING chat_shares s
+                WHERE s.id = a.share_id AND s.workspace_id = %s AND a.user_id = %s""",
+                (workspace_id, user_id),
+            )
             await conn.execute(
                 "DELETE FROM workspace_members WHERE workspace_id = %s AND user_id = %s",
                 (workspace_id, user_id),
