@@ -42,6 +42,8 @@ export interface ProcessSkillTemplate {
 
 const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const FRONTMATTER_RE = /^\ufeff?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+const FRONTMATTER_BLOCK_RE = /^(\ufeff?---)(\r?\n)([\s\S]*?)(\r?\n---(?:\r?\n|$))/;
+const EMPTY_FRONTMATTER_RE = /^(\ufeff?---)(\r?\n)(---(?:\r?\n|$))/;
 const TOP_LEVEL_FIELD_RE = /^([A-Za-z][A-Za-z0-9_-]*)\s*:(.*)$/;
 const QUOTED_RE = /^(['"])([\s\S]*)\1$/;
 
@@ -76,6 +78,70 @@ function formatYamlValue(value: string): string {
     return JSON.stringify(singleLine);
   }
   return singleLine;
+}
+
+/** Returns the unquoted top-level frontmatter `name` field when present and non-empty, or null. */
+export function frontmatterSkillName(markdown: string): string | null {
+  const fmMatch = FRONTMATTER_RE.exec(markdown.replace(/\r\n/g, "\n"));
+  if (!fmMatch) return null;
+  let found: string | null = null;
+  for (const line of fmMatch[1].split("\n")) {
+    const m = TOP_LEVEL_FIELD_RE.exec(line);
+    if (m && m[1].toLowerCase() === "name") {
+      const value = unquote(m[2]);
+      found = value || null;
+    }
+  }
+  return found;
+}
+
+/**
+ * Updates only the frontmatter `name:` line (adding it if missing) while
+ * leaving other frontmatter lines, line endings, and body text untouched.
+ */
+export function withSkillName(markdown: string, name: string): string {
+  const cleanName = name.trim();
+  const nameLine = `name: ${cleanName}`;
+
+  const blockMatch = FRONTMATTER_BLOCK_RE.exec(markdown);
+  if (blockMatch) {
+    const [, open, openEol, fmBody, close] = blockMatch;
+    const rest = markdown.slice(blockMatch[0].length);
+    const lines = fmBody.split(/\r?\n/);
+    let replaced = false;
+    const updated: string[] = [];
+    for (const line of lines) {
+      const m = TOP_LEVEL_FIELD_RE.exec(line);
+      if (m && m[1].toLowerCase() === "name") {
+        if (!replaced) {
+          updated.push(nameLine);
+          replaced = true;
+        }
+        continue;
+      }
+      updated.push(line);
+    }
+    if (!replaced) {
+      updated.unshift(nameLine);
+    }
+    return `${open}${openEol}${updated.join(openEol)}${close}${rest}`;
+  }
+
+  const emptyMatch = EMPTY_FRONTMATTER_RE.exec(markdown);
+  if (emptyMatch) {
+    const [, open, openEol, close] = emptyMatch;
+    const rest = markdown.slice(emptyMatch[0].length);
+    return `${open}${openEol}${nameLine}${openEol}${close}${rest}`;
+  }
+
+  const eol = markdown.includes("\r\n") ? "\r\n" : "\n";
+  const hasBom = markdown.startsWith("\ufeff");
+  const body = hasBom ? markdown.slice(1) : markdown;
+  const bom = hasBom ? "\ufeff" : "";
+  if (!body) {
+    return `${bom}---${eol}${nameLine}${eol}---${eol}`;
+  }
+  return `${bom}---${eol}${nameLine}${eol}---${eol}${eol}${body}`;
 }
 
 export function parseSkillSop(markdown: string, fallbackName = ""): SkillSopDocument {

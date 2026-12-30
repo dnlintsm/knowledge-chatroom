@@ -410,8 +410,56 @@ test("Skill Studio reports a failed refresh after a successful save", async ({ p
   await expect(studio.getByTestId("skill-studio-notice")).toHaveText(
     "Couldn't reach storage to refresh the files.",
   );
-  expect(await (await request.get(path)).text()).toContain("# Saved before refresh");
+  const saved = await (await request.get(path)).text();
+  expect(saved).toContain(`name: ${name}`);
+  expect(saved).toContain("# Saved before refresh");
   await request.delete(path);
+});
+
+test("Skill Studio saves blank skills under their chosen names and keeps both listed", async ({
+  page,
+  request,
+}) => {
+  const stamp = Date.now();
+  const first = `etch-check-${stamp}`;
+  const second = `cd-check-${stamp}`;
+  const firstPath = `/api/files/skills/${first}/SKILL.md`;
+  const secondPath = `/api/files/skills/${second}/SKILL.md`;
+
+  try {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Plugins", exact: true }).click();
+
+    for (const [name, title] of [
+      [first, "Etch uniformity SOP"],
+      [second, "CD metrology SOP"],
+    ] as const) {
+      await page.getByRole("button", { name: "New skill" }).click();
+      const studio = page.getByTestId("skill-studio");
+      await studio.getByTestId("skill-start-blank").click();
+      await studio.getByLabel("Skill name").fill(name);
+      await studio.getByLabel("SOP title").fill(title);
+      await expect(studio.getByTestId("skill-sop-title-hint")).toHaveText(
+        `Heading shown in the SOP. People run this skill as /${name}.`,
+      );
+      await studio.getByRole("button", { name: "Save and activate" }).click();
+      await expect(studio.getByRole("heading", { name: `/${name}`, exact: true })).toBeVisible();
+    }
+
+    expect(await (await request.get(firstPath)).text()).toContain(`name: ${first}`);
+    expect(await (await request.get(secondPath)).text()).toContain(`name: ${second}`);
+
+    const skillsRes = await request.get("/api/skills");
+    expect(skillsRes.ok()).toBe(true);
+    const listed = ((await skillsRes.json()) as { skills: Array<{ name: string }> }).skills.map(
+      (s) => s.name,
+    );
+    expect(listed).toContain(first);
+    expect(listed).toContain(second);
+  } finally {
+    await request.delete(firstPath).catch(() => {});
+    await request.delete(secondPath).catch(() => {});
+  }
 });
 
 test("Plugin Studio resolves 412 conflicts, protects existing folders, and keeps in-flight edits", async ({

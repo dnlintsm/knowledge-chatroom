@@ -2,12 +2,14 @@ import { expect, test } from "@playwright/test";
 import en from "../../apps/web/src/i18n/en.json";
 import zh from "../../apps/web/src/i18n/zh-TW.json";
 import {
+  frontmatterSkillName,
   isValidSkillName,
   parseSkillSop,
   processSkillTemplates,
   serializeSkillSop,
   slugifySkillName,
   sopDraft,
+  withSkillName,
 } from "../../apps/web/src/components/workspace/skill-sop";
 
 test("parses and serializes SKILL.md while preserving frontmatter and SOP sections", () => {
@@ -115,4 +117,78 @@ test("live SOP fields keep whitespace and empty headings while the draft file st
   expect(editedSop).toEqual(doc);
   expect(drafts["SKILL.md"]).toContain("# Wafer\n\nfirst\nsecond\n\n1.\n");
   expect(drafts["notes.md"]).toBe("keep");
+});
+
+test("withSkillName updates only frontmatter name while keeping other lines and formatting", () => {
+  const source = [
+    "---",
+    "# keep comment",
+    'name: "old-name"',
+    "description: Check etch uniformity",
+    "allowed-tools: Bash(python3:*)",
+    "metadata:",
+    "  name: nested-value",
+    "  author: alice",
+    "---",
+    "",
+    "# Etch Check",
+    "",
+    "  custom spacing   kept",
+    "",
+  ].join("\n");
+
+  const updated = withSkillName(source, "etch-check");
+  expect(updated).toBe(
+    [
+      "---",
+      "# keep comment",
+      "name: etch-check",
+      "description: Check etch uniformity",
+      "allowed-tools: Bash(python3:*)",
+      "metadata:",
+      "  name: nested-value",
+      "  author: alice",
+      "---",
+      "",
+      "# Etch Check",
+      "",
+      "  custom spacing   kept",
+      "",
+    ].join("\n"),
+  );
+  expect(frontmatterSkillName(source)).toBe("old-name");
+  expect(frontmatterSkillName(updated)).toBe("etch-check");
+});
+
+test("withSkillName inserts missing name and handles single quotes, CRLF, and missing frontmatter", () => {
+  const missingName = "---\ndescription: Run check\n---\n\n# Check\n";
+  expect(withSkillName(missingName, "cd-check")).toBe(
+    "---\nname: cd-check\ndescription: Run check\n---\n\n# Check\n",
+  );
+  expect(frontmatterSkillName(missingName)).toBeNull();
+
+  const singleQuoted = "---\nname: 'legacy-name'\ndescription: Run check\n---\n\n# Check\n";
+  expect(withSkillName(singleQuoted, "cd-check")).toBe(
+    "---\nname: cd-check\ndescription: Run check\n---\n\n# Check\n",
+  );
+
+  const crlf = "---\r\nname: \"old\"\r\ndescription: CRLF doc\r\n---\r\n\r\n# Title\r\n\r\nLine 1\r\n";
+  expect(withSkillName(crlf, "crlf-skill")).toBe(
+    "---\r\nname: crlf-skill\r\ndescription: CRLF doc\r\n---\r\n\r\n# Title\r\n\r\nLine 1\r\n",
+  );
+
+  const crlfMissing = "---\r\ndescription: CRLF doc\r\n---\r\n\r\n# Title\r\n";
+  expect(withSkillName(crlfMissing, "crlf-skill")).toBe(
+    "---\r\nname: crlf-skill\r\ndescription: CRLF doc\r\n---\r\n\r\n# Title\r\n",
+  );
+
+  const noFrontmatter = "# Plain SOP\n\n1. Step one.\n";
+  expect(withSkillName(noFrontmatter, "plain-sop")).toBe(
+    "---\nname: plain-sop\n---\n\n# Plain SOP\n\n1. Step one.\n",
+  );
+
+  const emptyFrontmatter = "---\n---\n\n# Empty FM\n";
+  expect(withSkillName(emptyFrontmatter, "empty-fm")).toBe(
+    "---\nname: empty-fm\n---\n\n# Empty FM\n",
+  );
 });

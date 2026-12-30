@@ -45,12 +45,14 @@ import { localImagesOnly, remarkSoftBreaks } from "./file-refs";
 import { Diff } from "./review-panel";
 import { apiFetch, fileUrl, proposalText, type Proposal } from "./server-files";
 import {
+  frontmatterSkillName,
   isValidSkillName,
   parseSkillSop,
   processSkillTemplates,
   serializeSkillSop,
   slugifySkillName,
   sopDraft,
+  withSkillName,
   type ProcessSkillTemplate,
   type SkillSopDocument,
   type SkillSopSection,
@@ -375,6 +377,27 @@ export function SkillStudio({ skillName }: { skillName: string }) {
     },
     [currentDraftKey, updateDraftRecord],
   );
+  const handleNameChange = useCallback(
+    (next: string | ((prev: string) => string)) => {
+      updateDraftRecord(currentDraftKey, (prev) => {
+        const value = typeof next === "function" ? next(prev.newName) : next;
+        const nameForDoc = slugifySkillName(value) || value.trim();
+        const nextEditedSop = prev.editedSop ? { ...prev.editedSop, name: nameForDoc } : undefined;
+        const nextDrafts = { ...prev.drafts };
+        if ("SKILL.md" in nextDrafts && nameForDoc) {
+          nextDrafts["SKILL.md"] = withSkillName(nextDrafts["SKILL.md"], nameForDoc);
+        }
+        return {
+          ...prev,
+          newName: value,
+          editedSop: nextEditedSop,
+          drafts: nextDrafts,
+        };
+      });
+      setNotice(null);
+    },
+    [currentDraftKey, updateDraftRecord],
+  );
   const setOnboardingDismissed = useCallback(
     (next: boolean) => {
       updateDraftRecord(currentDraftKey, (prev) => ({ ...prev, onboardingDismissed: next }));
@@ -639,18 +662,28 @@ export function SkillStudio({ skillName }: { skillName: string }) {
     workbench.chat.focus();
   };
 
-  const applyTemplate = (tpl: ProcessSkillTemplate) => {
+  const uniqueSkillName = (base: string) => {
     const taken = new Set([
       ...skillsCtx.skills.map((s) => s.name),
       ...ws.proposals
         .filter((p) => p.node === null && p.path.startsWith("skills/"))
         .map((p) => p.path.split("/")[1]),
+      ...(ws.storageMode === "local"
+        ? ws.files
+            .filter((f) => f.path.startsWith("skills/"))
+            .map((f) => f.path.split("/")[1])
+        : []),
     ]);
-    let candidate = tpl.suggestedName;
+    let candidate = base;
     let n = 2;
     while (taken.has(candidate)) {
-      candidate = `${tpl.suggestedName}-${n++}`;
+      candidate = `${base}-${n++}`;
     }
+    return candidate;
+  };
+
+  const applyTemplate = (tpl: ProcessSkillTemplate) => {
+    const candidate = uniqueSkillName(tpl.suggestedName);
     setNewName(candidate);
     setOnboardingDismissed(true);
     setShowTemplates(false);
@@ -658,7 +691,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
   };
 
   const startBlank = () => {
-    const candidate = "new-process-sop";
+    const candidate = uniqueSkillName("new-process-sop");
     setNewName(candidate);
     setOnboardingDismissed(true);
     replaceDrafts({
@@ -684,7 +717,24 @@ export function SkillStudio({ skillName }: { skillName: string }) {
       setNotice({ kind: "error", key: "invalidName" });
       return;
     }
-    const entries = Object.entries(drafts);
+    if (
+      isNew &&
+      (skillsCtx.skills.some((s) => s.name === targetName) ||
+        (ws.storageMode === "local" && ws.files.some((f) => f.path === `skills/${targetName}/SKILL.md`)))
+    ) {
+      setNotice({ kind: "error", key: "nameTaken", values: { name: targetName } });
+      return;
+    }
+    if (!isNew && "SKILL.md" in drafts) {
+      const rawName = frontmatterSkillName(drafts["SKILL.md"]);
+      if (rawName !== null && rawName !== skillName) {
+        setNotice({ kind: "error", key: "nameMismatch", values: { name: skillName } });
+        return;
+      }
+    }
+    const entries = Object.entries(drafts).map(([rel, content]) =>
+      isNew && rel === "SKILL.md" ? ([rel, withSkillName(content, targetName)] as const) : ([rel, content] as const),
+    );
     if (entries.length === 0) return;
 
     const targetPrefix = isNew ? skillPrefix(targetName) : activeSkillPrefix || skillPrefix(targetName);
@@ -698,6 +748,8 @@ export function SkillStudio({ skillName }: { skillName: string }) {
         replaceDrafts();
         setIncomingUpdate(false);
         if (isNew) {
+          setNewName("");
+          setOnboardingDismissed(false);
           ws.close(NEW_SKILL_TAB);
           ws.open(skillTab(targetName));
         }
@@ -746,6 +798,8 @@ export function SkillStudio({ skillName }: { skillName: string }) {
       setIncomingUpdate(false);
       await Promise.all([ws.refresh(), skillsCtx.reload()]);
       if (isNew) {
+        setNewName("");
+        setOnboardingDismissed(false);
         ws.close(NEW_SKILL_TAB);
         ws.open(skillTab(targetName));
       } else {
@@ -1153,8 +1207,8 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                 aria-label={t("name")}
                 data-testid="skill-name-input"
                 value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                onBlur={() => setNewName((v) => slugifySkillName(v) || v)}
+                onChange={(e) => handleNameChange(e.target.value)}
+                onBlur={() => handleNameChange((v) => slugifySkillName(v) || v)}
                 placeholder={t("nameHint")}
                 className="w-44 rounded border border-[var(--border)] bg-[var(--background)] px-2 py-0.5 font-mono text-sm font-medium focus:border-[var(--ring)] focus:outline-none"
               />
@@ -1687,6 +1741,11 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                       placeholder={t("titleHint")}
                       className="rounded border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-sm font-semibold focus:border-[var(--ring)] focus:outline-none"
                     />
+                    {(isNew ? slugifySkillName(newName) : skillName) && (
+                      <p data-testid="skill-sop-title-hint" className="text-[11px] text-[var(--muted-foreground)]">
+                        {t("titleCommandHint", { name: isNew ? slugifySkillName(newName) : skillName })}
+                      </p>
+                    )}
                     <textarea
                       aria-label={t("introduction")}
                       value={sopDoc.intro}
