@@ -139,8 +139,9 @@ test("workspace walkthrough", async ({ page }) => {
   // Hidden while showing the history, the chat reopens on the conversation.
   await page.getByRole("button", { name: "Chat history" }).click();
 
-  // The chat pane can collapse via its header button and reopen from the title bar.
-  await page.getByTestId("collapse-chat-pane").click();
+  // The chat pane collapses and reopens from the single toggle in the title bar.
+  await expect(page.getByRole("button", { name: "Hide chat", exact: true })).toHaveCount(1);
+  await page.getByTestId("toggle-chat-pane").click();
   await expect(page.locator('[data-pane="chat"]')).toBeHidden();
   await shot(page, "07b-chat-collapsed");
   await page.getByTestId("toggle-chat-pane").click();
@@ -1876,7 +1877,7 @@ test("chat composer uses the advertised model and stops a streamed reply", async
 
   // Collapsing the chat pane gives the editor full width, and the title bar toggle reopens it intact.
   const chatPane = page.locator('[data-pane="chat"]');
-  await page.getByTestId("collapse-chat-pane").click();
+  await page.getByTestId("toggle-chat-pane").click();
   await expect(chatPane).toBeHidden();
   await expect(page.getByTestId("toggle-chat-pane")).toHaveAttribute("aria-pressed", "false");
   await page.getByTestId("toggle-chat-pane").click();
