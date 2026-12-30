@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from mcp import Client
 from mcp.server.mcpserver.exceptions import ToolError
 
-from knowledge_chatroom import identity, storage
+from knowledge_chatroom import callers, identity, storage
 from papers_mcp import fulltext, models, net, openalex, server
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -36,6 +36,7 @@ def sign(payload: dict) -> str:
 
 FOR_PAPERS = sign({"sub": "test|alice", "name": "Alice", "exp": 4102444800, "aud": "mcp:papers"})
 FOR_LAB = sign({"sub": "test|alice", "name": "Alice", "exp": 4102444800, "aud": "mcp:lab"})
+ALICE_STORAGE = sign({"sub": "test|alice", "exp": 4102444800, "aud": "storage"})
 
 
 def tiny_pdf(lines: list[str]) -> bytes:
@@ -199,6 +200,28 @@ def test_tools_need_a_caller_signed_for_this_server(web, ctx):
             run(server.search_papers("rag", SimpleNamespace(headers=headers)))
 
 
+def test_every_tool_checks_its_caller_off_the_event_loop(web, monkeypatch):
+    """The check may wait for the login provider, which must not stop other calls."""
+    seen = []
+
+    def refuse(headers, login, accepts, name):
+        seen.append((threading.current_thread() is threading.main_thread(), accepts, name))
+        raise callers.CallerRefused("Unknown caller: nobody.")
+
+    monkeypatch.setattr(server.callers, "require", refuse)
+    tools = asyncio.run(server.mcp.list_tools())
+    arguments = {"search_papers": {"query": "rag"}}
+
+    async def call(name):
+        async with Client(server.mcp) as client:
+            return await client.call_tool(name, arguments.get(name, {"id": "arxiv:2005.11401"}))
+
+    for tool in tools:
+        result = asyncio.run(call(tool.name))
+        assert result.is_error and "Unknown caller: nobody." in result.content[0].text, tool.name
+    assert seen == [(False, server.ACCEPTS, server.SERVER_NAME)] * len(tools)
+
+
 def test_search_papers_sends_filters_and_pages(web, ctx):
     result = run(
         server.search_papers(
@@ -328,7 +351,7 @@ def storage_api(monkeypatch):
         def do_PUT(self):
             parsed = urllib.parse.urlparse(self.path)
             body = self.rfile.read(int(self.headers["Content-Length"]))
-            if self.headers.get(storage.STORAGE_HEADER) != "alice-storage-token":
+            if self.headers.get(storage.STORAGE_HEADER) != ALICE_STORAGE:
                 self.send_response(401)
                 self.end_headers()
                 self.wfile.write(b'{"error": "Bad storage token"}')
@@ -357,7 +380,7 @@ def storage_api(monkeypatch):
 
 
 def test_save_paper_writes_a_note_at_the_root(web, ctx, storage_api):
-    ctx.headers[storage.STORAGE_HEADER] = "alice-storage-token"
+    ctx.headers[storage.STORAGE_HEADER] = ALICE_STORAGE
     saved = run(server.save_paper("arxiv:2005.11401", ctx))
     assert saved.path == "papers/retrieval-augmented-generation-for-knowledge-intensive-nlp.md"
     assert not saved.proposed and saved.pdf_path is None
@@ -376,7 +399,7 @@ def test_save_paper_writes_a_note_at_the_root(web, ctx, storage_api):
 
 
 def test_save_paper_in_a_node_is_a_proposal_and_in_an_experiment_is_not(web, ctx, storage_api):
-    ctx.headers[storage.STORAGE_HEADER] = "alice-storage-token"
+    ctx.headers[storage.STORAGE_HEADER] = ALICE_STORAGE
     saved = run(
         server.save_paper("openalex:W3027879771", ctx, node="n1", include_pdf=True, path="lit/rag")
     )
@@ -397,10 +420,18 @@ def test_save_paper_in_a_node_is_a_proposal_and_in_an_experiment_is_not(web, ctx
 def test_save_paper_refusals(web, ctx, storage_api):
     with pytest.raises(ToolError, match="storageAccess"):
         run(server.save_paper("openalex:W3027879771", ctx))
-    ctx.headers[storage.STORAGE_HEADER] = "someone-elses-token"
+    ctx.headers[storage.STORAGE_HEADER] = sign(
+        {"sub": "test|bob", "exp": 4102444800, "aud": "storage"}
+    )
+    with pytest.raises(ToolError, match="same user"):
+        run(server.save_paper("openalex:W3027879771", ctx))
+    # Hers and unexpired, but the storage API no longer takes it: her sign-in has ended.
+    ctx.headers[storage.STORAGE_HEADER] = sign(
+        {"sub": "test|alice", "exp": 4102444800, "aud": "storage", "sid": "ended"}
+    )
     with pytest.raises(ToolError, match="401.*Bad storage token"):
         run(server.save_paper("openalex:W3027879771", ctx))
-    ctx.headers[storage.STORAGE_HEADER] = "alice-storage-token"
+    ctx.headers[storage.STORAGE_HEADER] = ALICE_STORAGE
     with pytest.raises(ToolError, match="Not a workspace path"):
         run(server.save_paper("openalex:W3027879771", ctx, path="../outside"))
     with pytest.raises(ToolError, match="no open-access PDF"):

@@ -12,9 +12,9 @@
   "dependencies": {
     "@ag-ui/client": "1.0.5",
     "@ag-ui/core": "1.0.5",
-    "@copilotkit/react-core": "1.93.0",
-    "@copilotkit/runtime": "1.93.0",
-    "@copilotkit/shared": "1.93.0",
+    "@copilotkit/react-core": "1.93.1",
+    "@copilotkit/runtime": "1.93.1",
+    "@copilotkit/shared": "1.93.1",
     "@knowledge-chatroom/contracts": "workspace:*",
     "@radix-ui/react-checkbox": "^1.4.6",
     "class-variance-authority": "^0.7.1",
