@@ -89,6 +89,17 @@ class PlatformWorkspaceCreator(BaseModel):
     name: str | None
 
 
+class PlatformStanding(BaseModel):
+    admin: bool
+    """
+    Named in PLATFORM_ADMINS, added by such an admin, or the local user without login.
+    """
+    managesAdmins: bool
+    """
+    Whether they add and remove admins: only those PLATFORM_ADMINS names, with login.
+    """
+
+
 class PlatformPerson(BaseModel):
     id: str
     name: str | None
@@ -1990,29 +2001,12 @@ class RevokePipelineKeyResponse(BaseModel):
     revoked: Literal[True]
 
 
-class GetPlatformStandingResponse(BaseModel):
-    admin: bool
-    """
-    Named in PLATFORM_ADMINS, added by such an admin, or the local user without login.
-    """
-    managesAdmins: bool
-    """
-    Whether they add and remove admins: only those PLATFORM_ADMINS names, with login.
-    """
-
-
 class AddPlatformAdminRequest(BaseModel):
     userId: str
 
 
-class User2(BaseModel):
-    id: str
-    name: str | None
-    email: str | None
-
-
 class FindPlatformUserResponse(BaseModel):
-    user: User2
+    user: PlatformPerson
 
 
 class AddPlatformWorkspaceOwnerRequest(BaseModel):
@@ -3021,14 +3015,6 @@ class CreatePipelineResponse(BaseModel):
     key: NewPipelineKey
 
 
-class ListPlatformActivityResponse(BaseModel):
-    entries: list[PlatformActivityEntry]
-    next: str | None
-    """
-    The next page's `before`; null on the last page.
-    """
-
-
 class TradeMcpTokensResponse(BaseModel):
     tokens: dict[str, Tokens]
     exchanged: ExchangedTokens | None = None
@@ -3085,6 +3071,14 @@ class PlatformAdmin(BaseModel):
     added: PlatformAdminAdded | None
     """
     When they were added on the page, and by whom; null when they weren't.
+    """
+
+
+class PlatformActivityPage(BaseModel):
+    entries: list[PlatformActivityEntry]
+    next: str | None
+    """
+    The next page's `before`; null on the last page.
     """
 
 

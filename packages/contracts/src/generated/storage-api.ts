@@ -2999,6 +2999,12 @@ export interface components {
             email: string | null;
             lastSeenAt: components["schemas"]["Timestamp"] | null;
         };
+        PlatformStanding: {
+            /** @description Named in PLATFORM_ADMINS, added by such an admin, or the local user without login. */
+            admin: boolean;
+            /** @description Whether they add and remove admins: only those PLATFORM_ADMINS names, with login. */
+            managesAdmins: boolean;
+        };
         PlatformAdmins: {
             admins: components["schemas"]["PlatformAdmin"][];
             /** @description Whether the caller may add and remove admins. */
@@ -3029,6 +3035,11 @@ export interface components {
             id: string;
             name: string | null;
             email: string | null;
+        };
+        PlatformActivityPage: {
+            entries: components["schemas"]["PlatformActivityEntry"][];
+            /** @description The next page's `before`; null on the last page. */
+            next: string | null;
         };
         PlatformActivityEntry: {
             id: string;
@@ -7770,12 +7781,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        /** @description Named in PLATFORM_ADMINS, added by such an admin, or the local user without login. */
-                        admin: boolean;
-                        /** @description Whether they add and remove admins: only those PLATFORM_ADMINS names, with login. */
-                        managesAdmins: boolean;
-                    };
+                    "application/json": components["schemas"]["PlatformStanding"];
                 };
             };
             401: components["responses"]["SignIn"];
@@ -7903,11 +7909,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        entries: components["schemas"]["PlatformActivityEntry"][];
-                        /** @description The next page's `before`; null on the last page. */
-                        next: string | null;
-                    };
+                    "application/json": components["schemas"]["PlatformActivityPage"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -7961,11 +7963,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        user: {
-                            id: string;
-                            name: string | null;
-                            email: string | null;
-                        };
+                        user: components["schemas"]["PlatformPerson"];
                     };
                 };
             };

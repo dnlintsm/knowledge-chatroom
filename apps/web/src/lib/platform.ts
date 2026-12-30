@@ -5,13 +5,10 @@ type Schema = components["schemas"];
 export type PlatformAdmin = Schema["PlatformAdmin"];
 export type PlatformAdminList = Schema["PlatformAdmins"];
 export type PlatformActivityEntry = Schema["PlatformActivityEntry"];
+export type PlatformActivityPage = Schema["PlatformActivityPage"];
 export type PlatformPerson = Schema["PlatformPerson"];
-
 /** What GET /platform says the user may do. */
-export interface PlatformStanding {
-  admin: boolean;
-  managesAdmins: boolean;
-}
+export type PlatformStanding = Schema["PlatformStanding"];
 
 export interface PlatformAnswer<T> {
   /** 0 when the request got no answer. */

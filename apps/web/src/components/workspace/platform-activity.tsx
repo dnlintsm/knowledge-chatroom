@@ -5,27 +5,22 @@ import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
 import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
-import { personName, type PlatformActivityEntry } from "@/lib/platform";
+import { personName, type PlatformActivityPage } from "@/lib/platform";
 import { usePlatformApi } from "./platform-page";
-
-interface Page {
-  entries: PlatformActivityEntry[];
-  next: string | null;
-}
 
 /** Changes to who the platform admins are, newest first, a page at a time. */
 export function PlatformActivity() {
   const t = useTranslations("platform");
   const fmt = useWorkspaceFormat();
   const api = usePlatformApi();
-  const [shown, setShown] = useState<Page | null>(null);
+  const [shown, setShown] = useState<PlatformActivityPage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const read = useCallback(
     async (before: string | null) => {
-      const { status, body } = await api<Page>(`/activity${before ? `?before=${encodeURIComponent(before)}` : ""}`);
-      return status === 200 ? (body as Page) : { error: body.error || t("activityFailed") };
+      const { status, body } = await api<PlatformActivityPage>(`/activity${before ? `?before=${encodeURIComponent(before)}` : ""}`);
+      return status === 200 ? (body as PlatformActivityPage) : { error: body.error || t("activityFailed") };
     },
     [api, t],
   );

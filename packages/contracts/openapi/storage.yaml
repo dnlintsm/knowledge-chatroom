@@ -2920,12 +2920,7 @@ paths:
           description: What the user may do.
           content:
             application/json:
-              schema:
-                type: object
-                required: [admin, managesAdmins]
-                properties:
-                  admin: { type: boolean, description: "Named in PLATFORM_ADMINS, added by such an admin, or the local user without login." }
-                  managesAdmins: { type: boolean, description: "Whether they add and remove admins: only those PLATFORM_ADMINS names, with login." }
+              schema: { $ref: "#/components/schemas/PlatformStanding" }
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/StorageError" }
@@ -3023,14 +3018,7 @@ paths:
           description: The entries.
           content:
             application/json:
-              schema:
-                type: object
-                required: [entries, next]
-                properties:
-                  entries:
-                    type: array
-                    items: { $ref: "#/components/schemas/PlatformActivityEntry" }
-                  next: { type: [string, "null"], description: The next page's `before`; null on the last page. }
+              schema: { $ref: "#/components/schemas/PlatformActivityPage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -3086,13 +3074,7 @@ paths:
                 type: object
                 required: [user]
                 properties:
-                  user:
-                    type: object
-                    required: [id, name, email]
-                    properties:
-                      id: { type: string }
-                      name: { type: [string, "null"] }
-                      email: { type: [string, "null"] }
+                  user: { $ref: "#/components/schemas/PlatformPerson" }
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -5880,6 +5862,13 @@ components:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
 
+    PlatformStanding:
+      type: object
+      required: [admin, managesAdmins]
+      properties:
+        admin: { type: boolean, description: "Named in PLATFORM_ADMINS, added by such an admin, or the local user without login." }
+        managesAdmins: { type: boolean, description: "Whether they add and remove admins: only those PLATFORM_ADMINS names, with login." }
+
     PlatformAdmins:
       type: object
       required: [admins, managesAdmins]
@@ -5928,6 +5917,15 @@ components:
         id: { type: string }
         name: { type: [string, "null"] }
         email: { type: [string, "null"] }
+
+    PlatformActivityPage:
+      type: object
+      required: [entries, next]
+      properties:
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/PlatformActivityEntry" }
+        next: { type: [string, "null"], description: The next page's `before`; null on the last page. }
 
     PlatformActivityEntry:
       type: object
