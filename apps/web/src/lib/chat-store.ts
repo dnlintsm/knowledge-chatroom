@@ -27,6 +27,8 @@ export interface ChatSummary {
   createdAt: string;
   updatedAt: string;
   lastRunAt: string | null;
+  /** Whether a read-only copy is shared; missing for a chat kept in memory, which can't be. */
+  shared?: boolean;
 }
 
 export interface StoredRun {
