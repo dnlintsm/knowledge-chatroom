@@ -52,29 +52,33 @@ In the **Plugins** view (the rail's puzzle icon) each one is set to:
 - **Manual:** only when you type `/name` in the chat.
 - **Off:** not available.
 
-The Plugins view filters by MCP (whole plugins with servers), Skills (including those
+The Plugins view filters by MCP (plugins with servers), Skills (including those
 in MCP plugins), or Auto (your effective settings before chat overrides). With six or more
 skills and servers in total, search by name, slash command, description, argument hint or
 server label. Filters leave drafts and pending reviews visible.
 
-Each row shows a skill's name, its mode for you, and one line of what it does; **⋯** has the
-rest: where it comes from, the default for everyone, and Export, Publish, Fork or Delete.
-Plugins with servers or several skills, and `plugins/` folders, keep a header of their own under
-"Tools and packages". The other skills are listed under "Workflows", or, from eight skills on,
-under "Workspace skills" and "Built-in and hub skills"; the groups then fold, and the
-browser remembers which are folded for each workspace.
+Each sidebar card shows a plugin's (or standalone workspace skill's) name, a one-line
+summary, component badges (skills, MCP status, scripts), source label, and a 2-state
+On/Off switch. Selecting a card opens the **Plugin Inspector** tab (`::plugin:<id>`) in
+the middle pane with full scope controls, a two-column breakdown of bundled skills and MCP
+servers, and package actions (Export, Publish, Update diff, Fork, Remove or Delete).
+**Browse hub** opens the **Plugin Hub** (`::plugin-hub`) in the middle pane as a
+master-detail catalog (stacked with a Back button on narrow screens) for browsing,
+installing, diff review, and Hub Admin MCP server approvals.
 
-A mode can be chosen at three levels, and the most specific one applies: **for everyone**
-(set behind ⋯ in the Plugins view by editors and owners of the workspace root), **yours** (the
-mode on the row, with "(default)" to go back), and **this chat** (behind ⋯ on the skill's
-row in the Plugins view). Modes are kept by the skill's name, and go when the skill is deleted or
-uninstalled. Installing from the hub also clears any left under the names it adds, so a hub skill
+A mode can be chosen at three levels in the Plugin Inspector, and the most specific one
+applies: **for everyone** (set by editors and owners of the workspace root; shown read-only
+to members), **yours** (with "(default)" to go back), and **this chat**. Turning a plugin
+Off from the sidebar switch sets the plugin Off for you and clears conflicting active
+per-skill overrides; turning it back On restores defaults when they enable it. Modes are
+kept by the skill's name or plugin id, and go when the skill is deleted or uninstalled.
+Installing from the hub also clears any left under the names it adds, so a hub skill
 starts Manual; updating an install (except for skills it drops) and forking it keep them.
 Anyone who can read a skill can use it; adding or changing one
 takes edit access to the workspace's `skills/` (or `plugins/`) folder. When Claude writes a skill, or
 any file under `plugins/`, it becomes a proposed change that someone with edit access accepts, and
 Claude never turns skills on or off.
-Clicking any skill (or **New skill**) opens the **Skill Studio** tab in the middle pane
+Clicking any skill inside the Plugin Inspector (or **New skill**) opens the **Skill Studio** tab in the middle pane
 (`GET /api/skills/<name>/detail`), showing its SOP sections, supporting files, safety scan
 flags, diffs and raw `SKILL.md` beside the chat, and syncing unsaved edits to Claude as
 `openSkill`. SOP fields keep spaces and line breaks while you type. The read-only SOP view

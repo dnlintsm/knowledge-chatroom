@@ -83,6 +83,13 @@ export const skillNameFromTab = (tab: TabId | null): string | null =>
     : tab && tab.startsWith("::skill:")
       ? tab.slice("::skill:".length)
       : null;
+/** Plugin Hub browser tab in the center editor pane. */
+export const PLUGIN_HUB_TAB: TabId = "::plugin-hub";
+/** Plugin Inspector tab in the center editor pane (::plugin:<pluginId> or ::plugin:skill:<name>). */
+export const pluginTab = (id: string): TabId => `::plugin:${id}`;
+export const isPluginTab = (tab: TabId): boolean => tab.startsWith("::plugin:");
+export const pluginIdFromTab = (tab: TabId | null): string | null =>
+  tab && tab.startsWith("::plugin:") ? tab.slice("::plugin:".length) : null;
 /** Tabs that aren't files. */
 export const isBuiltInTab = (tab: TabId) =>
   tab === EXPERIMENT_TAB ||
@@ -90,7 +97,9 @@ export const isBuiltInTab = (tab: TabId) =>
   tab === RUNS_TAB ||
   tab === SIMILARITY_TAB ||
   tab === MEMORY_TAB ||
-  isSkillTab(tab);
+  tab === PLUGIN_HUB_TAB ||
+  isSkillTab(tab) ||
+  isPluginTab(tab);
 
 export function fileName(path: string) {
   return path.split("/").pop() ?? path;
