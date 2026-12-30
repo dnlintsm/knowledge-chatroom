@@ -526,7 +526,7 @@
     "addedBy": "Added by {name}",
     "addedHere": "Added here",
     "notRecorded": "Not recorded",
-    "notYet": "Hasn't signed in yet",
+    "namesNobody": "Nobody yet, or several accounts share it",
     "never": "Never",
     "addAdmin": "Add an admin",
     "adminAdded": "{name} is now a platform admin.",

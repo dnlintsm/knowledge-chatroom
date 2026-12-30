@@ -129,7 +129,7 @@ export function PlatformAdmins({ login }: { login: boolean }) {
                   {a.lastSeenAt ? (
                     fmt.date(a.lastSeenAt)
                   ) : (
-                    <span className="text-[var(--muted-foreground)]">{t(a.id === null ? "notYet" : "never")}</span>
+                    <span className="text-[var(--muted-foreground)]">{t(a.id === null ? "namesNobody" : "never")}</span>
                   )}
                 </td>
                 {list.managesAdmins && (

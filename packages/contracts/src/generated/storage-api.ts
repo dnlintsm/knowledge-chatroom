@@ -3015,14 +3015,14 @@ export interface components {
          *     local user without login), and being added on the page.
          */
         PlatformAdmin: {
-            /** @description Null for a PLATFORM_ADMINS entry that matches nobody who has signed in. */
+            /** @description Null for a PLATFORM_ADMINS entry that names nobody: no account matches, or several share the email. */
             id: string | null;
             name: string | null;
             email: string | null;
             lastSeenAt: components["schemas"]["Timestamp"] | null;
             /** @description Named on the server; when is not known. */
             onServer: boolean;
-            /** @description The PLATFORM_ADMINS entry, when it matches nobody yet. */
+            /** @description The PLATFORM_ADMINS entry, when it names nobody. */
             entry: string | null;
             /** @description When they were added on the page, and by whom; null when they weren't. */
             added: components["schemas"]["PlatformAdminAdded"] | null;

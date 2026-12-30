@@ -526,7 +526,7 @@
     "addedBy": "由 {name} 新增",
     "addedHere": "在此新增",
     "notRecorded": "無紀錄",
-    "notYet": "尚未登入",
+    "namesNobody": "尚無人登入，或有多個帳號共用",
     "never": "從未登入",
     "addAdmin": "新增管理員",
     "adminAdded": "{name} 已成為平台管理員。",

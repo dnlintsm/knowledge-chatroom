@@ -21,14 +21,14 @@ type PlatformApi = <T>(path: string, init?: RequestInit) => Promise<PlatformAnsw
 
 const ApiContext = createContext<PlatformApi>(platformFetch);
 
-/** Requests to /platform from inside the page: a refused one makes the page check who it is for again. */
+/** Requests to /platform from inside the page: a refused one hides the section until the page has checked who it is for. */
 export const usePlatformApi = () => useContext(ApiContext);
 
 /**
  * The page for whoever runs the deployment (docs/workspaces.md, "Platform
  * admins"): its sections, one address each. Only platform admins see them. The
- * page asks again when the tab is looked at, and after a refused request, so it
- * stops showing them to someone who is no longer one.
+ * page asks again when the tab is looked at. A refused request takes the section
+ * and what it loaded off the page at once, until an answer says they still are one.
  */
 export function PlatformPage({
   section,
@@ -38,14 +38,14 @@ export function PlatformPage({
   children: ReactNode;
 }) {
   const t = useTranslations("platform");
-  const { standing, failed, refresh } = usePlatformStanding();
+  const { standing, failed, answered } = usePlatformStanding();
   const api = useCallback<PlatformApi>(
     async (path, init) => {
       const answer = await platformFetch<never>(path, init);
-      if (answer.status === 401 || answer.status === 403) void refresh();
+      answered(answer.status);
       return answer;
     },
-    [refresh],
+    [answered],
   );
   const message = useMemo(() => {
     if (standing) return standing.admin ? null : t("refused");

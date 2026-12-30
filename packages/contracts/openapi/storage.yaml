@@ -5885,7 +5885,7 @@ components:
         local user without login), and being added on the page.
       required: [id, name, email, lastSeenAt, onServer, entry, added]
       properties:
-        id: { type: [string, "null"], description: Null for a PLATFORM_ADMINS entry that matches nobody who has signed in. }
+        id: { type: [string, "null"], description: "Null for a PLATFORM_ADMINS entry that names nobody: no account matches, or several share the email." }
         name: { type: [string, "null"] }
         email: { type: [string, "null"] }
         lastSeenAt:
@@ -5893,7 +5893,7 @@ components:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
         onServer: { type: boolean, description: Named on the server; when is not known. }
-        entry: { type: [string, "null"], description: "The PLATFORM_ADMINS entry, when it matches nobody yet." }
+        entry: { type: [string, "null"], description: "The PLATFORM_ADMINS entry, when it names nobody." }
         added:
           description: When they were added on the page, and by whom; null when they weren't.
           oneOf:

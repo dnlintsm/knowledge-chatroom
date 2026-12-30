@@ -732,15 +732,49 @@ test("a platform admin the server names adds and removes others, who can't", asy
   await expect(bob.getByTestId("platform-page")).toContainText("Only admins set on the server");
   await expect(bob.getByRole("button", { name: /^(Add an admin|Remove)/ })).toHaveCount(0);
 
-  // Alice removes him, and the page he has open stops showing it when he looks at it again.
+  // Bob opens Activity, told there is another page so he has something to ask for.
+  let pagesRefused = false;
+  let asked = 0;
+  await bob.route("**/api/platform/activity*", async (route) => {
+    asked++;
+    if (pagesRefused) return route.fulfill({ status: 403, json: { error: "Refused" } });
+    const answer = await route.fetch();
+    if (!answer.ok()) return route.fulfill({ response: answer });
+    return route.fulfill({ response: answer, json: { ...(await answer.json()), next: "1" } });
+  });
+  const bobsPage = bob.getByTestId("platform-page");
+  await bob.getByRole("link", { name: "Activity" }).click();
+  const seenByBob = bob.getByRole("list", { name: "Activity" });
+  await expect(seenByBob).toContainText("Alice Admin made Bob Builder a platform admin");
+
+  // Refused although he is still one: the page asks once more, then stays closed, not in a loop.
+  pagesRefused = true;
+  asked = 0;
+  await bob.getByRole("button", { name: "Show more" }).click();
+  await expect(bobsPage.getByRole("alert")).toContainText("This page isn't available right now.");
+  await expect(seenByBob).toHaveCount(0);
+  expect(asked).toBe(2);
+  pagesRefused = false;
+  await bob.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(seenByBob).toContainText("Alice Admin made Bob Builder a platform admin");
+
+  // Alice removes him while he has it open.
   await admins.getByRole("button", { name: "Remove Bob Builder" }).click();
   const remove = alice.getByRole("dialog", { name: "Remove Bob Builder" });
   await expect(remove).toContainText("stops being a platform admin right away");
   await remove.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(alice.getByRole("status")).toContainText("Bob Builder is no longer a platform admin.");
+  // His next request is refused: what he had loaded goes, though asking who he is fails.
+  await bob.route("**/api/platform", (route) => route.fulfill({ status: 503, json: { error: "Starting" } }));
+  await bob.getByRole("button", { name: "Show more" }).click();
+  await expect(bobsPage.getByRole("alert")).toContainText("This page isn't available right now.");
+  await expect(seenByBob).toHaveCount(0);
+  await expect(bob.getByRole("navigation", { name: "Platform sections" })).toHaveCount(0);
+  // Looking at the page again, with an answer this time, says why.
+  await bob.unroute("**/api/platform");
   await bob.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(bob.getByTestId("platform-page").getByRole("alert")).toContainText("Only platform admins can open this page.");
-  await expect(bob.getByRole("table")).toHaveCount(0);
+  await expect(bobsPage.getByRole("alert")).toContainText("Only platform admins can open this page.");
+  await expect(seenByBob).toHaveCount(0);
 
   // Both changes are in Activity.
   await sections.getByRole("link", { name: "Activity" }).click();

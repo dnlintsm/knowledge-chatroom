@@ -129,6 +129,56 @@ async def test_an_email_two_accounts_share_names_nobody(database):
         # Alice's is still hers alone.
         alone = await api.get("/platform/users?email=alice@example.com", headers=ADMIN)
         assert alone.status_code == 200
+    # Named by the shared address, neither account is an admin; one named by subject is.
+    named = "bob@example.com, test|admin"
+    bob, bob2 = (
+        _app_token("test|bob", "bob@example.com"),
+        _app_token("test|bob2", "Bob@example.com"),
+    )
+    async with Client(database, SECRET, platform_admins=named) as (api, _app):
+        alice_id = await _signed_in(api, ALICE, "alice")
+        admin_id = await _signed_in(api, ADMIN, "admin")
+        for who in (bob, bob2):
+            standing = await api.get("/platform", headers=who)
+            assert standing.json() == {"admin": False, "managesAdmins": False}
+            refused = await api.post("/platform/admins", headers=who, json={"userId": alice_id})
+            assert refused.status_code == 403
+        added = await api.post("/platform/admins", headers=ADMIN, json={"userId": alice_id})
+        assert added.status_code == 200, added.text
+        for who in (bob, bob2):
+            refused = await api.delete(f"/platform/admins/{alice_id}", headers=who)
+            assert refused.status_code == 403
+        # The list says the same: the address is an entry that names nobody.
+        listed = (await api.get("/platform/admins", headers=ADMIN)).json()["admins"]
+        assert [(a["id"], a["entry"], a["onServer"]) for a in listed] == [
+            (admin_id, None, True),
+            (alice_id, None, False),
+            (None, "bob@example.com", True),
+        ]
+        # So Bob can be added by account, which gives him the role but not the list.
+        added = await api.post("/platform/admins", headers=ADMIN, json={"userId": bob_id})
+        assert added.status_code == 200, added.text
+        standing = await api.get("/platform", headers=bob)
+        assert standing.json() == {"admin": True, "managesAdmins": False}
+    # Naming his subject does, whoever else has the address.
+    async with Client(database, SECRET, platform_admins="test|bob") as (api, _app):
+        standing = await api.get("/platform", headers=bob)
+        assert standing.json() == {"admin": True, "managesAdmins": True}
+        removed = await api.delete(f"/platform/admins/{alice_id}", headers=bob)
+        assert removed.status_code == 200
+        assert (await api.get("/platform", headers=bob2)).json()["admin"] is False
+
+
+async def test_an_email_that_becomes_shared_stops_naming_its_first_account(database):
+    async with Client(database, SECRET, platform_admins="admin@example.com") as (api, _app):
+        await _signed_in(api, ADMIN, "admin")
+        assert (await api.get("/platform", headers=ADMIN)).json()["managesAdmins"] is True
+        second = _app_token("test|second", "ADMIN@example.com")
+        assert (await api.get("/platform/admins", headers=second)).status_code == 403
+        assert (await api.get("/platform/admins", headers=ADMIN)).status_code == 403
+        # Once the other account no longer has it, it names the first again.
+        await api.get("/platform", headers=_app_token("test|second", None))
+        assert (await api.get("/platform/admins", headers=ADMIN)).status_code == 200
 
 
 async def test_in_local_mode_the_local_user_is_an_admin_and_cant_be_made_an_owner(database):

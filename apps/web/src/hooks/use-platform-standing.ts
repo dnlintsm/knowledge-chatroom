@@ -17,6 +17,8 @@ export function usePlatformStanding() {
   const [standing, setStanding] = useState(last);
   const [failed, setFailed] = useState<number | null>(null);
   const asked = useRef({ count: 0 });
+  // Whether a request was refused and none has been allowed since.
+  const doubted = useRef(false);
 
   const refresh = useCallback(async () => {
     const mine = ++asked.current.count;
@@ -34,6 +36,28 @@ export function usePlatformStanding() {
     setFailed(status);
   }, []);
 
+  /**
+   * Tells the hook how another /platform request was answered. A refused one
+   * forgets the role at once, here and for what opens next, then asks again: only
+   * a new answer brings it back. When that answer is followed by another refusal,
+   * the two disagree, so it stays forgotten until the tab is looked at again.
+   */
+  const answered = useCallback(
+    (status: number) => {
+      if (status !== 401 && status !== 403) {
+        if (status === 200) doubted.current = false;
+        return;
+      }
+      const again = doubted.current && last !== null;
+      doubted.current = true;
+      asked.current.count++;
+      setStanding((last = null));
+      setFailed(again ? status : null);
+      if (!again) void refresh();
+    },
+    [refresh],
+  );
+
   useEffect(() => {
     const requests = asked.current;
     const again = () => document.visibilityState === "visible" && void refresh();
@@ -47,5 +71,5 @@ export function usePlatformStanding() {
     };
   }, [refresh]);
 
-  return { standing, failed, refresh };
+  return { standing, failed, answered };
 }

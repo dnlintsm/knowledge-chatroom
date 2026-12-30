@@ -3055,7 +3055,7 @@ class PlatformAdmin(BaseModel):
 
     id: str | None
     """
-    Null for a PLATFORM_ADMINS entry that matches nobody who has signed in.
+    Null for a PLATFORM_ADMINS entry that names nobody: no account matches, or several share the email.
     """
     name: str | None
     email: str | None
@@ -3066,7 +3066,7 @@ class PlatformAdmin(BaseModel):
     """
     entry: str | None
     """
-    The PLATFORM_ADMINS entry, when it matches nobody yet.
+    The PLATFORM_ADMINS entry, when it names nobody.
     """
     added: PlatformAdminAdded | None
     """

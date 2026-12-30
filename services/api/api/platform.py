@@ -93,6 +93,14 @@ SELECT w.id, w.slug, w.name, w.status, w.created_at,
 FROM workspaces w LEFT JOIN users c ON c.id = w.created_by
 """
 
+# A user's email when no other account has it, else null: an address several
+# accounts share names nobody. For a query over `users u`.
+_OWN_EMAIL = """
+CASE WHEN NOT EXISTS (
+  SELECT 1 FROM users o
+  WHERE o.id <> u.id AND o.subject <> 'local' AND lower(o.email) = lower(u.email)
+) THEN u.email END"""
+
 
 class PlatformError(Exception):
     def __init__(self, status: int, message: str) -> None:
@@ -160,12 +168,19 @@ class Platform:
         self.admins = admins
         self.idle_days = idle_days
 
-    def _named(self, subject: str, email: str | None) -> bool:
-        """Whether PLATFORM_ADMINS names them, by login subject or email."""
-        return subject.lower() in self.admins or bool(email and email.lower() in self.admins)
+    def _named(self, subject: str, own_email: str | None) -> bool:
+        """
+        Whether PLATFORM_ADMINS names them, by login subject or by an email that
+        is theirs alone (_OWN_EMAIL).
+        """
+        return subject.lower() in self.admins or bool(
+            own_email and own_email.lower() in self.admins
+        )
 
     async def _standing(self, conn: AsyncConnection, user_id: str, hold: bool = False) -> Standing:
-        cur = await conn.execute("SELECT subject, email FROM users WHERE id = %s", (user_id,))
+        cur = await conn.execute(
+            "SELECT u.subject, " + _OWN_EMAIL + " FROM users u WHERE u.id = %s", (user_id,)
+        )
         row = await cur.fetchone()
         if row is None:
             return Standing()
@@ -178,8 +193,8 @@ class Platform:
             (user_id,),
         )
         added = await held.fetchone() is not None
-        subject, email = row
-        return Standing(self._named(subject, email), added, subject == "local")
+        subject, own_email = row
+        return Standing(self._named(subject, own_email), added, subject == "local")
 
     async def standing(self, user_id: str) -> Standing:
         async with self.pool.connection() as conn:
@@ -207,7 +222,8 @@ class Platform:
     async def list_admins(self, caller: str) -> dict[str, Any]:
         """
         Every platform admin and what makes them one: accounts first, by name,
-        then the setting's entries that match nobody who has signed in.
+        then the setting's entries that name nobody: no account matches, or
+        several share the email.
         """
         names = sorted(self.admins)
         async with self.pool.connection() as conn:
@@ -215,13 +231,16 @@ class Platform:
             cur = conn.cursor(row_factory=dict_row)
             await cur.execute(
                 """
-                SELECT u.id, u.subject, u.name, u.email, u.last_seen_at,
+                SELECT u.id, u.subject, u.name, u.email, u.last_seen_at, own.email AS own_email,
                   p.user_id IS NOT NULL AS added, p.added_at, b.id AS by_id, b.name AS by_name
                 FROM users u
+                CROSS JOIN LATERAL (SELECT """
+                + _OWN_EMAIL
+                + """ AS email) own
                 LEFT JOIN platform_admins p ON p.user_id = u.id
                 LEFT JOIN users b ON b.id = p.added_by
                 WHERE p.user_id IS NOT NULL OR lower(u.subject) = ANY(%(names)s)
-                   OR lower(u.email) = ANY(%(names)s) OR (%(local)s AND u.subject = 'local')
+                   OR lower(own.email) = ANY(%(names)s) OR (%(local)s AND u.subject = 'local')
                 ORDER BY lower(coalesce(u.name, u.email)), u.id""",
                 {"names": names, "local": standing.local},
             )
@@ -229,7 +248,7 @@ class Platform:
         admins: list[dict[str, Any]] = []
         found: set[str] = set()
         for row in rows:
-            keys = {row["subject"].lower(), (row["email"] or "").lower()}
+            keys = {row["subject"].lower(), (row["own_email"] or "").lower()}
             found |= keys & self.admins
             local = row["subject"] == "local"
             admins.append(
@@ -238,7 +257,7 @@ class Platform:
                     "name": row["name"],
                     "email": row["email"],
                     "lastSeenAt": iso(row["last_seen_at"]),
-                    "onServer": local or self._named(row["subject"], row["email"]),
+                    "onServer": local or self._named(row["subject"], row["own_email"]),
                     "entry": None,
                     "added": {
                         "at": iso(row["added_at"]),
@@ -272,7 +291,10 @@ class Platform:
         async with self.pool.connection() as conn, conn.transaction():
             await self._manager(conn, admin)
             cur = await conn.execute(
-                "SELECT subject, email FROM users WHERE id = %s AND subject <> 'local'", (user_id,)
+                "SELECT u.subject, "
+                + _OWN_EMAIL
+                + " FROM users u WHERE u.id = %s AND u.subject <> 'local'",
+                (user_id,),
             )
             row = await cur.fetchone()
             if row is None:

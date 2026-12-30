@@ -685,7 +685,8 @@ For whoever runs the deployment, who isn't necessarily a member of every workspa
 is a platform admin (also "deployment admin" in this document) in either of two ways, or both:
 
 - **Named on the server.** `PLATFORM_ADMINS` on the API server names them (emails or login
-  subjects, as `WORKSPACE_CREATORS` and `HUB_ADMINS` do).
+  subjects, as `WORKSPACE_CREATORS` and `HUB_ADMINS` do). An email that more than one account
+  has names none of them, so a login subject is the safer way to name someone.
 - **Added on the page.** An admin the server names adds someone who has signed in, at
   `/platform/admins` (`platform_admins`, by account, so an email that changes hands gives
   nobody the role).
@@ -700,10 +701,11 @@ In local mode the local user is one, and there is nobody to add. Nobody is one b
 
 - `GET /platform` tells anyone signed in whether they are one, so the app knows whether to
   offer the page. The switcher asks each time it opens; an open page asks again when its tab is
-  looked at and after a refused request.
+  looked at. A refused request hides what an open page shows until that answer confirms the
+  role.
 - `GET /platform/admins` lists them with what makes each one: the setting, being added (when,
-  and by whom), or both. A `PLATFORM_ADMINS` entry that matches nobody who has signed in is
-  listed as it is written, in lower case. When the server named someone isn't recorded.
+  and by whom), or both. A `PLATFORM_ADMINS` entry that names nobody, because no account matches
+  or several share the email, is listed as it is written, in lower case. When the server named someone isn't recorded.
 - `POST /platform/admins` `{userId}` adds someone; 409 if the server already names them.
 - `DELETE /platform/admins/{id}` takes away the role given on the page, at once. Someone the
   server names too stays an admin through it, and someone only it names is refused (409). So

@@ -112,7 +112,8 @@ statements is a vulnerability; a consequence of one is not.
   itself. Each such change is logged for platform admins. Whoever can set environment
   variables or reach the database can do anything.
 - Name people in these lists by login subject. An email is matched only when the login
-  provider marked it verified.
+  provider marked it verified. In `PLATFORM_ADMINS`, one that several accounts have names none
+  of them.
 
 ### Claude and outside tools
 
