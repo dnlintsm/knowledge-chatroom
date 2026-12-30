@@ -45,7 +45,7 @@ from .db import as_user
 from .experiments import ANYWHERE, ExperimentError, ExperimentExistsError, clean_input, same_json
 from .files import FileChangedError, FileExistsError_, FileService
 from .nodes import NodeError, NodeNotFoundError
-from .paths import js_trim, normalize_path
+from .paths import js_trim, mime_for_path, normalize_path
 from .proposals import EVERYWHERE, ProposalChangedError, ProposalError
 from .run_report import REPORT_PATH, new_report, report_front_matter, with_front_matter
 from .storage import Storage
@@ -2753,6 +2753,58 @@ class FilesSession:
                 author=self.session.principal.actor,
                 in_tx=self._audit("file.rename", {"path": source, "to": target}),
             )
+
+    async def rename_skill_folder(
+        self,
+        old_prefix: str,
+        new_prefix: str,
+        expected_shas: dict[str, str],
+        main_data: bytes,
+        *,
+        audit_target: dict[str, Any] | None = None,
+    ) -> int:
+        """
+        Moves a skill folder and updates SKILL.md in one transaction, keeping each
+        file's history. Stores the new SKILL.md bytes before opening the transaction
+        and checks every file's sha256 inside it so a concurrent change aborts
+        without moving anything.
+        """
+        self._need_editor()
+        principal = self.session.principal
+        main_old = f"{old_prefix}SKILL.md"
+        main_new = f"{new_prefix}SKILL.md"
+        main_mime = mime_for_path(main_new)
+        await self.service.store(main_new, main_data, main_mime)
+        async with self.session.scoped() as conn:
+            all_files = await self.service.list(conn)
+            current = {
+                f["path"]: f["sha256"] for f in all_files if f["path"].startswith(old_prefix)
+            }
+            if current != expected_shas:
+                raise FileChangedError(main_old, current.get(main_old))
+            if new_prefix != old_prefix:
+                if any(f["path"].startswith(new_prefix) for f in all_files):
+                    raise FileExistsError_(new_prefix)
+                for old_path in sorted(expected_shas):
+                    new_path = new_prefix + old_path[len(old_prefix) :]
+                    moved = await self.service.rename(
+                        conn, old_path, new_path, author=principal.actor
+                    )
+                    if moved is None:
+                        raise FileChangedError(old_path, None)
+            await self.service.write(
+                conn,
+                main_new,
+                main_data,
+                mime=main_mime,
+                stored=True,
+                if_match=[expected_shas[main_old]],
+                author=principal.actor,
+                author_id=principal.user_id,
+            )
+            if audit_target is not None:
+                await self._audit("skill.rename", audit_target)(conn)
+            return len(expected_shas)
 
     async def remove(self, path: str) -> bool:
         self._need_editor()

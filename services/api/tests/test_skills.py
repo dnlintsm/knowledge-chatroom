@@ -1125,3 +1125,291 @@ async def test_an_install_leaves_the_modes_of_a_skill_that_hides_its_own(skills_
     assert await weigh() == ("hub:a-kit", None)
     assert await weigh("measure") == ("hub:z-kit", None)
     assert await weigh("tare") == ("hub:z-kit", "auto")
+
+
+async def _add_bob_viewer(api: httpx.AsyncClient) -> None:
+    await join(api, ALICE, BOB)
+    users = (await api.get("/access/users", headers=ALICE)).json()["users"]
+    bob_id = next(u["id"] for u in users if u["email"] == "bob@example.com")
+    res = await api.post(
+        "/access/grants",
+        headers=ALICE,
+        json={"node": None, "principalType": "user", "principalId": bob_id, "role": "viewer"},
+    )
+    assert res.status_code == 200
+
+
+@needs_storage
+async def test_rename_skill_moves_files_keeps_history_and_modes(skills_api, database):
+    api = skills_api
+    await _add_bob_viewer(api)
+    v1 = "---\nname: etch-old\ndescription: Etch check v1\n---\n\n# Etch Check\n\nStep 1.\n"
+    v2 = "---\nname: etch-old\ndescription: Etch check v2\n---\n\n# Etch Check\n\nStep 1 and 2.\n"
+    assert (
+        await api.put("/files/skills/etch-old/SKILL.md", headers=ALICE, content=v1)
+    ).status_code == 200
+    assert (
+        await api.put("/files/skills/etch-old/SKILL.md", headers=ALICE, content=v2)
+    ).status_code == 200
+    assert (
+        await api.put(
+            "/files/skills/etch-old/reference/spec.md", headers=ALICE, content="Limit: 3%\n"
+        )
+    ).status_code == 200
+
+    # Modes at all three levels across two users.
+    assert (
+        await api.put(
+            "/skills/etch-old", headers=ALICE, json={"mode": "manual", "scope": "workspace"}
+        )
+    ).status_code == 200
+    assert (
+        await api.put("/skills/etch-old", headers=ALICE, json={"mode": "auto"})
+    ).status_code == 200
+    assert (await api.put("/skills/etch-old", headers=BOB, json={"mode": "off"})).status_code == 200
+    assert (
+        await api.put(
+            "/skills/etch-old",
+            headers=ALICE,
+            json={"mode": "off", "scope": "chat", "thread": "chat-a"},
+        )
+    ).status_code == 200
+    assert (
+        await api.put(
+            "/skills/etch-old",
+            headers=BOB,
+            json={"mode": "manual", "scope": "chat", "thread": "chat-b"},
+        )
+    ).status_code == 200
+
+    res = await api.patch(
+        "/skills/etch-old?thread=chat-a", headers=ALICE, json={"name": "etch-new"}
+    )
+    assert res.status_code == 200, res.text
+    info = res.json()
+    assert info["name"] == "etch-new"
+    assert info["path"] == "skills/etch-new/SKILL.md"
+    assert (info["workspaceMode"], info["userMode"], info["chatMode"], info["mode"]) == (
+        "manual",
+        "auto",
+        "off",
+        "off",
+    )
+
+    # Old files are gone; new files exist with updated front matter and preserved history.
+    assert (await api.get("/files/skills/etch-old/SKILL.md", headers=ALICE)).status_code == 404
+    assert (
+        await api.get("/files/skills/etch-old/reference/spec.md", headers=ALICE)
+    ).status_code == 404
+    new_md = await api.get("/files/skills/etch-new/SKILL.md", headers=ALICE)
+    assert new_md.status_code == 200
+    assert "name: etch-new" in new_md.text
+    assert "Step 1 and 2." in new_md.text
+    assert (
+        await api.get("/files/skills/etch-new/reference/spec.md", headers=ALICE)
+    ).text == "Limit: 3%\n"
+
+    hist = await api.get("/files/skills/etch-new/SKILL.md?versions", headers=ALICE)
+    assert hist.status_code == 200
+    assert len(hist.json()["versions"]) == 3
+    ref_hist = await api.get("/files/skills/etch-new/reference/spec.md?versions", headers=ALICE)
+    assert ref_hist.status_code == 200
+    assert len(ref_hist.json()["versions"]) == 1
+
+    # Bob's user and chat modes carried over too, and old skill rows are cleared.
+    bob_list = (await api.get("/skills?thread=chat-b", headers=BOB)).json()["skills"]
+    bob_skill = next(s for s in bob_list if s["name"] == "etch-new")
+    assert (
+        bob_skill["workspaceMode"],
+        bob_skill["userMode"],
+        bob_skill["chatMode"],
+        bob_skill["mode"],
+    ) == (
+        "manual",
+        "off",
+        "manual",
+        "manual",
+    )
+    async with await psycopg.AsyncConnection.connect(database) as conn:
+        old_rows = await (
+            await conn.execute("SELECT COUNT(*) FROM skill_settings WHERE skill = 'etch-old'")
+        ).fetchone()
+        old_chat_rows = await (
+            await conn.execute("SELECT COUNT(*) FROM chat_skill_settings WHERE skill = 'etch-old'")
+        ).fetchone()
+        audit_row = await (
+            await conn.execute(
+                "SELECT target FROM audit_log WHERE action = 'skill.rename' ORDER BY at DESC LIMIT 1"
+            )
+        ).fetchone()
+    assert old_rows == (0,)
+    assert old_chat_rows == (0,)
+    assert (
+        audit_row is not None
+        and audit_row[0]["name"] == "etch-new"
+        and audit_row[0]["previous"] == "etch-old"
+    )
+
+
+@needs_storage
+async def test_rename_skill_refusals(skills_api):
+    api = skills_api
+    await _add_bob_viewer(api)
+
+    def md(n: str) -> str:
+        return f"---\nname: {n}\ndescription: {n} skill\n---\n\n# {n}\n"
+
+    assert (
+        await api.put("/files/skills/alpha/SKILL.md", headers=ALICE, content=md("alpha"))
+    ).status_code == 200
+    assert (
+        await api.put("/files/skills/beta/SKILL.md", headers=ALICE, content=md("beta"))
+    ).status_code == 200
+    assert (
+        await api.put("/files/skills/stray/notes.md", headers=ALICE, content="stray file\n")
+    ).status_code == 200
+    # Plugin-bundled skill
+    assert (
+        await api.put(
+            "/files/plugins/kit/plugin.json",
+            headers={**ALICE, "Content-Type": "application/json"},
+            content='{"name": "kit", "version": "1.0.0"}',
+        )
+    ).status_code == 200
+    assert (
+        await api.put(
+            "/files/plugins/kit/skills/bundled/SKILL.md", headers=ALICE, content=md("bundled")
+        )
+    ).status_code == 200
+
+    # Publish beta to hub, delete workspace copy, and install from hub to test 404 on hub skills.
+    assert (await api.post("/hub", headers=ALICE, json={"skill": "beta"})).status_code == 201
+    assert (await api.delete("/skills/beta", headers=ALICE)).status_code == 200
+    assert (await api.put("/hub/beta/install", headers=ALICE, json={})).status_code == 200
+
+    builtin = next(
+        s["name"]
+        for s in (await api.get("/skills", headers=ALICE)).json()["skills"]
+        if s["source"] == "builtin"
+    )
+
+    # 403: non-editor
+    assert (
+        await api.patch("/skills/alpha", headers=BOB, json={"name": "alpha-2"})
+    ).status_code == 403
+    # 400: invalid new name
+    assert (
+        await api.patch("/skills/alpha", headers=ALICE, json={"name": "Bad_Name"})
+    ).status_code == 400
+    assert (await api.patch("/skills/alpha", headers=ALICE, json={})).status_code == 400
+    # 404: missing, built-in, or hub skill
+    assert (
+        await api.patch("/skills/nope", headers=ALICE, json={"name": "alpha-2"})
+    ).status_code == 404
+    assert (
+        await api.patch(f"/skills/{builtin}", headers=ALICE, json={"name": "builtin-2"})
+    ).status_code == 404
+    assert (
+        await api.patch("/skills/beta", headers=ALICE, json={"name": "beta-2"})
+    ).status_code == 404
+    # 400: skill inside plugins/<name>/
+    assert (
+        await api.patch("/skills/bundled", headers=ALICE, json={"name": "bundled-2"})
+    ).status_code == 400
+    # 409: new name used by visible skill or folder already has files
+    assert (
+        await api.patch("/skills/alpha", headers=ALICE, json={"name": "beta"})
+    ).status_code == 409
+    assert (
+        await api.patch("/skills/alpha", headers=ALICE, json={"name": builtin})
+    ).status_code == 409
+    assert (
+        await api.patch("/skills/alpha", headers=ALICE, json={"name": "stray"})
+    ).status_code == 409
+
+    # 409: open proposal under old folder
+    prop_old = await api.put(
+        "/files/skills/alpha/SKILL.md?propose", headers=BOB, content=md("alpha") + "edit\n"
+    )
+    assert prop_old.status_code == 201
+    assert (
+        await api.patch("/skills/alpha", headers=ALICE, json={"name": "alpha-2"})
+    ).status_code == 409
+    assert (
+        await api.post(f"/proposals/{prop_old.json()['id']}/withdraw", headers=BOB)
+    ).status_code == 200
+
+    # 409: open proposal under new folder
+    prop_new = await api.put(
+        "/files/skills/alpha-2/SKILL.md?propose", headers=BOB, content=md("alpha-2")
+    )
+    assert prop_new.status_code == 201
+    assert (
+        await api.patch("/skills/alpha", headers=ALICE, json={"name": "alpha-2"})
+    ).status_code == 409
+
+
+@needs_storage
+async def test_rename_skill_failed_move_leaves_files_and_modes_unchanged(
+    skills_api, database, monkeypatch
+):
+    from api.session import FilesSession
+
+    api = skills_api
+    await _add_bob_viewer(api)
+    md = "---\nname: stable-skill\ndescription: Stable\n---\n\n# Stable\n"
+    assert (
+        await api.put("/files/skills/stable-skill/SKILL.md", headers=ALICE, content=md)
+    ).status_code == 200
+    assert (
+        await api.put("/files/skills/stable-skill/notes.md", headers=ALICE, content="keep me\n")
+    ).status_code == 200
+    assert (
+        await api.put("/skills/stable-skill", headers=BOB, json={"mode": "off"})
+    ).status_code == 200
+
+    # Simulate a concurrent edit detected right before the folder transaction runs.
+    original = FilesSession.rename_skill_folder
+
+    async def changed_mid_rename(self, old_prefix, new_prefix, expected_shas, main_data, **kwargs):
+        stale = {**expected_shas, f"{old_prefix}SKILL.md": "0" * 64}
+        return await original(self, old_prefix, new_prefix, stale, main_data, **kwargs)
+
+    monkeypatch.setattr(FilesSession, "rename_skill_folder", changed_mid_rename)
+    res = await api.patch("/skills/stable-skill", headers=ALICE, json={"name": "moved-skill"})
+    assert res.status_code == 409
+
+    # Nothing moved and Bob's `off` mode is intact; no leftover rows for moved-skill.
+    assert (await api.get("/files/skills/stable-skill/SKILL.md", headers=ALICE)).status_code == 200
+    assert (await api.get("/files/skills/stable-skill/notes.md", headers=ALICE)).status_code == 200
+    assert (await api.get("/files/skills/moved-skill/SKILL.md", headers=ALICE)).status_code == 404
+    bob_list = (await api.get("/skills", headers=BOB)).json()["skills"]
+    assert next(s for s in bob_list if s["name"] == "stable-skill")["userMode"] == "off"
+    async with await psycopg.AsyncConnection.connect(database) as conn:
+        leftover = await (
+            await conn.execute("SELECT COUNT(*) FROM skill_settings WHERE skill = 'moved-skill'")
+        ).fetchone()
+    assert leftover == (0,)
+
+
+@needs_storage
+async def test_rename_skill_repairs_mismatched_folder_and_frontmatter(skills_api):
+    api = skills_api
+    await _add_bob_viewer(api)
+    # Skill saved in skills/etch-check/ but claiming name: new-process-sop.
+    mismatched = "---\nname: new-process-sop\ndescription: Etch check\n---\n\n# Etch Check\n"
+    assert (
+        await api.put("/files/skills/etch-check/SKILL.md", headers=ALICE, content=mismatched)
+    ).status_code == 200
+    assert (
+        await api.put("/skills/new-process-sop", headers=BOB, json={"mode": "off"})
+    ).status_code == 200
+
+    res = await api.patch("/skills/new-process-sop", headers=ALICE, json={"name": "etch-check"})
+    assert res.status_code == 200, res.text
+    assert res.json()["name"] == "etch-check"
+    assert res.json()["path"] == "skills/etch-check/SKILL.md"
+    repaired = await api.get("/files/skills/etch-check/SKILL.md", headers=ALICE)
+    assert "name: etch-check" in repaired.text
+    bob_list = (await api.get("/skills", headers=BOB)).json()["skills"]
+    assert next(s for s in bob_list if s["name"] == "etch-check")["userMode"] == "off"

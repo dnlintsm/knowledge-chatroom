@@ -2207,6 +2207,13 @@ class SetSkillModeRequest(BaseModel):
     """
 
 
+class RenameSkillRequest(BaseModel):
+    name: str
+    """
+    New skill name (lowercase letters
+    """
+
+
 class DeleteSkillResponse(BaseModel):
     name: str
     deleted: int

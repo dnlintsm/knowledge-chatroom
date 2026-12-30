@@ -2027,7 +2027,11 @@ export interface paths {
         delete: operations["deleteSkill"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Rename a saved workspace skill under skills/ (editors)
+         * @description Moves the skill's folder, updates `name:` in SKILL.md keeping file history, and carries over modes at all three levels. Refused when open proposals exist under the old or new folder, or when the skill belongs to a plugin.
+         */
+        patch: operations["renameSkill"];
         trace?: never;
     };
     "/skills/{name}/export": {
@@ -9011,6 +9015,46 @@ export interface operations {
                         /** @description How many files. */
                         deleted: number;
                     };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    renameSkill: {
+        parameters: {
+            query?: {
+                /** @description Optional chat thread ID so the returned SkillInfo includes that chat's mode. */
+                thread?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A skill's name (lowercase letters, digits and dashes). */
+                name: components["parameters"]["SkillName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description New skill name (lowercase letters */
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The renamed skill as you now see it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillInfo"];
                 };
             };
             400: components["responses"]["BadRequest"];

@@ -1075,15 +1075,15 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     assert.equal(used.data.source, "workspace");
     await call("POST", "/skills/used", { headers: alice, json: { thread, skill, trigger: "sometimes" }, expect: 400 });
     await call("POST", "/skills/used", { headers: alice, json: { thread, skill: "no-such-skill", trigger: "model" }, expect: 404 });
-    // The token reads skills and notes uses, nothing else on those paths (PUT or DELETE
+    // The token reads skills and notes uses, nothing else on those paths (PUT, PATCH or DELETE
     // /skills/run is /skills/{name} for a skill named "run"; fetched directly, as the spec
     // matches these paths to the literal routes).
-    for (const method of ["PUT", "DELETE"]) {
+    for (const method of ["PUT", "PATCH", "DELETE"]) {
       for (const path of ["/skills/run", "/skills/used"]) {
         const res = await fetch(`${BASE}${path}`, {
           method,
           headers: { ...storageToken("conformance|alice"), "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: "off" }),
+          body: JSON.stringify(method === "PATCH" ? { name: "renamed-run" } : { mode: "off" }),
         });
         assert.equal(res.status, 401, `${method} ${path} with a storage token`);
       }
@@ -1312,6 +1312,25 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("POST", `/hub/${skill}/verify`, { headers: alice, json: { version: v1.data.version }, expect: 200 });
     await call("POST", `/hub/${skill}/yank`, { headers: alice, json: { version: v1.data.version, reason: "Old" }, expect: 200 });
     await call("POST", `/hub/${skill}/yank`, { headers: alice, json: {}, expect: 400 });
+
+    // Rename a saved workspace skill (PATCH /skills/{name}), then rename it back so the delete/fork checks below stay unchanged.
+    const listedSkills = await call<{ skills: Schema["SkillInfo"][] }>("GET", "/skills", { headers: alice, expect: 200 });
+    const builtinSkill = listedSkills.data.skills.find((s) => s.source === "builtin")!.name;
+    const renamedSkill = `${skill}-renamed`;
+    await call("PATCH", `/skills/${skill}`, { json: { name: renamedSkill }, expect: 401 });
+    await call("PATCH", `/skills/${skill}`, { headers: bob, json: { name: renamedSkill }, expect: 403 });
+    await call("PATCH", `/skills/${skill}`, { headers: alice, json: { name: "Bad Name" }, expect: 400 });
+    await call("PATCH", "/skills/no-such-skill", { headers: alice, json: { name: renamedSkill }, expect: 404 });
+    await call("PATCH", `/skills/${builtinSkill}`, { headers: alice, json: { name: renamedSkill }, expect: 404 });
+    await call("PATCH", `/skills/${skill}`, { headers: alice, json: { name: builtinSkill }, expect: 409 });
+    const renamedInfo = await call<Schema["SkillInfo"]>("PATCH", `/skills/${skill}`, {
+      headers: alice,
+      json: { name: renamedSkill },
+      expect: 200,
+    });
+    assert.equal(renamedInfo.data.name, renamedSkill);
+    assert.equal(renamedInfo.data.path, `skills/${renamedSkill}/SKILL.md`);
+    await call("PATCH", `/skills/${renamedSkill}`, { headers: alice, json: { name: skill }, expect: 200 });
 
     // The workspace's own folder of that name is in the way of a fork; once it's gone, both work.
     await call("POST", `/hub/${skill}/fork`, { headers: alice, expect: 409 });

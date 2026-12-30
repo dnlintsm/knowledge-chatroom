@@ -43,6 +43,7 @@ from .access import ForbiddenError, Principal, Role, at_least, is_uuid, iso
 from .access import parse_admins as parse_admins
 from .blobs import sha256_hex
 from .collation import collation_key
+from .files import FileChangedError, FileExistsError_
 from .paths import InvalidPathError, js_trim, mime_for_path, normalize_path, utf16_len
 from .plugin_catalog import (
     ACCESS_KINDS,
@@ -83,6 +84,7 @@ from .skill_catalog import (
     scan_skill,
     skill_from_files,
     strict_text,
+    with_front_matter,
     with_plugin,
     workspace_skills,
 )
@@ -1638,6 +1640,26 @@ class SkillHub:
                 (self.ws, skills),
             )
 
+    async def _copy_modes(self, conn: AsyncConnection, old_name: str, new_name: str) -> None:
+        """Copies everyone's modes from `old_name` to `new_name` at all three levels."""
+        await self._clear_modes(conn, [new_name])
+        await conn.execute(
+            """
+            INSERT INTO skill_settings (workspace_id, user_id, skill, mode, updated_at)
+            SELECT workspace_id, user_id, %s, mode, updated_at
+            FROM skill_settings
+            WHERE workspace_id = %s AND skill = %s""",
+            (new_name, self.ws, old_name),
+        )
+        await conn.execute(
+            """
+            INSERT INTO chat_skill_settings (workspace_id, user_id, thread_id, skill, mode, updated_at)
+            SELECT workspace_id, user_id, thread_id, %s, mode, updated_at
+            FROM chat_skill_settings
+            WHERE workspace_id = %s AND skill = %s""",
+            (new_name, self.ws, old_name),
+        )
+
     async def fork(self, user_id: str, name: str) -> dict[str, Any]:
         """Copies the installed version (else the latest) into the workspace, replacing the install.
 
@@ -1769,6 +1791,99 @@ class SkillHub:
         async with self.storage.pool.connection() as conn, conn.transaction():
             await self._clear_modes(conn, [name])
         return {"name": name, "deleted": len(files)}
+
+    async def rename_skill(
+        self, user_id: str, name: str, new_name: Any, thread_id: str | None = None
+    ) -> dict[str, Any]:
+        """
+        Renames a saved workspace skill under skills/ (editors). Moves every file
+        in its folder in one transaction keeping history, updates SKILL.md's
+        front matter `name:`, and carries over everyone's modes at all three levels.
+        """
+        await self._open(user_id, "editor", "Renaming skills needs editor access to the workspace")
+        if not isinstance(new_name, str) or not is_skill_name(new_name):
+            raise HubError("Use lowercase letters, digits and hyphens for the skill name")
+        visible = await self.skills.skills(user_id)
+        skill = next((s for s in visible if s.name == name), None)
+        if skill is None or skill.source != "workspace" or not skill.path:
+            raise HubNotFoundError(f"The workspace has no skill named {name}")
+        if not skill.path.startswith("skills/") or not skill.path.endswith("/SKILL.md"):
+            raise HubError(f"{name} belongs to a plugin; rename it inside its plugin")
+        if any(s.name == new_name for s in visible):
+            raise HubConflictError(f"A skill named {new_name} already exists")
+
+        old_prefix = skill.path[: -len("SKILL.md")]
+        new_prefix = f"skills/{new_name}/"
+        root_session = self.skills._session(user_id, "user")
+        open_proposals = await root_session.proposals(node=None, status="open")
+        prefixes = {old_prefix, new_prefix}
+        if any(p["path"].startswith(prefix) for p in open_proposals for prefix in prefixes):
+            raise HubConflictError(
+                "This skill has open proposals; accept, reject or withdraw them before renaming"
+            )
+
+        files_session = await root_session.files(None)
+        all_files = await files_session.list()
+        if new_prefix != old_prefix and any(f["path"].startswith(new_prefix) for f in all_files):
+            raise HubConflictError(f"The workspace already has files under {new_prefix}")
+        main_old = f"{old_prefix}SKILL.md"
+        expected_shas = {
+            f["path"]: f["sha256"] for f in all_files if f["path"].startswith(old_prefix)
+        }
+        if main_old not in expected_shas:
+            raise HubNotFoundError(f"The workspace has no skill named {name}")
+        main_read = await files_session.read(main_old)
+        if main_read is None:
+            raise HubConflictError(
+                "A file in the skill changed during the rename; nothing was moved"
+            )
+        main_info, main_bytes = main_read
+        expected_shas[main_old] = main_info["sha256"]
+        updated_main = with_front_matter(decode_text(main_bytes), {"name": new_name}).encode(
+            "utf-8"
+        )
+
+        # Modes live outside row-secured tables: copy to new_name first so a failed
+        # move can clean up without ever dropping a user's `off` choice back to Auto.
+        async with self.storage.pool.connection() as conn, conn.transaction():
+            await self._copy_modes(conn, name, new_name)
+        try:
+            await files_session.rename_skill_folder(
+                old_prefix,
+                new_prefix,
+                expected_shas,
+                updated_main,
+                audit_target={
+                    "name": new_name,
+                    "previous": name,
+                    "path": f"{new_prefix}SKILL.md",
+                    "previousPath": main_old,
+                },
+            )
+        except (FileChangedError, FileExistsError_) as err:
+            async with self.storage.pool.connection() as conn, conn.transaction():
+                await self._clear_modes(conn, [new_name])
+            if isinstance(err, FileExistsError_):
+                raise HubConflictError(
+                    f"The workspace already has files under {new_prefix}"
+                ) from err
+            raise HubConflictError(
+                "A file in the skill changed during the rename; nothing was moved"
+            ) from err
+        except Exception:
+            async with self.storage.pool.connection() as conn, conn.transaction():
+                await self._clear_modes(conn, [new_name])
+            raise
+        async with self.storage.pool.connection() as conn, conn.transaction():
+            await self._clear_modes(conn, [name])
+
+        renamed = await self.skills.find(user_id, new_name)
+        if renamed is None:
+            raise HubNotFoundError(f"The workspace has no skill named {new_name}")
+        layers, plugins = await asyncio.gather(
+            self.skills.layers(user_id, thread_id), self.skills.plugin_layers(user_id, thread_id)
+        )
+        return describe(renamed, layers.get(new_name), plugins.get(plugin_id(renamed)))
 
     async def _write_folder(
         self, user_id: str, prefix: str, files: builtins.list[SkillFile], *, replace: bool
