@@ -130,7 +130,7 @@ async function openProcess(page: Page) {
 
 test("process similarity", async ({ page }) => {
   await openProcess(page);
-  await page.getByRole("button", { name: "Similarity", exact: true }).click();
+  await page.getByTestId("actions").getByRole("button", { name: "Similarity", exact: true }).click();
   const search = page.getByRole("button", { name: "Find similar" });
   await page.getByRole("switch", { name: "Dimension A" }).click();
   await page.getByRole("switch", { name: "Dimension B" }).click();
