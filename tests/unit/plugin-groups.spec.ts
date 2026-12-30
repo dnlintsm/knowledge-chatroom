@@ -2,16 +2,30 @@ import { test, expect } from "@playwright/test";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
 import {
   chosenLevels,
+  filterPluginItems,
   filterPlugins,
+  hubChatMenuPlugins,
+  isItemEnabled,
+  itemSummaryMode,
   panelSections,
   pendingSkills,
+  planItemToggle,
   pluginGroups,
+  pluginListItems,
   type PluginInfo,
   resolveMode,
   serverMode,
   serverProblem,
   showPluginSearch,
+  workspaceSkillId,
 } from "../../apps/web/src/components/workspace/plugin-groups";
+import {
+  isBuiltInTab,
+  isPluginTab,
+  PLUGIN_HUB_TAB,
+  pluginIdFromTab,
+  pluginTab,
+} from "../../apps/web/src/components/workspace/types";
 import { proposalsAuthor } from "../../apps/web/src/components/workspace/fallback-labels";
 import en from "../../apps/web/src/i18n/en.json";
 import zh from "../../apps/web/src/i18n/zh-TW.json";
@@ -253,3 +267,100 @@ test("proposed skill changes count by folder, plugin folders too, and name one p
   expect(labels(en.plugins)).toEqual(["Several people", "Your draft", "Several people", "Alice"]);
   expect(labels({ ...en.plugins, ...zh.plugins })).toEqual(["多位成員", "你的草稿", "多位成員", "Alice"]);
 });
+
+test("pluginListItems keeps packages unified and expands workspace/skills into individual cards", () => {
+  const papers = plugin("builtin:papers", ["paper-search"], [papersServer]);
+  const lab = plugin("deployment:lab", [], [{ ...papersServer, name: "lab" }]);
+  const items = pluginListItems(
+    [...SKILLS, skill("weekly", "workspace:skills"), skill("sweep", "workspace:cleanup")],
+    [papers, lab],
+  );
+  expect(items.map((i) => [i.id, i.kind, i.skills.length, i.servers.length])).toEqual([
+    ["builtin:papers", "plugin", 1, 1],
+    ["deployment:lab", "plugin", 0, 1],
+    ["builtin:tldr", "plugin", 1, 0],
+    ["hub:report", "plugin", 1, 0],
+    ["workspace:cleanup", "plugin", 1, 0],
+    [workspaceSkillId("tidy"), "workspace-skill", 1, 0],
+    [workspaceSkillId("weekly"), "workspace-skill", 1, 0],
+  ]);
+});
+
+test("planItemToggle turns packages and workspace skills off cleanly and restores defaults on re-enable", () => {
+  const papersPlugin = plugin("builtin:papers", ["paper-search"], [papersServer]);
+  const papersSkill = { ...skill("paper-search", "builtin:papers"), userMode: "auto" as const };
+  const [papersItem] = pluginListItems([papersSkill], [papersPlugin]);
+
+  expect(isItemEnabled(papersItem)).toBe(true);
+  // Turning off sets plugin off and clears active skill-level override so nothing stays enabled.
+  expect(planItemToggle(papersItem, false)).toEqual({
+    pluginMode: { id: "builtin:papers", mode: "off" },
+    skillModes: [{ name: "paper-search", mode: null }],
+  });
+
+  // Turning back on restores natural default (null) when workspace isn't Off.
+  const offPapers = {
+    ...papersItem,
+    plugin: { ...papersPlugin, userMode: "off" as const },
+    skills: [{ ...papersSkill, userMode: "off" as const }],
+  };
+  expect(isItemEnabled(offPapers)).toBe(false);
+  expect(planItemToggle(offPapers, true)).toEqual({
+    pluginMode: { id: "builtin:papers", mode: null },
+    skillModes: [{ name: "paper-search", mode: null }],
+  });
+
+  // When workspace default is Off, turning ON explicitly sets "auto".
+  const wsOff = {
+    ...offPapers,
+    plugin: { ...papersPlugin, workspaceMode: "off" as const, userMode: null },
+    skills: [{ ...papersSkill, userMode: null }],
+  };
+  expect(isItemEnabled(wsOff)).toBe(false);
+  expect(planItemToggle(wsOff, true)).toEqual({
+    pluginMode: { id: "builtin:papers", mode: "auto" },
+    skillModes: [],
+  });
+
+  // Workspace skill whose modelInvocable is false falls back to manual when workspace is Off.
+  const wsFolder = { ...plugin("workspace:skills", ["only-slash"]), workspaceMode: "off" as const };
+  const [manualWs] = pluginListItems([{ ...skill("only-slash", "workspace:skills"), modelInvocable: false }], [wsFolder]);
+  expect(planItemToggle(manualWs, true)).toEqual({
+    skillModes: [{ name: "only-slash", mode: "manual" }],
+  });
+});
+
+test("filterPluginItems and hubChatMenuPlugins handle categories, search, and approved hub MCP servers", () => {
+  const approvedHub = plugin("hub:github", ["triage"], [
+    { ...papersServer, name: "github-remote", approval: "approved", url: "https://mcp.example.com/gh" },
+  ]);
+  const awaitingHub = plugin("hub:pending", ["check"], [
+    { ...papersServer, name: "pending-srv", configured: false, approval: "awaiting" },
+  ]);
+  const offHub = { ...approvedHub, id: "hub:muted", name: "muted", userMode: "off" as const };
+  expect(hubChatMenuPlugins([approvedHub, awaitingHub, offHub, plugin("builtin:papers", [], [papersServer])]).map((p) => p.id)).toEqual([
+    "hub:github",
+  ]);
+
+  const items = pluginListItems(
+    [
+      { ...skill("triage", "hub:github"), defaultMode: "manual" },
+      skill("tldr", "builtin:tldr"),
+    ],
+    [approvedHub, awaitingHub],
+  );
+  expect(filterPluginItems(items, "MCP", "").map((i) => i.id)).toEqual(["hub:github", "hub:pending"]);
+  expect(filterPluginItems(items, "All", "mcp.example.com").map((i) => i.id)).toEqual(["hub:github"]);
+  expect(filterPluginItems(items, "Auto", "").map((i) => i.id)).toEqual(["hub:github", "builtin:tldr"]);
+  expect(itemSummaryMode(items[0])).toBe("auto");
+});
+
+test("center editor tab helpers recognize Plugin Hub and Plugin Inspector tabs", () => {
+  expect(isBuiltInTab(PLUGIN_HUB_TAB)).toBe(true);
+  const tab = pluginTab("builtin:papers");
+  expect(isPluginTab(tab)).toBe(true);
+  expect(isBuiltInTab(tab)).toBe(true);
+  expect(pluginIdFromTab(tab)).toBe("builtin:papers");
+  expect(pluginIdFromTab(PLUGIN_HUB_TAB)).toBeNull();
+});
+

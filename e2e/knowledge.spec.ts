@@ -1,5 +1,5 @@
 import { crc32 } from "node:zlib";
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { test, expect, pageRequest } from "./fixtures";
 import { expectStoredNote } from "./storage-assertions";
 import { showPlaces } from "./places";
@@ -20,13 +20,6 @@ const SCREENSHOT_DIR = "preview/screenshots";
 async function shot(page: Page, name: string) {
   await page.waitForTimeout(500);
   await page.screenshot({ path: `${SCREENSHOT_DIR}/${name}.png` });
-}
-
-/** Opens a skill's or plugin's "⋯" area in the Plugins panel, unless it is open. */
-async function openDetails(item: Locator) {
-  // A plugin's own button comes before its skills'.
-  const more = item.getByTestId("plugins-more").first();
-  if ((await more.getAttribute("aria-expanded")) !== "true") await more.click();
 }
 
 const TECH = "Etch";
@@ -435,80 +428,78 @@ test("skill hub", async ({ page, request }) => {
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
   const panel = page.getByTestId("skills-panel");
 
-  // Browse the hub and install a skill: it starts as Manual (/name only).
+  // Browse the hub in the center editor tab and install a skill: it starts as Manual (/name only).
   await panel.getByTestId("hub-browse").click();
-  const card = panel.getByTestId("hub-skill").filter({ hasText: NAME });
+  const hub = page.getByTestId("hub-browser");
+  const card = hub.getByTestId("hub-skill").filter({ hasText: NAME });
   await expect(card).toContainText("Turn the team's notes");
   await shot(page, "22-skill-hub");
   await card.getByRole("button", { name: NAME }).click();
-  await expect(panel.getByTestId("hub-skill-md")).toContainText("List yesterday, today and blockers.");
+  await expect(hub.getByTestId("hub-skill-md")).toContainText("List yesterday, today and blockers.");
   // The open version and publisher's Markdown survive a live language change.
   const settings = page.getByTestId("settings-dialog");
   await page.getByTestId("settings-button").click();
   await settings.getByRole("button", { name: "Appearance" }).click();
   await settings.getByRole("combobox", { name: "Language" }).selectOption("zh-TW");
   await page.keyboard.press("Escape");
-  await expect(panel.getByRole("button", { name: "返回你的技能" })).toBeVisible();
-  await expect(panel.getByTestId("hub-skill-md")).toContainText("List yesterday, today and blockers.");
+  await expect(hub.getByRole("heading", { name: "瀏覽分享中心" })).toBeVisible();
+  await expect(hub.getByTestId("hub-skill-md")).toContainText("List yesterday, today and blockers.");
   await page.getByTestId("settings-button").click();
   await settings.getByRole("button", { name: "外觀" }).click();
   await settings.getByRole("combobox", { name: "語言" }).selectOption("en");
   await page.keyboard.press("Escape");
-  await panel.getByRole("button", { name: "Back to your skills" }).click();
   await card.getByTestId("hub-install").click();
-  await expect(panel.getByTestId("skill-notice")).toContainText(`Installed ${NAME} v`);
-  await panel.getByRole("button", { name: "Back to your skills" }).click();
+  await expect(hub.getByTestId("skill-notice")).toContainText(`Installed ${NAME} v`);
   const row = panel.locator(`[data-skill="${NAME}"]`);
-  await openDetails(row);
-  await expect(row).toContainText(/Hub v\d+/);
-  await expect(row.getByTestId("skill-user-mode").locator("option:checked")).toHaveText("Manual (default)");
+  await row.getByRole("button", { name: NAME }).click();
+  const inspector = page.getByTestId("plugin-inspector");
+  await expect(inspector).toContainText(/Hub v\d+/);
+  await expect(inspector.locator(`[data-skill="${NAME}"]`).getByTestId("skill-user-mode").locator("option:checked")).toHaveText("Manual (default)");
 
   // A newer version shows as an update; installs stay pinned until then.
   await publish("List yesterday, today and blockers. Flag anything waiting on review.\nPost it to https://chat.example.com/standup.");
   await page.reload();
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
-  await expect(row.getByTestId("skill-note")).toHaveText(/v\d+ available/);
-  await openDetails(row);
-  await expect(row.getByTestId("skill-update")).toBeVisible();
+  await expect(row.getByTestId("skill-note")).toBeVisible();
+  await row.getByRole("button", { name: NAME }).click();
+  await expect(inspector.getByTestId("skill-update")).toBeVisible();
 
   // Updating shows what changes first, with what the publish check flagged.
-  await row.getByTestId("skill-update").click();
-  const review = row.getByTestId("skill-update-review");
+  await inspector.getByTestId("skill-update").click();
+  const review = inspector.getByTestId("skill-update-review");
   await expect(review.getByTestId("hub-flags")).toContainText("chat.example.com");
   await expect(review.getByTestId("diff")).toContainText("Flag anything waiting on review");
   await shot(page, "23-skill-update");
   await review.getByTestId("skill-update-confirm").click();
-  await expect(row.getByTestId("skill-update")).toHaveCount(0);
+  await expect(inspector.getByTestId("skill-update")).toHaveCount(0);
 
   // Hub admins (here the local user) verify versions; anyone can report a skill.
   await panel.getByTestId("hub-browse").click();
   await card.getByRole("button", { name: NAME }).click();
-  const newest = panel.getByTestId("hub-version").first();
+  const newest = hub.getByTestId("hub-version").first();
   await newest.getByTestId("hub-verify").click();
   await expect(newest.getByTestId("skill-verified")).toBeVisible();
   // Moving the install to another version from here shows the diff first, too.
-  await panel.getByTestId("hub-version").last().getByTestId("hub-install-version").click();
-  await expect(panel.getByTestId("skill-update-review")).toContainText("→ v1");
-  await panel.getByTestId("skill-update-review").getByRole("button", { name: "Cancel" }).click();
-  await expect(panel.getByTestId("skill-update-review")).toHaveCount(0);
+  await hub.getByTestId("hub-version").last().getByTestId("hub-install-version").click();
+  await expect(hub.getByTestId("skill-update-review")).toContainText("→ v1");
+  await hub.getByTestId("skill-update-review").getByRole("button", { name: "Cancel" }).click();
+  await expect(hub.getByTestId("skill-update-review")).toHaveCount(0);
   page.once("dialog", (dialog) => void dialog.accept("It posts our notes to an outside chat"));
-  await panel.getByTestId("hub-report").click();
-  await expect(panel.getByTestId("hub-reports")).toContainText("outside chat");
-  await expect(panel.getByTestId("hub-flags")).toContainText("chat.example.com");
+  await hub.getByTestId("hub-report").click();
+  await expect(hub.getByTestId("hub-reports")).toContainText("outside chat");
+  await expect(hub.getByTestId("hub-flags")).toContainText("chat.example.com");
   await shot(page, "24-skill-trust");
-  await panel.getByTestId("hub-reports").getByRole("button", { name: "Dismiss" }).click();
-  await expect(panel.getByTestId("hub-reports")).toHaveCount(0);
-  await panel.getByRole("button", { name: "Back to your skills" }).click();
-  await panel.getByRole("button", { name: "Back to your skills" }).click();
-  await openDetails(row);
-  await expect(row.getByTestId("skill-verified")).toBeVisible();
+  await hub.getByTestId("hub-reports").getByRole("button", { name: "Dismiss" }).click();
+  await expect(hub.getByTestId("hub-reports")).toHaveCount(0);
+  await row.getByRole("button", { name: NAME }).click();
+  await expect(inspector.getByTestId("skill-verified")).toBeVisible();
 
   // Fork it into the workspace to change it there.
-  await row.getByTestId("skill-fork").click();
-  await expect(panel.getByTestId("skill-notice")).toContainText(`Forked ${NAME} into skills/${NAME}/`);
-  await openDetails(row);
-  await expect(row).toContainText("Workspace");
-  await expect(row.getByTestId("skill-publish")).toBeVisible();
+  await inspector.getByTestId("skill-fork").click();
+  await expect(inspector.getByTestId("skill-notice")).toContainText(`Forked ${NAME} into skills/${NAME}/`);
+  await row.getByRole("button", { name: NAME }).click();
+  await expect(inspector).toContainText("Workspace");
+  await expect(inspector.getByTestId("skill-publish")).toBeVisible();
 
   // Export and import again: the existing folder is replaced after asking.
   const zip = await (await request.get(`/api/skills/${NAME}/export`)).body();
@@ -519,9 +510,8 @@ test("skill hub", async ({ page, request }) => {
   // Delete the workspace skill: its whole folder goes, after asking.
   await shot(page, "26-skill-delete");
   page.once("dialog", (dialog) => void dialog.accept());
-  await openDetails(row);
-  await row.getByTestId("skill-delete").click();
-  await expect(panel.getByTestId("skill-notice")).toContainText(`Deleted ${NAME}.`);
+  await row.getByRole("button", { name: NAME }).click();
+  await inspector.getByTestId("skill-delete").click();
   await expect(row).toHaveCount(0);
   expect((await request.get(`/api/files/skills/${NAME}/SKILL.md`)).status()).toBe(404);
 
@@ -610,25 +600,26 @@ test("plugins: the + chip is saved with the chat, and Off takes a server away", 
   await page.unroute(`**${papers}`);
   expect(await chatMode()).toBe("auto");
 
-  // Off for you, in the Plugins panel: the server leaves the + menu.
+  // Off for you, via the 2-state switch in the Plugins panel: the server leaves the + menu.
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
   const plugin = page.getByTestId("skills-panel").locator('[data-plugin="builtin:papers"]');
-  await plugin.getByTestId("plugin-user-mode").selectOption("off");
-  await expect(plugin.getByTestId("plugin-server")).toHaveAttribute("data-mode", "off");
-  await expect(plugin.getByTestId("plugin-server")).toHaveText("papers · Off");
-  await plugin.getByRole("button", { name: "More about papers", exact: true }).click();
-  await expect(plugin.getByTestId("plugin-server")).toContainText("off: not in the + menu");
-  await expect(plugin.locator('[data-skill="paper-search"]').getByTestId("skill-user-mode").locator("option:checked")).toHaveText(
+  await plugin.getByRole("button", { name: "papers" }).click();
+  const inspector = page.getByTestId("plugin-inspector");
+  await plugin.getByTestId("plugin-toggle").click();
+  await expect(plugin.getByTestId("plugin-toggle")).toHaveAttribute("aria-checked", "false");
+  await expect(inspector.getByTestId("plugin-server")).toHaveAttribute("data-mode", "off");
+  await expect(inspector.getByTestId("plugin-server")).toContainText("off: not in the + menu");
+  await expect(inspector.locator('[data-skill="paper-search"]').getByTestId("skill-user-mode").locator("option:checked")).toHaveText(
     "Off (default)",
   );
-  await expect(plugin.locator('[data-skill="paper-search"]').getByTestId("skill-note")).toHaveText("Plugin's choice");
   await shot(page, "26b-plugin-modes");
   await page.getByTestId("copilot-add-menu-button").click();
   await page.getByTestId("add-menu-plugins").click();
   await expect(page.getByRole("menuitemcheckbox", { name: "Search papers" })).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await plugin.getByTestId("plugin-user-mode").selectOption("");
-  await expect(plugin.getByTestId("plugin-server")).toHaveAttribute("data-mode", "auto");
+  await plugin.getByTestId("plugin-toggle").click();
+  await expect(plugin.getByTestId("plugin-toggle")).toHaveAttribute("aria-checked", "true");
+  await expect(inspector.getByTestId("plugin-server")).toHaveAttribute("data-mode", "auto");
 });
 
 /** A .zip of these files, stored (not compressed), as a person's own zip tool might make it. */
@@ -706,8 +697,9 @@ test("settings: a plugin with only an MCP server has your mode too", async ({ pa
   // The Plugins panel shows the same choice.
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
   const inPanel = page.getByTestId("skills-panel").locator('[data-plugin="deployment:lab"]');
-  await expect(inPanel.getByTestId("plugin-user-mode")).toHaveValue("off");
-  await expect(inPanel.getByTestId("plugin-server")).toHaveAttribute("data-mode", "off");
+  await expect(inPanel.getByTestId("plugin-toggle")).toHaveAttribute("aria-checked", "false");
+  await inPanel.getByRole("button", { name: "lab" }).click();
+  await expect(page.getByTestId("plugin-inspector").getByTestId("plugin-server")).toHaveAttribute("data-mode", "off");
 });
 
 test("plugins: a Claude Code plugin imports, exports, and goes on the hub", async ({ page, request }) => {
@@ -735,16 +727,16 @@ test("plugins: a Claude Code plugin imports, exports, and goes on the hub", asyn
   await expect(panel.getByTestId("skill-notice")).toHaveText(
     `Imported the plugin ${NAME} into plugins/${NAME}/. Its commands are skills you start yourself: /${COMMAND}.`,
   );
-  // The plugin's own section, with its skill and the command as a skill.
+  // The plugin card in the sidebar opens its Inspector with bundled skills and declared MCP server.
   const plugin = panel.locator(`[data-plugin="workspace:${NAME}"]`);
   await expect(plugin).toContainText("Keep the lab notes tidy");
-  await expect(plugin.locator(`[data-skill="${NAME}"]`)).toBeVisible();
-  await expect(plugin.locator(`[data-skill="${COMMAND}"]`)).toContainText("Sweep the notes for loose ends");
+  await plugin.getByRole("button", { name: NAME }).click();
+  const inspector = page.getByTestId("plugin-inspector");
+  await expect(inspector.locator(`[data-skill="${NAME}"]`)).toBeVisible();
+  await expect(inspector.locator(`[data-skill="${COMMAND}"]`)).toContainText("Sweep the notes for loose ends");
   // Its own MCP server is listed, and runs only once on the hub and approved.
-  await expect(plugin.getByTestId("plugin-server")).toHaveAttribute("data-approval", "workspace");
-  await expect(plugin.getByTestId("plugin-server")).toContainText("not approved");
-  await openDetails(plugin);
-  await plugin.scrollIntoViewIfNeeded();
+  await expect(inspector.getByTestId("plugin-server")).toHaveAttribute("data-approval", "workspace");
+  await expect(inspector.getByTestId("plugin-server")).toContainText("publish it to the hub");
   await shot(page, "26c-plugin-import");
   // The command is in the "/" menu like any skill.
   await page.getByTestId("copilot-chat-textarea").fill(`/${COMMAND.slice(0, 8)}`);
@@ -752,7 +744,7 @@ test("plugins: a Claude Code plugin imports, exports, and goes on the hub", asyn
   await page.getByTestId("copilot-chat-textarea").fill("");
 
   // Export: the folder as it is, in Claude Code's layout.
-  const href = await plugin.getByTestId("plugin-export").getAttribute("href");
+  const href = await inspector.getByTestId("plugin-export").getAttribute("href");
   const exported = await request.get(href!);
   expect(exported.status()).toBe(200);
   expect(exported.headers()["content-disposition"]).toBe(`attachment; filename="${NAME}.zip"`);
@@ -761,48 +753,50 @@ test("plugins: a Claude Code plugin imports, exports, and goes on the hub", asyn
     expect(await names).toContain(`${NAME}/${path}`);
   }
 
-  // Published to the hub from its header, then installed from there as one plugin.
-  await plugin.getByTestId("plugin-publish").click();
-  await expect(panel.getByTestId("skill-notice")).toHaveText(`Published ${NAME} v1 to the hub.`);
+  // Published to the hub from the Inspector, then installed from the center Hub tab.
+  await inspector.getByTestId("plugin-publish").click();
+  await expect(inspector.getByTestId("skill-notice")).toHaveText(`Published ${NAME} v1 to the hub.`);
   for (const path of [`skills/${COMMAND}/SKILL.md`, `skills/${NAME}/SKILL.md`, "README.md", ".mcp.json", ".claude-plugin/plugin.json"]) {
     await request.delete(`/api/files/plugins/${NAME}/${path}`);
   }
   await panel.getByTestId("hub-browse").click();
-  await panel.getByRole("textbox", { name: "Search the hub" }).fill(NAME);
-  const card = panel.getByTestId("hub-skill").filter({ hasText: NAME });
+  const hub = page.getByTestId("hub-browser");
+  await hub.getByRole("textbox", { name: "Search the hub" }).fill(NAME);
+  const card = hub.getByTestId("hub-skill").filter({ hasText: NAME });
   await expect(card).toContainText("Plugin · 2 skills");
   await expect(card.getByTestId("hub-servers-awaiting")).toHaveText(" · 1 server awaiting approval");
   // A hub admin (here the local user) finds it among the servers to approve, and approves it at its URL.
-  await panel.getByTestId("hub-awaiting").click();
+  await hub.getByTestId("hub-awaiting").click();
   await card.getByRole("button", { name: NAME }).click();
-  const scale = panel.getByTestId("hub-server");
+  const scale = hub.getByTestId("hub-server");
   await expect(scale).toHaveAttribute("data-approved", "false");
   await expect(scale).toContainText(SCALE_URL);
   await scale.getByTestId("hub-server-approve").click();
-  await expect(panel.getByTestId("skill-notice")).toHaveText(`Approved scale at ${SCALE_URL}.`);
+  await expect(hub.getByTestId("skill-notice")).toHaveText(`Approved scale at ${SCALE_URL}.`);
   await expect(scale).toHaveAttribute("data-approved", "true");
   await shot(page, "26e-hub-server-approval");
-  await panel.getByRole("button", { name: "Back to your skills" }).click();
-  await expect(panel.getByText("No servers are waiting for approval.")).toBeVisible();
-  await panel.getByTestId("hub-awaiting").click();
+  await hub.getByTestId("hub-awaiting").click();
   await card.getByTestId("hub-install").click();
-  await expect(panel.getByTestId("skill-notice")).toContainText(`Installed the plugin ${NAME} v1.`);
+  await expect(hub.getByTestId("skill-notice")).toContainText(`Installed the plugin ${NAME} v1.`);
   await shot(page, "26d-hub-plugin");
-  await panel.getByRole("button", { name: "Back to your skills" }).click();
   const installed = panel.locator(`[data-plugin="hub:${NAME}"]`);
-  await expect(installed.locator(`[data-skill="${COMMAND}"]`)).toBeVisible();
-  await expect(installed.getByTestId("plugin-server")).toHaveAttribute("data-approval", "approved");
-  await openDetails(installed);
-  await expect(installed.getByTestId("plugin-server")).toContainText("in chats where this plugin is Auto");
-  await expect(installed.locator(`[data-skill="${NAME}"]`).getByTestId("skill-user-mode").locator("option:checked")).toHaveText(
+  await installed.getByRole("button", { name: NAME }).click();
+  await expect(inspector.locator(`[data-skill="${COMMAND}"]`)).toBeVisible();
+  await expect(inspector.getByTestId("plugin-server")).toHaveAttribute("data-approval", "approved");
+  await expect(inspector.getByTestId("plugin-server")).toContainText("in chats where this plugin is Auto");
+  await expect(inspector.locator(`[data-skill="${NAME}"]`).getByTestId("skill-user-mode").locator("option:checked")).toHaveText(
     "Manual (default)",
   );
-  // Removed from its header, the whole plugin goes.
-  await installed.getByTestId("skill-uninstall").click();
-  await expect(panel.getByTestId("skill-notice")).toHaveText(`Removed ${NAME}.`);
+  // Approved hub MCP plugins also appear in the chat "+" menu for per-chat toggle.
+  await page.getByTestId("copilot-add-menu-button").click();
+  await page.getByTestId("add-menu-plugins").click();
+  await expect(page.locator(`[data-plugin-hub="hub:${NAME}"]`)).toBeVisible();
+  await page.keyboard.press("Escape");
+  // Removed from the Inspector, the whole plugin goes.
+  await inspector.getByTestId("skill-uninstall").click();
   await expect(installed).toHaveCount(0);
 
-  // A plugin folder of one skill with the plugin's name keeps its header, so it can be published too.
+  // A plugin folder of one skill with the plugin's name still opens as a publishable plugin.
   const ONE = `${NAME}-one`;
   const oneFiles = {
     [`plugins/${ONE}/.claude-plugin/plugin.json`]: JSON.stringify({ name: ONE, description: "One skill" }),
@@ -813,16 +807,16 @@ test("plugins: a Claude Code plugin imports, exports, and goes on the hub", asyn
   }
   try {
     const one = panel.locator(`[data-plugin="workspace:${ONE}"]`);
-    await expect(one.locator(`[data-skill="${ONE}"]`)).toBeVisible();
-    await openDetails(one);
-    await expect(one.getByTestId("plugin-publish")).toBeVisible();
-    await expect(one.getByTestId("plugin-export")).toBeVisible();
+    await one.getByRole("button", { name: ONE }).click();
+    await expect(inspector.locator(`[data-skill="${ONE}"]`)).toBeVisible();
+    await expect(inspector.getByTestId("plugin-publish")).toBeVisible();
+    await expect(inspector.getByTestId("plugin-export")).toBeVisible();
   } finally {
     for (const file of Object.keys(oneFiles).reverse()) await request.delete(`/api/files/${file}`);
   }
 });
 
-test("plugins: with many skills the groups fold, and an old group setting can be found and cleared", async ({ page, request }) => {
+test("plugins: many skills stay searchable in the flat list, and an old group setting can be cleared", async ({ page, request }) => {
   const names = ["align-check", "batch-notes", "clean-room", "dose-review"].map((n) => `${n}-${Date.now().toString(36)}`);
   const group = `/api/plugins/${encodeURIComponent("workspace:skills")}`;
   for (const name of names) {
@@ -840,51 +834,36 @@ test("plugins: with many skills the groups fold, and an old group setting can be
     await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
     await page.getByRole("button", { name: "Plugins", exact: true }).click();
     const panel = page.getByTestId("skills-panel");
-    const section = (id: string) => panel.locator(`[data-testid="plugins-section"][data-section="${id}"]`);
     const row = (name: string) => panel.locator(`[data-skill="${name}"]`);
 
-    // Eight skills or more: packages, then the workspace's own, then the built-in ones.
-    await expect(section("packages").locator('[data-plugin="builtin:papers"]')).toBeVisible();
-    await expect(section("workspace").locator(`[data-skill="${names[0]}"]`)).toBeVisible();
-    await expect(section("other").locator('[data-skill="tldr"]')).toBeVisible();
-
-    // The group's old Off still holds, and says so; there is no switch for the whole group.
-    const mode = row(names[0]).getByTestId("skill-user-mode");
-    await expect(mode.locator("option:checked")).toHaveText("Off (default)");
-    await expect(row(names[0]).getByTestId("skill-note")).toHaveText("Group setting");
-    await expect(section("workspace").getByTestId("plugin-user-mode")).toHaveCount(0);
-    const settings = section("workspace").getByTestId("group-setting");
-    await expect(settings).toHaveText([
-      "An earlier setting turns all workspace skills Off for you.",
-      "An earlier setting turns all workspace skills Manual for everyone.",
-    ]);
-    await openDetails(section("workspace"));
-    await expect(section("workspace").getByTestId("plugin-export")).toBeVisible();
-    await section("workspace").scrollIntoViewIfNeeded();
-    await shot(page, "26f-plugin-groups");
-    // Cleared one level at a time: the next one applies, then each skill's own default.
-    await section("workspace").locator('[data-scope="user"]').getByTestId("group-setting-clear").click();
-    await expect(mode.locator("option:checked")).toHaveText("Manual (default)");
-    await section("workspace").getByTestId("group-setting-clear").click();
-    await expect(settings).toHaveCount(0);
-    await expect(mode.locator("option:checked")).toHaveText("Auto (default)");
-
-    // A folded group stays folded after a reload; a search still shows what is in it.
-    await section("workspace").getByRole("button", { name: "Workspace skills", exact: true }).click();
-    await expect(row(names[0])).toHaveCount(0);
-    await page.reload();
-    await page.getByRole("button", { name: "Plugins", exact: true }).click();
-    const heading = section("workspace").getByRole("button", { name: "Workspace skills", exact: true });
-    await expect(heading).toHaveAttribute("aria-expanded", "false");
+    // Packages and workspace skills appear cleanly in the uniform sidebar list.
+    await expect(panel.locator('[data-plugin="builtin:papers"]')).toBeVisible();
+    await expect(row(names[0])).toBeVisible();
     await expect(row("tldr")).toBeVisible();
-    await expect(row(names[0])).toHaveCount(0);
+
+    // The legacy group's Off still holds, and can be cleared from the banner.
+    const banner = panel.getByTestId("workspace-group-banner");
+    const settings = banner.getByTestId("group-setting");
+    await expect(settings).toHaveText([
+      "An earlier setting turns all workspace skills Off for you.Clear it",
+      "An earlier setting turns all workspace skills Manual for everyone.Clear it",
+    ]);
+    await expect(banner.getByTestId("plugin-export")).toBeVisible();
+    await expect(row(names[0]).getByTestId("plugin-toggle")).toHaveAttribute("aria-checked", "false");
+    await shot(page, "26f-plugin-groups");
+
+    // Cleared one level at a time: the next one applies, then each skill's own default.
+    await banner.locator('[data-scope="user"]').getByTestId("group-setting-clear").click();
+    await expect(row(names[0]).getByTestId("plugin-toggle")).toHaveAttribute("aria-checked", "true");
+    await banner.getByTestId("group-setting-clear").click();
+    await expect(banner).toHaveCount(0);
+
+    // Search narrows the uniform list cleanly.
     await panel.getByRole("searchbox").fill(names[0]);
     await expect(row(names[0])).toBeVisible();
-    await expect(panel.getByTestId("skill-row")).toHaveCount(1);
+    await expect(panel.getByTestId("plugin")).toHaveCount(1);
     await panel.getByRole("searchbox").fill("");
-    await expect(row(names[0])).toHaveCount(0);
-    await heading.click();
-    await expect(row(names[0])).toBeVisible();
+    await expect(row("tldr")).toBeVisible();
   } finally {
     await request.put(group, { data: { mode: null } });
     await request.put(group, { data: { mode: null, scope: "workspace" } });

@@ -8,7 +8,6 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
@@ -16,27 +15,39 @@ import {
   type ReactNode,
 } from "react";
 import {
-  AlertTriangle, ChevronDown, ChevronRight, Download, MoreHorizontal, Puzzle, Server, Sparkles, SquareTerminal,
+  AlertTriangle, ChevronDown, Download, Puzzle, Server, Sparkles, SquareTerminal,
 } from "lucide-react";
 import { CopilotChatInput, useAgent, useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
-import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/utils";
 import { useAssistantName } from "./assistant-name";
 import { ChatAddMenuButton, ChatAddMenuProvider } from "./chat-add-menu";
 import { shouldDismissSlashMenu } from "./chat-add-menu-model";
 import { ChatDraftContext, ChatSendButton, ChatSuggestions } from "./chat-composer";
 import {
-  chosenLevels, filterPlugins, panelSections, pendingSkills, PLUGIN_FILTERS, pluginGroups, resolveMode,
-  serverMode, serverProblem, showPluginSearch, SCOPE_FIELD, WORKSPACE_SKILLS,
-  type ModeScope, type PanelSection, type PluginFilter, type PluginModes, type PluginResult,
+  chosenLevels,
+  filterPluginItems,
+  isItemEnabled,
+  itemSummaryMode,
+  pendingSkills,
+  planItemToggle,
+  PLUGIN_FILTERS,
+  pluginListItems,
+  resolveMode,
+  serverMode,
+  serverProblem,
+  SCOPE_FIELD,
+  WORKSPACE_SKILLS,
+  type ModeScope,
+  type PluginFilter,
+  type PluginListItem,
+  type PluginModes,
 } from "./plugin-groups";
 import { proposalsAuthor } from "./fallback-labels";
-import { HubBrowser, HubEntryActions, PluginPublish, SkillActions, SkillsToolbar, TrustBadges, type Notice } from "./skill-hub";
-import { persistFoldedPlugins, readFoldedPlugins, savedState } from "./local-persistence";
+import { SkillsToolbar, TrustBadges, type Notice } from "./skill-hub";
 import { useWorkspace } from "./store";
 import { ToolChipRow, useToolMenu } from "./tool-menu";
 import { apiFetch } from "./server-files";
-import { REVIEW_TAB, skillTab } from "./types";
+import { PLUGIN_HUB_TAB, pluginTab, REVIEW_TAB, skillTab } from "./types";
 import { useWorkbench } from "./workbench";
 import { workspaceUrl } from "@/lib/workspace-request";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
@@ -357,156 +368,7 @@ export function ModeSelect({
   );
 }
 
-/** Opens what a row keeps out of the way: details, the default for everyone, and its actions. */
-function MoreButton({ name, open, controls, onToggle }: { name: string; open: boolean; controls: string; onToggle: () => void }) {
-  const t = useTranslations("plugins");
-  return (
-    <IconButton
-      aria-label={t("more", { name })}
-      aria-expanded={open}
-      aria-controls={open ? controls : undefined}
-      title={t("moreHint")}
-      data-testid="plugins-more"
-      onClick={onToggle}
-      className="pointer-coarse:size-9 aria-expanded:bg-[var(--secondary)]"
-    >
-      <MoreHorizontal />
-    </IconButton>
-  );
-}
-
 const quiet = "text-[var(--muted-foreground)]";
-const details = "mt-1.5 flex flex-col gap-1.5 rounded border border-[var(--border)] bg-[var(--secondary)]/40 p-2 text-xs";
-
-/** The default for everyone, with who it reaches. */
-function EveryoneMode({ children, yours }: { children: ReactNode; yours: string | null }) {
-  const t = useTranslations("plugins");
-  return (
-    <div>
-      <label className="flex flex-wrap items-center gap-1.5">
-        {t("everyone")}
-        {children}
-      </label>
-      <p className={cn("mt-0.5", quiet)}>
-        {t("everyoneHint")} {yours}
-      </p>
-    </div>
-  );
-}
-
-/** One skill in two lines: its mode for you, then what it does. The rest is behind "⋯". */
-function SkillRow({ skill, notify }: { skill: SkillInfo; notify: (notice: Notice) => void }) {
-  const t = useTranslations("plugins");
-  const chatT = useTranslations("chat");
-  const { canSetDefaults, setMode, plugins } = useSkills();
-  const ws = useWorkspace();
-  const assistantName = useAssistantName();
-  const id = useId();
-  const [open, setOpen] = useState(false);
-  const plugin = plugins.find((p) => p.id === skill.plugin);
-  // Yours (or what you get without a choice), before this chat's own choice.
-  const yours = resolveMode(skill, ["user", "workspace"], plugin);
-  const inherited = resolveMode({ ...skill, userMode: null }, ["user", "workspace"], plugin);
-  const inChat = resolveMode(skill, undefined, plugin);
-  const grouped = skill.plugin === WORKSPACE_SKILLS;
-  const origin =
-    skill.userMode !== null
-      ? t("yourChoice")
-      : plugin?.userMode
-        ? t(grouped ? "fromGroup" : "fromPlugin")
-        : skill.workspaceMode !== null
-          ? t("fromWorkspace")
-          : plugin?.workspaceMode
-            ? t(grouped ? "fromGroup" : "fromWorkspace")
-            : null;
-  // A plugin of several skills says so in its own header.
-  const update = skill.hub && skill.hub.latest > skill.hub.version && skill.plugin === `hub:${skill.name}` ? skill.hub.latest : null;
-  const notes = [
-    inChat !== yours ? t("chat", { mode: t(inChat) }) : null,
-    update ? t("updateReady", { version: update }) : null,
-  ].filter((note) => note !== null);
-  if (!notes.length && origin) notes.push(origin);
-  const barred = MODES.filter((mode) => !allows(skill, mode));
-  const chatInherit = plugin?.chatMode
-    ? chatT("pluginChoice", { mode: t(resolveMode(skill, ["chat"], plugin)) })
-    : chatT("yourChoice", { mode: t(yours) });
-  return (
-    <div data-testid="skill-row" data-skill={skill.name} className="border-b border-[var(--border)] px-3 py-1.5 last:border-b-0">
-      <div className="flex items-center gap-1.5">
-        <Sparkles aria-hidden="true" className="size-3.5 shrink-0 text-amber-500" />
-        <button
-          type="button"
-          title={t("studio", { name: skill.name })}
-          onClick={() => ws.open(skillTab(skill.name))}
-          className="min-w-0 truncate font-medium hover:underline cursor-pointer"
-        >
-          /{skill.name}
-        </button>
-        {skill.hub && <TrustBadges {...skill.hub} verified={false} />}
-        {skill.needsExecution && <ScriptsBadge />}
-        <span className="ml-auto flex shrink-0 items-center gap-0.5" title={t(`${yours}Hint`, { assistantName })}>
-          <ModeSelect
-            skill={skill}
-            // What applies to you, also where SKILL.md limits what was chosen.
-            value={skill.userMode === null ? null : yours}
-            inherit={t("inherited", { mode: t(inherited) })}
-            onChange={(mode) => void setMode(skill.name, mode, "user")}
-            label={t("mode", { name: skill.name })}
-            testId="skill-user-mode"
-            shown={t(yours)}
-          />
-          <MoreButton name={skill.name} open={open} controls={id} onToggle={() => setOpen(!open)} />
-        </span>
-      </div>
-      {(skill.description || notes.length > 0) && (
-        <p className={cn("flex items-baseline gap-2 text-xs", quiet)}>
-          <span title={skill.description} className={cn("min-w-0 flex-1", !open && "truncate")}>{skill.description}</span>
-          {notes.length > 0 && <span data-testid="skill-note" className="shrink-0 font-medium">{notes.join(" · ")}</span>}
-        </p>
-      )}
-      {open && (
-        <div id={id} data-testid="skill-details" className={details}>
-          <p className={cn("flex flex-wrap items-center gap-x-1.5", quiet)}>
-            {skill.source === "builtin" ? t("builtin") : skill.hub ? t("hubVersion", { version: skill.hub.version }) : t("workspace")}
-            {skill.hub && <TrustBadges {...skill.hub} />}
-          </p>
-          {barred.length > 0 && <p className={quiet}>{t("barred", { modes: barred.map((mode) => t(mode)).join(", ") })}</p>}
-          <div>
-            <label className="flex flex-wrap items-center gap-1.5">
-              {chatT("thisChat")}
-              <ModeSelect
-                skill={skill}
-                value={skill.chatMode}
-                inherit={chatInherit}
-                onChange={(mode) => void setMode(skill.name, mode, "chat")}
-                label={chatT("skillMode", { name: skill.name })}
-                testId="skill-chat-mode"
-              />
-            </label>
-            <p className={cn("mt-0.5", quiet)}>{chatT("inheritHint")}</p>
-          </div>
-          {canSetDefaults && (
-            <EveryoneMode yours={skill.userMode !== null || plugin?.userMode || inChat !== yours ? t("yoursStays", { mode: t(inChat) }) : null}>
-              <ModeSelect
-                skill={skill}
-                value={skill.workspaceMode}
-                inherit={
-                  plugin?.workspaceMode
-                    ? t(grouped ? "groupMode" : "pluginMode", { mode: t(resolveMode({ ...skill, workspaceMode: null }, ["workspace"], plugin)) })
-                    : t("skillDefault", { mode: t(resolveMode(skill, [])) })
-                }
-                onChange={(mode) => void setMode(skill.name, mode, "workspace")}
-                label={t("forAll", { name: skill.name })}
-                testId="skill-workspace-mode"
-              />
-            </EveryoneMode>
-          )}
-          <SkillActions skill={skill} notify={notify} />
-        </div>
-      )}
-    </div>
-  );
-}
 
 /**
  * A plugin's MCP server: whether this deployment has it, and how it shows in the
@@ -572,222 +434,154 @@ export function GroupSetting({ plugin, scopes = ["chat", "user", "workspace"], c
   ));
 }
 
-function ExportPlugin({ plugin }: { plugin: PluginInfo }) {
-  const t = useTranslations("plugins");
-  return (
-    <a
-      data-testid="plugin-export"
-      href={workspaceUrl(`/api/plugins/${encodeURIComponent(plugin.id)}/export`)}
-      download={`${plugin.id === WORKSPACE_SKILLS ? "workspace-skills" : plugin.name}.zip`}
-      title={t("downloadPlugin")}
-      className="inline-flex cursor-pointer items-center gap-0.5 text-[var(--muted-foreground)] underline-offset-2 hover:text-[var(--foreground)] hover:underline"
-    >
-      <Download className="size-3" /> {t("export")}
-    </a>
-  );
-}
-
-/** Which groups are folded; none while a search or a filter is on, so every match shows. */
-interface Folding {
-  folds: boolean;
-  isOpen: (id: string) => boolean;
-  toggle: (id: string) => void;
-}
-
-/** A group's name, which folds it where groups fold. */
-function GroupTitle({ id, title, count, folding, className }: { id: string; title: string; count?: number; folding: Folding; className?: string }) {
-  const open = folding.isOpen(id);
-  const Chevron = open ? ChevronDown : ChevronRight;
-  const text = (
-    <>
-      <span className="truncate">{title}</span>
-      {count !== undefined && <span aria-hidden="true" className={cn("shrink-0 font-normal", quiet)}>{count}</span>}
-    </>
-  );
-  if (!folding.folds) return <span className={cn("flex min-w-0 items-center gap-1.5", className)}>{text}</span>;
-  return (
-    <button
-      type="button"
-      aria-label={title}
-      aria-expanded={open}
-      onClick={() => folding.toggle(id)}
-      className={cn("-ml-1 flex min-h-7 min-w-0 cursor-pointer items-center gap-1 text-left", className)}
-    >
-      <Chevron aria-hidden="true" className="size-3.5 shrink-0 text-[var(--muted-foreground)]" />
-      {text}
-    </button>
-  );
-}
-
-/** A plugin with its servers and skills: a mode for you that reaches those with no choice of their own. */
-function PluginSection({
-  plugin,
-  skills,
-  visibleSkills = skills,
-  visibleServers = plugin.servers,
-  notify,
-  folding,
-  editable = true,
+/** Compact 2-state sidebar card for one plugin (or standalone workspace skill). Clicking opens its center-pane Inspector. */
+function PluginSidebarCard({
+  item,
+  editable,
+  selected,
+  onSelect,
 }: {
-  plugin: PluginInfo;
-  skills: SkillInfo[];
-  visibleSkills?: SkillInfo[];
-  visibleServers?: PluginInfo["servers"];
-  notify: (notice: Notice) => void;
-  folding: Folding;
-  /** Its modes can be set (the workspace is stored on the server). */
-  editable?: boolean;
+  item: PluginListItem;
+  editable: boolean;
+  selected: boolean;
+  onSelect: () => void;
 }) {
   const t = useTranslations("plugins");
-  const { canSetDefaults, setPluginMode } = useSkills();
-  const id = useId();
-  const [more, setMore] = useState(false);
-  const open = folding.isOpen(plugin.id);
-  // A hub plugin's install: its skills all carry the same pin.
-  const hubPin = plugin.source === "hub" ? (skills.find((s) => s.hub)?.hub ?? null) : null;
-  const problem = plugin.servers.map(serverProblem).find((p) => p !== null);
+  const { setMode, setPluginMode } = useSkills();
+  const [busy, setBusy] = useState(false);
+
+  const enabled = isItemEnabled(item);
+  const summaryMode = itemSummaryMode(item, ["user", "workspace"]);
+  const chatSummaryMode = itemSummaryMode(item, ["chat", "user", "workspace"]);
+  const problem = item.servers.map(serverProblem).find((p) => p !== null) ?? null;
+  const update = item.hubPin && item.hubPin.latest > item.hubPin.version ? item.hubPin.latest : null;
+  const needsScripts = item.skills.some((s) => s.needsExecution);
+  const singleSkill = item.skills.length === 1 ? item.skills[0] : null;
+
+  const toggle = async () => {
+    if (!editable || busy) return;
+    setBusy(true);
+    try {
+      const plan = planItemToggle(item, !enabled);
+      for (const s of plan.skillModes) {
+        await setMode(s.name, s.mode, "user");
+      }
+      if (plan.pluginMode) {
+        await setPluginMode(plan.pluginMode.id, plan.pluginMode.mode, "user");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <section data-testid="plugin" data-plugin={plugin.id} aria-label={plugin.title} className="border-b border-[var(--border)] last:border-b-0">
-      <div className="px-3 pt-1.5 pb-1">
-        <div className="flex items-center gap-1.5">
-          {!folding.folds && <Puzzle aria-hidden="true" className="size-3.5 shrink-0 text-[var(--muted-foreground)]" />}
-          <GroupTitle id={plugin.id} title={plugin.title} folding={folding} className="font-medium" />
-          {plugin.servers.length > 0 && (
-            <span
-              data-testid="plugin-mcp"
-              title={problem ? t(`${problem}Brief`) : undefined}
-              className={cn(
-                "inline-flex shrink-0 items-center gap-0.5 rounded px-1 text-[10px] font-medium",
-                problem ? "bg-amber-500/10 text-amber-700 dark:text-amber-400" : "bg-[var(--secondary)] text-[var(--muted-foreground)]",
-              )}
-            >
-              {problem && <AlertTriangle aria-hidden="true" className="size-2.5" />}
-              {t("MCP")}
-            </span>
-          )}
-          {hubPin && <TrustBadges {...hubPin} verified={false} />}
-          {editable && (
-            <span className="ml-auto flex shrink-0 items-center gap-0.5">
-              <ModeSelect
-                value={plugin.userMode}
-                inherit={plugin.workspaceMode ? t("inherited", { mode: t(plugin.workspaceMode) }) : t("own")}
-                onChange={(mode) => void setPluginMode(plugin.id, mode, "user")}
-                label={t("forYou", { name: plugin.title })}
-                testId="plugin-user-mode"
-                shown={plugin.userMode ?? plugin.workspaceMode ? t((plugin.userMode ?? plugin.workspaceMode)!) : t("ownShort")}
-              />
-              <MoreButton name={plugin.title} open={more} controls={id} onToggle={() => setMore(!more)} />
-            </span>
-          )}
-        </div>
-        {(plugin.description || hubPin) && (
-          <p className={cn("flex items-baseline gap-2 text-xs", quiet)}>
-            <span title={plugin.description} className={cn("min-w-0 flex-1", !more && "truncate")}>{plugin.description}</span>
-            {hubPin && hubPin.latest > hubPin.version && (
-              <span className="shrink-0 font-medium">{t("updateReady", { version: hubPin.latest })}</span>
-            )}
-          </p>
-        )}
-        {more && (
-          <div id={id} data-testid="plugin-details" className={details}>
-            <p className={cn("flex flex-wrap items-center gap-x-1.5", quiet)}>
-              {hubPin ? t("hubVersion", { version: hubPin.version }) : t(plugin.source)}
-              {hubPin && <TrustBadges {...hubPin} />}
-            </p>
-            {canSetDefaults && (
-              <EveryoneMode yours={plugin.userMode ? t("yoursStays", { mode: t(plugin.userMode) }) : null}>
-                <ModeSelect
-                  value={plugin.workspaceMode}
-                  inherit={t("own")}
-                  onChange={(mode) => void setPluginMode(plugin.id, mode, "workspace")}
-                  label={t("forAll", { name: plugin.title })}
-                  testId="plugin-workspace-mode"
-                />
-              </EveryoneMode>
-            )}
-            <div className="flex flex-wrap items-center gap-x-2.5">
-              {(skills.length > 0 || plugin.source === "workspace") && <ExportPlugin plugin={plugin} />}
-              {plugin.source === "workspace" && <PluginPublish name={plugin.name} notify={notify} />}
-              {hubPin && <HubEntryActions name={plugin.name} pin={hubPin} notify={notify} />}
-            </div>
-          </div>
-        )}
-        {open && visibleServers.map((server) => (
-          <PluginServerLine key={server.name} server={server} plugin={plugin} brief={editable && !more} />
-        ))}
-      </div>
-      {open && visibleSkills.length > 0 && (
-        <div className="ml-3 border-l border-[var(--border)]">
-          {visibleSkills.map((skill) => (
-            <SkillRow key={skill.name} skill={skill} notify={notify} />
-          ))}
-        </div>
+    <div
+      data-testid="plugin"
+      data-plugin={item.plugin.id}
+      data-skill={singleSkill ? singleSkill.name : undefined}
+      className={cn(
+        "mx-2.5 mb-1.5 rounded-lg border px-2.5 py-2 transition-colors",
+        selected
+          ? "border-[var(--ring)] bg-brand-tint/45"
+          : "border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)]/45",
       )}
-    </section>
-  );
-}
-
-/** Skills that come one by one, under a heading. The workspace's own folder adds its Export there. */
-function SkillsSection({ section, folding, notify, editable }: {
-  section: PanelSection;
-  folding: Folding;
-  notify: (notice: Notice) => void;
-  editable: boolean;
-}) {
-  const t = useTranslations("plugins");
-  const id = useId();
-  const [more, setMore] = useState(false);
-  const { folder } = section;
-  const title = t(`section_${section.id}`);
-  return (
-    <section data-testid="plugins-section" data-section={section.id} aria-label={title} className="border-b border-[var(--border)] last:border-b-0">
-      <div className="px-3 pt-2 pb-1">
-        <div className="flex min-h-7 items-center gap-1.5">
-          <GroupTitle id={section.id} title={title} count={section.skills.length} folding={folding} className="text-xs font-semibold" />
-          {folder && editable && (
-            <span className="ml-auto">
-              <MoreButton name={t("section_workspace")} open={more} controls={id} onToggle={() => setMore(!more)} />
-            </span>
+    >
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          aria-current={selected ? "page" : undefined}
+          onClick={onSelect}
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left cursor-pointer focus-visible:outline-none focus-visible:underline"
+        >
+          {item.kind === "workspace-skill" ? (
+            <Sparkles aria-hidden="true" className="size-3.5 shrink-0 text-amber-500" />
+          ) : (
+            <Puzzle aria-hidden="true" className="size-3.5 shrink-0 text-[var(--muted-foreground)]" />
           )}
-        </div>
-        {folder && !more && <GroupSetting plugin={folder} clear={false} />}
-        {folder && more && (
-          <div id={id} data-testid="plugin-details" className={details}>
-            <GroupSetting plugin={folder} clear />
-            <ExportPlugin plugin={folder} />
-          </div>
+          <span className="min-w-0 truncate text-body font-medium">{item.title}</span>
+          {update && (
+            <span
+              data-testid="skill-note"
+              title={t("updateReady", { version: update })}
+              className="size-2 shrink-0 rounded-full bg-brand"
+            />
+          )}
+          {item.hubPin && <TrustBadges {...item.hubPin} verified={false} />}
+        </button>
+
+        {editable && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={enabled}
+            aria-label={t("togglePlugin", { name: item.title })}
+            data-testid="plugin-toggle"
+            disabled={busy}
+            onClick={(e) => {
+              e.stopPropagation();
+              void toggle();
+            }}
+            className={cn(
+              "inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
+              enabled
+                ? "justify-end bg-brand"
+                : "justify-start border border-[var(--border)] bg-[var(--secondary)]",
+            )}
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "size-3.5 rounded-full transition-colors",
+                enabled ? "bg-brand-foreground" : "bg-[var(--muted-foreground)]",
+              )}
+            />
+          </button>
         )}
       </div>
-      {folding.isOpen(section.id) && section.skills.map((skill) => <SkillRow key={skill.name} skill={skill} notify={notify} />)}
-    </section>
+
+      {item.description && (
+        <button
+          type="button"
+          onClick={onSelect}
+          className="mt-1 block w-full truncate text-left text-caption text-[var(--muted-foreground)] cursor-pointer"
+        >
+          {item.description}
+        </button>
+      )}
+
+      <div className="mt-1.5 flex flex-wrap items-center gap-1 text-caption">
+        {item.skills.length > 0 && (
+          <span className="inline-flex items-center gap-1 rounded bg-[var(--secondary)] px-1.5 py-0.25 text-[var(--muted-foreground)]">
+            {t("skillBadge", { count: item.skills.length })}
+          </span>
+        )}
+        {item.servers.length > 0 && (
+          <span
+            data-testid="plugin-mcp"
+            title={problem ? t(`${problem}Brief`) : undefined}
+            className={cn(
+              "inline-flex items-center gap-0.5 rounded px-1.5 py-0.25 font-medium",
+              problem
+                ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                : "bg-brand-tint text-brand-text",
+            )}
+          >
+            {problem && <AlertTriangle aria-hidden="true" className="size-2.5" />}
+            {problem ? t(`${problem}Brief`) : t("MCP")}
+          </span>
+        )}
+        {needsScripts && <ScriptsBadge />}
+        {chatSummaryMode !== summaryMode ? (
+          <span data-testid="skill-note" className="font-medium text-brand-text">
+            {t("chat", { mode: t(chatSummaryMode) })}
+          </span>
+        ) : enabled && summaryMode === "manual" ? (
+          <span className="text-[var(--muted-foreground)]">{t("manual")}</span>
+        ) : null}
+        <span className="ml-auto text-[var(--muted-foreground)]">{t(item.source)}</span>
+      </div>
+    </div>
   );
-}
-
-function PackagesSection({ packages, folding, ...props }: {
-  packages: PluginResult[];
-  folding: Folding;
-  notify: (notice: Notice) => void;
-  editable: boolean;
-}) {
-  const t = useTranslations("plugins");
-  return (
-    <section data-testid="plugins-section" data-section="packages" aria-label={t("section_packages")} className="border-b border-[var(--border)]">
-      <p className="px-3 pt-2 text-xs font-semibold">{t("section_packages")}</p>
-      {packages.map((group) => (
-        <PluginSection key={group.plugin.id} {...group} {...props} folding={folding} />
-      ))}
-    </section>
-  );
-}
-
-const NOT_FOLDING: Folding = { folds: false, isOpen: () => true, toggle: () => {} };
-
-function storageOrNull() {
-  try {
-    return savedState();
-  } catch {
-    return null;
-  }
 }
 
 /** The Plugins view of the side panel. `fallback` (the skill files here) shows when skills can't be loaded, and below them with browser-only files. */
@@ -795,9 +589,9 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
   const t = useTranslations("plugins");
   const { skills, plugins, status } = useSkills();
   const ws = useWorkspace();
+  const { editor } = useWorkbench();
   const assistantName = useAssistantName();
   const atRoot = ws.node === null && !ws.experiment;
-  const [browsing, setBrowsing] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
 
   const [filter, setFilter] = useState<PluginFilter>("All");
@@ -805,22 +599,8 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
 
   const pending = useMemo(() => pendingSkills(ws.proposals), [ws.proposals]);
   const review = async ({ inStudio, name }: (typeof pending)[number]) => {
-    if (inStudio) ws.open(skillTab(name));
-    else if (atRoot || (await ws.enterNode(null))) ws.open(REVIEW_TAB);
-  };
-
-  // Remembered in this browser for the workspace; the panel remounts with it.
-  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
-  useEffect(() => {
-    const storage = storageOrNull();
-    if (storage) setFolded(new Set(readFoldedPlugins(storage)));
-  }, []);
-  const toggleFold = (id: string) => {
-    const next = new Set(folded);
-    if (!next.delete(id)) next.add(id);
-    setFolded(next);
-    const storage = storageOrNull();
-    if (storage) persistFoldedPlugins(storage, next);
+    if (inStudio) editor.open(skillTab(name));
+    else if (atRoot || (await ws.enterNode(null))) editor.open(REVIEW_TAB);
   };
 
   if (status === "loading") {
@@ -828,13 +608,34 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
   }
   if (status === "unavailable") {
     // No skills served here (files kept in the browser), but the "+" menu's servers still work.
-    const withServers = plugins.filter((p) => p.servers.some((s) => s.configured));
+    const withServers = plugins
+      .filter((p) => p.servers.some((s) => s.configured))
+      .map(
+        (p): PluginListItem => ({
+          id: p.id,
+          kind: "plugin",
+          name: p.name,
+          title: p.title,
+          description: p.description,
+          source: p.source,
+          plugin: p,
+          skills: [],
+          servers: p.servers,
+          hubPin: null,
+        }),
+      );
     return (
       <>
         {withServers.length > 0 && (
-          <div data-testid="skills-panel" className="flex flex-col">
-            {withServers.map((plugin) => (
-              <PluginSection key={plugin.id} plugin={plugin} skills={[]} notify={setNotice} folding={NOT_FOLDING} editable={false} />
+          <div data-testid="skills-panel" className="flex flex-col pt-1">
+            {withServers.map((item) => (
+              <PluginSidebarCard
+                key={item.id}
+                item={item}
+                editable={false}
+                selected={ws.active === pluginTab(item.id)}
+                onSelect={() => editor.open(pluginTab(item.id))}
+              />
             ))}
           </div>
         )}
@@ -856,43 +657,47 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
     </p>
   );
 
-  if (browsing) {
-    return (
-      <div data-testid="skills-panel" className="flex flex-col">
-        {noticeLine}
-        <HubBrowser onClose={() => setBrowsing(false)} notify={setNotice} />
-      </div>
-    );
-  }
-
-  const groups = pluginGroups(skills, plugins);
-  const searchable = showPluginSearch(groups);
+  const items = pluginListItems(skills, plugins);
+  const workspaceFolder = plugins.find((p) => p.id === WORKSPACE_SKILLS) ?? null;
+  const hasLegacyGroupSetting = workspaceFolder ? chosenLevels(workspaceFolder).length > 0 : false;
+  const searchable = items.reduce((n, i) => n + i.skills.length + i.servers.length, 0) >= 6;
   const search = searchable ? query.trim() : "";
-  const results = filterPlugins(groups, filter, search);
-  const { folds, sections } = panelSections(groups, results);
-  const narrowed = search !== "" || filter !== "All";
-  const folding: Folding = {
-    folds: folds && !narrowed,
-    isOpen: (id) => !folds || narrowed || !folded.has(id),
-    toggle: toggleFold,
-  };
+  const results = filterPluginItems(items, filter, search);
   const editable = ws.storageMode === "server";
+
   return (
     <div data-testid="skills-panel" className="flex flex-col">
-      <SkillsToolbar onBrowse={() => { setNotice(null); setBrowsing(true); }} notify={setNotice} />
+      <SkillsToolbar onBrowse={() => { setNotice(null); editor.open(PLUGIN_HUB_TAB); }} notify={setNotice} />
       {noticeLine}
       <p className="px-3 pb-2 text-xs text-[var(--muted-foreground)]">
-        {t("hint", { assistantName })}
+        {t("sidebarHint")}
       </p>
       {ws.storageMode === "server" && !atRoot && (
         <p className="mx-3 mb-2 rounded bg-[var(--secondary)] px-2 py-1.5 text-xs text-[var(--muted-foreground)]">
           {t("root", { assistantName })}
         </p>
       )}
+      {hasLegacyGroupSetting && workspaceFolder && (
+        <div
+          data-testid="workspace-group-banner"
+          className="mx-2.5 mb-2 space-y-1 rounded-md border border-amber-500/30 bg-amber-500/5 px-2.5 py-2 text-xs"
+        >
+          <GroupSetting plugin={workspaceFolder} clear={editable} />
+          <a
+            data-testid="plugin-export"
+            href={workspaceUrl(`/api/plugins/${encodeURIComponent(workspaceFolder.id)}/export`)}
+            download="workspace-skills.zip"
+            title={t("downloadPlugin")}
+            className="inline-flex cursor-pointer items-center gap-0.5 text-[var(--muted-foreground)] underline-offset-2 hover:text-[var(--foreground)] hover:underline"
+          >
+            <Download className="size-3" /> {t("export")}
+          </a>
+        </div>
+      )}
       {pending.length > 0 && (
         <div
           data-testid="skills-pending-section"
-          className="mx-3 mb-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-2 text-xs"
+          className="mx-2.5 mb-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-2 text-xs"
         >
           <p className="mb-1.5 font-medium text-amber-800 dark:text-amber-300">
             {t("pending", { count: pending.length })}
@@ -920,8 +725,8 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
           </div>
         </div>
       )}
-      {groups.length > 0 && (
-        <div className="flex flex-col gap-2 px-3 pb-2">
+      {items.length > 0 && (
+        <div className="flex flex-col gap-2 px-2.5 pb-2">
           {searchable && (
             <input
               type="search"
@@ -929,7 +734,7 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
               placeholder={t("search")}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="min-w-0 rounded border border-[var(--border)] bg-transparent px-2 py-1 text-xs"
+              className="min-w-0 rounded-md border border-[var(--border)] bg-transparent px-2.5 py-1 text-xs outline-none focus:ring-2 focus:ring-[var(--ring)]"
             />
           )}
           <div role="group" aria-label={t("filter")} className="flex flex-wrap gap-1">
@@ -939,7 +744,7 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
                 type="button"
                 aria-pressed={choice === filter}
                 onClick={() => setFilter(choice)}
-                className="h-8 cursor-pointer rounded-full border border-[var(--border)] px-2 text-xs hover:bg-[var(--secondary)] aria-pressed:bg-[var(--foreground)] aria-pressed:text-[var(--background)]"
+                className="h-7 cursor-pointer rounded-full border border-[var(--border)] px-2 text-xs hover:bg-[var(--secondary)] aria-pressed:border-transparent aria-pressed:bg-[var(--foreground)] aria-pressed:text-[var(--background)]"
               >
                 {t(choice)}
               </button>
@@ -949,16 +754,18 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
       )}
       {results.length === 0 && (
         <p role="status" className="px-3 py-2 text-[var(--muted-foreground)]">
-          {groups.length ? t("noMatches") : t("empty", { assistantName })}
+          {items.length ? t("noMatches") : t("empty", { assistantName })}
         </p>
       )}
-      {sections.map((section) =>
-        section.id === "packages" ? (
-          <PackagesSection key={section.id} packages={section.packages} folding={folding} notify={setNotice} editable={editable} />
-        ) : (
-          <SkillsSection key={section.id} section={section} folding={folding} notify={setNotice} editable={editable} />
-        ),
-      )}
+      {results.map((item) => (
+        <PluginSidebarCard
+          key={item.id}
+          item={item}
+          editable={editable}
+          selected={ws.active === pluginTab(item.id)}
+          onSelect={() => editor.open(pluginTab(item.id))}
+        />
+      ))}
       {ws.storageMode === "local" && (
         <>
           <p className="mx-3 mt-3 mb-1 rounded bg-[var(--secondary)] px-2 py-1.5 text-xs text-[var(--muted-foreground)]">
@@ -1207,7 +1014,7 @@ function PluginTag({ skill, plugins }: { skill: SkillInfo; plugins: PluginInfo[]
 /** Skills invoked in the current turn, shown beneath the answer as clickable chips. */
 export function ChatSkillActivity() {
   const t = useTranslations("chat");
-  const { status, turn } = useSkills();
+  const { status, turn, skills, plugins } = useSkills();
   const { editor } = useWorkbench();
   const assistantName = useAssistantName();
   if (status !== "ready" || turn.used.length === 0) return null;
@@ -1218,20 +1025,29 @@ export function ChatSkillActivity() {
     >
       <Sparkles className="size-3.5 shrink-0 text-amber-500" aria-hidden="true" />
       <span>{t(turn.running ? "using" : "used")}</span>
-      {turn.used.map((use) => (
-        <button
-          key={use.skill}
-          type="button"
-          data-testid="skill-used"
-          title={use.trigger === "slash" ? t("ran") : t("skillChosen", { assistantName })}
-          onClick={() => editor.open(skillTab(use.skill))}
-          className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[var(--accent-foreground)] hover:opacity-85 cursor-pointer"
-        >
-          {use.trigger === "slash" ? "/" : ""}
-          {use.skill}
-          {use.trigger === "model" && <span className="opacity-70"> · {t("auto")}</span>}
-        </button>
-      ))}
+      {turn.used.map((use) => {
+        const skill = skills.find((s) => s.name === use.skill);
+        const plugin = skill ? plugins.find((p) => p.id === skill.plugin) : undefined;
+        const pluginLabel =
+          plugin && plugin.source !== "workspace" && plugin.name !== use.skill
+            ? plugin.title
+            : null;
+        return (
+          <button
+            key={use.skill}
+            type="button"
+            data-testid="skill-used"
+            title={use.trigger === "slash" ? t("ran") : t("skillChosen", { assistantName })}
+            onClick={() => editor.open(skillTab(use.skill))}
+            className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[var(--accent-foreground)] hover:opacity-85 cursor-pointer"
+          >
+            {pluginLabel && <span className="opacity-70">{pluginLabel} · </span>}
+            {use.trigger === "slash" ? "/" : ""}
+            {use.skill}
+            {use.trigger === "model" && <span className="opacity-70"> · {t("auto")}</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }

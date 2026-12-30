@@ -589,6 +589,556 @@ function HubServerRow({
   );
 }
 
+/**
+ * Spacious center-pane Plugin Hub tab: two-column master-detail on wide panes
+ * (catalog list on the left, version/diff/MCP-approval/SKILL.md detail on the right)
+ * and stacked list-or-detail with Back navigation on narrow panes.
+ */
+export function PluginHubTab() {
+  const t = useTranslations("plugins");
+  const ui = useTranslations("hub");
+  const fmt = useWorkspaceFormat();
+  const { reload, canSetDefaults } = useSkills();
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [query, setQuery] = useState("");
+  const [awaiting, setAwaiting] = useState(false);
+  const [state, setState] = useState<{ skills: HubListing[]; canInstall: boolean; isAdmin: boolean } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<HubDetail | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  const [reviewing, setReviewing] = useState<{ name: string; from: number; to: number } | null>(null);
+  const importInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let live = true;
+    const timer = setTimeout(async () => {
+      try {
+        const list = await call<Schema["HubList"]>(
+          `/api/hub?q=${encodeURIComponent(query)}${awaiting ? "&awaiting=servers" : ""}`,
+        );
+        if (live) {
+          setState(list);
+          setError(null);
+        }
+      } catch (err) {
+        if (live) setError(message(err));
+      }
+    }, query ? 250 : 0);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [query, awaiting, tick]);
+
+  const importZip = async (file: File, replace = false): Promise<void> => {
+    setBusy("__import__");
+    try {
+      const qs = new URLSearchParams({ filename: file.name, ...(replace ? { replace: "1" } : {}) });
+      const added = await call<ImportAnswer>(`/api/skills/import?${qs}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/zip" },
+        body: file,
+      });
+      setNotice({ kind: "ok", text: importedText(added) });
+      await reload();
+    } catch (err) {
+      if ((err as { status?: number }).status === 409 && confirm(t("replace", { error: message(err) }))) {
+        return importZip(file, true);
+      }
+      setNotice({ kind: "error", text: message(err) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const install = async (name: string, version: number, installed: number | null, reviewed = false) => {
+    if (installed !== null && installed !== version && !reviewed) {
+      setReviewing({ name, from: installed, to: version });
+      return;
+    }
+    setReviewing(null);
+    setBusy(name);
+    try {
+      const out = await call<{ version: number }>(`/api/hub/${encodeURIComponent(name)}/install`, json("PUT", { version }));
+      const entry = state?.skills.find((s) => s.name === name) ?? (open?.name === name ? open : undefined);
+      setNotice({
+        kind: "ok",
+        text:
+          entry?.kind === "plugin"
+            ? ui("installedThePluginVItsSkills", {
+                name,
+                version: out.version,
+                value: entry.skills.map((s) => `/${s}`).join(", "),
+              })
+            : ui("installedVItStartsAsManual", { name, version: out.version, name2: name }),
+      });
+      await reload();
+      setTick((n) => n + 1);
+      if (open?.name === name) setOpen({ ...open, installed: out.version });
+    } catch (err) {
+      setNotice({ kind: "error", text: message(err) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const details = async (name: string, version?: number) => {
+    setReviewing(null);
+    try {
+      const qs = version ? `?version=${version}` : "";
+      setOpen(await call<HubDetail>(`/api/hub/${encodeURIComponent(name)}${qs}`));
+    } catch (err) {
+      setNotice({ kind: "error", text: message(err) });
+    }
+  };
+
+  const moderate = async (done: string, path: string, init: RequestInit) => {
+    if (!open) return;
+    setBusy(open.name);
+    try {
+      await call(`/api/hub/${encodeURIComponent(open.name)}/${path}`, init);
+      setNotice({ kind: "ok", text: done });
+      await details(open.name, open.version);
+      setTick((n) => n + 1);
+      await reload();
+    } catch (err) {
+      setNotice({ kind: "error", text: message(err) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const review = (name: string) =>
+    reviewing?.name === name && (
+      <UpdateReview
+        name={name}
+        from={reviewing.from}
+        to={reviewing.to}
+        busy={busy === name}
+        onCancel={() => setReviewing(null)}
+        onUpdate={() => void install(name, reviewing.to, reviewing.from, true)}
+      />
+    );
+
+  return (
+    <div data-testid="hub-browser" className="mx-auto flex h-full max-w-6xl flex-col gap-4 px-5 py-5 text-body">
+      {/* Header & search bar */}
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+        <div className="min-w-0">
+          <h1 className="flex items-center gap-2 text-title font-semibold">
+            <Store className="size-4 text-brand-text" />
+            {t("browse")}
+          </h1>
+          <p className="text-label text-[var(--muted-foreground)]">{t("hubSubtitle")}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex min-w-48 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--background)] px-2.5 py-1">
+            <Search className="size-3.5 shrink-0 text-[var(--muted-foreground)]" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={ui("searchTheHub")}
+              aria-label={ui("searchTheHub")}
+              className="min-w-0 flex-1 bg-transparent text-label outline-none"
+            />
+          </label>
+          {state?.isAdmin && (
+            <button
+              type="button"
+              data-testid="hub-awaiting"
+              aria-pressed={awaiting}
+              title={ui("hubPluginsWhoseMCPServersWait")}
+              onClick={() => setAwaiting(!awaiting)}
+              className={cn(
+                "shrink-0 rounded-md border border-[var(--border)] px-2.5 py-1 text-label cursor-pointer transition-colors",
+                awaiting
+                  ? "border-transparent bg-brand-tint font-medium text-brand-text"
+                  : "hover:bg-[var(--secondary)]",
+              )}
+            >
+              {ui("serversToApprove")}
+            </button>
+          )}
+          {canSetDefaults && (
+            <>
+              <button
+                type="button"
+                data-testid="hub-import"
+                disabled={busy === "__import__"}
+                title={t("importHint")}
+                onClick={() => importInput.current?.click()}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--border)] px-2.5 py-1 text-label hover:bg-[var(--secondary)] cursor-pointer disabled:opacity-50"
+              >
+                <Upload className="size-3.5" /> {t("import")}
+              </button>
+              <input
+                ref={importInput}
+                type="file"
+                accept=".zip,application/zip"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) void importZip(file);
+                }}
+              />
+            </>
+          )}
+        </div>
+      </header>
+
+      {notice && (
+        <p
+          role="status"
+          data-testid="skill-notice"
+          className={cn(
+            "rounded-md border px-3 py-2 text-label",
+            notice.kind === "error"
+              ? "border-[var(--destructive)]/40 bg-[var(--destructive)]/10 text-[var(--foreground)]"
+              : "border-[var(--border)] bg-[var(--secondary)] text-[var(--foreground)]",
+          )}
+        >
+          {typeof notice.text === "function" ? notice.text(t) : notice.text}
+        </p>
+      )}
+      {error && <p className="text-label text-[var(--foreground)]">{error}</p>}
+
+      {/* Master-detail grid */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 @3xl:grid-cols-[minmax(280px,360px)_minmax(0,1fr)]">
+        {/* Catalog list (hidden on narrow viewports while viewing details) */}
+        <div
+          className={cn(
+            "flex min-h-0 flex-col gap-2 overflow-y-auto pr-0.5",
+            open && "hidden @3xl:flex",
+          )}
+        >
+          {state && state.skills.length === 0 && (
+            <p className="rounded-lg border border-dashed border-[var(--border)] p-4 text-label text-[var(--muted-foreground)]">
+              {awaiting
+                ? ui("noServersAreWaitingForApproval")
+                : query
+                  ? ui("noSkillsOnTheHubMatch")
+                  : ui("nothingOnTheHubYetOwners")}
+            </p>
+          )}
+          {state?.skills.map((skill) => {
+            const selected = open?.name === skill.name;
+            return (
+              <div
+                key={skill.name}
+                data-testid="hub-skill"
+                data-skill={skill.name}
+                className={cn(
+                  "rounded-lg border p-3 transition-colors",
+                  selected
+                    ? "border-[var(--ring)] bg-brand-tint/40"
+                    : "border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)]/40",
+                )}
+              >
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void details(skill.name)}
+                    className="min-w-0 truncate font-medium hover:underline cursor-pointer"
+                  >
+                    {skill.name}
+                  </button>
+                  <span className="shrink-0 text-label text-[var(--muted-foreground)]">
+                    {ui("v")}{skill.latest}
+                  </span>
+                  {skill.kind === "plugin" && <PluginBadge count={skill.skills.length} />}
+                  <TrustBadges verified={skill.verified} yanked={skill.yanked} flags={skill.flags} />
+                  {skill.needsExecution && <ScriptsBadge />}
+                  <span className="ml-auto shrink-0 text-label">
+                    {skill.installed === skill.latest ? (
+                      <span className="text-[var(--muted-foreground)]">{ui("installed")}</span>
+                    ) : skill.yanked ? null : state.canInstall ? (
+                      <button
+                        type="button"
+                        data-testid="hub-install"
+                        disabled={busy === skill.name}
+                        onClick={() => void install(skill.name, skill.latest, skill.installed)}
+                        className="rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-0.5 hover:bg-[var(--secondary)] cursor-pointer disabled:opacity-50"
+                      >
+                        {skill.installed === null ? ui("install") : ui("updateToV", { latest: skill.latest })}
+                      </button>
+                    ) : null}
+                  </span>
+                </div>
+                {skill.description && (
+                  <p className="mt-1 line-clamp-2 text-label text-[var(--muted-foreground)]">
+                    {skill.description}
+                  </p>
+                )}
+                {!open && review(skill.name)}
+                <p className="mt-1.5 text-caption text-[var(--muted-foreground)]">
+                  {ui("by")} {skill.mine ? ui("you") : (skill.publisher ?? ui("someone"))}
+                  {!!skill.reports && (
+                    <span className="text-amber-700 dark:text-amber-500">
+                      {" "}
+                      · {ui("reportCount", { count: skill.reports })}
+                    </span>
+                  )}
+                  {skill.serversAwaiting > 0 && (
+                    <span data-testid="hub-servers-awaiting" className="text-amber-700 dark:text-amber-500">
+                      {" "}
+                      · {ui("serverCount", { count: skill.serversAwaiting })}
+                    </span>
+                  )}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Detail pane */}
+        <div
+          className={cn(
+            "min-h-0 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 text-label",
+            !open && "hidden @3xl:flex @3xl:items-center @3xl:justify-center",
+          )}
+        >
+          {!open ? (
+            <p className="text-[var(--muted-foreground)]">{t("hubSelectHint")}</p>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    aria-label={ui("backToYourSkills")}
+                    onClick={() => setOpen(null)}
+                    className="rounded p-1 hover:bg-[var(--secondary)] cursor-pointer @3xl:hidden"
+                  >
+                    <ArrowLeft className="size-4" />
+                  </button>
+                  <h2 className="truncate text-title font-semibold">{open.name}</h2>
+                  {open.kind === "plugin" && <PluginBadge count={open.skills.length} />}
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="hub-report"
+                    disabled={busy === open.name}
+                    onClick={() => {
+                      const reason = prompt(ui("whatSWrongWithItsPublisher", { name: open.name }));
+                      if (reason?.trim()) {
+                        void moderate(
+                          ui("reportedThanksForFlaggingIt"),
+                          "reports",
+                          json("POST", { reason, version: open.version }),
+                        );
+                      }
+                    }}
+                    className={cn(linkButton, "inline-flex items-center gap-1")}
+                  >
+                    <Flag className="size-3.5" /> {ui("report")}
+                  </button>
+                </div>
+              </div>
+
+              {open.description && (
+                <p className="text-body text-[var(--muted-foreground)]">{open.description}</p>
+              )}
+              {open.kind === "plugin" && open.skills.length > 0 && (
+                <p data-testid="hub-plugin-skills" className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[var(--muted-foreground)]">
+                    {open.skills.map((s) => `/${s}`).join(", ")}
+                  </span>
+                </p>
+              )}
+              <p className="text-[var(--muted-foreground)]">
+                {ui("hubAuthor", { publisher: open.publisher ?? ui("someone"), latest: open.latest })}
+                {open.installed !== null && ui("installedV", { installed: open.installed })}
+              </p>
+
+              {/* Versions */}
+              <div className="rounded-lg border border-[var(--border)] bg-surface-raised p-3">
+                <p className="mb-2 font-medium">{ui("versions")}</p>
+                <ul className="flex flex-col gap-1.5" aria-label={ui("versions")}>
+                  {open.versions.map((v) => (
+                    <li
+                      key={v.version}
+                      data-testid="hub-version"
+                      data-version={v.version}
+                      className="flex flex-wrap items-center gap-x-2 gap-y-1"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => void details(open.name, v.version)}
+                        className={cn("cursor-pointer hover:underline", v.version === open.version && "font-semibold")}
+                      >
+                        {ui("v")}{v.version}
+                      </button>
+                      <span className="min-w-0 truncate text-[var(--muted-foreground)]">
+                        {fmt.date(v.publishedAt)} · {ui("fileCount", { count: v.files })}
+                      </span>
+                      <TrustBadges verified={v.verified} yanked={v.yanked} yankReason={v.yankReason} flags={v.flags.length} />
+                      <span className="ml-auto flex items-center gap-2.5">
+                        {open.canModerate && (
+                          <button
+                            type="button"
+                            data-testid="hub-verify"
+                            disabled={busy === open.name}
+                            title={v.verified ? ui("takeBackTheVerification") : ui("markThisVersionAsCheckedBy")}
+                            onClick={() =>
+                              void moderate(
+                                v.verified
+                                  ? ui("vIsNoLongerVerified", { version: v.version })
+                                  : ui("verifiedV", { version: v.version }),
+                                "verify",
+                                json("POST", { version: v.version, verified: !v.verified }),
+                              )
+                            }
+                            className={linkButton}
+                          >
+                            {v.verified ? ui("unverify") : ui("verify")}
+                          </button>
+                        )}
+                        {open.canYank && (
+                          <button
+                            type="button"
+                            data-testid="hub-yank"
+                            disabled={busy === open.name}
+                            title={v.yanked ? ui("letItBeInstalledAgain") : ui("stopNewInstallsOfThisVersion")}
+                            onClick={() => {
+                              if (v.yanked) {
+                                void moderate(
+                                  ui("restoredV", { version: v.version }),
+                                  "yank",
+                                  json("POST", { version: v.version, yanked: false }),
+                                );
+                                return;
+                              }
+                              const reason = prompt(ui("whyYankVWorkspacesThatHave", { version: v.version }));
+                              if (reason !== null) {
+                                void moderate(
+                                  ui("yankedV", { version: v.version }),
+                                  "yank",
+                                  json("POST", { version: v.version, yanked: true, reason }),
+                                );
+                              }
+                            }}
+                            className={linkButton}
+                          >
+                            {v.yanked ? ui("restore") : ui("yank")}
+                          </button>
+                        )}
+                        {state?.canInstall &&
+                          (open.installed === v.version ? (
+                            <span className="text-[var(--muted-foreground)]">{ui("installed")}</span>
+                          ) : v.yanked ? null : (
+                            <button
+                              type="button"
+                              disabled={busy === open.name}
+                              data-testid="hub-install-version"
+                              onClick={() => void install(open.name, v.version, open.installed)}
+                              className={linkButton}
+                            >
+                              {ui("installV")}{v.version}
+                            </button>
+                          ))}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {review(open.name)}
+              </div>
+
+              {/* Open reports */}
+              {open.openReports && open.openReports.length > 0 && (
+                <div data-testid="hub-reports" className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+                  <p className="mb-1.5 font-medium text-amber-700 dark:text-amber-400">
+                    {ui("openReports", { count: open.openReports.length })}
+                  </p>
+                  <ul className="flex flex-col gap-1.5">
+                    {open.openReports.map((r) => (
+                      <li key={r.id} className="flex gap-2">
+                        <span className="min-w-0 flex-1 break-words">
+                          {r.reason}
+                          <span className="text-[var(--muted-foreground)]">
+                            {" "}
+                            · {r.reporter ?? ui("someone")}
+                            {r.version !== null && ui("onV", { version: r.version })}
+                          </span>
+                        </span>
+                        {open.canModerate && (
+                          <button
+                            type="button"
+                            disabled={busy === open.name}
+                            onClick={() =>
+                              void moderate(
+                                ui("dismissedTheReport"),
+                                `reports?id=${encodeURIComponent(r.id)}`,
+                                { method: "DELETE" },
+                              )
+                            }
+                            className={cn(linkButton, "shrink-0")}
+                          >
+                            {ui("dismiss")}
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* MCP server approvals */}
+              {open.servers.length > 0 && (
+                <div data-testid="hub-servers" className="rounded-lg border border-[var(--border)] p-3">
+                  <p className="mb-2 font-medium">{ui("mcpServersV", { version: open.version })}</p>
+                  <ul className="flex flex-col gap-2">
+                    {open.servers.map((server) => (
+                      <HubServerRow
+                        key={`${server.name} ${server.url}`}
+                        server={server}
+                        canApprove={open.canModerate}
+                        busy={busy === open.name}
+                        onApprove={(approved, access) =>
+                          void moderate(
+                            approved
+                              ? ui("approvedAt", { name: server.name, url: server.url })
+                              : ui("isNoLongerApproved", { name: server.name }),
+                            "servers",
+                            json("POST", { server: server.name, url: server.url, approved, access }),
+                          )
+                        }
+                      />
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Publish check */}
+              <div>
+                <p className="mb-1 font-medium text-[var(--muted-foreground)]">
+                  {ui("publishCheckV", { version: open.version })}
+                </p>
+                <FlagList flags={open.versions.find((v) => v.version === open.version)?.flags ?? []} />
+              </div>
+
+              {/* SKILL.md / README preview */}
+              <div>
+                <p className="mb-1 font-medium text-[var(--muted-foreground)]">
+                  {ui("versionPage", { page: open.page ?? ui("skillMd"), version: open.version })}
+                </p>
+                <pre
+                  data-testid="hub-skill-md"
+                  className="max-h-96 overflow-auto whitespace-pre-wrap rounded-lg border border-[var(--border)] bg-[var(--secondary)] p-3 font-[family-name:var(--font-code)] text-xs"
+                >
+                  {open.skillMd}
+                </pre>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function HubBrowser({ onClose, notify }: { onClose: () => void; notify: Notify }) {
   const fmt = useWorkspaceFormat();
   const ui = useTranslations("hub");

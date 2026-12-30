@@ -164,7 +164,7 @@ export function ChatAddMenuButton({
     }
   };
 
-  const activePluginCount = tools.chips.length;
+  const activePluginCount = tools.chips.length + tools.activeHubPlugins.length;
   const isDisabled = Boolean(disabled) || entries.length === 0;
   const hasAttachment = entries.includes("attachment");
   const secondaryEntries = entries.filter((id) => id !== "attachment");
@@ -330,42 +330,78 @@ export function ChatAddMenuButton({
                 </PopoverMenuItem>
               </div>
 
-              {tools.menu.length > 0 ? (
-                tools.menu.map((item) => {
-                  const Icon = toolIcon(item.icon);
-                  const on = tools.chips.includes(item.server);
-                  return (
-                    <PopoverMenuItem
-                      key={item.server}
-                      role="menuitemcheckbox"
-                      aria-checked={on}
-                      data-plugin-tool={item.server}
-                      className="w-full justify-between"
-                      onClick={() => tools.setChip(item.server, !on)}
-                    >
-                      <span className="flex min-w-0 items-center gap-2">
-                        <Icon aria-hidden="true" />
-                        <span className="truncate">{item.label}</span>
-                      </span>
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          "inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors",
-                          on
-                            ? "justify-end bg-brand"
-                            : "justify-start border border-[var(--border)] bg-[var(--secondary)]",
-                        )}
+              {tools.menu.length > 0 || tools.hubMenu.length > 0 ? (
+                <>
+                  {tools.menu.map((item) => {
+                    const Icon = toolIcon(item.icon);
+                    const on = tools.chips.includes(item.server);
+                    return (
+                      <PopoverMenuItem
+                        key={item.server}
+                        role="menuitemcheckbox"
+                        aria-checked={on}
+                        data-plugin-tool={item.server}
+                        className="w-full justify-between"
+                        onClick={() => tools.setChip(item.server, !on)}
                       >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <Icon aria-hidden="true" />
+                          <span className="truncate">{item.label}</span>
+                        </span>
                         <span
+                          aria-hidden="true"
                           className={cn(
-                            "size-2.5 rounded-full transition-colors",
-                            on ? "bg-brand-foreground" : "bg-[var(--muted-foreground)]",
+                            "inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors",
+                            on
+                              ? "justify-end bg-brand"
+                              : "justify-start border border-[var(--border)] bg-[var(--secondary)]",
                           )}
-                        />
-                      </span>
-                    </PopoverMenuItem>
-                  );
-                })
+                        >
+                          <span
+                            className={cn(
+                              "size-2.5 rounded-full transition-colors",
+                              on ? "bg-brand-foreground" : "bg-[var(--muted-foreground)]",
+                            )}
+                          />
+                        </span>
+                      </PopoverMenuItem>
+                    );
+                  })}
+                  {tools.hubMenu.map((plugin) => {
+                    const on = tools.activeHubPlugins.includes(plugin.id);
+                    return (
+                      <PopoverMenuItem
+                        key={plugin.id}
+                        role="menuitemcheckbox"
+                        aria-checked={on}
+                        data-plugin-hub={plugin.id}
+                        className="w-full justify-between"
+                        onClick={() => tools.setHubPlugin(plugin.id, !on)}
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <Puzzle aria-hidden="true" />
+                          <span className="truncate">{plugin.title}</span>
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors",
+                            on
+                              ? "justify-end bg-brand"
+                              : "justify-start border border-[var(--border)] bg-[var(--secondary)]",
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "size-2.5 rounded-full transition-colors",
+                              on ? "bg-brand-foreground" : "bg-[var(--muted-foreground)]",
+                            )}
+                          />
+                        </span>
+                      </PopoverMenuItem>
+                    );
+                  })}
+                </>
               ) : (
                 <p
                   data-testid="add-menu-plugins-empty"
