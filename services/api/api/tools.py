@@ -26,6 +26,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -393,8 +394,14 @@ class ToolAnswer:
     is_error: bool
 
 
+class TokenExpired(Exception):
+    """The exchanged token ended before the tool was called, so it wasn't."""
+
+
+# The last argument: when the token in the headers ends (seconds since the epoch), if one does.
 CallTool = Callable[
-    [str, ExternalServer, str, dict[str, Any], dict[str, str], float], Awaitable[ToolAnswer]
+    [str, ExternalServer, str, dict[str, Any], dict[str, str], float, float | None],
+    Awaitable[ToolAnswer],
 ]
 
 
@@ -405,8 +412,15 @@ async def mcp_call(
     args: dict[str, Any],
     headers: dict[str, str],
     timeout: float,
+    expires: float | None = None,
 ) -> ToolAnswer:
-    """One tool call over MCP (streamable HTTP or SSE), on a connection of its own."""
+    """
+    One tool call over MCP (streamable HTTP or SSE), on a connection of its own.
+
+    It takes several requests with the same headers. With `expires` none of them starts after
+    that; a call already sent still gets its answer.
+    """
+    import httpx2
     from mcp import ClientSession, types
     from mcp.client.sse import sse_client
     from mcp.client.streamable_http import streamable_http_client
@@ -414,10 +428,34 @@ async def mcp_call(
 
     info = types.Implementation(name="knowledge-chatroom", version="1.0.0")
 
+    def expired() -> bool:
+        return expires is not None and time.time() >= expires
+
+    async def check(request: httpx2.Request) -> None:
+        if expired():
+            raise httpx2.RequestError("The access token has expired", request=request)
+
     async def over(read, write) -> types.CallToolResult:
-        async with ClientSession(read, write, client_info=info) as session:
-            await asyncio.wait_for(session.initialize(), timeout)
+        async with ClientSession(
+            read, write, client_info=info, validate_tool_results=False
+        ) as session:
+            try:
+                await asyncio.wait_for(session.initialize(), timeout)
+            except Exception as err:
+                if expired():
+                    raise TokenExpired from err
+                raise
+            if expired():
+                raise TokenExpired
             answer = await session.call_tool(tool, args, read_timeout_seconds=timeout)
+            if isinstance(answer, types.CallToolResult) and not answer.is_error:
+                try:
+                    # This lists the server's tools, for the shape of the result.
+                    await session.validate_tool_result(tool, answer)
+                except Exception:
+                    # The tool has run, so its answer isn't lost for a list that comes too late.
+                    if not expired():
+                        raise
         if not isinstance(answer, types.CallToolResult):
             raise TypeError(
                 f"{tool} answered {type(answer).__name__}"
@@ -428,11 +466,15 @@ async def mcp_call(
         async with sse_client(server.url, headers=headers, timeout=timeout) as (read, write):  # pyrefly: ignore[bad-argument-type]
             answer = await over(read, write)
     else:
-        async with (
-            create_mcp_http_client(headers=headers) as http,
-            streamable_http_client(server.url, http_client=http) as (read, write),  # pyrefly: ignore[bad-argument-type]
-        ):
-            answer = await over(read, write)
+        async with create_mcp_http_client(headers=headers) as http:
+            http.event_hooks["request"].append(check)
+            # A refused notification doesn't end the connection, which a call may be waiting on.
+            async with streamable_http_client(
+                server.url,  # pyrefly: ignore[bad-argument-type]
+                http_client=http,
+                keep_open_on_network_error=expires is not None,
+            ) as (read, write):
+                answer = await over(read, write)
     text = "\n".join(b.text for b in answer.content if isinstance(b, types.TextContent) and b.text)
     result = answer.structured_content
     if result is None:
@@ -443,11 +485,11 @@ async def mcp_call(
     return ToolAnswer(result=result, text=text, is_error=answer.is_error is True)
 
 
-def _reason(err: BaseException) -> str:
+def _first(err: BaseException) -> BaseException:
     """The first real error inside the task groups the MCP client wraps errors in."""
     while isinstance(err, BaseExceptionGroup) and err.exceptions:
         err = err.exceptions[0]
-    return str(err) or type(err).__name__
+    return err
 
 
 def _send(status: int, body: Any, cache: bool = True) -> Response:
@@ -465,21 +507,31 @@ def _signed_in(request: Request, secret: str | None) -> tuple[bool, dict[str, An
     return claims is not None, claims
 
 
-async def _exchanged(state: Any, claims: dict[str, Any] | None, server: str) -> str | Response:
-    """The login provider's token for one call by the signed-in user, or the answer that says why not."""
+def _no_token() -> Response:
+    """The answer when there is no token right now, but there may be later."""
+    error = "This can't be used right now. Try again later"
+    return _send(503, {"error": error, "outcome": "TOKEN_SERVICE_UNAVAILABLE"})
+
+
+async def _exchanged(
+    state: Any, claims: dict[str, Any] | None, server: str
+) -> tuple[str, float] | Response:
+    """
+    The login provider's token for one call by the signed-in user and when it ends, or the
+    answer that says why there is none.
+    """
     from .token_exchange import Outcome, exchange_for
 
     one = (await exchange_for(state, claims, [server])).servers[server]
     outcome = one["outcome"]
     if outcome == Outcome.ISSUED:
-        return one["accessToken"]
+        return one["accessToken"], datetime.fromisoformat(one["expiresAt"]).timestamp()
     if outcome == Outcome.REAUTH_REQUIRED:
         return _send(401, {"error": "Sign in again to use this", "outcome": outcome})
     if outcome == Outcome.PERMISSION_DENIED:
         return _send(403, {"error": "You don't have permission to use this", "outcome": outcome})
     # The rest may pass: also RUN_EXPIRED, as the app signs a new token for each request.
-    error = "This can't be used right now. Try again later"
-    return _send(503, {"error": error, "outcome": Outcome.TOKEN_SERVICE_UNAVAILABLE})
+    return _no_token()
 
 
 @router.api_route("/tools", methods=ALL_METHODS, include_in_schema=False)
@@ -540,16 +592,21 @@ async def tools_route(request: Request) -> Response:
         claims, secret, tools_settings.storage_token_seconds, named if is_uuid(named) else None
     )
     headers = headers_for(server, found, sign)
+    expires = None
     if found.exchange:
-        token = await _exchanged(state, claims, server)
-        if isinstance(token, Response):
-            return token
+        given_token = await _exchanged(state, claims, server)
+        if isinstance(given_token, Response):
+            return given_token
+        token, expires = given_token
         headers["Authorization"] = f"Bearer {token}"
     call: CallTool = getattr(state, "call_tool", None) or mcp_call
     try:
-        answer = await call(server, found, tool, args, headers, tools_settings.timeout)
+        answer = await call(server, found, tool, args, headers, tools_settings.timeout, expires)
     except Exception as err:  # Server failures receive the same answer.
-        logger.error("[tools] %s/%s: %s", server, tool, _reason(err))
+        first = _first(err)
+        logger.error("[tools] %s/%s: %s", server, tool, str(first) or type(first).__name__)
+        if isinstance(first, TokenExpired):
+            return _no_token()
         return _send(502, {"error": f"{ui.label} isn't reachable right now"})
     if answer.is_error:
         # Python MCP servers prefix their errors; the user only needs the reason.

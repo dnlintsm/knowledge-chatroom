@@ -210,7 +210,12 @@ address with a credential for that one server in that one run. The relay:
 - starts no request after the run's storage token expires (`STORAGE_TOKEN_SECONDS`, an hour by
   default), also when a token would still be good. A call under way may finish.
 - closes a stream that only waits for news (a `GET`, or `subscriptions/listen`) when the token
-  on it ends. Claude Code opens it again, with a new token.
+  on it ends, also when the server hasn't answered yet. Claude Code opens it again, with a new
+  token; a `subscriptions/listen` only if the server had confirmed it.
+
+**From the "+" menu** one token serves the whole call: the connection, then the tool. If it ends
+before the tool is called, the tool isn't called and the person is told to try again. A call
+already sent may finish.
 
 The entry must be an `http` one. An entry with `sse` or `stdio`, with `forwardIdentity`, with an
 `Authorization` header (that is where the token goes) or with a mistake in `tokenExchange` is

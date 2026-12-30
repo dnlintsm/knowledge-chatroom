@@ -10,7 +10,8 @@ the real token on each request, and gets a new one from `api`
     where to        only the URL in the operator's entry; no redirect is followed
     how often       each request goes out once: nothing is sent again after a 401 or a
                     dropped connection, since a tool may already have run
-    until when      the run's storage token expires, or the run ends
+    until when      a request starts only while its token is good, and until the run's
+                    storage token expires or the run ends
 
 A call that gets no token is answered with a JSON-RPC error, which Claude reads as the
 call's result. Never with a 401: Claude Code answers one by trying to register with an
@@ -127,7 +128,7 @@ class Route:
 
     def _usable(self, grant: Grant) -> float:
         """Until when requests start with `grant`: a little before the token's own end."""
-        if grant.expires >= self._until - 1:
+        if grant.expires >= self._until:
             return self._until  # a new token would end then too
         left = grant.expires - time.time()
         return grant.expires - min(SKEW_SECONDS, left / 2)
@@ -304,11 +305,22 @@ class Relay:
         if isinstance(found, Outcome):
             return failed(503, f"{route.name} wasn't called: {REASONS[found]}")
         grant, until = found
+        # A tool's own answer may take longer than the token lasts. A stream that waits for news
+        # ends with it, whether or not the server has begun to answer. Claude Code opens it
+        # again, and the token is checked again; only a subscriptions/listen that the server
+        # never confirmed it leaves closed, whatever the answer is.
+        waits = request.method == "GET" or (
+            isinstance(given, dict) and given.get("method") == "subscriptions/listen"
+        )
         outgoing = self._http.build_request(
             request.method, route.url, headers=route.outgoing(request, grant), content=body or None
         )
         try:
-            answer = await self._http.send(outgoing, stream=True)
+            answer = await asyncio.wait_for(
+                self._http.send(outgoing, stream=True), _left(until) if waits else None
+            )
+        except TimeoutError:
+            return Response(media_type="text/event-stream")  # as a stream that ended by itself
         except httpx.HTTPError as err:
             logger.warning("[mcp relay] %s: %s", route.name, type(err).__name__)
             sent = not isinstance(err, _NOT_SENT)
@@ -329,11 +341,6 @@ class Relay:
             return failed(502, f"{route.name} answered with a redirect, which isn't followed.")
         if status < 400 and (session := answer.headers.get(_SESSION)):
             route.sessions.add(session)
-        # A tool's own answer may take longer than the token lasts. A stream that waits for news
-        # ends with it: Claude Code opens it again, and the token is checked again.
-        waits = request.method == "GET" or (
-            isinstance(given, dict) and given.get("method") == "subscriptions/listen"
-        )
         return _Passed(answer, route.name, until if waits else None)
 
 
@@ -353,11 +360,15 @@ class _Passed(StreamingResponse):
         )
 
 
+def _left(until: float) -> float:
+    return max(0.0, until - time.time())
+
+
 async def _chunks(answer: httpx.Response, name: str, until: float | None) -> AsyncIterator[bytes]:
     chunks = answer.aiter_bytes()
     try:
         while True:
-            left = None if until is None else max(0.0, until - time.time())
+            left = None if until is None else _left(until)
             yield await asyncio.wait_for(anext(chunks), left)
     except StopAsyncIteration, TimeoutError:
         pass

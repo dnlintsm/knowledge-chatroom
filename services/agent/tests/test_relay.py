@@ -264,8 +264,36 @@ def test_a_token_isnt_used_in_its_last_seconds():
         # One that lives less than a minute is used for half its life.
         assert abs(Run(relay, "u", life=20).route._fresh_until - (now + 10)) < 1
         # One that ends with the run's storage token is used to the end: a new one would end then too.
-        assert abs(Run(relay, "u", life=100, until=100).route._fresh_until - (now + 100)) < 1
+        until = now + 100
+        grant = Grant("a", until)
+        both = Route("x", "u", {}, grant, Run(relay, "u").renew, until=until, refused=print)
+        assert both._fresh_until == until
         await relay.close()
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("outcome", [None, Outcome.REAUTH_REQUIRED])
+def test_a_token_that_ends_just_before_the_run_isnt_used_after_it(monkeypatch, outcome):
+    """Its own end counts, also when the run's storage token lasts only a moment longer."""
+
+    async def check() -> None:
+        async with serving() as (upstream, url, relay):
+            now = time.time()
+            monkeypatch.setattr("agent.relay.time.time", lambda: now)
+            run = Run(relay, url, life=100, until=100.75)
+            run.outcome = outcome
+            now += 100.2
+            answer = await run.send()
+            if outcome:
+                assert REASONS[outcome] in error(answer) and upstream.seen == []
+            else:
+                assert answer.json() == {"ok": True}
+                assert upstream.bearers() == ["Bearer token-B"]
+            assert run.renewals == 1
+            now += 1
+            assert REASONS[outcome or Outcome.RUN_EXPIRED] in error(await run.send())
+            assert "Bearer token-A" not in upstream.bearers()
 
     asyncio.run(check())
 
@@ -477,6 +505,54 @@ def test_a_streamed_result_may_outlast_the_token_and_a_waiting_stream_may_not():
                 assert bearers[-2:] == ["Bearer token-A", "Bearer token-B"]
 
     asyncio.run(check())
+
+
+def test_a_waiting_stream_ends_with_the_token_before_the_server_answers():
+    async def check() -> None:
+        async def silent(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            """Takes the request and says nothing until it is let go, or for a call, for a while."""
+            head = await reader.readuntil(b"\r\n\r\n")
+            length = int(httpx.Headers(_lines(head)).get("content-length", 0))
+            body = await reader.readexactly(length)
+            began.append(head.split(b" ")[0].decode())
+            if b"tools/call" in body:
+                await asyncio.sleep(0.8)
+                writer.write(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}")
+            elif not await reader.read():
+                closed.append(time.time())
+            writer.close()
+
+        began: list[str] = []
+        closed: list[float] = []
+        server = await asyncio.start_server(silent, "127.0.0.1", 0)
+        url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/mcp"
+        relay = Relay()
+        await relay.start()
+        for method, body in (("GET", None), ("POST", {**CALL, "method": LISTEN})):
+            run = Run(relay, url, life=0.8)
+            fresh_until = run.route._fresh_until
+            ended = await run.send(method, body)
+            # An empty stream, not an error: Claude Code opens it again.
+            assert (ended.status_code, ended.content) == (200, b"")
+            assert ended.headers["content-type"].startswith("text/event-stream")
+            await asyncio.sleep(0.1)
+            assert len(closed) == 1 and 0 <= closed.pop() - fresh_until < 0.3
+            assert run.told == []
+        # A call that is under way gets its answer, however late.
+        run = Run(relay, url, life=0.4)
+        assert (await run.send()).json() == {}
+        assert time.time() > run.route._grant.expires and run.renewals == 0
+        assert began == ["GET", "POST", "POST"]
+        await relay.close()
+        server.close()
+
+    asyncio.run(check())
+
+
+def _lines(head: bytes) -> list[tuple[str, str]]:
+    """The headers of a request as it came."""
+    lines = head.decode().split("\r\n")[1:-2]
+    return [(name, value.strip()) for name, _, value in (line.partition(":") for line in lines)]
 
 
 def test_events_pass_as_they_come():
@@ -697,6 +773,47 @@ def test_claude_code_gets_a_result_that_took_longer_than_the_token():
             run = Run(relay, url, life=2)
             assert "counted all" in await claude(run, "count")
             assert ran == ["count"] and len(upstream.bearers()) == 1
+
+    asyncio.run(check())
+
+
+@engine
+@pytest.mark.parametrize("sessions", [True, False], ids=["with sessions", "MCP 2026-07-28"])
+def test_claude_code_goes_on_after_a_stream_the_server_never_answered(sessions):
+    """It opens a GET again with the new token. The newer stream it opens again only once the
+    server has confirmed it, but its calls go on."""
+
+    async def check() -> None:
+        ran: list[str] = []
+        async with inventory(ran) as (upstream, url, relay):
+            run = Run(relay, url, life=3)
+            stream = ("GET", None) if sessions else ("POST", LISTEN)
+            over = asyncio.Event()
+
+            async def silence() -> Response:
+                await over.wait()
+                return Response()
+
+            def never(_request: Request) -> Any:
+                if (upstream.seen[-1]["http"], upstream.seen[-1]["rpc"]) == stream:
+                    return silence()
+                return before_2026(upstream) if sessions else None
+
+            upstream.answer = never
+            # Claude Code opens the newer stream only with this off.
+            results = await claude(
+                run, "count", rounds=4, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=""
+            )
+            over.set()
+            assert results.count("counted all") == 4 and ran == ["count"] * 4
+            assert len(set(upstream.bearers())) > 1
+            opened = [
+                r["headers"]["authorization"]
+                for r in upstream.seen
+                if (r["http"], r["rpc"]) == stream
+            ]
+            assert opened[0] == "Bearer token-A" and len(opened) == len(set(opened)), opened
+            assert (len(opened) > 1) == sessions and run.told == []
 
     asyncio.run(check())
 

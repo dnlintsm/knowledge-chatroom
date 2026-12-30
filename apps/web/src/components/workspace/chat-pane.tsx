@@ -35,6 +35,7 @@ import { AnswerSources, BrandMark, useAnswerReferences } from "./chat-answer";
 import { ChatHistory } from "./chat-history";
 import { ShareChatButton } from "./chat-share-dialog";
 import { useMemory } from "./memory";
+import { UnavailableServers, turnAnswer } from "./server-notices";
 import { SharedChatView } from "./shared-chat-view";
 import { showSharedChat, useSharedChatId } from "./shared-chats";
 import { SkillChatInput } from "./skills";
@@ -140,6 +141,7 @@ function ChatMessageWindow(props: CopilotChatMessageViewProps) {
         reasoningMessage={ReasoningStep as typeof CopilotChatReasoningMessage}
       />
       {orphanNotice && <TurnFailureNotice kind={orphanNotice} />}
+      {!running && !turnAnswer(props.messages ?? []) && <UnavailableServers />}
     </>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { KeyRound } from "lucide-react";
+import type { Message } from "@ag-ui/client";
 import { useSkills } from "./skills";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
 
@@ -25,7 +26,14 @@ const REASONS = {
 export const outcomeMessage = (outcome: string) =>
   outcome in REASONS ? REASONS[outcome as keyof typeof REASONS] : "serverUnavailable";
 
-/** Beneath the answer: the servers it couldn't use, why, and the way to sign in again. */
+/** The current turn's answer, which its notices go beneath: its last message with text. */
+export function turnAnswer(messages: readonly Message[]): Message | undefined {
+  const turn = messages.slice(messages.findLastIndex((message) => message.role === "user") + 1);
+  return turn.findLast((message) => message.role === "assistant" && message.content?.trim());
+}
+
+/** Beneath the answer (agent-steps-view.tsx) or, in a turn that ended without one, the messages
+ *  (chat-pane.tsx): the servers it couldn't use, why, and the way to sign in again. */
 export function UnavailableServers() {
   const { unavailable } = useSkills().turn;
   if (!unavailable.length) return null;

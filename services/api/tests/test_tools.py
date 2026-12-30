@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator
+import time
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -225,7 +227,7 @@ class Recorder:
         self.answer = answer
         self.calls: list[tuple[str, str, dict[str, Any], dict[str, str], float]] = []
 
-    async def __call__(self, name, server, tool, args, headers, timeout) -> ToolAnswer:
+    async def __call__(self, name, server, tool, args, headers, timeout, _expires) -> ToolAnswer:
         self.calls.append((name, tool, args, headers, timeout))
         if isinstance(self.answer, Exception):
             raise self.answer
@@ -392,7 +394,11 @@ async def test_without_tools_settings_nothing_is_served():
 
 
 @asynccontextmanager
-async def mcp_server(transport: str) -> AsyncIterator[tuple[str, list[dict[str, str]]]]:
+async def mcp_server(
+    transport: str, slow: Mapping[str, float] | None = None
+) -> AsyncIterator[tuple[str, list[dict[str, str]]]]:
+    """Its URL, and each request's headers with its method, or the MCP one, as `:rpc` and its
+    time as `:at`. `slow`: seconds it takes before it looks at such a request."""
     from mcp.server.mcpserver import MCPServer
     from mcp.server.mcpserver.exceptions import ToolError
 
@@ -414,9 +420,25 @@ async def mcp_server(transport: str) -> AsyncIterator[tuple[str, list[dict[str, 
     seen: list[dict[str, str]] = []
 
     async def recording(scope, receive, send):
-        if scope["type"] == "http":
-            seen.append({k.decode(): v.decode() for k, v in scope["headers"]})
-        await inner(scope, receive, send)
+        if scope["type"] != "http":
+            await inner(scope, receive, send)
+            return
+        body = b""
+        if scope["method"] == "POST":
+            more = True
+            while more:
+                part = await receive()
+                body, more = body + part.get("body", b""), part.get("more_body", False)
+        rpc = json.loads(body).get("method", "") if body else scope["method"]
+        seen.append({k.decode(): v.decode() for k, v in scope["headers"]})
+        seen[-1] |= {":rpc": rpc, ":at": str(time.time())}
+        await asyncio.sleep((slow or {}).get(rpc, 0))
+        parts = [{"type": "http.request", "body": body, "more_body": False}] if body else []
+
+        async def again():
+            return parts.pop() if parts else await receive()
+
+        await inner(scope, again, send)
 
     server = uvicorn.Server(
         uvicorn.Config(recording, host="127.0.0.1", port=0, log_level="warning")
@@ -458,6 +480,45 @@ async def test_a_real_mcp_server(transport: str):
     identity = tokens.verify(seen[-1][tokens.IDENTITY_HEADER], SECRET, "mcp:lab")
     assert identity and identity["sub"] == "kc|alice"
     assert tokens.verify(seen[-1][tokens.STORAGE_HEADER], SECRET, tokens.STORAGE_AUDIENCE)
+
+
+def issued_for(seconds: float) -> tuple[float, Any]:
+    """When a token issued now ends, and a stand-in for exchange_for that gives it."""
+    from api.token_exchange import Exchanged
+
+    ends = time.time() + seconds
+
+    async def exchange_for(_state, _claims, names) -> Exchanged:
+        at = datetime.fromtimestamp(ends, UTC).isoformat()
+        one = {"outcome": "ISSUED", "accessToken": "short", "expiresAt": at}
+        return Exchanged(dict.fromkeys(names, one))
+
+    return ends, exchange_for
+
+
+@pytest.mark.parametrize(
+    ("slow", "status", "called"), [("initialize", 503, 0), ("tools/call", 200, 1)]
+)
+async def test_no_request_starts_after_the_exchanged_token_ends(monkeypatch, slow, status, called):
+    """Its tool isn't called when the token ends meanwhile; a call already sent gets its answer."""
+    async with mcp_server("http", {slow: 1.2}) as (url, seen):
+        entry = {**ERP, "url": url, "ui": {"label": "ERP", "tools": ["search"]}}
+        found = servers({"erp": entry}, GATEWAY_KEY="k1")
+        async with api(ToolsSettings(servers=found, timeout=10)) as client:
+            ends, exchange_for = issued_for(1)
+            monkeypatch.setattr("api.token_exchange.exchange_for", exchange_for)
+            answer = await client.post(
+                "/tools/erp/search", headers=ALICE, json={"arguments": {"query": "cells"}}
+            )
+            assert answer.status_code == status, answer.text
+            if called:
+                assert answer.json()["result"] == {"hits": ["CELLS"]}
+            else:
+                assert answer.json()["outcome"] == "TOKEN_SERVICE_UNAVAILABLE"
+        assert time.time() > ends
+    assert [h[":rpc"] for h in seen].count("tools/call") == called
+    assert seen[0][":rpc"] == "initialize" and seen[0]["authorization"] == "Bearer short"
+    assert max(float(h[":at"]) for h in seen) < ends
 
 
 async def test_a_server_that_is_down():

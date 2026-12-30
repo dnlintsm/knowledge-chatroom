@@ -398,7 +398,9 @@ class Buttons:
         self.calls: list[tuple[str, dict[str, str]]] = []
         chat.state.call_tool = self._call
 
-    async def _call(self, name, _server, _tool, _args, headers, _timeout) -> ToolAnswer:
+    async def _call(self, name, _server, _tool, _args, headers, _timeout, expires) -> ToolAnswer:
+        # Its caller says when the token ends: within the provider's minutes.
+        assert (expires is not None) == (name == "erp")
         self.calls.append((name, headers))
         return ToolAnswer({"ok": True}, "", False)
 
