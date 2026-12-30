@@ -299,6 +299,23 @@ The workspace routes, in the spec and served by api-py (`services/api/api/worksp
 Grants to a user and group memberships are refused (400) for someone who isn't a member of
 the workspace: add them first.
 
+## Sharing a chat
+
+Chats stay their owner's alone. To show one to others, its owner shares a **read-only copy**
+with people and groups in the workspace, from **Share chat** in the chat's header or in the
+chat history. It needs sign-in and server storage.
+
+- The dialog shows exactly what they will see: the questions, the answers and the names of
+  the steps. Tool results, thinking, attachments, and steps about memory or past chats stay
+  out. An answer can still quote a file or a memory note they can't open, so read it first.
+- The copy doesn't follow the chat. After the chat goes on, the dialog offers **Update copy**.
+- They find it under **Shared with me** in the chat history, or open its link
+  (`/w/<slug>?shared_chat_id=<id>`). File links in it open files in the place the reader is
+  in, with the reader's own access.
+- **Stop sharing** closes it for everyone, as deleting the chat does. The link then says the
+  same as one that never existed. Sharing again makes a new link.
+- The Admin panel's Activity says who shared a chat with whom, not which chat.
+
 ## What has to be isolated
 
 | Surface | Today | Change |

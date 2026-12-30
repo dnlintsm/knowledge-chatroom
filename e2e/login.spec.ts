@@ -1085,3 +1085,157 @@ test("a link you can't open shows a page that names nothing, and opens once it i
   await alice.context().close();
   await bob.context().close();
 });
+
+test("a chat is shared read-only with a person, updated, and stopped", async ({ browser }) => {
+  const alice = await signIn(browser, "Alice Admin");
+  const bob = await signIn(browser, "Bob Builder");
+  const created = await api(alice).post("/api/workspaces", { data: { name: `Sharing lab ${Date.now()}` } });
+  expect(created.status()).toBe(201);
+  const ws = (await created.json()) as { id: string; slug: string };
+  const inWs = { "X-Knowledge-Workspace": ws.id };
+  const bobId = ((await (await api(bob).get("/api/access")).json()) as { me: { id: string } }).me.id;
+  const joined = await api(alice).post(`/api/workspaces/${ws.id}/members`, {
+    data: { userId: bobId, role: "member", access: "none" },
+  });
+  expect(joined.status()).toBe(201);
+
+  // Alice asks something Claude takes steps for.
+  const ask = async (question: string) => {
+    await alice.getByTestId("copilot-chat-textarea").fill(question);
+    await alice.getByTestId("copilot-send-button").click();
+    await expect(alice.getByTestId("copilot-suggestion").first()).toBeVisible({ timeout: 90_000 });
+  };
+  await alice.goto(`/w/${ws.slug}`);
+  await expect(alice.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  await expect(alice.getByRole("button", { name: "Share chat" })).toBeDisabled();
+  await ask("Think it through: what should I read next?");
+
+  // The preview is what Bob will see: the answer and the steps' names, not
+  // what the tools returned or what Claude wrote on the way.
+  await alice.getByRole("button", { name: "Share chat" }).click();
+  const dialog = alice.getByRole("dialog", { name: "Share chat" });
+  const preview = dialog.getByTestId("chat-share-preview");
+  await expect(preview).toContainText("The Pragmatic Programmer next");
+  await preview.getByText("2 steps").click();
+  await expect(preview).toContainText("Read a file");
+  await expect(preview).not.toContainText("Let me look at your reading list");
+  await expect(preview).not.toContainText("No matches");
+  await expect(preview).not.toContainText("I should check");
+  const share = dialog.getByRole("button", { name: "Share", exact: true });
+  await expect(share).toBeDisabled();
+  // Only other people can be picked.
+  await expect(dialog.getByLabel("Person or group").getByRole("option", { name: "Alice Admin" })).toHaveCount(0);
+  await dialog.getByLabel("Person or group").selectOption({ label: "Bob Builder" });
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(dialog.getByRole("list", { name: "People with access" })).toContainText("Bob Builder");
+  await shot(alice, "47-share-chat");
+  await share.click();
+  await expect(dialog.getByRole("status")).toContainText("Shared.");
+  const link = await dialog.getByLabel("Link to the shared chat").inputValue();
+  expect(link).toContain(`/w/${ws.slug}?shared_chat_id=`);
+  await shot(alice, "48-share-chat-shared");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await alice.getByRole("button", { name: "Chat history" }).click();
+  await expect(alice.getByTestId("chat-shared-mark")).toHaveCount(1);
+
+  // Bob finds it in his chat history, and can't write in it.
+  await bob.goto(`/w/${ws.slug}`);
+  await expect(bob.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  await bob.getByRole("button", { name: "Chat history" }).click();
+  await bob.getByRole("button", { name: "Shared with me" }).click();
+  await expect(bob.getByTestId("shared-chat-item")).toContainText("Alice Admin");
+  await shot(bob, "49-shared-with-me");
+  await bob.getByTestId("shared-chat-item").click();
+  const shared = bob.getByTestId("shared-chat");
+  await expect(shared).toContainText("Shared by Alice Admin");
+  await expect(shared).toContainText("The Pragmatic Programmer next");
+  await expect(bob).toHaveURL(link);
+  await expect(bob.getByTestId("copilot-chat-textarea")).toBeHidden();
+  await expect(bob.getByRole("button", { name: "Share chat" })).toHaveCount(0);
+  await bob.mouse.move(600, 500);
+  await shot(bob, "50-shared-chat");
+  await bob.getByRole("button", { name: "Back to your chat" }).click();
+  await expect(shared).toHaveCount(0);
+  await expect(bob.getByTestId("copilot-chat-textarea")).toBeVisible();
+  await expect(bob).toHaveURL(new RegExp(`/w/${ws.slug}$`));
+  // The browser's Back shows it again, and a new chat leaves it.
+  await bob.goBack();
+  await expect(shared).toBeVisible();
+  await bob.getByRole("button", { name: "New chat" }).click();
+  await expect(shared).toHaveCount(0);
+  await expect(bob.getByTestId("copilot-chat-textarea")).toBeFocused();
+
+  // Alice goes on. Bob keeps the earlier copy until she updates it.
+  await alice.getByRole("button", { name: "Chat history" }).click();
+  await ask("And after that one?");
+  await bob.goto(link);
+  await expect(shared).toContainText("what should I read next?");
+  await expect(shared).not.toContainText("And after that one?");
+  await alice.getByRole("button", { name: "Share chat" }).click();
+  await expect(dialog.getByTestId("chat-share-stale")).toBeVisible();
+  await expect(preview).toContainText("And after that one?");
+  await shot(alice, "51-share-chat-stale");
+
+  // The share changed in another tab meanwhile: nothing is saved, and the dialog shows how it is now.
+  const chats = (await (await api(alice).get("/api/copilotkit/threads?agentId=default", { headers: inWs })).json()) as {
+    threads: { id: string; shared?: boolean }[];
+  };
+  const chat = chats.threads.find((c) => c.shared)!.id;
+  const now = (await (await api(alice).get(`/api/chats/${chat}/share`, { headers: inWs })).json()) as { share: { id: string; revision: number } };
+  const made = await api(alice).post("/api/access/groups", { headers: inWs, data: { parentId: null, name: "Process team" } });
+  const { id: teamId } = (await made.json()) as { id: string };
+  const elsewhere = await api(alice).put(`/api/chats/${chat}/share`, {
+    headers: inWs,
+    data: { replaces: { id: now.share.id, revision: now.share.revision }, version: null, users: [bobId], groups: [teamId] },
+  });
+  expect(elsewhere.status()).toBe(200);
+  const sharedWith = dialog.getByRole("list", { name: "People with access" });
+  await dialog.getByRole("button", { name: "Update copy" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("changed since you opened this");
+  await expect(sharedWith).toContainText("Process team");
+  // So does deleting a group it is shared with, which takes the group off the share.
+  expect((await api(alice).delete(`/api/access/groups/${teamId}`, { headers: inWs })).ok()).toBe(true);
+  await dialog.getByRole("button", { name: "Update copy" }).click();
+  await expect(sharedWith).not.toContainText("Process team");
+  await expect(dialog.getByRole("alert")).toContainText("changed since you opened this");
+  await dialog.getByRole("button", { name: "Update copy" }).click();
+  await expect(dialog.getByRole("status")).toContainText("Copy updated.");
+  await expect(dialog.getByTestId("chat-share-stale")).toHaveCount(0);
+  await bob.reload();
+  await expect(shared).toContainText("And after that one?");
+
+  // On a phone, in Chinese and dark: the link shows the chat, not the files.
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, storageState: await bob.context().storageState(), colorScheme: "dark" });
+  await phone.addCookies([{ name: "knowledge-chatroom.locale", value: "zh-TW", url: new URL("/", bob.url()).href }]);
+  const small = await phone.newPage();
+  await small.goto(link);
+  await expect(small.getByTestId("shared-chat")).toContainText("由 Alice Admin 分享");
+  await expect(small.getByTestId("shared-chat")).toBeInViewport();
+  await shot(small, "52-shared-chat-phone-zh-TW");
+  await phone.close();
+
+  // Once stopped, the link says no more than one that never existed.
+  await dialog.getByRole("button", { name: "Stop sharing" }).click();
+  await expect(dialog.getByRole("status")).toContainText("Stopped sharing.");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await bob.reload();
+  const gone = bob.getByTestId("shared-chat-unavailable");
+  await expect(gone).toContainText("You can’t open this chat");
+  await shot(bob, "53-shared-chat-gone");
+  const words = await gone.innerText();
+  await bob.goto(`/w/${ws.slug}?shared_chat_id=00000000-0000-4000-8000-000000000000`);
+  await expect(gone).toBeVisible();
+  expect(await gone.innerText()).toBe(words);
+
+  // The workspace's activity says who shared with whom, not what.
+  await alice.getByRole("button", { name: "Admin", exact: true }).click();
+  const admin = alice.getByRole("dialog", { name: "Admin" });
+  await admin.getByRole("tab", { name: "Activity" }).click();
+  const activity = admin.getByRole("list", { name: "Activity" });
+  await expect(activity).toContainText("shared a chat with Bob Builder");
+  await expect(activity).toContainText("stopped sharing a chat");
+  await expect(activity).not.toContainText("read next");
+
+  await alice.context().close();
+  await bob.context().close();
+});

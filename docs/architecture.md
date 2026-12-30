@@ -640,7 +640,10 @@ question; each can be opened again, renamed, archived or deleted.
   `version` and the share it `replaces`, by id and revision, so nobody shares messages they
   haven't seen. The copy stays as it was until the owner makes a new one. `chat_shares_with`
   is the one rule for who a copy is shared with, used by the queries and by row-level
-  security; a copy closes while its owner isn't a member of the workspace.
+  security; a copy closes while its owner isn't a member of the workspace. In the web app,
+  `chat-share-dialog.tsx` shares, and `shared-chat-view.tsx` shows a copy in the chat pane
+  while the URL names one (`?shared_chat_id=`). It renders someone else's text as untrusted:
+  no raw HTML, and images only as links.
 - With `CPK_INTELLIGENCE_API_KEY` set, CopilotKit Intelligence keeps threads instead.
 
 ### Personalized memory

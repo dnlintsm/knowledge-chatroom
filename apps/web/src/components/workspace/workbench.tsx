@@ -32,6 +32,7 @@ import { leaveUnopenedLink, setUnopenedLink, useUnopenedLink } from "./link-acce
 import { hasListScope, writeListScope } from "./list-scope";
 import { experimentFromSearch, findReport, hasLegacyExperiment, listScopeFromSearch, searchWithExperiment } from "./runs";
 import { useHydrated, useWorkspace } from "./store";
+import { showSharedChat, useSharedChatId } from "./shared-chats";
 import { EXPERIMENT_TAB, type TabId } from "./types";
 
 /**
@@ -270,11 +271,18 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     if (report && !fileOpen && (active === null || active === EXPERIMENT_TAB)) open(report);
   }, [experimentId, files, active, open, storageMode]);
 
+  // A link to a shared chat shows it, also where the chat was hidden.
+  const sharedChat = useSharedChatId();
+  useEffect(() => {
+    if (sharedChat) apply({ type: "show", pane: "chat" });
+  }, [sharedChat, apply]);
+
   const startNewThread = chatConfig?.startNewThread;
   const setDrawerOpen = chatConfig?.setDrawerOpen;
   const focusChat = useCallback(() => {
-    // Back to the conversation if the pane was showing the chat history.
+    // Back to the conversation if the pane was showing the chat history or a shared chat.
     setDrawerOpen?.(false);
+    showSharedChat(null);
     apply({ type: "show", pane: "chat" });
     // After the pane renders, also when it was hidden until now.
     requestAnimationFrame(() =>
