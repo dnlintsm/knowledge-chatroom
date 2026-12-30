@@ -108,6 +108,8 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
   const fail = useCallback((err: unknown) => setError({ text: err instanceof Error ? err.message : String(err) }), []);
 
   const loadShare = useCallback(() => {
+    // Locks the dialog again, as the answer replaces who is chosen.
+    setPreview(null);
     setUnread((u) => ({ ...u, share: undefined }));
     readChatShare(chatId).then(
       (now) => {
@@ -134,8 +136,9 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
 
   const { people, groups } = directory ?? NO_ONE;
   const listed: Principal[] = [...people.map((p) => `user:${p.id}` as const), ...groups.map((g) => `group:${g.id}` as const)];
-  // One the share names but the directory doesn't was made after the directory was read.
-  const outdated = directory !== null && !sharedPrincipals(share).every((p) => listed.includes(p));
+  // One the share names but the directory doesn't was made or deleted between
+  // the two reads: either may be the old one, so both are read again.
+  const outdated = preview !== null && directory !== null && !sharedPrincipals(share).every((p) => listed.includes(p));
   const ready = preview !== null && directory !== null && !outdated;
 
   // Someone picked but not added yet counts: Share with a name showing means them.
@@ -234,7 +237,7 @@ export function ChatShareDialog({ chatId, onClose }: { chatId: string; onClose: 
                 <p className="min-w-0 flex-1">{unread.share ?? t("shareNoDirectory")}</p>
                 <Button type="button" variant="outline" size="sm"
                   onClick={() => {
-                    if (unread.share !== undefined) loadShare();
+                    if (unread.share !== undefined || outdated) loadShare();
                     if (unread.directory || outdated) loadDirectory();
                   }}>
                   {t("sharedRetry")}

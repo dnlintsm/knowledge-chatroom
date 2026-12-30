@@ -1370,6 +1370,26 @@ test("sharing a chat names who gets it and shows the copy they get", async ({ br
   await expect(dialog.getByRole("alert")).toHaveCount(0);
   await close();
 
+  // A group deleted between the two reads leaves the share too: trying again reads both.
+  const fabC = await group("Fab C", null);
+  const { share: before } = (await (await api(alice).get(`/api/chats/${chat}/share`, { headers: inWs })).json()) as { share: { id: string; revision: number } };
+  const both = await api(alice).put(`/api/chats/${chat}/share`, {
+    headers: inWs,
+    data: { replaces: { id: before.id, revision: before.revision }, version: null, users: [], groups: [etchB, fabC] },
+  });
+  expect(both.status()).toBe(200);
+  release = await late(groupsUrl);
+  await open();
+  await expect(dialog.getByRole("button", { name: "Update copy" })).toBeVisible();
+  expect((await api(alice).delete(`/api/access/groups/${fabC}`, { headers: inWs })).ok()).toBe(true);
+  release();
+  await expect(dialog.getByRole("alert")).toContainText("Couldn’t load the people and groups");
+  await locked();
+  await dialog.getByRole("button", { name: "Try again" }).click();
+  await unlocked();
+  await alice.unroute(groupsUrl);
+  await close();
+
   // The chat was renamed since. Saving who has it gives the new person the
   // stored copy, and the dialog shows that one apart from the updated one.
   await open();
