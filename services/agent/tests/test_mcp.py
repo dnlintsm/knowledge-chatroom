@@ -396,6 +396,26 @@ def test_a_server_with_exchange_is_reached_through_the_relay_for_this_run_only(
     assert after.status_code == 404 and len(agent_server.gateway) == 1
 
 
+@pytest.mark.parametrize("who", ["me:pw-in-url", "pw-in-url", ":pw-in-url"])
+def test_a_url_with_a_password_gets_no_call_in_the_tokens_name(
+    client, claude, agent_server, caplog, who
+):
+    """The HTTP client would send it in the token's place."""
+    url = INVENTORY["config"]["url"].replace("//", f"//{who}@")
+    config = {**INVENTORY["config"], "url": url}
+    agent_server.servers = [{**INVENTORY, "config": config}]
+    post(client, run_input(["inventory"]))
+    assert "inventory" not in claude.created[0].options.mcp_servers
+    assert agent_server.gateway == [] and agent_server.trades() == []
+    assert 'skipping MCP server "inventory"' in caplog.text and "pw-in-url" not in caplog.text
+    # Without the exchange it is the operator's choice, and an @ further on is no password.
+    plain = {**INVENTORY, "access": [], "config": config}
+    later = {**INVENTORY, "config": {**config, "url": "https://gateway.example.com/mcp?to=a@b"}}
+    assert (
+        list(servers_from_run([plain], {})) == list(servers_from_run([later], {})) == ["inventory"]
+    )
+
+
 @pytest.mark.parametrize(
     ("came", "outcome"),
     [

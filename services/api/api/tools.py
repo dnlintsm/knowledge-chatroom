@@ -231,6 +231,9 @@ def _parse_server(name: str, raw: Any, env: Mapping[str, str]) -> ExternalServer
     url = raw.get("url")
     if not isinstance(url, str) or not re.match(r"https?://", url):
         raise ValueError("needs an http(s) url")
+    if exchange and re.match(r"https?://[^/?#]*@", url):
+        # The HTTP client would send them as Authorization, in the token's place.
+        raise ValueError("tokenExchange needs a url without a user name or password")
     headers = _strings(raw.get("headers"), env, f"{name}.headers") or {}
     for header in _AGENT_HEADERS:
         if any(h.lower() == header for h in headers):
@@ -468,6 +471,10 @@ async def mcp_call(
     else:
         async with create_mcp_http_client(headers=headers) as http:
             http.event_hooks["request"].append(check)
+            if expires is not None:
+                # mcp follows a 307 or 308 on the same host by itself, whatever the client says.
+                # The call may have gone through already, and the token is for this address.
+                http.max_redirects = 0
             # A refused notification doesn't end the connection, which a call may be waiting on.
             async with streamable_http_client(
                 server.url,  # pyrefly: ignore[bad-argument-type]

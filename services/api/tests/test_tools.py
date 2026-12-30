@@ -165,12 +165,23 @@ def test_mcp_servers_parse_like_mcp_ts(tmp_path: Path, caplog: pytest.LogCapture
                 "headers": {"AUTHORIZATION": "Bearer k"},
             },
         ),
+        # The HTTP client would send these in the token's place.
+        ("x", {"url": "http://me:s3cret@x/mcp", "tokenExchange": {"audience": "x"}}),
+        ("x", {"url": "https://s3cret@x/mcp?a", "tokenExchange": {"audience": "x"}}),
+        ("x", {"url": "http://:s3cret@x", "tokenExchange": {"audience": "x"}}),
     ],
 )
 def test_bad_servers_are_skipped(name: str, config: Any, caplog: pytest.LogCaptureFixture):
     caplog.set_level(logging.ERROR, "api")
     assert list(servers({name: config, "ok": {"url": "http://ok/mcp"}})) == ["ok"]
     assert f"skipping MCP server {json.dumps(name)}" in caplog.text
+    assert "s3cret" not in caplog.text
+
+
+def test_only_a_url_with_token_exchange_may_not_have_a_password():
+    exchange = {"tokenExchange": {"audience": "x"}}
+    for entry in ({"url": "http://me:pw@x/mcp"}, {"url": "http://x/mcp?to=a@b", **exchange}):
+        assert servers({"x": entry})["x"].url == entry["url"]
 
 
 def test_unreadable_mcp_servers_mean_none(caplog: pytest.LogCaptureFixture):
@@ -395,10 +406,13 @@ async def test_without_tools_settings_nothing_is_served():
 
 @asynccontextmanager
 async def mcp_server(
-    transport: str, slow: Mapping[str, float] | None = None
+    transport: str,
+    slow: Mapping[str, float] | None = None,
+    moved: tuple[str, int] | None = None,
 ) -> AsyncIterator[tuple[str, list[dict[str, str]]]]:
-    """Its URL, and each request's headers with its method, or the MCP one, as `:rpc` and its
-    time as `:at`. `slow`: seconds it takes before it looks at such a request."""
+    """Its URL, and each request's headers with its method, or the MCP one, as `:rpc`, its path
+    as `:path` and its time as `:at`. `slow`: seconds it takes before it looks at such a
+    request. `moved`: a request it answers with this redirect to /other."""
     from mcp.server.mcpserver import MCPServer
     from mcp.server.mcpserver.exceptions import ToolError
 
@@ -431,8 +445,13 @@ async def mcp_server(
                 body, more = body + part.get("body", b""), part.get("more_body", False)
         rpc = json.loads(body).get("method", "") if body else scope["method"]
         seen.append({k.decode(): v.decode() for k, v in scope["headers"]})
-        seen[-1] |= {":rpc": rpc, ":at": str(time.time())}
+        seen[-1] |= {":rpc": rpc, ":path": scope["path"], ":at": str(time.time())}
         await asyncio.sleep((slow or {}).get(rpc, 0))
+        if moved and moved[0] == rpc:
+            headers = [(b"location", b"/other"), (b"content-length", b"0")]
+            await send({"type": "http.response.start", "status": moved[1], "headers": headers})
+            await send({"type": "http.response.body", "body": b""})
+            return
         parts = [{"type": "http.request", "body": body, "more_body": False}] if body else []
 
         async def again():
@@ -519,6 +538,34 @@ async def test_no_request_starts_after_the_exchanged_token_ends(monkeypatch, slo
     assert [h[":rpc"] for h in seen].count("tools/call") == called
     assert seen[0][":rpc"] == "initialize" and seen[0]["authorization"] == "Bearer short"
     assert max(float(h[":at"]) for h in seen) < ends
+
+
+@pytest.mark.parametrize("status", [307, 308])
+@pytest.mark.parametrize("rpc", ["initialize", "tools/call"])
+async def test_an_exchanged_token_follows_no_redirect(monkeypatch, rpc, status):
+    """The call may have gone through where it was sent, and the token is for that address."""
+    async with mcp_server("http", moved=(rpc, status)) as (url, seen):
+        entry = {**ERP, "url": url, "ui": {"label": "ERP", "tools": ["search"]}}
+        found = servers({"erp": entry}, GATEWAY_KEY="k1")
+        async with api(ToolsSettings(servers=found, timeout=10)) as client:
+            monkeypatch.setattr("api.token_exchange.exchange_for", issued_for(60)[1])
+            answer = await client.post(
+                "/tools/erp/search", headers=ALICE, json={"arguments": {"query": "cells"}}
+            )
+            assert answer.status_code == 502, answer.text
+    assert [h[":rpc"] for h in seen].count(rpc) == 1
+    assert {h[":path"] for h in seen} == {"/mcp"}
+
+
+async def test_a_url_with_a_password_gets_no_call_in_the_tokens_name(monkeypatch):
+    async with mcp_server("http") as (url, seen):
+        entry = {**ERP, "url": url.replace("//", "//me:s3cret@")}
+        found = servers({"erp": {**entry, "ui": {"label": "ERP", "tools": ["search"]}}})
+        async with api(ToolsSettings(servers=found, timeout=10)) as client:
+            monkeypatch.setattr("api.token_exchange.exchange_for", issued_for(60)[1])
+            answer = await client.post("/tools/erp/search", headers=ALICE)
+            assert answer.status_code == 404
+    assert seen == []
 
 
 async def test_a_server_that_is_down():

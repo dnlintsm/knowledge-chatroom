@@ -22,7 +22,8 @@ from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
 from test_revocation import ScriptedModel, engine
 
-from agent.loopback import Loopback
+from agent.adapter import ChatroomAdapter
+from agent.loopback import Loopback, _Server
 from agent.relay import REASONS, Grant, Outcome, Relay, Route, grant_from, reach_loopback
 
 CALL = {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "stock"}}
@@ -633,6 +634,63 @@ def test_a_proxy_isnt_asked_for_the_relay():
     both = "internal.example.com,127.0.0.1"
     kept = reach_loopback({"NO_PROXY": "internal.example.com"})
     assert kept == {"NO_PROXY": both, "no_proxy": both}
+
+
+@pytest.mark.parametrize("again", [False, True], ids=["cancelled", "cancelled again"])
+def test_a_run_cancelled_while_the_relay_starts_leaves_nothing_behind(monkeypatch, again):
+    """`again`: also while it cleans up."""
+
+    async def check() -> None:
+        ports: list[int] = []
+        listening = asyncio.Event()
+        startup = _Server.startup
+
+        async def noted(self: _Server, sockets: Any = None) -> None:
+            await startup(self, sockets)
+            ports.append(sockets[0].getsockname()[1])
+            listening.set()
+
+        monkeypatch.setattr(_Server, "startup", noted)
+        adapter = ChatroomAdapter(name="t")
+        run = asyncio.create_task(adapter._relaying())
+        await listening.wait()
+        run.cancel()
+        if again:
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            run.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await run
+        if again:
+            await asyncio.sleep(0.5)
+        mine = asyncio.current_task()
+        assert [t for t in asyncio.all_tasks() if t is not mine] == []
+        with pytest.raises(ConnectionRefusedError):
+            await asyncio.open_connection("127.0.0.1", ports[0])
+
+        # The next run gets one that works.
+        relay = await adapter._relaying()
+        assert relay is not None and relay is await adapter._relaying()
+        async with httpx.AsyncClient(trust_env=False) as http:
+            assert (await http.get(f"{relay._base}/none/mcp")).status_code == 404
+        await adapter.shutdown()
+
+    asyncio.run(check())
+
+
+def test_a_relay_that_cannot_start_is_off_for_the_run(monkeypatch):
+    async def check() -> None:
+        async def broken(self: _Server, sockets: Any = None) -> None:
+            raise RuntimeError("no")
+
+        adapter = ChatroomAdapter(name="t")
+        with monkeypatch.context() as patch:
+            patch.setattr(_Server, "startup", broken)
+            assert await adapter._relaying() is None
+        assert await adapter._relaying() is not None
+        await adapter.shutdown()
+
+    asyncio.run(check())
 
 
 # --- With Claude Code

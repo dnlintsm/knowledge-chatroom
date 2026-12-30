@@ -215,11 +215,11 @@ address with a credential for that one server in that one run. The relay:
 
 **From the "+" menu** one token serves the whole call: the connection, then the tool. If it ends
 before the tool is called, the tool isn't called and the person is told to try again. A call
-already sent may finish.
+already sent may finish. No redirect is followed here either.
 
 The entry must be an `http` one. An entry with `sse` or `stdio`, with `forwardIdentity`, with an
-`Authorization` header (that is where the token goes) or with a mistake in `tokenExchange` is
-left out whole, and the API server's log says why. `storageAccess` and `memoryAccess` work
+`Authorization` header or a user name or password in its `url` (they would go where the token
+goes) or with a mistake in `tokenExchange` is left out whole, and the API server's log says why. `storageAccess` and `memoryAccess` work
 beside it, and the server gets those tokens only along with the access token: the API server
 makes none of them for a request that doesn't ask for the exchange, or whose exchange fails.
 

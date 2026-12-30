@@ -213,7 +213,11 @@ class Relay:
         self._routes: dict[str, Route] = {}
 
     async def start(self) -> None:
-        self._base = await self._server.start()
+        try:
+            self._base = await self._server.start()
+        except BaseException:  # also when the run it starts for is cancelled
+            await self._http.aclose()
+            raise
 
     def add(self, route: Route) -> dict[str, Any]:
         """Opens `route`; Claude Code's entry for it."""

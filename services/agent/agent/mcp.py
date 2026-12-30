@@ -157,6 +157,9 @@ def _server(name: str, raw: dict[str, Any], env: Mapping[str, str]) -> McpServer
             raise ValueError(f"{header} is set by the agent (the tokens in access)")
     if exchange and headers and any(h.lower() == "authorization" for h in headers):
         raise ValueError("Authorization carries the exchanged token")
+    if exchange and re.match(r"^https?://[^/?#]*@", url):
+        # The HTTP client would send them as Authorization, in the token's place.
+        raise ValueError("exchange needs a url without a user name or password")
     # alwaysLoad: the run has no tool search, so tools must not be deferred.
     config = {"type": kind, "url": url, "alwaysLoad": True}
     if headers:

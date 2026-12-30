@@ -27,19 +27,27 @@ class Loopback:
         self._server = _Server(config)
         self._name = name
         self._task: asyncio.Task[None] | None = None
+        self._closing: asyncio.Task[None] | None = None
 
     async def start(self) -> str:
-        """Its URL, once it listens. OSError when it can't."""
+        """Its URL, once it listens. OSError when it can't. Cancelled, it stops listening again."""
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
         self._task = asyncio.create_task(self._server.serve(sockets=[sock]))
-        while not self._server.started:
-            if self._task.done():
-                sock.close()
-                raise OSError(f"{self._name} didn't start: {self._task.exception()!r}")
-            await asyncio.sleep(0.01)
+        try:
+            while not self._server.started:
+                if self._task.done():
+                    failed, self._task = self._task.exception(), None
+                    sock.close()
+                    raise OSError(f"{self._name} didn't start: {failed!r}")
+                await asyncio.sleep(0.01)
+        except asyncio.CancelledError:
+            # In a task of its own: whoever is cancelled can be cancelled again meanwhile.
+            self._closing = asyncio.create_task(self.close())
+            await asyncio.shield(self._closing)
+            raise
         return f"http://127.0.0.1:{port}"
 
     async def close(self) -> None:
