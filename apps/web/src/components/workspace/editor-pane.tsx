@@ -4,7 +4,7 @@ import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
 import { useTranslations } from "next-intl";
 
 import { useEffect, useRef, useState } from "react";
-import { Bot, Brain, Code, Download, Eye, FileDiff, FlaskConical, ListOrdered, Lock, Pencil, Sparkles, Table2, TriangleAlert, X } from "lucide-react";
+import { Bot, Brain, Code, Download, Eye, FileDiff, FlaskConical, ListOrdered, Lock, Pencil, Puzzle, Sparkles, Store, Table2, TriangleAlert, X } from "lucide-react";
 import { defaultRehypePlugins, defaultRemarkPlugins, Streamdown } from "streamdown";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
@@ -27,6 +27,9 @@ import { Diff, ReviewPanel } from "./review-panel";
 import { hasRole } from "./roles";
 import { ALL_EXPERIMENTS } from "./runs";
 import { blocksForLines, lineOffsets, localImagesOnly, remarkSoftBreaks, sourceLines, type LineRange } from "./file-refs";
+import { PluginInspector } from "./plugin-inspector";
+import { PluginHubTab } from "./skill-hub";
+import { useSkills } from "./skills";
 import { SkillStudio } from "./skill-studio";
 import { experimentPlace, type PlaceId } from "./server-files";
 import { useWorkspace } from "./store";
@@ -37,8 +40,11 @@ import {
   fileName,
   isBuiltInTab,
   isMarkdown,
+  isPluginTab,
   isSkillTab,
   MEMORY_TAB,
+  PLUGIN_HUB_TAB,
+  pluginIdFromTab,
   previewKind,
   REVIEW_TAB,
   RUNS_TAB,
@@ -77,6 +83,7 @@ export function EditorPane() {
   const plugins = useTranslations("plugins");
   const studio = useTranslations("studio");
   const ws = useWorkspace();
+  const { plugins: pluginList } = useSkills();
   const { notify } = useWorkbench();
   const assistantName = useAssistantName();
   const { tabs, active, activeFile, getFile, loadFile, open, close, canEdit, proposals, node, experiment, storageMode } = ws;
@@ -129,12 +136,26 @@ export function EditorPane() {
         <div ref={tabsRef} role="tablist" className="flex min-w-0 flex-1 overflow-x-auto">
           {tabs.map((tab) => {
             const skillTabName = isSkillTab(tab) ? skillNameFromTab(tab) : null;
+            const pluginTabId = isPluginTab(tab) ? pluginIdFromTab(tab) : null;
             const builtIn =
-              skillTabName !== null
-                ? { label: skillTabName ? `/${skillTabName}` : plugins("new"), icon: Sparkles }
-                : isBuiltInTab(tab)
-                  ? { ...BUILT_IN_TABS[tab], label: ui(BUILT_IN_TABS[tab].label) }
-                  : null;
+              tab === PLUGIN_HUB_TAB
+                ? { label: plugins("browse"), icon: Store }
+                : pluginTabId !== null
+                  ? (() => {
+                      if (pluginTabId.startsWith("skill:")) {
+                        return { label: `/${pluginTabId.slice("skill:".length)}`, icon: Sparkles };
+                      }
+                      const found = pluginList.find((p) => p.id === pluginTabId);
+                      const fallbackName = pluginTabId.includes(":")
+                        ? pluginTabId.slice(pluginTabId.indexOf(":") + 1)
+                        : pluginTabId;
+                      return { label: found?.title ?? fallbackName, icon: Puzzle };
+                    })()
+                  : skillTabName !== null
+                    ? { label: skillTabName ? `/${skillTabName}` : plugins("new"), icon: Sparkles }
+                    : isBuiltInTab(tab)
+                      ? { ...BUILT_IN_TABS[tab], label: ui(BUILT_IN_TABS[tab].label) }
+                      : null;
             const file = builtIn ? null : getFile(tab);
             const selected = tab === active;
             return (
@@ -269,6 +290,10 @@ export function EditorPane() {
           <RunsPanel />
         ) : active === MEMORY_TAB ? (
           <MemoryEditor />
+        ) : active === PLUGIN_HUB_TAB ? (
+          <PluginHubTab />
+        ) : pluginIdFromTab(active) !== null ? (
+          <PluginInspector key={active!} pluginId={pluginIdFromTab(active)!} />
         ) : skillNameFromTab(active) !== null ? (
           <SkillStudio key={active!} skillName={skillNameFromTab(active)!} />
         ) : storageMode === "loading" ? (
