@@ -31,7 +31,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from knowledge_chatroom import identity, storage
+from knowledge_chatroom import callers, identity, storage
 
 from . import arxiv, fulltext, net, openalex
 from .models import PaperDetails, PaperSearchResult, PaperText, SavedPaper, parse_id, slug
@@ -44,6 +44,8 @@ SERVER_NAME = os.environ.get("PAPERS_NAME", "papers")
 # an error at startup: a missing key must not turn login off.
 try:
     LOGIN = identity.login_from_env(os.environ)
+    # Whose tokens prove a caller (MCP_CALLER_TOKENS): the chatroom's, Keycloak's, or either's.
+    ACCEPTS = callers.accepts_from_env(os.environ, LOGIN)
 except identity.LoginConfigError as err:
     raise SystemExit(f"[papers-mcp] {err}") from None
 # The chatroom's API server, api-py (the app's LOCAL_AGENT_URL), whose storage API save_paper writes through.
@@ -72,15 +74,20 @@ PaperId = Annotated[
 ]
 
 
-def require_user(ctx: Context) -> identity.User:
-    """The signed-in user calling this tool; refuses calls that can't prove one."""
-    user = identity.caller(ctx.headers, LOGIN, f"mcp:{SERVER_NAME}")
-    if user is None:
-        raise ToolError(
-            "Unknown caller: the chatroom must forward the user (forwardIdentity), "
-            "and this server needs the chatroom's KNOWLEDGE_PUBLIC_KEY."
-        )
-    return user
+def require_user(ctx: Context) -> callers.Caller:
+    """The signed-in user calling this tool; refuses calls that can't prove one.
+
+    May fetch the login provider's keys: async tools call it through `signed_in`.
+    """
+    try:
+        return callers.require(ctx.headers, LOGIN, ACCEPTS, SERVER_NAME)
+    except callers.CallerRefused as err:
+        raise ToolError(str(err)) from None
+
+
+async def signed_in(ctx: Context) -> callers.Caller:
+    """require_user, off the event loop."""
+    return await anyio.to_thread.run_sync(require_user, ctx)
 
 
 async def _run(fn, *args, **kwargs):
@@ -132,7 +139,7 @@ async def search_papers(
 ) -> PaperSearchResult:
     """Search academic papers. Returns titles, authors, year, venue, citation counts, links and
     shortened abstracts. Use get_paper for a paper's whole abstract and read_paper for its text."""
-    require_user(ctx)
+    await signed_in(ctx)
     if not query.strip():
         raise ToolError("Give a query.")
     return await _run(
@@ -152,7 +159,7 @@ async def search_papers(
 @mcp.tool(annotations=READ_ONLY)
 async def get_paper(id: PaperId, ctx: Context) -> PaperDetails:
     """One paper's details: the whole abstract, links, citation count, number of references and BibTeX."""
-    require_user(ctx)
+    await signed_in(ctx)
     return await _run(lookup, id)
 
 
@@ -187,7 +194,7 @@ async def read_paper(
     """Read a paper's full text from its open-access PDF, `limit` lines from `offset`. The result lists
     the paper's sections with their line numbers: read those first and jump to the part you need,
     rather than reading the whole paper."""
-    require_user(ctx)
+    await signed_in(ctx)
     return await _run(_read, id, offset, limit)
 
 
@@ -211,7 +218,7 @@ async def related_papers(
     limit: Annotated[int, Field(ge=1, le=25, description="How many papers to return.")] = 8,
 ) -> PaperSearchResult:
     """Papers connected to one paper: its references, the papers citing it, or similar papers, most cited first."""
-    require_user(ctx)
+    await signed_in(ctx)
     return await _run(_related, id, kind, limit)
 
 
@@ -343,7 +350,7 @@ async def save_paper(
     """Save a paper into the user's workspace as a markdown note (details, abstract, BibTeX and room for notes),
     at the workspace root, in a knowledge node (as a proposal an editor accepts) or in an experiment.
     Saving the same paper again updates its note."""
-    require_user(ctx)
+    await signed_in(ctx)
     token = (ctx.headers or {}).get(storage.STORAGE_HEADER)
     if LOGIN.required and not token:
         raise ToolError(

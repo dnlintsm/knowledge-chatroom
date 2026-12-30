@@ -76,7 +76,15 @@ from ag_ui_claude_sdk import ClaudeAgentAdapter
 
 from .engine import CLOSE_SECONDS, closing, end_engine
 from .keyproxy import KeyProxy, KeyRoute
-from .mcp import McpServer, RunServers, chips_from, run_servers, servers_from_run, trade_tokens
+from .mcp import (
+    McpServer,
+    RunServers,
+    chips_from,
+    run_servers,
+    servers_from_run,
+    servers_in_run,
+    trade_tokens,
+)
 from .memory import ASK_USER_TOOL, RunMemory, fetch_memory, memory_tools, taint_hook
 from .place import carries_content, chatroom_props, workspace_note
 from .prompt import DEFAULT_ASSISTANT_NAME
@@ -392,12 +400,15 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         user: str = "local",
         memory_token: str | None = None,
         workspace: str | None = None,
+        *,
+        trusted_guidance: bool = False,
     ) -> AsyncIterator[BaseEvent]:
         """Runs `input_data` for `user` (their id).
 
         `storage_token` is its X-Knowledge-Storage header (with login), `memory_token` its
         X-Knowledge-Memory, `workspace` its X-Knowledge-Workspace (None: none, which the API
-        server refuses).
+        server refuses). `trusted_guidance` is the library's, and unused: it counts only with
+        its `run_guidance` option, which this agent leaves off.
         """
         requested = chatroom_props(input_data).get("model")
         if (
@@ -706,11 +717,14 @@ class ChatroomAdapter(ClaudeAgentAdapter):
             if run.memory and run.review:
                 run.memory.tainted = True
         if servers:
+            chips = chips_from(input_data, servers)
+            # No tokens for a server the run doesn't connect to.
+            servers = servers_in_run(servers, chips)
             # Memory tokens only for runs with memory.
             tokens = await trade_tokens(
                 self._storage(thread_id), memory_token if run.memory else None, servers
             )
-            run.servers = run_servers(servers, chips_from(input_data, servers), tokens)
+            run.servers = run_servers(servers, chips, tokens)
         return run
 
     def _needs_review(self, input_data: RunAgentInput) -> bool:
