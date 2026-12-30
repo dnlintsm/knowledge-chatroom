@@ -41,6 +41,7 @@ import {
   type TurnNoticeKind,
 } from "./chat-turn-errors";
 import { ChatMemoryActivity, useMemory } from "./memory";
+import { UnavailableServers } from "./server-notices";
 import { ChatSkillActivity } from "./skills";
 import {
   StepTimes,
@@ -428,6 +429,7 @@ export function StepAssistantMessage(props: CopilotChatAssistantMessageProps) {
               <details className="mt-1.5 text-label text-[var(--muted-foreground)]"><summary className="cursor-pointer">{t("activity")}</summary><ChatTurnActivity /></details>
             )}
             {current && <ChatSkillActivity />}
+            {current && <UnavailableServers />}
             {current && <ChatMemoryActivity />}
             {showEmptyAssistantToolbar(text, turnNotice, toolbarVisible) && toolbar}
             {turnNotice && <TurnFailureNotice kind={turnNotice} />}

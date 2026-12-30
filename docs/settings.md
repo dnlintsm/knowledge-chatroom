@@ -261,7 +261,9 @@ something else.
   - Kept as they are: `PATH` (minus folders scripts cannot read), `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LANGUAGE`, `LC_*`, `TZ`, `TERM`, `TMPDIR`, `ANTHROPIC_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_*_MODEL`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`.
   - Every other variable of the server is passed as an empty string.
   - Set for the child: `CLAUDE_CODE_TMPDIR` (a temp folder for this run folder alone), `ANTHROPIC_BASE_URL` (the key proxy on 127.0.0.1), `ANTHROPIC_API_KEY` (a stand-in only the proxy accepts), `NO_PROXY` and `no_proxy` (`127.0.0.1,localhost`).
-- **agent, runs without scripts**: Claude Code inherits the server's environment unchanged, so `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` and the Claude Code context settings above are read by Claude Code itself, not by this repo's code.
+- **agent, runs with a `tokenExchange` server**: `NO_PROXY` and `no_proxy` have `127.0.0.1` added for Claude Code, which reaches such a server through the agent's relay there.
+- **agent and api**: `SSL_CERT_FILE` (the certificate authorities to trust, in place of the built-in list) and the proxy variables are read by the HTTP libraries, not by this repo's code.
+- **agent, runs without scripts**: otherwise Claude Code inherits the server's environment unchanged, so `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` and the Claude Code context settings above are read by Claude Code itself, not by this repo's code.
 - **api blob store**: with no `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY`, boto3 finds credentials its own way (AWS environment variables, profile, instance role); the repo's code reads none of those.
 - **papers-mcp**: `HTTPS_PROXY` is honoured by Python's urllib, not read by the repo's code.
 

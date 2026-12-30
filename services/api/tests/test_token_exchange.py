@@ -24,7 +24,7 @@ from api.config import ConfigError, settings_from_env
 from api.refresh_tokens import Cipher
 from api.token_exchange import ExchangeSettings
 from api.token_exchange import Provider as RealProvider
-from api.tools import ExternalServer, TokenExchange, ToolsSettings
+from api.tools import ExternalServer, TokenExchange, ToolAnswer, ToolsSettings, ToolUi
 
 needs_database = pytest.mark.skipif(not URL, reason="needs TEST_DATABASE_URL")
 KEY, NEWER = "k" * 32, "n" * 32
@@ -37,11 +37,17 @@ SERVERS = {
         headers={"x-gateway-key": "gateway-key"},
         storage_access=True,
         exchange=TokenExchange("erp-mcp", ("erp.read",)),
+        ui=ToolUi("ERP", "ERP", None, None, "auto", ("read",)),
     ),
     "hr": ExternalServer(
         type="http", url="https://hr.example.com/mcp", exchange=TokenExchange("hr-mcp")
     ),
-    "lab": ExternalServer(type="http", url="https://lab.example.com/mcp", forward_identity=True),
+    "lab": ExternalServer(
+        type="http",
+        url="https://lab.example.com/mcp",
+        forward_identity=True,
+        ui=ToolUi("Lab", "Lab", None, None, "auto", ("read",)),
+    ),
 }
 
 
@@ -379,6 +385,66 @@ async def test_a_run_that_ends_during_an_exchange_gets_no_token(chat, monkeypatc
     old_server = signed(sid, via="mcp:erp", exp=int(time.time()) - 1)
     assert "exchanged" not in (await chat.ask(old_server)).json()
     assert chat.provider.refreshes == before
+
+
+# --- The "+" menu's buttons
+
+
+class Buttons:
+    """Presses a server's button; `calls` are the headers of what reached an MCP server."""
+
+    def __init__(self, chat: Chatroom) -> None:
+        self.chat = chat
+        self.calls: list[tuple[str, dict[str, str]]] = []
+        chat.state.call_tool = self._call
+
+    async def _call(self, name, _server, _tool, _args, headers, _timeout) -> ToolAnswer:
+        self.calls.append((name, headers))
+        return ToolAnswer({"ok": True}, "", False)
+
+    async def press(self, headers: dict[str, str], server: str = "erp") -> tuple[int, Any]:
+        answer = await self.chat.api.post(f"/tools/{server}/read", headers=headers, json={})
+        assert "token for" not in answer.text
+        return answer.status_code, answer.json().get("outcome")
+
+
+@needs_database
+@pytest.mark.anyio
+async def test_a_button_calls_a_server_with_the_providers_token(chat):
+    buttons = Buttons(chat)
+    sid = await chat.sign_in()
+    menu = (await chat.api.get("/tools", headers=app(sid=sid))).json()["tools"]
+    assert [t["server"] for t in menu] == ["erp", "lab"]
+    assert await buttons.press(app(sid=sid)) == (200, None)
+    ((name, headers),) = buttons.calls
+    assert name == "erp" and headers["Authorization"] == "Bearer token for erp-mcp"
+    assert headers["x-gateway-key"] == "gateway-key"
+    assert tokens.STORAGE_HEADER in headers and tokens.IDENTITY_HEADER not in headers
+
+
+@needs_database
+@pytest.mark.anyio
+async def test_a_button_without_a_token_calls_nothing(chat):
+    buttons = Buttons(chat)
+    sid = await chat.sign_in()
+    chat.provider.refused["erp-mcp"] = (400, NO_AUDIENCE)
+    assert await buttons.press(app(sid=sid)) == (403, "PERMISSION_DENIED")
+    chat.provider.refused["erp-mcp"] = (503, {})
+    assert await buttons.press(app(sid=sid)) == (503, "TOKEN_SERVICE_UNAVAILABLE")
+    chat.provider.refused.clear()
+    # A sign-in without a refresh token, one of somebody else, and none.
+    assert await buttons.press(app(sid=await chat.sign_in(None))) == (401, "REAUTH_REQUIRED")
+    assert await buttons.press(app()) == (401, "REAUTH_REQUIRED")
+    assert await buttons.press(app("bob", sid)) == (401, None)
+    # Signing out while the provider works.
+    chat.provider.during["exchange"] = lambda: chat.api.delete(
+        "/identity/session", headers=app(sid=sid)
+    )
+    assert await buttons.press(app(sid=sid)) == (401, "REAUTH_REQUIRED")
+    assert buttons.calls == []
+    # Other servers' buttons still work.
+    assert await buttons.press(app(sid=await chat.sign_in(None)), "lab") == (200, None)
+    assert [name for name, _ in buttons.calls] == ["lab"]
 
 
 # --- What the provider says

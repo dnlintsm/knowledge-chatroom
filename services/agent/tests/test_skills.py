@@ -131,7 +131,7 @@ def test_fetch_run_asks_for_the_chats_skills_with_the_runs_token(agent_server):
     request = agent_server.requests[-1]
     assert request.url.path == "/plugins/run"
     assert (
-        dict(request.url.params) == {"thread": "t1"}
+        dict(request.url.params) == {"thread": "t1", "supports": "tokenExchange"}
         and request.headers["x-knowledge-storage"] == "tok"
     )
 

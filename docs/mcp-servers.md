@@ -132,9 +132,9 @@ Whichever way, with login a call is for one user. Every chatroom token in it (us
 memory) must be valid and name the user the call proved, or the call is refused before the
 tool does anything.
 
-The chatroom's own runs don't send access tokens yet, so they can't use a server set to
-`oidc` unless something between them adds one. The API server can already get them (see
-[below](#tokens-the-chatroom-gets-from-keycloak)). With `either`, a gateway must not send its own
+The chatroom sends an access token to a server whose entry has `tokenExchange` (see
+[below](#tokens-the-chatroom-gets-from-keycloak)), and `X-Knowledge-User` to one with
+`forwardIdentity`. An entry can't have both. With `either`, a gateway must not send its own
 credential in `Authorization`: the server would refuse it as a bad access token.
 
 With `oidc` or `either`:
@@ -189,16 +189,28 @@ tokens, directly or behind a gateway:
               "tokenExchange": {"audience": "inventory-mcp", "scopes": ["inventory.read"]}}
 ```
 
-`audience` is the server's `OIDC_AUDIENCE`. `scopes` may be left out. For a chat run, the API
-server refreshes the user's sign-in at Keycloak and exchanges the result for a token with that
-audience (OAuth 2.0 Token Exchange, RFC 8693). An agent asks for it at
-[`POST /identity/mcp-tokens`](remote-agent.md#what-the-backend-must-do) with the kind
-`exchange`.
+`audience` is the server's `OIDC_AUDIENCE`. `scopes` may be left out. For a chat run or a
+"+" menu button, the API server refreshes the user's sign-in at Keycloak and exchanges the
+result for a token with that audience (OAuth 2.0 Token Exchange, RFC 8693). An agent asks for
+it at [`POST /identity/mcp-tokens`](remote-agent.md#what-the-backend-must-do) with the kind
+`exchange`. An agent that doesn't say it can send the token
+(`GET /plugins/run?supports=tokenExchange`) isn't given the server.
 
-**Nothing in the chat uses such a server yet.** This repository's agent can't send the token,
-and a server that requires one must never be called without it. So the entry is left out of
-the "+" menu, of `POST /tools`, and of the runs of any agent that doesn't say it can send the
-token (`GET /plugins/run?supports=tokenExchange`). Only a backend of your own can use it.
+**Without a token the server isn't called**, not even to list its tools. The chat goes on
+without it, with the other servers, and says beneath the answer why: sign in again, no
+permission, the answer took too long, or not available right now.
+
+**In a chat run** the token is on every request, and is renewed while the run goes on. Claude
+Code never has it: the agent runs a relay on 127.0.0.1, and Claude Code gets the relay's
+address with a credential for that one server in that one run. The relay:
+
+- sends requests only to the entry's `url`, and follows no redirect. Give the final address.
+- sends each request once. After a dropped connection or a 401 from the server Claude is told,
+  and decides whether to call again: the first call may have gone through.
+- starts no request after the run's storage token expires (`STORAGE_TOKEN_SECONDS`, an hour by
+  default), also when a token would still be good. A call under way may finish.
+- closes a stream that only waits for news (a `GET`, or `subscriptions/listen`) when the token
+  on it ends. Claude Code opens it again, with a new token.
 
 The entry must be an `http` one. An entry with `sse` or `stdio`, with `forwardIdentity`, with an
 `Authorization` header (that is where the token goes) or with a mistake in `tokenExchange` is
@@ -208,9 +220,10 @@ makes none of them for a request that doesn't ask for the exchange, or whose exc
 
 **Turn it on only when every API server has been upgraded.** One from 0.5.0 or before ignores
 `tokenExchange`: it lists the server and gives it to every agent, which then calls it with the
-entry's static headers alone. So:
+entry's static headers alone. An older agent with a new API server is safe: its runs go without
+the server. So:
 
-1. Upgrade every API server and wait until no old one is left.
+1. Upgrade every API server, then every agent, and wait until no old API server is left.
 2. Set `REFRESH_TOKEN_KEYS` and the `OIDC_*` settings on the API servers, and `tokenExchange`
    in `MCP_SERVERS`.
 3. Have people sign in again. A sign-in from before has no refresh token kept, so its runs get
@@ -260,10 +273,11 @@ server runs.
 
 **HTTPS.** The gateway or server receives a token that proves who the user is, so use `https`
 for its `url` in production. `OIDC_ISSUER` must be `https` too, except on localhost or with
-`AUTH_ALLOW_HTTP=true`. For a certificate from your own authority, set `SSL_CERT_FILE` on the
-API server to a file with that authority's certificate. It replaces the built-in list, so add
-the public ones if the server also calls public hosts, such as the Claude API.
-Whatever connects to the MCP server must trust its certificate too.
+`AUTH_ALLOW_HTTP=true`. For a certificate from your own authority, set `SSL_CERT_FILE` to a
+file with that authority's certificate, on the API server (for Keycloak, and for the MCP servers
+that the "+" menu's buttons call) and on the agent (for the MCP servers in chat runs). It
+replaces the built-in list, so add the public ones if the process also calls public hosts, such
+as the Claude API.
 
 **Changing the key.** `REFRESH_TOKEN_KEYS` takes several keys, separated by commas or spaces.
 The first encrypts and all of them decrypt.

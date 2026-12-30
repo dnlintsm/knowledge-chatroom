@@ -9,22 +9,21 @@ run without network (scripts.py), so even the stand-in is no use to them.
 
 from __future__ import annotations
 
-import asyncio
 import hmac
 import logging
 import os
 import re
 import secrets
-import socket
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
-import uvicorn
 from starlette.background import BackgroundTask
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
+
+from .loopback import Loopback
 
 logger = logging.getLogger("agent")
 
@@ -82,8 +81,7 @@ class KeyProxy:
         self._client = httpx.AsyncClient(
             transport=transport, timeout=httpx.Timeout(600, connect=30)
         )
-        self._server: uvicorn.Server | None = None
-        self._task: asyncio.Task[None] | None = None
+        self._server = Loopback(self, "key proxy")
         self.base_url = ""
 
     @property
@@ -92,25 +90,11 @@ class KeyProxy:
 
     async def start(self) -> KeyRoute:
         """Listens on a free port of 127.0.0.1; returns once it does."""
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-        config = uvicorn.Config(self, lifespan="off", log_level="warning", access_log=False)
-        self._server = uvicorn.Server(config)
-        self._task = asyncio.create_task(self._server.serve(sockets=[sock]))
-        while not self._server.started:
-            if self._task.done():
-                sock.close()
-                raise OSError(f"key proxy didn't start: {self._task.exception()!r}")
-            await asyncio.sleep(0.01)
-        self.base_url = f"http://127.0.0.1:{port}"
+        self.base_url = await self._server.start()
         return self.route
 
     async def close(self) -> None:
-        if self._server and self._task:
-            self._server.should_exit = True
-            await self._task
+        await self._server.close()
         await self._client.aclose()
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:

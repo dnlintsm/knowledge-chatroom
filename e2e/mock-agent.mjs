@@ -834,6 +834,13 @@ const server = http.createServer(async (req, res) => {
                   : REPLY;
 
   send({ type: "RUN_STARTED", threadId, runId });
+  // As the real agent does for a server with tokenExchange when it has no token for the user.
+  if (asked === "How many are in stock?") {
+    for (const outcome of ["REAUTH_REQUIRED", "PERMISSION_DENIED"]) {
+      const [server, label] = outcome === "REAUTH_REQUIRED" ? ["inventory", "Inventory"] : ["finance", "Finance"];
+      send({ type: "CUSTOM", name: "server_unavailable", value: { server, label, outcome } });
+    }
+  }
   if (slashSkill) {
     send({ type: "CUSTOM", name: "skill_used", value: { skill: slashSkill, source: "builtin", trigger: "slash" } });
   }

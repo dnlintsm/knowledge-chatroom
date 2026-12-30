@@ -567,10 +567,10 @@ async def test_a_server_with_token_exchange_goes_only_to_agents_that_say_they_ca
         assert list(found) == ["erp", "lab"]
         assert found["erp"]["access"] == ["exchange", "storage"]
         assert found["erp"]["config"] == erp.config
-        # Not in the Plugins view either: no chat can use it yet.
+        # The Plugins view lists it, without its address.
         listed = (await api.get("/plugins", headers=ALICE)).json()["plugins"]
-        assert "deployment:lab" in {p["id"] for p in listed} and "gateway" not in str(listed)
-        assert "deployment:erp" not in {p["id"] for p in listed}
+        assert {"deployment:erp", "deployment:lab"} <= {p["id"] for p in listed}
+        assert "gateway" not in str(listed)
 
     # Withheld, it still keeps its name from a hub plugin's server.
     declared = DeclaredServer("erp", "http", "https://hub.example.com/mcp", granted=())

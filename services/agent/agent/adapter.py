@@ -49,6 +49,8 @@ import base64
 import contextlib
 import json
 import logging
+import math
+import os
 import time
 from collections import Counter, OrderedDict
 from collections.abc import AsyncGenerator, AsyncIterator, Mapping, Sequence
@@ -80,6 +82,7 @@ from .mcp import (
     McpServer,
     RunServers,
     chips_from,
+    exchange_tokens,
     run_servers,
     servers_from_run,
     servers_in_run,
@@ -88,6 +91,7 @@ from .mcp import (
 from .memory import ASK_USER_TOOL, RunMemory, fetch_memory, memory_tools, taint_hook
 from .place import carries_content, chatroom_props, workspace_note
 from .prompt import DEFAULT_ASSISTANT_NAME
+from .relay import Grant, Outcome, Relay, Route, reach_loopback
 from .revocation import membership_hooks
 from .scripts import Scripts, needs_scripts, script_options
 from .sessions import SessionStore, no_profile
@@ -134,12 +138,16 @@ class Run:
     skills: Sequence[RunSkill] = ()
     memory: RunMemory | None = None
     servers: RunServers | None = None
+    # The relay's routes to its servers with `tokenExchange` (relay.py), closed when it ends.
+    routes: list[Route] = field(default_factory=list)
     # How a run with scripts reaches Anthropic (keyproxy.py); None: no scripts.
     keys: KeyRoute | None = None
     # The workspace copy in `cwd` (workdir.py); None: the run has none.
     workdir: Summary | None = None
-    # (name, value) of CUSTOM events for the chat: skill_used, memory.
+    # (name, value) of CUSTOM events for the chat: skill_used, memory, server_unavailable.
     pending: list[tuple[str, Any]] = field(default_factory=list)
+    # The server_unavailable events so far.
+    unavailable: list[dict[str, str]] = field(default_factory=list)
     # Whether the run had read outside content before it began (_needs_review).
     review: bool = False
 
@@ -231,6 +239,14 @@ def _folder_name(user: str, workspace: str | None) -> str:
     return f"{user}@{workspace}" if workspace else user
 
 
+def _unavailable(run: Run, name: str, server: McpServer, outcome: Outcome) -> None:
+    """Tells the chat, once per reason, that the run can't use a server and why."""
+    value = {"server": name, "label": server.ui.label if server.ui else name, "outcome": outcome}
+    if value not in run.unavailable:
+        run.unavailable.append(value)
+        run.pending.append(("server_unavailable", value))
+
+
 class ChatroomAdapter(ClaudeAgentAdapter):
     def __init__(
         self,
@@ -269,6 +285,9 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         self._scripts = scripts
         self._key_proxy: KeyProxy | None = None
         self._key_lock = asyncio.Lock()
+        # What runs reach MCP servers with `tokenExchange` through, once one needs it.
+        self._relay: Relay | None = None
+        self._relay_lock = asyncio.Lock()
         # The working folder's size limits; None: AGENT_WORKDIR=off (workdir.py).
         self._workdir = workdir
         # Run folders unused this long are removed (None: never), looked for at
@@ -327,6 +346,8 @@ class ChatroomAdapter(ClaudeAgentAdapter):
             )
             if part
         )
+        if run and run.routes:
+            options.env = {**(options.env or {}), **reach_loopback(os.environ)}
         if servers and servers.configs:
             existing_mcp = options.mcp_servers if isinstance(options.mcp_servers, dict) else {}
             options.mcp_servers = cast(Any, {**existing_mcp, **servers.configs})
@@ -629,19 +650,19 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         # The run's model goes into its options (build_options): every run starts
         # its own engine process, resuming the chat's session (sessions.py).
         remember(self._runs, thread_id, run, self._max_workers)
-        prepared, slash, note = self.prepare(input_data, run.skills)
-        if note:
-            # Whether the session gets this note is not known until the engine ends
-            # the turn. A run that fails or is stopped first may or may not have got
-            # its message there, so nothing is on record meanwhile, and the next
-            # message brings its note again: twice is better than not at all.
-            self._notes.pop(thread_id, None)
-        transcript = TranscriptEvents(input_data, prepared)
-        if slash:
-            self._used(thread_id, slash.name, "slash")
         started = False
         questions: set[str] = set()
         try:
+            prepared, slash, note = self.prepare(input_data, run.skills)
+            if note:
+                # Whether the session gets this note is not known until the engine ends
+                # the turn. A run that fails or is stopped first may or may not have got
+                # its message there, so nothing is on record meanwhile, and the next
+                # message brings its note again: twice is better than not at all.
+                self._notes.pop(thread_id, None)
+            transcript = TranscriptEvents(input_data, prepared)
+            if slash:
+                self._used(thread_id, slash.name, "slash")
             async with aclosing(cast(AsyncGenerator[BaseEvent], super().run(prepared))) as stream:
                 async for event in stream:
                     if note and turn_ended(event):
@@ -659,6 +680,9 @@ class ChatroomAdapter(ClaudeAgentAdapter):
                         name, value = run.pending.pop(0)
                         yield CustomEvent(type=EventType.CUSTOM, name=name, value=value)
         finally:
+            for route in run.routes:
+                if self._relay:
+                    self._relay.remove(route)
             # Also when the run ends early: what it read stays in the chat.
             if self._sessions is not None:
                 tainted = run.review or (run.memory is not None and run.memory.tainted)
@@ -720,12 +744,54 @@ class ChatroomAdapter(ClaudeAgentAdapter):
             chips = chips_from(input_data, servers)
             # No tokens for a server the run doesn't connect to.
             servers = servers_in_run(servers, chips)
+            storage = self._storage(thread_id)
             # Memory tokens only for runs with memory.
-            tokens = await trade_tokens(
-                self._storage(thread_id), memory_token if run.memory else None, servers
+            memory = memory_token if run.memory else None
+            relay = await self._relaying() if any(s.exchange for s in servers.values()) else None
+            tokens, grants = await asyncio.gather(
+                trade_tokens(storage, memory, servers),
+                exchange_tokens(storage, memory, servers if relay else {}),
             )
-            run.servers = run_servers(servers, chips, tokens)
+
+            def relayed(name: str, grant: Grant) -> dict[str, Any]:
+                assert relay is not None
+                server = servers[name]
+
+                async def renew() -> Grant | Outcome:
+                    return (await exchange_tokens(storage, memory, {name: server}))[name]
+
+                route = Route(
+                    name,
+                    server.config["url"],
+                    server.config.get("headers", {}),
+                    grant,
+                    renew,
+                    until=token_expiry(storage.token) or math.inf,
+                    refused=lambda outcome: _unavailable(run, name, server, outcome),
+                )
+                run.routes.append(route)
+                return relay.add(route)
+
+            # Nothing is waited for from here on, so a run stopped while it gets ready leaves
+            # no route open.
+            run.servers = run_servers(servers, chips, tokens, grants, relayed)
+            for name, outcome in run.servers.without.items():
+                _unavailable(run, name, servers[name], outcome)
         return run
+
+    async def _relaying(self) -> Relay | None:
+        """The MCP relay, started on first use; None if it can't start."""
+        async with self._relay_lock:
+            if self._relay is None:
+                relay = Relay(self._transport)
+                try:
+                    await relay.start()
+                except OSError as err:
+                    logger.error("servers with tokenExchange are off for this run: %s", err)
+                    await relay.close()
+                    return None
+                self._relay = relay
+            return self._relay
 
     def _needs_review(self, input_data: RunAgentInput) -> bool:
         """
@@ -785,6 +851,9 @@ class ChatroomAdapter(ClaudeAgentAdapter):
         if self._ending:
             await asyncio.wait(self._ending)
         await super().shutdown()
+        if self._relay:
+            await self._relay.close()
+            self._relay = None
         if self._key_proxy:
             await self._key_proxy.close()
             self._key_proxy = None

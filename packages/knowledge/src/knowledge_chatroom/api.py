@@ -61,6 +61,17 @@ class ExchangedToken(BaseModel):
     """
 
 
+class ToolRefused(BaseModel):
+    error: str
+    outcome: (
+        Literal["REAUTH_REQUIRED", "PERMISSION_DENIED", "TOKEN_SERVICE_UNAVAILABLE"]
+        | None
+    ) = None
+    """
+    For a server with `tokenExchange`: why there is no access token for it (see `ExchangedToken`).
+    """
+
+
 class EndedSessions(BaseModel):
     ended: int
     """

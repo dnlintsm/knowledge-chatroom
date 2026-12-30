@@ -283,7 +283,9 @@ An outside MCP server's memory token (`memoryAccess`, `via` `mcp:<name>`) gets o
      are only in the answer to `GET /plugins/run?supports=tokenExchange`, with `exchange` in
      `access`. Ask for the kind `exchange` at `POST /identity/mcp-tokens`, beside the others in
      `access`. The answer then has `exchanged: {"<name>": {outcome, accessToken, expiresAt}}`,
-     also when it is a 401 or a 503. Such a server gets its other tokens only beside an
+     also when it is a 503, or a 401 because the sign-in or the run is over. A 401 for a
+     missing run token, or one of another kind, has only `error`: take that as
+     `REAUTH_REQUIRED` for every server. Such a server gets its other tokens only beside an
      `ISSUED` one, so ask for them together. Only `ISSUED` has a token:
 
      | `outcome` | What to do |
@@ -300,6 +302,16 @@ An outside MCP server's memory token (`memoryAccess`, `via` `mcp:<name>`) gets o
      **Without `ISSUED`, don't contact the server at all**, not even to list its tools, and run
      without it. Send the token to that server's own address only (follow no redirect to another
      host), and never log it. Say `supports=tokenExchange` only if all of this holds.
+
+     A run can outlast a token, and Claude Code keeps the headers a server had when it
+     connected. This repo's agent puts a relay between them that renews the token
+     (`agent/relay.py`). Answer a call that gets no token with a JSON-RPC error, not a 401,
+     which makes Claude Code look for an OAuth server.
+
+     To show the user why, send an AG-UI `CUSTOM` event named `server_unavailable` with
+     `{"server": "<name>", "label": "<ui.label or name>", "outcome": "<outcome>"}`, once for
+     each server and reason. The chat shows it beneath the answer, with a way to sign in again
+     for `REAUTH_REQUIRED`.
 
    The "+" menu and the paper cards' buttons (`POST /tools/<server>/<tool>`) always go
    through this repo's API server, so they work the same with a remote backend.

@@ -252,15 +252,17 @@ async def test_menu():
         assert (await client.get("/tools")).status_code == 200  # no login: everyone is one user
 
 
-async def test_a_server_with_token_exchange_is_not_in_the_menu_nor_called():
+async def test_a_server_with_token_exchange_is_in_the_menu_and_not_called_without_a_token():
+    """Here nothing can make one: there is no database. test_token_exchange.py has the rest."""
     recorder = Recorder(ToolAnswer({}, "{}", False))
     found = servers({"lab": LAB, "erp": {**ERP, "ui": {"label": "ERP", "tools": ["read"]}}})
     assert found["erp"].exchange == TokenExchange("erp-mcp", ("erp.read",))
     async with api(ToolsSettings(servers=found), call=recorder) as http:
         menu = (await http.get("/tools", headers=ALICE)).json()["tools"]
-        assert [t["server"] for t in menu] == ["lab"]
+        assert [t["server"] for t in menu] == ["lab", "erp"]
         refused = await http.post("/tools/erp/read", headers=ALICE, json={})
-        assert refused.status_code == 404 and recorder.calls == []
+        assert refused.status_code == 503 and recorder.calls == []
+        assert refused.json()["outcome"] == "TOKEN_SERVICE_UNAVAILABLE"
         assert (await http.post("/tools/lab/search", headers=ALICE, json={})).status_code == 200
 
 

@@ -15,6 +15,7 @@ import { BookOpen, Database, Globe, Puzzle, Search, Wrench, X, type LucideIcon }
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { useAssistantName } from "./assistant-name";
 import { hubChatMenuPlugins } from "./plugin-groups";
+import { outcomeMessage } from "./server-notices";
 import { useSkills, type PluginInfo } from "./skills";
 import { useWorkspace } from "./store";
 import { chipsOn, readChips, setChip, writeChips, type ChipsByChat, type ToolMenuItem } from "./tool-chips";
@@ -86,6 +87,7 @@ export function ToolMenuProvider({ children }: { children: ReactNode }) {
   const [listed, setListed] = useState<ToolMenuItem[]>([]);
   const [all, setAll] = useState<ChipsByChat>({});
   const threadId = useCopilotChatConfiguration()?.threadId;
+  const t = useTranslations("chat");
   const composer = useRef<((text: string) => void) | null>(null);
   const { plugins, setPluginMode } = useSkills();
   // Chips are saved with the chat only where plugins have modes.
@@ -202,10 +204,14 @@ export function ToolMenuProvider({ children }: { children: ReactNode }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ arguments: args }),
     });
-    const body = (await res.json().catch(() => ({}))) as { result?: unknown; error?: string };
+    const body = (await res.json().catch(() => ({}))) as { result?: unknown; error?: string; outcome?: string };
+    if (!res.ok && body.outcome) {
+      const label = menu.find((m) => m.server === server)?.label ?? server;
+      throw new Error(t(outcomeMessage(body.outcome), { label }));
+    }
     if (!res.ok) throw new Error(body.error || `${tool} failed (${res.status})`);
     return body.result;
-  }, []);
+  }, [menu, t]);
 
   const value = useMemo<ToolMenu>(
     () => ({

@@ -319,6 +319,26 @@ test("skills: modes, the / menu and used-skill chips", async ({ page }) => {
   await shot(page, "05c-skill-status");
 });
 
+test("servers the answer couldn't use: why, and the way to sign in again", async ({ page }) => {
+  test.skip(process.env.E2E_MODE === "live", "the mock agent reports them");
+  await openHome(page);
+  await page.getByTestId("copilot-chat-textarea").fill("How many are in stock?");
+  await page.getByTestId("copilot-send-button").click();
+  const notices = page.getByTestId("unavailable-servers");
+  await expect(notices.locator("li")).toHaveText(
+    ["Inventory needs you to sign in again. Sign in again", "You don't have permission to use Finance."],
+    reply,
+  );
+  await expect(page.getByTestId("copilot-assistant-message").last()).toContainText("mock agent", reply);
+  await shot(page, "05f-unavailable-servers");
+
+  // They belong to that answer: the next one doesn't show them.
+  await page.getByTestId("copilot-chat-textarea").fill("Thanks");
+  await page.getByTestId("copilot-send-button").click();
+  await expect(page.getByTestId("copilot-assistant-message")).toHaveCount(2, reply);
+  await expect(notices).toHaveCount(0);
+});
+
 test("skills: defaults for everyone, your choice, and one chat's own", async ({ page }) => {
   await openHome(page);
   await page.getByRole("button", { name: "Plugins", exact: true }).click();

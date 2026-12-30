@@ -158,8 +158,8 @@ hour), and only the storage API takes it. Servers must not connect to the databa
 or object store directly: the app's connection owns the tables, so row security
 doesn't apply to it, and presigned links skip every check.
 
-`tokenExchange` is for a server that takes the login provider's access tokens. This
-repository's agent can't send one yet, so such a server is in no run and no menu
+`tokenExchange` is for a server that takes the login provider's access tokens. Chat runs and
+the menu's buttons send it one for the signed-in user, or don't call it
 ([MCP servers](mcp-servers.md#tokens-the-chatroom-gets-from-keycloak)).
 
 A `ui` block puts a server under **Plugins** in the chat's "+" menu (#151):

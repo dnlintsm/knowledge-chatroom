@@ -5,3 +5,13 @@ mcp_servers:
     transport: http
     allowed_tools:
       - lookup_product
+
+  # For each user's own data: LiteLLM exchanges the caller's token for one for this server.
+  inventory:
+    url: https://inventory.example.com/mcp
+    transport: http
+    auth_type: oauth2_token_exchange
+    token_exchange_endpoint: https://login.example.com/realms/chat/protocol/openid-connect/token
+    client_id: litellm
+    client_secret: os.environ/LITELLM_OIDC_CLIENT_SECRET
+    audience: inventory-mcp

@@ -8,11 +8,12 @@
 
 The servers come from MCP_SERVERS, which only this server reads: chat runs get them
 from GET /plugins/run (plugin_catalog.run_servers). Only those with a `ui` block
-show up here, and none with `tokenExchange`: the menu can't send an exchanged token
-yet, and the server must not get a call without one. A call goes to the server as a chat run's
+show up here. A call goes to the server as a chat run's
 would: with the user's identity (forwardIdentity, signed for "mcp:<server>") and
 a storage token (storageAccess), so the server sees the same person whether
-Claude or a button asked. These routes don't need storage.
+Claude or a button asked. A server with `tokenExchange` gets the login provider's
+token (token_exchange.py), or no call at all. These routes don't need storage,
+except that the sign-in such a token comes from is kept there.
 """
 
 from __future__ import annotations
@@ -90,8 +91,8 @@ class ExternalServer:
     forward_identity: bool = False
     storage_access: bool = False
     memory_access: bool = False
-    # The server must never be called without an exchanged token, so whatever
-    # can't send one leaves it out: the menu, and an agent that doesn't say it can.
+    # The server must never be called without an exchanged token, so an agent
+    # that doesn't say it can send one isn't given it.
     exchange: TokenExchange | None = None
     ui: ToolUi | None = None
     # The entry as a run's Claude Code gets it, with ${VAR} left for the agent to
@@ -297,7 +298,7 @@ def tool_menu(servers: Mapping[str, ExternalServer]) -> list[dict[str, Any]]:
             "callable": list(s.ui.tools),
         }
         for name, s in servers.items()
-        if s.ui and not s.exchange
+        if s.ui
     ]
 
 
@@ -464,6 +465,23 @@ def _signed_in(request: Request, secret: str | None) -> tuple[bool, dict[str, An
     return claims is not None, claims
 
 
+async def _exchanged(state: Any, claims: dict[str, Any] | None, server: str) -> str | Response:
+    """The login provider's token for one call by the signed-in user, or the answer that says why not."""
+    from .token_exchange import Outcome, exchange_for
+
+    one = (await exchange_for(state, claims, [server])).servers[server]
+    outcome = one["outcome"]
+    if outcome == Outcome.ISSUED:
+        return one["accessToken"]
+    if outcome == Outcome.REAUTH_REQUIRED:
+        return _send(401, {"error": "Sign in again to use this", "outcome": outcome})
+    if outcome == Outcome.PERMISSION_DENIED:
+        return _send(403, {"error": "You don't have permission to use this", "outcome": outcome})
+    # The rest may pass: also RUN_EXPIRED, as the app signs a new token for each request.
+    error = "This can't be used right now. Try again later"
+    return _send(503, {"error": error, "outcome": Outcome.TOKEN_SERVICE_UNAVAILABLE})
+
+
 @router.api_route("/tools", methods=ALL_METHODS, include_in_schema=False)
 @router.api_route("/tools/{rest:path}", methods=ALL_METHODS, include_in_schema=False)
 async def tools_route(request: Request) -> Response:
@@ -490,7 +508,7 @@ async def tools_route(request: Request) -> Response:
     if request.method != "POST":
         return _send(405, {"error": "Method not allowed"})
     found = servers.get(server)
-    ui = found.ui if found and not found.exchange else None
+    ui = found.ui if found else None
     if found is None or ui is None:
         return _send(
             404, {"error": f"No tool server {json.dumps(server, ensure_ascii=False)} in the menu"}
@@ -521,11 +539,15 @@ async def tools_route(request: Request) -> Response:
     sign = signer(
         claims, secret, tools_settings.storage_token_seconds, named if is_uuid(named) else None
     )
+    headers = headers_for(server, found, sign)
+    if found.exchange:
+        token = await _exchanged(state, claims, server)
+        if isinstance(token, Response):
+            return token
+        headers["Authorization"] = f"Bearer {token}"
     call: CallTool = getattr(state, "call_tool", None) or mcp_call
     try:
-        answer = await call(
-            server, found, tool, args, headers_for(server, found, sign), tools_settings.timeout
-        )
+        answer = await call(server, found, tool, args, headers, tools_settings.timeout)
     except Exception as err:  # Server failures receive the same answer.
         logger.error("[tools] %s/%s: %s", server, tool, _reason(err))
         return _send(502, {"error": f"{ui.label} isn't reachable right now"})
