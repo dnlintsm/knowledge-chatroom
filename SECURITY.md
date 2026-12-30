@@ -115,7 +115,7 @@ statements is a vulnerability; a consequence of one is not.
 - **Claude acts with the rights of the person chatting**, never more. In a knowledge node
   its edits are proposals that an editor accepts, and so are its changes to the workspace's
   skills and plugins (`skills/` and `plugins/`), since those are instructions it follows. A
-  plugin brings no hooks, and a workspace plugin's own MCP servers (`.mcp.json`) never run. Claude has no
+  plugin brings no hooks, and a workspace plugin's own MCP servers (`mcp.json` / `.mcp.json`) never run. Claude has no
   tools for the hub, plugin settings or server approval. It cannot accept proposals, share,
   archive, delete or restore experiments or their runs, change roles, or delete files. It
   can start and finish runs of experiments the user works on; a finished run can't be
@@ -147,7 +147,7 @@ statements is a vulnerability; a consequence of one is not.
   have beside that one, come from `MCP_SERVERS` alone. The entry goes only to an agent that
   says it can send the token, so one that can't never calls the server without it. A token
   already given out works until it expires, minutes later, also after a sign-out.
-- **A hub plugin's own MCP server** (its `.mcp.json`) is in no run, and gets no token, until a
+- **A hub plugin's own MCP server** (its `mcp.json` / `.mcp.json`) is in no run, and gets no token, until a
   hub admin approves that server of that plugin at its exact URL. A version that moves it to
   another URL waits for approval again. The plugin only asks for tokens (identity, storage,
   memory); the admin grants them, and a run gets only the kinds both granted and asked for by

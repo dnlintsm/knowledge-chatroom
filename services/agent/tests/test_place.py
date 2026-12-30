@@ -39,6 +39,7 @@ def test_which_context_carries_workspace_text():
         "currentExperiment": None,
         "openFile": None,
         "openSkill": None,
+        "openPlugin": None,
     }
     files = {"selection": None, "files": [{"path": "notes.md", "kind": "markdown", "by": "bob"}]}
     assert not carries_content(run_input())
@@ -56,6 +57,19 @@ def test_which_context_carries_workspace_text():
                     "name": "etch-check",
                     "activeFile": "SKILL.md",
                     "content": "1\t# SOP",
+                },
+            }
+        )
+    )
+    assert carries_content(
+        context(
+            {
+                **place,
+                "openPlugin": {
+                    "id": "workspace:wafer-kit",
+                    "name": "wafer-kit",
+                    "activeFile": "plugin.json",
+                    "content": '1\t{"name": "wafer-kit"}',
                 },
             }
         )
