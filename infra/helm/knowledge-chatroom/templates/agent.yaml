@@ -10,8 +10,16 @@
   "AGENT_PY_WORKDIR" "/var/lib/agent-py"
 -}}
 {{- if .Values.mcpServers }}
-{{- /* Agents up to 0.4.0 read their run's MCP servers from here; later ones get them from api. */ -}}
-{{- $_ := set $env "MCP_SERVERS" (toJson .Values.mcpServers) -}}
+{{- /*
+Agents up to 0.4.0 read their run's MCP servers from here; later ones get them from api.
+Those agents don't know tokenExchange and would call such a server with its static headers
+alone, so it is left out of their copy.
+*/ -}}
+{{- $copy := deepCopy .Values.mcpServers -}}
+{{- range fromJsonArray (include "kc.exchangeServers" .) -}}
+{{- $_ := unset (default $copy $copy.mcpServers) . -}}
+{{- end -}}
+{{- $_ := set $env "MCP_SERVERS" (toJson $copy) -}}
 {{- end }}
 {{- if eq .Values.auth.mode "oidc" }}
 {{- /* Only api's public key: the agent never holds AUTH_SECRET. */ -}}

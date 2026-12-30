@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { NextRequest } from "next/server";
 
 import { readIdentityToken } from "@knowledge-chatroom/contracts/identity-token";
-import { identityHeader, readIdentityHeader, readSession, sessionCookie, storageHeader } from "../../apps/web/src/lib/auth";
+import { identityHeader, loginScope, readIdentityHeader, readSession, sessionCookie, storageHeader } from "../../apps/web/src/lib/auth";
 import { AgentChatStore } from "../../apps/web/src/lib/chat-store";
 import { endSession, refuseEndedSignIn, sessionStands, startSession } from "../../apps/web/src/lib/login-sessions";
 import { findWorkspace } from "../../apps/web/src/lib/workspaces";
@@ -26,6 +26,7 @@ interface Call {
   path: string;
   sid: string | undefined;
 }
+let bodies: unknown[] = [];
 let calls: Call[] = [];
 
 /** The API server answers `status` and `body` from here on; what it is asked goes in `calls`. */
@@ -33,6 +34,7 @@ function answering(status: number, body: unknown = {}) {
   globalThis.fetch = (async (url: string | URL, init: RequestInit = {}) => {
     const { pathname, search } = new URL(url);
     const token = new Headers(init.headers).get("x-knowledge-user") ?? undefined;
+    if (init.body) bodies.push(JSON.parse(String(init.body)));
     calls.push({ method: init.method ?? "GET", path: pathname + search, sid: readIdentityToken(token, SECRET)?.sid });
     return Response.json(body, { status });
   }) as typeof fetch;
@@ -40,6 +42,7 @@ function answering(status: number, body: unknown = {}) {
 
 test.beforeEach(() => {
   calls = [];
+  bodies = [];
   for (const [key, value] of Object.entries(LOGIN_ENV)) {
     saved[key] = process.env[key];
     process.env[key] = value;
@@ -66,6 +69,25 @@ test("a sign-in's id is in the cookie and in every token made from it", async ()
   expect(user.sid).toBe(ID);
   expect(readIdentityHeader(identityHeader(user))?.sid).toBe(ID);
   expect(readIdentityToken(storageHeader(user, "remote", "ws"), SECRET)?.sid).toBe(ID);
+});
+
+test("the provider's refresh token goes to the API server and nowhere else", async () => {
+  answering(201, { id: ID, expiresAt: new Date(Date.now() + 3_600_000).toISOString() });
+  const user = { sub: ALICE.sub, name: ALICE.name };
+  const kept = await startSession(user, "the-refresh-token");
+  expect(bodies).toEqual([{ refreshToken: "the-refresh-token" }]);
+  const cookie = sessionCookie(new NextRequest("http://localhost:3000"), user, kept);
+  const [, payload] = cookie.value.split(".");
+  expect(Buffer.from(payload, "base64url").toString()).not.toContain("refresh");
+  // A provider that gives none.
+  await startSession(user);
+  expect(bodies[1]).toEqual({});
+});
+
+test("offline access is asked for only when the deployment says so", () => {
+  expect(loginScope({})).toBe("openid email profile");
+  expect(loginScope({ OIDC_OFFLINE_ACCESS: "1" })).toBe("openid email profile");
+  expect(loginScope({ OIDC_OFFLINE_ACCESS: "true" })).toBe("openid email profile offline_access");
 });
 
 test("only a server that says it keeps none leaves the cookie on its own", async () => {

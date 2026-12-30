@@ -883,6 +883,7 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     const as = (sid?: string) => ({ "X-Knowledge-User": signIdentityToken({ ...bob, ...(sid ? { sid } : {}), exp: now() + 600 }, SECRET!) });
     const signIn = async () => (await call<{ id: string }>("POST", "/identity/sessions", { headers: as(), expect: 201 })).data.id;
     const [first, second, third] = [await signIn(), await signIn(), await signIn()];
+    await call("POST", "/identity/sessions", { headers: as(), json: { refreshToken: 1 }, expect: 400 });
 
     const seen = await call<{ id: string }>("GET", "/identity/session", { headers: as(first), expect: 200 });
     assert.equal(seen.data.id, first);
@@ -927,6 +928,13 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     assert.deepEqual(Object.keys(traded.data.tokens.lab).sort(), ["identity", "memory", "storage"]);
     assert.deepEqual(Object.keys(traded.data.tokens.papers), ["identity"]);
     await call("POST", "/identity/mcp-tokens", { headers: remote, json: { servers: { lab: ["root"] } }, expect: 400 });
+    // Only a server with tokenExchange gets the login provider's token.
+    const exchanged = await call<{ exchanged: Record<string, { outcome: string }> }>("POST", "/identity/mcp-tokens", {
+      headers: remote,
+      json: { servers: { lab: ["exchange"] } },
+      expect: 200,
+    });
+    assert.deepEqual(exchanged.data.exchanged, { lab: { outcome: "NOT_CONFIGURED" } });
     await call("POST", "/identity/mcp-tokens", { headers: storageToken("conformance|alice"), json: { servers: { lab: ["identity"] } }, expect: 401 });
     await call("POST", "/identity/mcp-tokens", { json: { servers: {} }, expect: 401 });
     const input = { threadId: `conformance-${stamp}`, runId: "s1", messages: [], tools: [], context: [] };

@@ -35,6 +35,7 @@ export async function GET(req: NextRequest) {
   // The URL the provider redirected to, as the user's browser saw it.
   const current = new URL(`${appUrl(req)}/api/auth/callback${req.nextUrl.search}`);
   let claims: oidc.IDToken | undefined;
+  let refreshToken: string | undefined;
   try {
     const tokens = await oidc.authorizationCodeGrant(await oidcConfig(), current, {
       pkceCodeVerifier: login.verifier,
@@ -43,6 +44,7 @@ export async function GET(req: NextRequest) {
       idTokenExpected: true,
     });
     claims = tokens.claims();
+    refreshToken = tokens.refresh_token;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`[auth] sign-in failed: ${message}`);
@@ -53,7 +55,7 @@ export async function GET(req: NextRequest) {
   const user = userFromClaims(claims);
   let kept: KeptSession | null;
   try {
-    kept = await startSession(user);
+    kept = await startSession(user, refreshToken);
   } catch (err) {
     // Not signed in without it: nobody could end that sign-in.
     console.error(`[auth] the sign-in couldn't be kept: ${err instanceof Error ? err.message : err}`);

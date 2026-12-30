@@ -114,6 +114,8 @@ another. Check them after every deployment that changes configuration.
 | `AUTH_SECRET` | the UI and `api`, and nowhere else | `api` refuses every request as not signed in |
 | `KNOWLEDGE_PUBLIC_KEY` | `agent`, and every MCP server that gets the chatroom's tokens: `api`'s key from `GET /identity/public-key` | `agent` refuses every run, and a server every call with a chatroom token in it. A call with only an access token (`MCP_CALLER_TOKENS`) doesn't need the key. It changes whenever `AUTH_SECRET` does |
 | `OIDC_ISSUER` | the UI and every MCP server with `MCP_CALLER_TOKENS=oidc` or `either` | The server refuses every access token, or takes one person for two users |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | the UI and `api`, when a server in `MCP_SERVERS` has [`tokenExchange`](mcp-servers.md#tokens-the-chatroom-gets-from-keycloak) | `api` refuses to start without them. With another client's, the provider refuses the refresh tokens and every run gets `REAUTH_REQUIRED` or `TOKEN_SERVICE_UNAVAILABLE` |
+| `REFRESH_TOKEN_KEYS` | every `api` instance | An instance without the key a sign-in was encrypted with answers `REAUTH_REQUIRED` |
 | `${VAR}` named in `MCP_SERVERS` | `api` (for the "+" menu's buttons) and `agent` (for chat runs) | A server refuses the calls from the side that lacks it |
 | `SKILL_SCRIPTS` | `api` and `agent` | Skill pages say scripts run when they don't, or the reverse |
 | `CLAUDE_MODEL`, `ANTHROPIC_*` | `api` and `agent`, unless you mean them to differ | Follow-up chips and memory use another model or key than the chat |

@@ -132,8 +132,9 @@ Whichever way, with login a call is for one user. Every chatroom token in it (us
 memory) must be valid and name the user the call proved, or the call is refused before the
 tool does anything.
 
-The chatroom doesn't send access tokens yet, so its own runs can't use a server set to `oidc`
-unless something between them adds one. With `either`, a gateway must not send its own
+The chatroom's own runs don't send access tokens yet, so they can't use a server set to
+`oidc` unless something between them adds one. The API server can already get them (see
+[below](#tokens-the-chatroom-gets-from-keycloak)). With `either`, a gateway must not send its own
 credential in `Authorization`: the server would refuse it as a bad access token.
 
 With `oidc` or `either`:
@@ -176,6 +177,91 @@ may lack these claims, and are then refused.
 
 The server doesn't tell clients where to get a token (no OAuth discovery or 401 answer), so a
 client must be given one.
+
+### Tokens the chatroom gets from Keycloak
+
+An entry in `MCP_SERVERS` with `tokenExchange` is for a server that takes Keycloak access
+tokens, directly or behind a gateway:
+
+```json
+"inventory": {"url": "https://gateway.example.com/inventory/mcp",
+              "headers": {"x-litellm-api-key": "Bearer ${GATEWAY_KEY}"},
+              "tokenExchange": {"audience": "inventory-mcp", "scopes": ["inventory.read"]}}
+```
+
+`audience` is the server's `OIDC_AUDIENCE`. `scopes` may be left out. For a chat run, the API
+server refreshes the user's sign-in at Keycloak and exchanges the result for a token with that
+audience (OAuth 2.0 Token Exchange, RFC 8693). An agent asks for it at
+[`POST /identity/mcp-tokens`](remote-agent.md#what-the-backend-must-do) with the kind
+`exchange`.
+
+**Nothing in the chat uses such a server yet.** This repository's agent can't send the token,
+and a server that requires one must never be called without it. So the entry is left out of
+the "+" menu, of `POST /tools`, and of the runs of any agent that doesn't say it can send the
+token (`GET /plugins/run?supports=tokenExchange`). Only a backend of your own can use it.
+
+The entry must be an `http` one. An entry with `sse` or `stdio`, with `forwardIdentity`, with an
+`Authorization` header (that is where the token goes) or with a mistake in `tokenExchange` is
+left out whole, and the API server's log says why. `storageAccess` and `memoryAccess` work
+beside it, and the server gets those tokens only along with the access token.
+
+**Turn it on only when every API server has been upgraded.** One from 0.5.0 or before ignores
+`tokenExchange`: it lists the server and gives it to every agent, which then calls it with the
+entry's static headers alone. So:
+
+1. Upgrade every API server and wait until no old one is left.
+2. Set `REFRESH_TOKEN_KEYS` and the `OIDC_*` settings on the API servers, and `tokenExchange`
+   in `MCP_SERVERS`.
+3. Have people sign in again. A sign-in from before has no refresh token kept, so its runs get
+   `REAUTH_REQUIRED`.
+
+To go back to an old version, take the entry out first. An agent up to 0.4.0 reads
+`MCP_SERVERS` itself, so leave the entry out of its copy.
+
+With such an entry the API server refuses to start without login, a database, and:
+
+| Setting | Value |
+| --- | --- |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | The same as the web app's |
+| `REFRESH_TOKEN_KEYS` | What refresh tokens are encrypted with, e.g. `openssl rand -hex 32`. Never `AUTH_SECRET` |
+
+In Keycloak:
+
+- The web app's client must be confidential, with **Standard token exchange** on.
+- It must be able to ask for the audience: a client scope of it, or a client role the user has
+  on the server's client, puts the audience in the token. A user without the role gets
+  `PERMISSION_DENIED`, so roles are the way to say who may use a server.
+- Leave **Allow refresh token in Standard Token Exchange** off. It isn't used.
+- **Revoke Refresh Token** may be on. Then a refresh token works once and using it again ends
+  the session, so the API servers take turns per sign-in.
+
+**How long a sign-in can get tokens.** The chatroom keeps a sign-in for up to 7 days, but
+Keycloak ends a session after 30 minutes without use (SSO Session Idle) and 10 hours in all
+(SSO Session Max) by default. After that a run gets `REAUTH_REQUIRED`, though the rest of the
+chatroom still works. Either raise those limits, or set `OIDC_OFFLINE_ACCESS=true` on the web
+app to ask for a token that outlives the session. That one needs the realm role
+`offline_access` on every user: Keycloak refuses the sign-in of a user without it.
+
+**What ends it.** Signing out of the chatroom, or an Owner ending a member's sign-ins, deletes
+the refresh token, and no more access tokens are made. It isn't revoked at Keycloak. An access
+token already given out works until it expires, by default within 5 minutes.
+
+**HTTPS.** The gateway or server receives a token that proves who the user is, so use `https`
+for its `url` in production. `OIDC_ISSUER` must be `https` too, except on localhost or with
+`AUTH_ALLOW_HTTP=true`. For a certificate from your own authority, set `SSL_CERT_FILE` on the
+API server to a file with that authority's certificate. It replaces the built-in list, so add
+the public ones if the server also calls public hosts, such as the Claude API.
+Whatever connects to the MCP server must trust its certificate too.
+
+**Changing the key.** `REFRESH_TOKEN_KEYS` takes several keys, separated by commas or spaces.
+The first encrypts and all of them decrypt.
+
+1. Add the new key at the end, on every API server.
+2. Then move it to the front, on every API server.
+3. Remove the old one a week later, when every sign-in it encrypted has ended.
+
+If a key leaked, end the sessions in Keycloak as well: a new key doesn't make a stolen refresh
+token useless.
 
 ### Tokens and access
 

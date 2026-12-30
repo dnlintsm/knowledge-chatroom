@@ -311,6 +311,11 @@ def _run_caller(request: Request, via: str | None) -> bool:
     return not request.app.state.settings.auth_secret or via == tokens.REMOTE_VIA
 
 
+def _can_exchange(request: Request) -> bool:
+    """Whether the agent says it sends servers with `tokenExchange` their token: ?supports=tokenExchange."""
+    return "tokenExchange" in request.query_params.getlist("supports")
+
+
 def _builtin_manifests(request: Request) -> list[PluginManifest]:
     """The built-in plugins, read once, for the routes served without storage."""
     state = request.app.state
@@ -344,7 +349,8 @@ def _run_without_storage(request: Request) -> Response:
     if not _run_caller(request, claims.get("via") if claims else None):
         return send(401, {"error": RUN_TOKEN})
     servers = settings.tools.servers if settings.tools else {}
-    return send(200, {"skills": [], "servers": run_servers(_builtin_manifests(request), servers)})
+    run = run_servers(_builtin_manifests(request), servers, exchange=_can_exchange(request))
+    return send(200, {"skills": [], "servers": run})
 
 
 def _plugins_without_storage(request: Request) -> Response:
@@ -390,7 +396,8 @@ async def route_plugins(
             return send(401, {"error": RUN_TOKEN})
         thread = _thread(request)
         run, run_servers = await asyncio.gather(
-            skills.for_run(user_id, thread), skills.servers_for_run(user_id, servers, thread)
+            skills.for_run(user_id, thread),
+            skills.servers_for_run(user_id, servers, thread, exchange=_can_exchange(request)),
         )
         return send(
             200, {"skills": [run_skill(skill, mode) for skill, mode in run], "servers": run_servers}

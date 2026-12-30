@@ -3,15 +3,18 @@
 - `GET /identity/public-key`: the Ed25519 key outside services verify identity
   and storage tokens with (docs/remote-agent.md).
 - `POST /identity/mcp-tokens`: a remote backend's tokens for its MCP servers
-  (mcp_tokens.py).
+  (mcp_tokens.py, and token_exchange.py for the login provider's).
 - `POST /suggest`: the chat's follow-up chips (suggest.py).
 
-They need no storage. Only these exact paths and methods are served; anything
+They need no storage, except that an MCP server's token from the login provider
+needs the sign-in kept there. Only these exact paths and methods are served; anything
 else under them is answered 404.
 """
 
 from __future__ import annotations
 
+import logging
+import time
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -19,7 +22,7 @@ from fastapi.responses import Response
 
 from . import tokens
 from .identity import still_signed_in
-from .mcp_tokens import MAX_BODY_BYTES, mcp_tokens
+from .mcp_tokens import EXCHANGE, MAX_BODY_BYTES, mcp_tokens, parse_request
 from .request_body import parse_body, parse_json, read_body
 from .run_report import js_json, js_order
 from .storage_routes import (
@@ -28,8 +31,11 @@ from .storage_routes import (
     raw_path,
 )
 from .suggest import AGUI_MEDIA_TYPE, accepts_protobuf, encode_sse, suggest
+from .token_exchange import Exchanged, Outcome, every
 from .unserved import not_served
 
+logger = logging.getLogger("api")
+RUN_OVER = "The run's sign-in has ended, or its storage token has expired"
 router = APIRouter()
 
 
@@ -60,6 +66,65 @@ async def public_key_route(request: Request) -> Response:
     return _send(200, {"alg": "Ed25519", "key": tokens.public_key(secret)})
 
 
+def _expired_run(token: str | None, secret: str) -> bool:
+    """Whether a storage token refused as it is was a chat run's, and has only expired."""
+    claims = tokens.verify(token, secret, tokens.STORAGE_AUDIENCE, now=0) if token else None
+    return bool(claims) and claims["exp"] <= time.time() and claims.get("via") == tokens.REMOTE_VIA
+
+
+async def _exchange(request: Request, claims: dict[str, Any] | None, names: list[str]) -> Exchanged:
+    """The login provider's tokens for a run with login on; none when its sign-in can't be checked."""
+    state = request.app.state
+    exchanger = state.token_exchange
+    if exchanger is None or claims is None:
+        return Exchanged(every(names, Outcome.NOT_CONFIGURED))
+    try:
+        if await state.storage_ready():
+            return await exchanger.issue(state.storage.access, claims, names)
+    except Exception:
+        logger.exception("[token exchange] request failed")
+    return Exchanged(every(names, Outcome.TOKEN_SERVICE_UNAVAILABLE))
+
+
+async def _run_tokens(
+    request: Request, headers: dict[str, str], given: Any
+) -> tuple[int, dict[str, Any]]:
+    """The tokens `given` asks for; with an outcome for each the login provider makes, also in a 401."""
+    state = request.app.state
+    secret: str | None = state.settings.auth_secret
+    asked = [name for name, kinds in (parse_request(given) or {}).items() if EXCHANGE in kinds]
+
+    def refused(error: str, outcome: Outcome) -> tuple[int, dict[str, Any]]:
+        exchanged = {"exchanged": every(asked, outcome)} if asked else {}
+        return 401, {"error": error, **exchanged}
+
+    run = headers.get(tokens.STORAGE_HEADER)
+    claims = tokens.verify(run, secret, tokens.STORAGE_AUDIENCE) if secret and run else None
+    # Identity tokens go to servers that can't ask whether the sign-in lasts.
+    if claims and not await still_signed_in(request, claims):
+        known = await state.storage_ready()
+        return refused(
+            "Sign in first",
+            Outcome.REAUTH_REQUIRED if known else Outcome.TOKEN_SERVICE_UNAVAILABLE,
+        )
+    status, body = mcp_tokens(headers, given, secret)
+    if status == 401 and secret and _expired_run(run, secret):
+        return refused(body["error"], Outcome.RUN_EXPIRED)
+    if status != 200 or not asked:
+        return status, body
+    exchanged = await _exchange(request, claims, asked)
+    if exchanged.over:
+        return 401, {"error": RUN_OVER, "exchanged": exchanged.servers}
+    # A server gets none of its tokens without the one it requires.
+    made = {
+        name: {}
+        if name in exchanged.servers and exchanged.servers[name]["outcome"] != Outcome.ISSUED
+        else kinds
+        for name, kinds in body["tokens"].items()
+    }
+    return 200, {"tokens": made, "exchanged": exchanged.servers}
+
+
 @router.api_route("/identity/mcp-tokens", methods=ALL_METHODS, include_in_schema=False)
 async def mcp_tokens_route(request: Request) -> Response:
     if raw_path(request) != "/identity/mcp-tokens":
@@ -84,14 +149,7 @@ async def mcp_tokens_route(request: Request) -> Response:
             for name in (tokens.STORAGE_HEADER, tokens.MEMORY_HEADER)
             if (value := _header(request, name)) is not None
         }
-        secret: str | None = request.app.state.settings.auth_secret
-        # Identity tokens go to servers that can't ask whether the sign-in lasts.
-        run = headers.get(tokens.STORAGE_HEADER) if secret else None
-        claims = tokens.verify(run, secret, tokens.STORAGE_AUDIENCE) if secret and run else None
-        if claims and not await still_signed_in(request, claims):
-            status, body = 401, {"error": "Sign in first"}
-        else:
-            status, body = mcp_tokens(headers, given, secret)
+        status, body = await _run_tokens(request, headers, given)
     return _send(status, body, {"Cache-Control": "no-store"})
 
 

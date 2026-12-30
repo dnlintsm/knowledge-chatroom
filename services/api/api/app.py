@@ -27,10 +27,12 @@ from .memory_agent import RECALL_TEXT
 from .memory_learn import MemoryLearner
 from .pipelines import Pipelines
 from .platform import Platform, parse_admins
+from .refresh_tokens import Cipher, RefreshTokens
 from .routes import ROUTERS, STORAGE_PREFIXES
 from .search import SearchService
 from .semantic import SemanticIndex, remote_host
 from .storage import RowSecurityRefusedError, Storage, open_storage
+from .token_exchange import Provider, TokenExchanger
 from .unserved import ALL_METHODS as METHODS
 from .unserved import not_served
 from .workspaces import Workspaces
@@ -256,6 +258,8 @@ def create_app(settings: Settings) -> FastAPI:
         app.state.workspaces = None
         app.state.pipelines = None
         app.state.platform = None
+        # Access tokens for MCP servers with tokenExchange (token_exchange.py); None when there are none.
+        app.state.token_exchange = None
         if settings.database_url:
             pool = db.open_pool(settings.database_url)
             await pool.open(wait=False)
@@ -265,6 +269,12 @@ def create_app(settings: Settings) -> FastAPI:
             app.state.platform = Platform(
                 pool, parse_admins(settings.platform_admins), settings.recovery_idle_days
             )
+            if settings.exchange and settings.tools:
+                app.state.token_exchange = TokenExchanger(
+                    Provider(settings.exchange),
+                    RefreshTokens(pool, Cipher(settings.exchange.keys)),
+                    settings.tools.servers,
+                )
             try:
                 found = await db.schema(pool, settings.migrations_dir)
             except Exception as err:  # /health reports the database is not ready.
@@ -293,6 +303,8 @@ def create_app(settings: Settings) -> FastAPI:
                 watcher.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await watcher
+            if app.state.token_exchange:
+                await app.state.token_exchange.provider.close()
             for job in app.state.jobs:
                 job.cancel()
                 with contextlib.suppress(asyncio.CancelledError):

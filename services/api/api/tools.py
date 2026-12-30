@@ -8,7 +8,8 @@
 
 The servers come from MCP_SERVERS, which only this server reads: chat runs get them
 from GET /plugins/run (plugin_catalog.run_servers). Only those with a `ui` block
-show up here. A call goes to the server as a chat run's
+show up here, and none with `tokenExchange`: the menu can't send an exchanged token
+yet, and the server must not get a call without one. A call goes to the server as a chat run's
 would: with the user's identity (forwardIdentity, signed for "mcp:<server>") and
 a storage token (storageAccess), so the server sees the same person whether
 Claude or a button asked. These routes don't need storage.
@@ -55,6 +56,8 @@ DEFAULT_CALL_TIMEOUT_MS = 120_000
 # Names the agent's own tool server already uses.
 _RESERVED = {"copilotkit"}
 _NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
+# A scope-token of RFC 6749: printable ASCII without spaces, quotes or backslashes.
+_SCOPE = re.compile(r"[\x21\x23-\x5b\x5d-\x7e]{1,200}")
 _VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 _ERROR_PREFIX = re.compile(r"^Error executing tool [A-Za-z0-9_-]+: ")
 _AGENT_HEADERS = (tokens.IDENTITY_HEADER, tokens.STORAGE_HEADER, tokens.MEMORY_HEADER)
@@ -72,6 +75,14 @@ class ToolUi:
 
 
 @dataclass(frozen=True)
+class TokenExchange:
+    """An entry's `tokenExchange`: the server takes an access token issued for `audience` (token_exchange.py)."""
+
+    audience: str
+    scopes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class ExternalServer:
     type: str  # http | sse | stdio
     url: str | None = None
@@ -79,6 +90,9 @@ class ExternalServer:
     forward_identity: bool = False
     storage_access: bool = False
     memory_access: bool = False
+    # The server must never be called without an exchanged token, so whatever
+    # can't send one leaves it out: the menu, and an agent that doesn't say it can.
+    exchange: TokenExchange | None = None
     ui: ToolUi | None = None
     # The entry as a run's Claude Code gets it, with ${VAR} left for the agent to
     # fill from its own environment (GET /plugins/run).
@@ -90,6 +104,7 @@ class ExternalServer:
         return [
             kind
             for kind, on in (
+                ("exchange", self.exchange is not None),
                 ("identity", self.forward_identity),
                 ("storage", self.storage_access),
                 ("memory", self.memory_access),
@@ -153,6 +168,30 @@ def _parse_ui(raw: Any) -> ToolUi:
     )
 
 
+def _parse_exchange(raw: dict[str, Any], kind: Any) -> TokenExchange:
+    """An entry's `tokenExchange`. Refused, so the whole entry is left out, rather than used without it."""
+    given = raw["tokenExchange"]
+    if kind != "http":
+        raise ValueError("tokenExchange needs an http server")
+    if not isinstance(given, dict):
+        raise ValueError("tokenExchange must be an object")
+    if extra := sorted(set(given) - {"audience", "scopes"}):
+        raise ValueError(f"tokenExchange takes only audience and scopes, not {', '.join(extra)}")
+    audience, scopes = given.get("audience"), given.get("scopes", [])
+    if not isinstance(audience, str) or not js_trim(audience):
+        raise ValueError("tokenExchange needs an audience")
+    if not isinstance(scopes, list) or not all(
+        isinstance(s, str) and _SCOPE.fullmatch(s) for s in scopes
+    ):
+        raise ValueError("tokenExchange.scopes must be a list of scope names")
+    if raw.get("forwardIdentity") is True:
+        raise ValueError("tokenExchange and forwardIdentity can't be used together")
+    headers = raw.get("headers")
+    if isinstance(headers, dict) and any(h.lower() == "authorization" for h in headers):
+        raise ValueError("Authorization carries the exchanged token, so headers can't set it")
+    return TokenExchange(js_trim(audience), tuple(dict.fromkeys(scopes)))
+
+
 def _parse_server(name: str, raw: Any, env: Mapping[str, str]) -> ExternalServer:
     if not _NAME.fullmatch(name):
         raise ValueError("names may use letters, digits, _ and - only")
@@ -165,6 +204,7 @@ def _parse_server(name: str, raw: Any, env: Mapping[str, str]) -> ExternalServer
     flags = {
         key: raw.get(key) is True for key in ("forwardIdentity", "storageAccess", "memoryAccess")
     }
+    exchange = _parse_exchange(raw, kind) if "tokenExchange" in raw else None
     if kind == "stdio":
         if not isinstance(raw.get("command"), str) or not raw["command"]:
             raise ValueError("stdio needs a command")
@@ -206,6 +246,7 @@ def _parse_server(name: str, raw: Any, env: Mapping[str, str]) -> ExternalServer
         forward_identity=flags["forwardIdentity"],
         storage_access=flags["storageAccess"],
         memory_access=flags["memoryAccess"],
+        exchange=exchange,
         ui=None if "ui" not in raw else _parse_ui(raw["ui"]),
     )
 
@@ -256,7 +297,7 @@ def tool_menu(servers: Mapping[str, ExternalServer]) -> list[dict[str, Any]]:
             "callable": list(s.ui.tools),
         }
         for name, s in servers.items()
-        if s.ui
+        if s.ui and not s.exchange
     ]
 
 
@@ -449,7 +490,7 @@ async def tools_route(request: Request) -> Response:
     if request.method != "POST":
         return _send(405, {"error": "Method not allowed"})
     found = servers.get(server)
-    ui = found.ui if found else None
+    ui = found.ui if found and not found.exchange else None
     if found is None or ui is None:
         return _send(
             404, {"error": f"No tool server {json.dumps(server, ensure_ascii=False)} in the menu"}

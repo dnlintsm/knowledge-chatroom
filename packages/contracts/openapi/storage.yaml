@@ -3239,13 +3239,26 @@ paths:
         names it in every token it signs for the user (the `sid` claim). A token that names a
         sign-in is refused (401) once that has ended, whatever the token's own expiry. The
         app's `X-Knowledge-User` token only.
+
+        The body may carry the login provider's refresh token. It is kept, encrypted, only when a
+        server in MCP_SERVERS has `tokenExchange`, and goes when the sign-in does. No answer
+        ever holds it.
       security: [{user: []}]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken: { type: string, description: The login provider's refresh token for this sign-in. }
       responses:
         "201":
           description: Kept.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/LoginSession" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/SignIn" }
         "404":
           description: "This server keeps no sign-ins: it has no database, or login is off."
@@ -3315,6 +3328,12 @@ paths:
         than the tokens they came from; tokens made for an outside service can't be traded.
         Without login it needs no storage token and gives only memory tokens, in the unsigned
         local form.
+
+        `exchange` asks for the login provider's access token for a server with `tokenExchange`
+        in MCP_SERVERS, which also says for what audience and scopes. It needs a storage token
+        that names a sign-in this server keeps, and that sign-in is checked again once the
+        provider has answered. Each server asked for this way has an entry in `exchanged`, also
+        in a 401; one without an `ISSUED` token gets none of its other tokens either.
       security:
         - storage: []
         - storage: []
@@ -3334,7 +3353,7 @@ paths:
                   description: The tokens wanted, by server name.
                   additionalProperties:
                     type: array
-                    items: { type: string, enum: [identity, storage, memory] }
+                    items: { type: string, enum: [identity, storage, memory, exchange] }
       responses:
         "200":
           description: "The tokens made, by server name: a kind is missing when the run has none (no login, or no memory in this chat)."
@@ -3352,8 +3371,18 @@ paths:
                         identity: { type: string }
                         storage: { type: string }
                         memory: { type: string }
+                  exchanged: { $ref: "#/components/schemas/ExchangedTokens" }
         "400": { $ref: "#/components/responses/BadRequest" }
-        "401": { $ref: "#/components/responses/SignIn" }
+        "401":
+          description: "No valid run token, or the run's sign-in has ended; `exchanged` when `exchange` was asked for."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error: { type: string }
+                  exchanged: { $ref: "#/components/schemas/ExchangedTokens" }
 
   /suggest:
     post:
@@ -3908,11 +3937,20 @@ paths:
         app makes it): not the app's sign-in, and not a token an MCP server was given. Without
         storage (or while it starts) it still answers, with no skills and the servers in their
         MCP_SERVERS modes.
+
+        A server with `tokenExchange` is left out unless `supports` says the agent can send its
+        token: one that can't would connect with the entry's own headers alone.
       parameters:
         - name: thread
           in: query
           description: The chat; its modes apply.
           schema: { type: string }
+        - name: supports
+          in: query
+          description: |
+            What the agent can do. `tokenExchange`: for a server with `exchange` in its access, it gets
+            the token at POST /identity/mcp-tokens before each connection, and never connects without it.
+          schema: { type: string, enum: [tokenExchange] }
       responses:
         "200":
           description: The run's skills and servers.
@@ -5409,6 +5447,33 @@ components:
         id: { type: string, format: uuid }
         expiresAt: { type: string, format: date-time }
 
+    ExchangedTokens:
+      type: object
+      description: What came of `exchange` for each server asked for, by name.
+      additionalProperties: { $ref: "#/components/schemas/ExchangedToken" }
+
+    ExchangedToken:
+      type: object
+      required: [outcome]
+      properties:
+        outcome:
+          type: string
+          enum: [ISSUED, REAUTH_REQUIRED, PERMISSION_DENIED, RUN_EXPIRED, TOKEN_SERVICE_UNAVAILABLE, NOT_CONFIGURED]
+          description: |
+            - `ISSUED`: accessToken and expiresAt are set.
+            - `REAUTH_REQUIRED`: the user must sign in again. Their sign-in or the provider's session has
+              ended, or the provider's refresh token wasn't kept for it.
+            - `PERMISSION_DENIED`: the provider gives this user no token for this server, or not with its scopes.
+            - `RUN_EXPIRED`: the run's storage token has expired. Only a new run gets tokens.
+            - `TOKEN_SERVICE_UNAVAILABLE`: the provider or the database didn't answer, or the provider
+              refused this deployment's settings (the server's log says which). Asking again may work.
+            - `NOT_CONFIGURED`: MCP_SERVERS has no server of this name with `tokenExchange`.
+        accessToken: { type: string, description: "The provider's access token, issued for this server: its Authorization bearer." }
+        expiresAt:
+          type: string
+          format: date-time
+          description: "Start no request with it after this: the first of the token's own expiry, the run's storage token's and the sign-in's."
+
     EndedSessions:
       type: object
       required: [ended]
@@ -6785,7 +6850,7 @@ components:
         access:
           type: array
           description: The tokens each run sends it; trade the run's own for them at POST /identity/mcp-tokens.
-          items: { type: string, enum: [identity, storage, memory] }
+          items: { type: string, enum: [identity, storage, memory, exchange] }
         label: { type: [string, "null"], description: "Its entry in the chat's + menu; null when it has none." }
         chip: { type: [string, "null"], description: "The chip's text while it is on in a chat." }
         chipOn: { type: boolean, description: "Its chip is saved as on in this chat (the chat's mode is auto), whatever knowledge_chatroom.tools says." }

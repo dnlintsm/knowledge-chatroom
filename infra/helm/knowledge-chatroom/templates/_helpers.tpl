@@ -151,6 +151,17 @@ A required key must be in the Secret or the pod won't start; an optional one may
 {{- end }}
 {{- end -}}
 
+{{/* The names in mcpServers of the servers with tokenExchange, as JSON. */}}
+{{- define "kc.exchangeServers" -}}
+{{- $names := list -}}
+{{- range $name, $server := default .Values.mcpServers .Values.mcpServers.mcpServers -}}
+{{- if and (kindIs "map" $server) (hasKey $server "tokenExchange") -}}
+{{- $names = append $names $name -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $names -}}
+{{- end -}}
+
 {{/* Settings api and the migration Job must agree on. */}}
 {{- define "kc.schemaEnv" -}}
 {{- $env := dict
@@ -228,6 +239,16 @@ affinity:
 {{- end -}}
 {{- if and .Values.api.serviceAccount.create .Values.serviceAccount.create (eq (include "kc.apiServiceAccountName" .) (include "kc.serviceAccountName" .)) -}}
 {{- fail "api.serviceAccount.name must differ from serviceAccount.name: only api should hold the object store's role" -}}
+{{- end -}}
+{{- /*
+An api up to 0.5.0 ignores tokenExchange, and would call and hand out such a server with its
+static headers alone.
+*/ -}}
+{{- if fromJsonArray (include "kc.exchangeServers" .) -}}
+{{- $tag := default .Chart.AppVersion (default .Values.image.tag .Values.api.image.tag) | toString -}}
+{{- if and (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $tag) (semverCompare "<0.5.1-0" $tag) -}}
+{{- fail (printf "tokenExchange in mcpServers needs api after 0.5.0, not %s" $tag) -}}
+{{- end -}}
 {{- end -}}
 {{- /*
 MIGRATION_DATABASE_URL and ROW_SECURITY_ROLE came in 0.5.0: api.migrate before it reads

@@ -1630,6 +1630,10 @@ export interface paths {
          *     names it in every token it signs for the user (the `sid` claim). A token that names a
          *     sign-in is refused (401) once that has ended, whatever the token's own expiry. The
          *     app's `X-Knowledge-User` token only.
+         *
+         *     The body may carry the login provider's refresh token. It is kept, encrypted, only when a
+         *     server in MCP_SERVERS has `tokenExchange`, and goes when the sign-in does. No answer
+         *     ever holds it.
          */
         post: operations["startLoginSession"];
         delete?: never;
@@ -1676,6 +1680,12 @@ export interface paths {
          *     than the tokens they came from; tokens made for an outside service can't be traded.
          *     Without login it needs no storage token and gives only memory tokens, in the unsigned
          *     local form.
+         *
+         *     `exchange` asks for the login provider's access token for a server with `tokenExchange`
+         *     in MCP_SERVERS, which also says for what audience and scopes. It needs a storage token
+         *     that names a sign-in this server keeps, and that sign-in is checked again once the
+         *     provider has answered. Each server asked for this way has an entry in `exchanged`, also
+         *     in a 401; one without an `ISSUED` token gets none of its other tokens either.
          */
         post: operations["tradeMcpTokens"];
         delete?: never;
@@ -2013,6 +2023,9 @@ export interface paths {
          *     app makes it): not the app's sign-in, and not a token an MCP server was given. Without
          *     storage (or while it starts) it still answers, with no skills and the servers in their
          *     MCP_SERVERS modes.
+         *
+         *     A server with `tokenExchange` is left out unless `supports` says the agent can send its
+         *     token: one that can't would connect with the entry's own headers alone.
          */
         get: operations["runPlugins"];
         put?: never;
@@ -2734,6 +2747,31 @@ export interface components {
             id: string;
             /** Format: date-time */
             expiresAt: string;
+        };
+        /** @description What came of `exchange` for each server asked for, by name. */
+        ExchangedTokens: {
+            [key: string]: components["schemas"]["ExchangedToken"];
+        };
+        ExchangedToken: {
+            /**
+             * @description - `ISSUED`: accessToken and expiresAt are set.
+             *     - `REAUTH_REQUIRED`: the user must sign in again. Their sign-in or the provider's session has
+             *       ended, or the provider's refresh token wasn't kept for it.
+             *     - `PERMISSION_DENIED`: the provider gives this user no token for this server, or not with its scopes.
+             *     - `RUN_EXPIRED`: the run's storage token has expired. Only a new run gets tokens.
+             *     - `TOKEN_SERVICE_UNAVAILABLE`: the provider or the database didn't answer, or the provider
+             *       refused this deployment's settings (the server's log says which). Asking again may work.
+             *     - `NOT_CONFIGURED`: MCP_SERVERS has no server of this name with `tokenExchange`.
+             * @enum {string}
+             */
+            outcome: "ISSUED" | "REAUTH_REQUIRED" | "PERMISSION_DENIED" | "RUN_EXPIRED" | "TOKEN_SERVICE_UNAVAILABLE" | "NOT_CONFIGURED";
+            /** @description The provider's access token, issued for this server: its Authorization bearer. */
+            accessToken?: string;
+            /**
+             * Format: date-time
+             * @description Start no request with it after this: the first of the token's own expiry, the run's storage token's and the sign-in's.
+             */
+            expiresAt?: string;
         };
         EndedSessions: {
             /** @description How many sign-ins ended. */
@@ -3695,7 +3733,7 @@ export interface components {
              */
             mode: "auto" | "manual";
             /** @description The tokens each run sends it; trade the run's own for them at POST /identity/mcp-tokens. */
-            access: ("identity" | "storage" | "memory")[];
+            access: ("identity" | "storage" | "memory" | "exchange")[];
             /** @description Its entry in the chat's + menu; null when it has none. */
             label: string | null;
             /** @description The chip's text while it is on in a chat. */
@@ -7821,7 +7859,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description The login provider's refresh token for this sign-in. */
+                    refreshToken?: string;
+                };
+            };
+        };
         responses: {
             /** @description Kept. */
             201: {
@@ -7832,6 +7877,7 @@ export interface operations {
                     "application/json": components["schemas"]["LoginSession"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["SignIn"];
             /** @description This server keeps no sign-ins: it has no database, or login is off. */
             404: {
@@ -7925,7 +7971,7 @@ export interface operations {
                 "application/json": {
                     /** @description The tokens wanted, by server name. */
                     servers: {
-                        [key: string]: ("identity" | "storage" | "memory")[];
+                        [key: string]: ("identity" | "storage" | "memory" | "exchange")[];
                     };
                 };
             };
@@ -7945,11 +7991,23 @@ export interface operations {
                                 memory?: string;
                             };
                         };
+                        exchanged?: components["schemas"]["ExchangedTokens"];
                     };
                 };
             };
             400: components["responses"]["BadRequest"];
-            401: components["responses"]["SignIn"];
+            /** @description No valid run token, or the run's sign-in has ended; `exchanged` when `exchange` was asked for. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        exchanged?: components["schemas"]["ExchangedTokens"];
+                    };
+                };
+            };
         };
     };
     suggestFollowUps: {
@@ -8539,6 +8597,11 @@ export interface operations {
             query?: {
                 /** @description The chat; its modes apply. */
                 thread?: string;
+                /**
+                 * @description What the agent can do. `tokenExchange`: for a server with `exchange` in its access, it gets
+                 *     the token at POST /identity/mcp-tokens before each connection, and never connects without it.
+                 */
+                supports?: "tokenExchange";
             };
             header?: never;
             path?: never;

@@ -568,6 +568,8 @@ def run_servers(
     servers: Mapping[str, ExternalServer],
     layers: Layers | None = None,
     hub: Iterable[PluginManifest] = (),
+    *,
+    exchange: bool = False,
 ) -> list[dict[str, Any]]:
     """The servers for GET /plugins/run: each one's Claude Code config, the tokens it gets and its "+" menu entry.
 
@@ -576,6 +578,10 @@ def run_servers(
     user (or in the chat) is left out. `hub` are the installed hub plugins: each
     approved server of one that is Auto joins, with the tokens both granted and
     asked for; a held one never does, nor one with the name of a server already in.
+
+    A server with `tokenExchange` joins only when the agent says it can send the exchanged
+    token (`exchange`). One that can't would connect with the entry's other headers alone,
+    such as a gateway's key.
     """
     plugins = server_plugins(builtins, servers)
     layers = layers or {}
@@ -584,7 +590,7 @@ def run_servers(
         ui = server.ui
         chosen = layers.get(plugins[name]) or {}
         mode = server_mode(server, chosen)
-        if mode == "off":
+        if mode == "off" or (server.exchange and not exchange):
             continue
         run.append(
             {
@@ -638,8 +644,10 @@ def catalog(
     `layers` are the modes chosen for each plugin; its servers' modes follow them.
     `workspace` are the workspace's plugins/ folders (workspace_plugins), `hub` the
     installed hub plugins in the plugin layout (a hub skill is a plugin of its own).
+    A server with `tokenExchange` isn't listed: no chat can use one yet.
     """
     layers = layers or {}
+    servers = {name: server for name, server in servers.items() if not server.exchange}
     skills = list(skills)
     by_plugin: dict[str, list[str]] = {}
     for skill in skills:
