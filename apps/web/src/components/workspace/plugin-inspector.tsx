@@ -45,7 +45,6 @@ import {
   type SkillInfo,
   type SkillMode,
 } from "./skills";
-import { useWorkspace } from "./store";
 import { PLUGIN_HUB_TAB, skillTab } from "./types";
 import { useWorkbench } from "./workbench";
 
@@ -71,13 +70,12 @@ export function PluginInspector({ pluginId }: { pluginId: string }) {
     setMode,
     setPluginMode,
   } = useSkills();
-  const ws = useWorkspace();
   const { editor } = useWorkbench();
   const assistantName = useAssistantName();
   const [notice, setNotice] = useState<Notice | null>(null);
   const [toggling, setToggling] = useState(false);
 
-  const editable = ws.storageMode === "server";
+  const editable = status === "ready";
   const items = pluginListItems(skills, plugins);
   const item =
     items.find((entry) => entry.id === pluginId) ??
@@ -99,6 +97,21 @@ export function PluginInspector({ pluginId }: { pluginId: string }) {
       };
     })();
 
+  const noticeBanner = notice && (
+    <p
+      role="status"
+      data-testid="skill-notice"
+      className={cn(
+        "rounded-md border px-3 py-2 text-label",
+        notice.kind === "error"
+          ? "border-[var(--destructive)]/40 bg-[var(--destructive)]/10 text-[var(--foreground)]"
+          : "border-[var(--border)] bg-[var(--secondary)] text-[var(--foreground)]",
+      )}
+    >
+      {typeof notice.text === "function" ? notice.text(t) : notice.text}
+    </p>
+  );
+
   if (status === "loading" && !item) {
     return (
       <div
@@ -117,11 +130,16 @@ export function PluginInspector({ pluginId }: { pluginId: string }) {
         data-testid="plugin-inspector"
         className="mx-auto flex max-w-2xl flex-col items-start gap-3 px-6 py-10 text-body"
       >
-        <div className="flex items-center gap-2 text-title font-semibold">
-          <Puzzle className="size-4 text-[var(--muted-foreground)]" />
-          <span>{t("inspectorNotFoundTitle")}</span>
-        </div>
-        <p className="text-[var(--muted-foreground)]">{t("inspectorNotFoundHint")}</p>
+        {noticeBanner}
+        {notice?.kind !== "ok" && (
+          <>
+            <div className="flex items-center gap-2 text-title font-semibold">
+              <Puzzle className="size-4 text-[var(--muted-foreground)]" />
+              <span>{t("inspectorNotFoundTitle")}</span>
+            </div>
+            <p className="text-[var(--muted-foreground)]">{t("inspectorNotFoundHint")}</p>
+          </>
+        )}
         {hub && (
           <Button variant="outline" size="sm" onClick={() => editor.open(PLUGIN_HUB_TAB)}>
             <Store className="size-3.5" />
@@ -133,6 +151,11 @@ export function PluginInspector({ pluginId }: { pluginId: string }) {
   }
 
   const enabled = isItemEnabled(item);
+  const resetsSkillOverrides =
+    enabled &&
+    item.kind === "plugin" &&
+    item.skills.some((s) => s.userMode !== null && s.userMode !== "off");
+
   const toggleOnOff = async () => {
     if (!editable || toggling) return;
     setToggling(true);
@@ -153,6 +176,7 @@ export function PluginInspector({ pluginId }: { pluginId: string }) {
   const sourceLabel = item.hubPin
     ? t("hubVersion", { version: item.hubPin.version })
     : t(item.source);
+  const hasHeaderHubActions = item.kind === "plugin" && Boolean(item.hubPin) && canSetDefaults;
 
   return (
     <div
@@ -161,20 +185,7 @@ export function PluginInspector({ pluginId }: { pluginId: string }) {
       data-inspector-id={item.id}
       className="mx-auto flex max-w-4xl flex-col gap-4 px-5 py-5 text-body"
     >
-      {notice && (
-        <p
-          role="status"
-          data-testid="skill-notice"
-          className={cn(
-            "rounded-md border px-3 py-2 text-label",
-            notice.kind === "error"
-              ? "border-[var(--destructive)]/40 bg-[var(--destructive)]/10 text-[var(--foreground)]"
-              : "border-[var(--border)] bg-[var(--secondary)] text-[var(--foreground)]",
-          )}
-        >
-          {typeof notice.text === "function" ? notice.text(t) : notice.text}
-        </p>
-      )}
+      {noticeBanner}
 
       {/* Hero header */}
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border)] pb-4">
@@ -208,6 +219,7 @@ export function PluginInspector({ pluginId }: { pluginId: string }) {
               role="switch"
               aria-checked={enabled}
               aria-label={t("togglePlugin", { name: item.title })}
+              title={resetsSkillOverrides ? t("toggleResetsOverrides") : undefined}
               data-testid="inspector-plugin-toggle"
               disabled={toggling}
               onClick={() => void toggleOnOff()}
@@ -258,7 +270,7 @@ export function PluginInspector({ pluginId }: { pluginId: string }) {
       </header>
 
       {/* Hub lifecycle actions (update diff, fork, uninstall) */}
-      {item.kind === "plugin" && item.hubPin && canSetDefaults && (
+      {hasHeaderHubActions && item.hubPin && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-[var(--border)] bg-surface-raised px-3.5 py-2.5 text-label">
           <span className="font-medium text-[var(--muted-foreground)]">{t("hubActions")}</span>
           <HubEntryActions name={item.plugin.name} pin={item.hubPin} notify={setNotice} />
@@ -308,6 +320,7 @@ export function PluginInspector({ pluginId }: { pluginId: string }) {
                   skill={skill}
                   plugin={item.plugin}
                   showOverrides={item.kind === "plugin"}
+                  showHubActions={!hasHeaderHubActions}
                   editable={editable}
                   canSetDefaults={canSetDefaults}
                   notify={setNotice}
@@ -569,6 +582,7 @@ function InspectorSkillCard({
   skill,
   plugin,
   showOverrides,
+  showHubActions,
   editable,
   canSetDefaults,
   notify,
@@ -576,6 +590,7 @@ function InspectorSkillCard({
   skill: SkillInfo;
   plugin: PluginInfo;
   showOverrides: boolean;
+  showHubActions: boolean;
   editable: boolean;
   canSetDefaults: boolean;
   notify: (notice: Notice) => void;
@@ -694,7 +709,7 @@ function InspectorSkillCard({
         </div>
       )}
 
-      <SkillActions skill={skill} notify={notify} />
+      <SkillActions skill={skill} notify={notify} showHubActions={showHubActions} />
     </div>
   );
 }

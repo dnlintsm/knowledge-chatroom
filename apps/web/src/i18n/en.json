@@ -236,7 +236,9 @@
     "showScopeOverrides": "Per-chat & workspace overrides",
     "hideScopeOverrides": "Hide overrides",
     "hubSubtitle": "Browse, inspect, and install plugins and skills published on this deployment.",
-    "hubSelectHint": "Select a plugin or skill from the list to inspect its versions, MCP servers, and instructions."
+    "hubSelectHint": "Select a plugin or skill from the list to inspect its versions, MCP servers, and instructions.",
+    "toggleResetsOverrides": "Turning off clears per-skill mode overrides for this plugin",
+    "exportWorkspaceSkills": "Export workspace skills (.zip)"
   },
   "sop": {
     "blankTitle": "New process SOP",

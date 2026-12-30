@@ -457,6 +457,10 @@ function PluginSidebarCard({
   const update = item.hubPin && item.hubPin.latest > item.hubPin.version ? item.hubPin.latest : null;
   const needsScripts = item.skills.some((s) => s.needsExecution);
   const singleSkill = item.skills.length === 1 ? item.skills[0] : null;
+  const resetsSkillOverrides =
+    enabled &&
+    item.kind === "plugin" &&
+    item.skills.some((s) => s.userMode !== null && s.userMode !== "off");
 
   const toggle = async () => {
     if (!editable || busy) return;
@@ -486,27 +490,35 @@ function PluginSidebarCard({
           : "border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)]/45",
       )}
     >
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-start gap-1.5">
         <button
           type="button"
+          aria-label={item.title}
           aria-current={selected ? "page" : undefined}
           onClick={onSelect}
-          className="flex min-w-0 flex-1 items-center gap-1.5 text-left cursor-pointer focus-visible:outline-none focus-visible:underline"
+          className="min-w-0 flex-1 text-left cursor-pointer focus-visible:outline-none focus-visible:underline"
         >
-          {item.kind === "workspace-skill" ? (
-            <Sparkles aria-hidden="true" className="size-3.5 shrink-0 text-amber-500" />
-          ) : (
-            <Puzzle aria-hidden="true" className="size-3.5 shrink-0 text-[var(--muted-foreground)]" />
+          <span className="flex items-center gap-1.5">
+            {item.kind === "workspace-skill" ? (
+              <Sparkles aria-hidden="true" className="size-3.5 shrink-0 text-amber-500" />
+            ) : (
+              <Puzzle aria-hidden="true" className="size-3.5 shrink-0 text-[var(--muted-foreground)]" />
+            )}
+            <span className="min-w-0 truncate text-body font-medium">{item.title}</span>
+            {update && (
+              <span
+                data-testid="skill-note"
+                title={t("updateReady", { version: update })}
+                className="size-2 shrink-0 rounded-full bg-brand"
+              />
+            )}
+            {item.hubPin && <TrustBadges {...item.hubPin} verified={false} />}
+          </span>
+          {item.description && (
+            <span className="mt-1 block truncate text-caption text-[var(--muted-foreground)]">
+              {item.description}
+            </span>
           )}
-          <span className="min-w-0 truncate text-body font-medium">{item.title}</span>
-          {update && (
-            <span
-              data-testid="skill-note"
-              title={t("updateReady", { version: update })}
-              className="size-2 shrink-0 rounded-full bg-brand"
-            />
-          )}
-          {item.hubPin && <TrustBadges {...item.hubPin} verified={false} />}
         </button>
 
         {editable && (
@@ -515,6 +527,7 @@ function PluginSidebarCard({
             role="switch"
             aria-checked={enabled}
             aria-label={t("togglePlugin", { name: item.title })}
+            title={resetsSkillOverrides ? t("toggleResetsOverrides") : undefined}
             data-testid="plugin-toggle"
             disabled={busy}
             onClick={(e) => {
@@ -522,7 +535,7 @@ function PluginSidebarCard({
               void toggle();
             }}
             className={cn(
-              "inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
+              "mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
               enabled
                 ? "justify-end bg-brand"
                 : "justify-start border border-[var(--border)] bg-[var(--secondary)]",
@@ -538,16 +551,6 @@ function PluginSidebarCard({
           </button>
         )}
       </div>
-
-      {item.description && (
-        <button
-          type="button"
-          onClick={onSelect}
-          className="mt-1 block w-full truncate text-left text-caption text-[var(--muted-foreground)] cursor-pointer"
-        >
-          {item.description}
-        </button>
-      )}
 
       <div className="mt-1.5 flex flex-wrap items-center gap-1 text-caption">
         {item.skills.length > 0 && (
@@ -659,11 +662,13 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
 
   const items = pluginListItems(skills, plugins);
   const workspaceFolder = plugins.find((p) => p.id === WORKSPACE_SKILLS) ?? null;
+  const hasWorkspaceSkills = items.some((i) => i.kind === "workspace-skill");
   const hasLegacyGroupSetting = workspaceFolder ? chosenLevels(workspaceFolder).length > 0 : false;
   const searchable = items.reduce((n, i) => n + i.skills.length + i.servers.length, 0) >= 6;
   const search = searchable ? query.trim() : "";
   const results = filterPluginItems(items, filter, search);
-  const editable = ws.storageMode === "server";
+  // Mode controls are active whenever skills are served (both server storage and mock agent).
+  const editable = true;
 
   return (
     <div data-testid="skills-panel" className="flex flex-col">
@@ -683,15 +688,6 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
           className="mx-2.5 mb-2 space-y-1 rounded-md border border-amber-500/30 bg-amber-500/5 px-2.5 py-2 text-xs"
         >
           <GroupSetting plugin={workspaceFolder} clear={editable} />
-          <a
-            data-testid="plugin-export"
-            href={workspaceUrl(`/api/plugins/${encodeURIComponent(workspaceFolder.id)}/export`)}
-            download="workspace-skills.zip"
-            title={t("downloadPlugin")}
-            className="inline-flex cursor-pointer items-center gap-0.5 text-[var(--muted-foreground)] underline-offset-2 hover:text-[var(--foreground)] hover:underline"
-          >
-            <Download className="size-3" /> {t("export")}
-          </a>
         </div>
       )}
       {pending.length > 0 && (
@@ -766,6 +762,19 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
           onSelect={() => editor.open(pluginTab(item.id))}
         />
       ))}
+      {hasWorkspaceSkills && workspaceFolder && ws.storageMode === "server" && (
+        <div className="px-3 pt-1 pb-2 text-xs">
+          <a
+            data-testid="plugin-export"
+            href={workspaceUrl(`/api/plugins/${encodeURIComponent(workspaceFolder.id)}/export`)}
+            download="workspace-skills.zip"
+            title={t("downloadPlugin")}
+            className="inline-flex cursor-pointer items-center gap-1 text-[var(--muted-foreground)] underline-offset-2 hover:text-[var(--foreground)] hover:underline"
+          >
+            <Download className="size-3" /> {t("exportWorkspaceSkills")}
+          </a>
+        </div>
+      )}
       {ws.storageMode === "local" && (
         <>
           <p className="mx-3 mt-3 mb-1 rounded bg-[var(--secondary)] px-2 py-1.5 text-xs text-[var(--muted-foreground)]">

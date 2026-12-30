@@ -236,7 +236,9 @@
     "showScopeOverrides": "此對話與工作區覆寫設定",
     "hideScopeOverrides": "隱藏覆寫設定",
     "hubSubtitle": "瀏覽、檢視並安裝發布於此部署環境的外掛程式與技能。",
-    "hubSelectHint": "從左側清單選擇任一項目，即可檢視版本、MCP 伺服器審核狀態與說明內容。"
+    "hubSelectHint": "從左側清單選擇任一項目，即可檢視版本、MCP 伺服器審核狀態與說明內容。",
+    "toggleResetsOverrides": "關閉會清除此外掛內各別技能的自訂模式覆寫",
+    "exportWorkspaceSkills": "匯出工作區技能（.zip）"
   },
   "sop": {
     "blankTitle": "新製程 SOP",

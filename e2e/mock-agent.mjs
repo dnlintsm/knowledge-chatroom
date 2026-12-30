@@ -317,16 +317,42 @@ function skillFile(skill) {
   return { path: "SKILL.md", content: Buffer.from(text).toString("base64") };
 }
 
-// Modes chosen for everyone, by the (one) user, and per chat: name → mode.
+// Modes chosen for everyone, by the (one) user, and per chat: name/id → mode.
 const skillModes = { workspace: new Map(), user: new Map(), chat: new Map() };
+const pluginModes = { workspace: new Map(), user: new Map(), chat: new Map() };
+
+function pluginModeAt(pluginId, scope, thread) {
+  if (scope === "chat") return (thread && pluginModes.chat.get(thread)?.get(pluginId)) ?? null;
+  return pluginModes[scope].get(pluginId) ?? null;
+}
+
+/** A plugin as GET /plugins shows it, in a chat. */
+function pluginInfo(plugin, thread) {
+  const workspaceMode = pluginModeAt(plugin.id, "workspace", thread);
+  const userMode = pluginModeAt(plugin.id, "user", thread);
+  const chatMode = pluginModeAt(plugin.id, "chat", thread);
+  const servers = plugin.servers.map((server) => ({
+    ...server,
+    mode: chatMode ?? userMode ?? workspaceMode ?? server.defaultMode,
+  }));
+  return { ...plugin, servers, workspaceMode, userMode, chatMode };
+}
 
 /** A skill as GET /skills shows it, in a chat; the agent's precedence and clamping. */
 function skillInfo(skill, thread) {
   const workspaceMode = skillModes.workspace.get(skill.name) ?? null;
   const userMode = skillModes.user.get(skill.name) ?? null;
   const chatMode = (thread && skillModes.chat.get(thread)?.get(skill.name)) ?? null;
-  let mode = chatMode ?? userMode ?? workspaceMode ?? skill.defaultMode;
+  const pWorkspace = pluginModeAt(skill.plugin, "workspace", thread);
+  const pUser = pluginModeAt(skill.plugin, "user", thread);
+  const pChat = pluginModeAt(skill.plugin, "chat", thread);
+  let mode =
+    (chatMode ?? pChat) ??
+    (userMode ?? pUser) ??
+    (workspaceMode ?? pWorkspace) ??
+    skill.defaultMode;
   if (mode === "auto" && !skill.modelInvocable) mode = "manual";
+  if (mode === "manual" && !skill.userInvocable) mode = "off";
   return { ...skill, mode, workspaceMode, userMode, chatMode };
 }
 
@@ -634,8 +660,31 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === "GET" && (pathname === "/plugins" || pathname === "/plugins/")) {
+    const thread = url.searchParams.get("thread");
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ plugins: PLUGINS }));
+    res.end(JSON.stringify({ plugins: PLUGINS.map((p) => pluginInfo(p, thread)) }));
+    return;
+  }
+
+  if (req.method === "PUT" && pathname.startsWith("/plugins/")) {
+    const id = decodeURIComponent(pathname.slice("/plugins/".length));
+    const plugin = PLUGINS.find((p) => p.id === id);
+    if (!plugin) {
+      res.writeHead(404).end();
+      return;
+    }
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const { mode, scope = "user", thread } = JSON.parse(Buffer.concat(chunks).toString("utf-8"));
+    let map = pluginModes[scope];
+    if (scope === "chat") {
+      if (!pluginModes.chat.has(thread)) pluginModes.chat.set(thread, new Map());
+      map = pluginModes.chat.get(thread);
+    }
+    if (mode === null) map.delete(id);
+    else map.set(id, mode);
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(pluginInfo(plugin, scope === "chat" ? thread : null)));
     return;
   }
 
