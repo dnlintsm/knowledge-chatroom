@@ -417,18 +417,18 @@ record (`runs`, migration `029_runs.sql`, `services/api/api/runs.py`):
 
 ### Actions
 
-Inside a run the Files view ends with a foldable **Actions** block (like VS Code's Outline
-and Timeline sections), whose buttons act on the current run:
+When the current place has actions, the Files view ends with a foldable **Actions** block
+(like VS Code's Outline and Timeline sections):
 
-| Action | Role | Does |
-| --- | --- | --- |
-| **New Chat** | viewer | starts an empty conversation, still about the same run |
-| **Generate Rules** → **Open Rules** | editor to generate, viewer to open | without the run's `models/general_rules.md`: asks the rules API once, writes the file and opens it; once it exists: opens it. Deleting the file brings back Generate Rules |
+| Action | Place | Role | Does |
+| --- | --- | --- | --- |
+| **Generate Rules** → **Open Rules** | Experiment | editor to generate, viewer to open | without the run's `models/general_rules.md`: asks the rules API once, writes the file and opens it; once it exists: opens it. Deleting the file brings back Generate Rules |
+| **Similarity** | Process node (when `SIMILARITY_PROVIDER` is configured) | viewer | opens the **Similar processes** tab for the current process node |
 
 Actions are entries in one registry (`apps/web/src/components/workspace/actions.tsx`), each with an
-id, the role it needs, whether Claude may run it, a `view(ctx)` that gives its label, icon
-and state for the current run, and a `run(ctx)` that acts only through the workbench
-contract and the file API. One runner serves the block and Claude: it refuses disabled,
+id, an optional `applies(ctx)` predicate, the role it needs, whether Claude may run it, a
+`view(ctx)` that gives its label, icon and state, and a `run(ctx)` that acts only through the
+workbench contract and the file API. One runner serves the block and Claude: it refuses disabled,
 unauthorized or already-running actions, so a double click never runs one twice.
 
 The role is the user's role in the run: editor for its author while it isn't archived, viewer
@@ -480,8 +480,8 @@ switcher, file references in answers, and Claude's open-file tools.
 Claude drives the same contract through frontend tools: `showPane` / `hidePane`,
 `listRuns` / `openRun`, `openWorkspaceFile`, and `listActions` / `runAction`. `runAction`
 goes through the Actions block's runner with the user's role, and only runs actions marked
-`agentInvocable` (Generate Rules is; New Chat isn't, since it would end Claude's own
-conversation). `openRun` moves the workspace into another run, and the conversation carries
+`agentInvocable` (Generate Rules is; Similarity isn't, since process rankings are
+available only to signed-in users). `openRun` moves the workspace into another run, and the conversation carries
 on. Moving between runs and places goes through the workspace (`enterExperiment`,
 `enterNode`); the workbench keeps the URL in step.
 

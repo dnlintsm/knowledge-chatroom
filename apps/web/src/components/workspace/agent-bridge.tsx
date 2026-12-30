@@ -337,11 +337,17 @@ export function useWorkspaceAgent() {
   useFrontendTool({
     name: "listActions",
     description:
-      "List the actions for the current experiment (the buttons in its Actions block): id, label, what it does, whether it can run now, and whether you may run it.",
+      "List the actions for the current place (the buttons in the Actions block): id, label, what it does, whether it can run now, and whether you may run it.",
     parameters: z.object({}),
     handler: async () => {
       const { items } = latestActions.current;
-      if (!items.length) return { error: "The user isn't in an experiment, so there are no actions." };
+      if (!items.length) {
+        return {
+          error: latest.current.experiment
+            ? "There are no actions here."
+            : "There are no actions here (experiment actions need an experiment open first).",
+        };
+      }
       return items.map(({ def, agentView: view }) => ({
         id: def.id,
         label: view.label,
@@ -356,7 +362,7 @@ export function useWorkspaceAgent() {
   useFrontendTool({
     name: "runAction",
     description:
-      "Run one of the current experiment's actions by id (from listActions), as if the user clicked it, with the user's permissions. Only actions marked youMayRun.",
+      "Run one of the current place's actions by id (from listActions), as if the user clicked it, with the user's permissions. Only actions marked youMayRun.",
     parameters: z.object({ id: z.string().describe("e.g. generate-rules") }),
     handler: async ({ id }) => {
       const result = await latestActions.current.run(id, "agent");
