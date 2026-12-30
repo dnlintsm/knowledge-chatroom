@@ -3598,7 +3598,7 @@ paths:
         in MCP_SERVERS, which also says for what audience and scopes. It needs a storage token
         that names a sign-in this server keeps, and that sign-in is checked again once the
         provider has answered. Each server asked for this way has an entry in `exchanged`, also
-        in a 401 and a 503. A server with `tokenExchange` gets its other tokens only beside an
+        in a 503, and in a 401 for a sign-in or a run that is over. A server with `tokenExchange` gets its other tokens only beside an
         `ISSUED` one, so none when `exchange` isn't asked for, and only the kinds its entry turns on.
       security:
         - storage: []
@@ -3640,7 +3640,9 @@ paths:
                   exchanged: { $ref: "#/components/schemas/ExchangedTokens" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401":
-          description: "No valid run token, or the run's sign-in has ended; `exchanged` when `exchange` was asked for."
+          description: |
+            No valid run token (a missing one, or one of another kind): only `error`. Or the run's sign-in or its
+            storage token is over: `exchanged` too, when `exchange` was asked for.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/McpTokensRefused" }
@@ -3724,7 +3726,10 @@ paths:
       operationId: callTool
       summary: Call one of a menu server's tools as the signed-in user
       security: [{}, {user: []}]
-      description: Only the tools in that server's `ui.tools` (its `callable` list in the menu).
+      description: |
+        Only the tools in that server's `ui.tools` (its `callable` list in the menu). A server with
+        `tokenExchange` gets the login provider's access token for the user. Without one it isn't
+        called, and `outcome` says why.
       requestBody:
         required: true
         content:
@@ -3747,12 +3752,16 @@ paths:
                     description: Its structured content, or the JSON in its text, or null.
                   text: { type: string }
         "400": { $ref: "#/components/responses/BadRequest" }
-        "401": { $ref: "#/components/responses/SignIn" }
-        "403":
-          description: The tool isn't one the app may call.
+        "401":
+          description: Nobody signed in, or (`outcome`) they must sign in again to use this server.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Error" }
+              schema: { $ref: "#/components/schemas/ToolRefused" }
+        "403":
+          description: The tool isn't one the app may call, or (`outcome`) the user may not use this server.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ToolRefused" }
         "404":
           description: No such server in the menu.
           content:
@@ -3768,6 +3777,11 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: No access token can be had for the server right now.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ToolRefused" }
 
   /skills:
     get:
@@ -5779,6 +5793,16 @@ components:
           type: string
           format: date-time
           description: "Start no request with it after this: the first of the token's own expiry, the run's storage token's and the sign-in's."
+
+    ToolRefused:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        outcome:
+          type: string
+          enum: [REAUTH_REQUIRED, PERMISSION_DENIED, TOKEN_SERVICE_UNAVAILABLE]
+          description: "For a server with `tokenExchange`: why there is no access token for it (see `ExchangedToken`)."
 
     McpTokensRefused:
       type: object

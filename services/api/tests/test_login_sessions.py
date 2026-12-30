@@ -205,7 +205,7 @@ async def test_an_open_stream_ends_with_its_sign_in(database):
 async def test_a_tool_the_app_calls_needs_a_standing_sign_in(database):
     called: list[str] = []
 
-    async def call(name, _server, tool, _args, headers, _timeout) -> ToolAnswer:
+    async def call(name, _server, tool, _args, headers, _timeout, _expires) -> ToolAnswer:
         called.append(tokens.read(headers[tokens.IDENTITY_HEADER], SECRET)["sid"])  # type: ignore[index]
         return ToolAnswer(result={}, text="{}", is_error=False)
 

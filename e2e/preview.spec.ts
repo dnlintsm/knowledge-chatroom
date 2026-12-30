@@ -320,6 +320,84 @@ test("skills: modes, the / menu and used-skill chips", async ({ page }) => {
   await shot(page, "05c-skill-status");
 });
 
+test("servers the answer couldn't use: why, and the way to sign in again", async ({ page }) => {
+  test.skip(process.env.E2E_MODE === "live", "the mock agent reports them");
+  await openHome(page);
+  await page.getByTestId("copilot-chat-textarea").fill("How many are in stock?");
+  await page.getByTestId("copilot-send-button").click();
+  const notices = page.getByTestId("unavailable-servers");
+  await expect(notices.locator("li")).toHaveText(
+    ["Inventory needs you to sign in again. Sign in again", "You don't have permission to use Finance."],
+    reply,
+  );
+  await expect(page.getByTestId("copilot-assistant-message").last()).toContainText("mock agent", reply);
+  await shot(page, "05f-unavailable-servers");
+
+  // They belong to that answer: the next one doesn't show them.
+  await page.getByTestId("copilot-chat-textarea").fill("Thanks");
+  await page.getByTestId("copilot-send-button").click();
+  await expect(page.getByTestId("copilot-assistant-message")).toHaveCount(2, reply);
+  await expect(notices).toHaveCount(0);
+});
+
+test("a turn without an answer still says which server needs a sign-in, once", async ({ page }) => {
+  test.skip(process.env.E2E_MODE === "live", "Uses canned runs.");
+  const signIn = { server: "inventory", label: "Inventory", outcome: "REAUTH_REQUIRED" };
+  const text = (delta: string) => [
+    { type: "TEXT_MESSAGE_START", messageId: "servers-text", role: "assistant" },
+    { type: "TEXT_MESSAGE_CONTENT", messageId: "servers-text", delta },
+    { type: "TEXT_MESSAGE_END", messageId: "servers-text" },
+  ];
+  const step = [
+    { type: "TOOL_CALL_START", toolCallId: "servers-call", toolCallName: "read_file", parentMessageId: "servers-text" },
+    { type: "TOOL_CALL_ARGS", toolCallId: "servers-call", delta: "{}" },
+    { type: "TOOL_CALL_END", toolCallId: "servers-call" },
+    { type: "TOOL_CALL_RESULT", toolCallId: "servers-call", messageId: "servers-result", role: "tool", content: "ok" },
+  ];
+  const failed = { type: "RUN_ERROR", message: "boom" };
+  const finished = { type: "RUN_FINISHED", outcome: { type: "success" } };
+  // How each turn goes on after the notice.
+  const endings: Record<string, Record<string, unknown>[]> = {
+    "It fails": [failed],
+    "It ends empty": [finished],
+    "It ends with a blank message": [...text(" "), finished],
+    "It fails after a step": [...step, failed],
+    "It fails after some text and a step": [...text("Let me check."), ...step, failed],
+  };
+  await page.route("**/api/copilotkit/agent/default/run", async (route) => {
+    const body = route.request().postDataJSON() as { threadId: string; runId: string; messages: { role: string; content: string }[] };
+    const { threadId, runId } = body;
+    const asked = body.messages.findLast((message) => message.role === "user")!;
+    const events = endings[asked.content];
+    if (!events) return route.continue();
+    const all = [
+      { type: "RUN_STARTED", threadId, runId, input: { threadId, runId, messages: [asked] } },
+      { type: "CUSTOM", name: "server_unavailable", value: signIn },
+      ...events.map((event) => (event === finished ? { ...event, threadId, runId } : event)),
+    ];
+    await route.fulfill({
+      headers: { "content-type": "text/event-stream" },
+      body: all.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
+    });
+  });
+
+  for (const [prompt, events] of Object.entries(endings)) {
+    await openHome(page);
+    await page.getByTestId("copilot-chat-textarea").fill(prompt);
+    await page.getByTestId("copilot-send-button").click();
+    const notice = page.getByTestId(events.at(-1) === failed ? "chat-turn-error" : "chat-turn-status");
+    await expect(notice, prompt).toHaveCount(1, reply);
+    await expect(page.getByRole("button", { name: "Sign in again" }), prompt).toHaveCount(1);
+    if (prompt === "It fails") await shot(page, "05f-unavailable-server-no-answer");
+  }
+
+  // A next turn that has none of it.
+  await page.getByTestId("copilot-chat-textarea").fill("Thanks");
+  await page.getByTestId("copilot-send-button").click();
+  await expect(page.getByTestId("copilot-assistant-message").last()).toContainText("mock agent", reply);
+  await expect(page.getByTestId("unavailable-servers")).toHaveCount(0);
+});
+
 test("skills: defaults for everyone, your choice, and one chat's own", async ({ page }) => {
   await openHome(page);
   await page.getByRole("button", { name: "Plugins", exact: true }).click();

@@ -59,8 +59,13 @@ class RunSkill:
 
 
 async def fetch_run(storage: Storage, thread: str) -> dict[str, Any]:
-    """What `api` gives a run for this user in this chat: {skills, servers} (GET /plugins/run)."""
-    data = await storage.json("GET", "/plugins/run", params={"thread": thread})
+    """What `api` gives a run for this user in this chat: {skills, servers} (GET /plugins/run).
+
+    `supports`: servers with `tokenExchange` are only for an agent that never calls one
+    without its token (relay.py)."""
+    data = await storage.json(
+        "GET", "/plugins/run", params={"thread": thread, "supports": "tokenExchange"}
+    )
     if not isinstance(data, dict):
         raise ValueError("GET /plugins/run didn't answer an object")
     return data

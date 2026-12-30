@@ -103,9 +103,11 @@ def is_skill_path(path: str) -> bool:
 class WorkspaceError(Exception):
     """The storage API refused or failed; the message is for Claude."""
 
-    def __init__(self, message: str, status: int | None = None) -> None:
+    def __init__(self, message: str, status: int | None = None, body: Any = None) -> None:
         super().__init__(message)
         self.status = status
+        # The refusal's JSON, for the caller that needs more than its message.
+        self.body = body
 
 
 # Seconds one call to the storage API may take.
@@ -172,18 +174,23 @@ class Storage:
         except httpx.HTTPError as err:
             raise WorkspaceError(f"Workspace storage is unavailable right now ({err}).") from err
         if response.status_code >= 400:
-            raise WorkspaceError(_refusal(response), response.status_code)
+            body = _json(response)
+            raise WorkspaceError(_refusal(response, body), response.status_code, body)
         return response
 
     async def json(self, method: str, route: str, **kwargs: Any) -> Any:
         return (await self.call(method, route, **kwargs)).json()
 
 
-def _refusal(response: httpx.Response) -> str:
+def _json(response: httpx.Response) -> Any:
     try:
-        message = response.json().get("error")
-    except ValueError, AttributeError:
-        message = None
+        return response.json()
+    except ValueError:
+        return None
+
+
+def _refusal(response: httpx.Response, body: Any) -> str:
+    message = body.get("error") if isinstance(body, dict) else None
     if response.status_code == 401:
         return "The user is not signed in, so the workspace is unavailable."
     if response.status_code == 404 and not message:

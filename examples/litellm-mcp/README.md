@@ -13,8 +13,9 @@ Chat (+ → Plugins → Search product catalog) → agent-py → LiteLLM /mcp �
 ```
 
 **Use the shared virtual key only for data everyone in the chatroom may read.**
-The menu doesn't enforce workspace isolation. For personal data, file access,
-or writes, design per-user authorization, tenant isolation, and auditing first.
+The menu doesn't enforce workspace isolation. For data that differs by user, also
+[send the user's access token](#a-server-that-knows-its-user). For file access or
+writes, design per-user authorization, tenant isolation, and auditing first.
 
 This example forwards no identity, storage, or memory tokens. If a service
 needs them, keep its existing connection until you verify that the gateway
@@ -42,8 +43,9 @@ incoming connections or require service authentication. Inside a container,
 
 A server of your own follows the rules in [MCP servers](../../docs/mcp-servers.md):
 bounded arguments, honest annotations (`readOnlyHint`), a result model, and tool errors
-that tell Claude what to do. A server behind the gateway knows no chatroom user, so it
-serves only what every member may read.
+that tell Claude what to do. A server behind the gateway knows no chatroom user, unless it
+gets the [user's access token](#a-server-that-knows-its-user), so it serves only what every
+member may read.
 
 ## 2. Register the server in LiteLLM (gateway administrator)
 
@@ -118,3 +120,43 @@ docker compose -f docker-compose.yml -f examples/litellm-mcp/compose.yaml --prof
 
 To roll back, revoke the dedicated key, remove the chatroom entry, and restart
 both services. Check for other consumers before removing the gateway registration.
+
+## A server that knows its user
+
+With Keycloak login, the gateway can pass on who is asking, and the MCP server decides what
+that user may see. Two exchanges keep each token good for one service only:
+
+```text
+api: the user's sign-in → token for litellm → LiteLLM → token for inventory-mcp → MCP server
+```
+
+1. Set up the MCP server to take [Keycloak access tokens](../../docs/mcp-servers.md#keycloak-access-tokens),
+   with `MCP_CALLER_TOKENS=oidc` and `OIDC_AUDIENCE=inventory-mcp`.
+2. In Keycloak, make a confidential client `litellm` with **Standard token exchange** on, and
+   a client `inventory-mcp`. The web app's client must be able to get a token for `litellm`,
+   and `litellm` one for `inventory-mcp`. A user who may not get the second is refused by
+   the gateway, not by the chatroom.
+3. Merge the `inventory` entry from [litellm.yaml](litellm.yaml) into the gateway's
+   configuration, and make a virtual key limited to `inventory`.
+4. Add the server to the chatroom's `mcpServers`:
+
+   ```json
+   "inventory": {
+     "type": "http",
+     "url": "https://gateway.example.com/mcp",
+     "headers": {
+       "x-litellm-api-key": "Bearer ${INVENTORY_GATEWAY_KEY}",
+       "x-mcp-servers": "inventory"
+     },
+     "tokenExchange": { "audience": "litellm" },
+     "ui": { "label": "Look up stock", "chip": "Inventory", "mode": "manual" }
+   }
+   ```
+
+   `api` and `agent` add the user's token as `Authorization`. The virtual key stays in its own
+   header, and is only sent along with a token. Read
+   [what `api` needs first](../../docs/mcp-servers.md#tokens-the-chatroom-gets-from-keycloak):
+   every `api` upgraded, its `OIDC_*` settings and `REFRESH_TOKEN_KEYS`.
+
+The MCP server sees the user who asked, but the token names `litellm` as the client that got
+it (`azp`), not the chatroom. We ran this with the open-source LiteLLM 1.115.1 and Keycloak 26.7.

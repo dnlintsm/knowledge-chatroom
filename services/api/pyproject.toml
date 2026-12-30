@@ -27,6 +27,8 @@ dependencies = [
     "pyuca>=1.2",
     # The app's direct calls to outside MCP servers' tools (/tools, tools.py).
     "mcp>=2.2,<3",
+    # The HTTP client mcp uses, for the check before each request it sends (tools.py).
+    "httpx2",
 ]
 
 [dependency-groups]

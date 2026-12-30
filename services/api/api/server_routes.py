@@ -31,7 +31,7 @@ from .storage_routes import (
     raw_path,
 )
 from .suggest import AGUI_MEDIA_TYPE, accepts_protobuf, encode_sse, suggest
-from .token_exchange import Exchanged, Outcome, every
+from .token_exchange import Exchanged, Outcome, every, exchange_for
 from .tools import ExternalServer
 from .unserved import not_served
 
@@ -72,22 +72,6 @@ def _expired_run(token: str | None, secret: str) -> bool:
     """Whether a storage token refused as it is was a chat run's, and has only expired."""
     claims = tokens.verify(token, secret, tokens.STORAGE_AUDIENCE, now=0) if token else None
     return bool(claims) and claims["exp"] <= time.time() and claims.get("via") == tokens.REMOTE_VIA
-
-
-async def _exchange(request: Request, claims: dict[str, Any] | None, names: list[str]) -> Exchanged:
-    """The login provider's tokens for a run with login on."""
-    state = request.app.state
-    exchanger = state.token_exchange
-    if exchanger is None or claims is None:
-        return Exchanged(every(names, Outcome.NOT_CONFIGURED))
-    try:
-        if await state.storage_ready():
-            return await exchanger.issue(state.storage.access, claims, names)
-    except Exception:
-        logger.exception("[token exchange] request failed")
-    # The sign-in wasn't checked again, so the run gets nothing at all.
-    unavailable = Outcome.TOKEN_SERVICE_UNAVAILABLE
-    return Exchanged(every(names, unavailable), unavailable)
 
 
 async def _signed_in(request: Request, claims: dict[str, Any]) -> bool | None:
@@ -142,7 +126,7 @@ async def _run_tokens(
         return refused(401, body["error"], Outcome.RUN_EXPIRED)
     if status != 200:
         return status, body
-    exchanged = await _exchange(request, claims, asked) if asked else Exchanged({})
+    exchanged = await exchange_for(state, claims, asked) if asked else Exchanged({})
     if exchanged.stopped is Outcome.TOKEN_SERVICE_UNAVAILABLE:
         return 503, {"error": CANT_CHECK, "exchanged": exchanged.servers}
     if exchanged.stopped:

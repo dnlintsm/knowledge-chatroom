@@ -41,6 +41,7 @@ import {
   type TurnNoticeKind,
 } from "./chat-turn-errors";
 import { ChatMemoryActivity, useMemory } from "./memory";
+import { UnavailableServers, turnAnswer } from "./server-notices";
 import { ChatSkillActivity } from "./skills";
 import {
   StepTimes,
@@ -381,8 +382,7 @@ export function StepAssistantMessage(props: CopilotChatAssistantMessageProps) {
   const { agent } = useAgent({ updates: [] });
   const messages = agent.messages;
   const turn = messages.slice(messages.findLastIndex((message) => message.role === "user") + 1);
-  const answer = turn.findLast((message) => message.role === "assistant" && message.content?.trim());
-  const current = answer?.id === props.message.id;
+  const current = turnAnswer(messages)?.id === props.message.id;
   const hasSteps = current && turn.slice(0, turn.findIndex((message) => message.id === props.message.id)).some((message) =>
     message.role === "reasoning" || (message.role === "assistant" && message.toolCalls?.length));
   const turnNotice = view.inBlock
@@ -428,6 +428,7 @@ export function StepAssistantMessage(props: CopilotChatAssistantMessageProps) {
               <details className="mt-1.5 text-label text-[var(--muted-foreground)]"><summary className="cursor-pointer">{t("activity")}</summary><ChatTurnActivity /></details>
             )}
             {current && <ChatSkillActivity />}
+            {current && <UnavailableServers />}
             {current && <ChatMemoryActivity />}
             {showEmptyAssistantToolbar(text, turnNotice, toolbarVisible) && toolbar}
             {turnNotice && <TurnFailureNotice kind={turnNotice} />}

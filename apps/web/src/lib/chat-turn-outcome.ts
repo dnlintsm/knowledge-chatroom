@@ -105,10 +105,11 @@ export const ABORTED_RUN_CODE = "abort";
 
 /**
  * CUSTOM events the agent adapter sends about itself ("system:init",
- * "claude:assistant_content"). They accompany every run, so they don't make a
- * reply; any other CUSTOM event (a skill used, a memory change) does.
+ * "claude:assistant_content"), which accompany every run, and the one about a
+ * server the run is without. They don't make a reply; any other CUSTOM event
+ * (a skill used, a memory change) does.
  */
-const BOOKKEEPING_CUSTOM = /^(system|claude):/;
+const BOOKKEEPING_CUSTOM = /^((system|claude):|server_unavailable$)/;
 
 /** Whether nothing was produced: no text, tool call, thinking, activity, or CUSTOM event that is a result. */
 export function producedNothing(content: TurnContent): boolean {

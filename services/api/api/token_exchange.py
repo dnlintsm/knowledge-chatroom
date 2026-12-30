@@ -4,9 +4,11 @@ Such a server takes the provider's own access token, issued for it, as proof of
 who is calling. For a chat run this server gets one with OAuth 2.0 Token
 Exchange (RFC 8693): it refreshes the sign-in's refresh token
 (refresh_tokens.py), then trades the access token that comes back for one whose
-audience is the server. POST /identity/mcp-tokens answers with it.
+audience is the server. POST /identity/mcp-tokens answers with it. A call from the
+"+" menu's buttons (POST /tools) gets one the same way, and it stays here.
 
-    who asks    a run's storage token that names its sign-in (`sid`), while that lasts
+    who asks    a run's storage token, or the app's identity token for a button, that names
+                its sign-in (`sid`), while that lasts
     for what    a server's name only; its audience and scopes are read from MCP_SERVERS
     the answer  a token and its expiry, or why there is none (Outcome)
 
@@ -311,8 +313,8 @@ class TokenExchanger:
         self, access: AccessService, claims: Mapping[str, Any], names: Iterable[str]
     ) -> Exchanged:
         """
-        A token for each named server, for the user, sign-in and lifetime of a
-        run's storage token (`claims`, already verified).
+        A token for each named server, for the user, sign-in and lifetime of the
+        token that asks (`claims`, already verified).
         """
         names = list(names)
         wanted = {name: self._wanted[name] for name in names if name in self._wanted}
@@ -407,3 +409,21 @@ class TokenExchanger:
         if not await self.refresh.replace(held, following or held.token):
             raise Failed(Outcome.TOKEN_SERVICE_UNAVAILABLE)
         return token
+
+
+async def exchange_for(
+    state: Any, claims: Mapping[str, Any] | None, names: Iterable[str]
+) -> Exchanged:
+    """`issue` with what the app holds (`app.state`); no tokens without login or a database."""
+    names = list(names)
+    exchanger: TokenExchanger | None = state.token_exchange
+    if exchanger is None or claims is None:
+        return Exchanged(every(names, Outcome.NOT_CONFIGURED))
+    try:
+        if await state.storage_ready():
+            return await exchanger.issue(state.storage.access, claims, names)
+    except Exception:
+        logger.exception("[token exchange] request failed")
+    # The sign-in wasn't checked again, so nobody gets anything.
+    unavailable = Outcome.TOKEN_SERVICE_UNAVAILABLE
+    return Exchanged(every(names, unavailable), unavailable)

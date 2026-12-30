@@ -152,6 +152,9 @@ statements is a vulnerability; a consequence of one is not.
   have beside that one, come from `MCP_SERVERS` alone. The entry goes only to an agent that
   says it can send the token, so one that can't never calls the server without it. A token
   already given out works until it expires, minutes later, also after a sign-out.
+  Claude Code never holds the token. The agent's relay on 127.0.0.1 adds it to requests to the
+  entry's own URL, and takes them only with a credential made for that server in that run,
+  which ends with the run.
 - **A hub plugin's own MCP server** (its `mcp.json` / `.mcp.json`) is in no run, and gets no token, until a
   hub admin approves that server of that plugin at its exact URL. A version that moves it to
   another URL waits for approval again. The plugin only asks for tokens (identity, storage,

@@ -1843,7 +1843,7 @@ export interface paths {
          *     in MCP_SERVERS, which also says for what audience and scopes. It needs a storage token
          *     that names a sign-in this server keeps, and that sign-in is checked again once the
          *     provider has answered. Each server asked for this way has an entry in `exchanged`, also
-         *     in a 401 and a 503. A server with `tokenExchange` gets its other tokens only beside an
+         *     in a 503, and in a 401 for a sign-in or a run that is over. A server with `tokenExchange` gets its other tokens only beside an
          *     `ISSUED` one, so none when `exchange` isn't asked for, and only the kinds its entry turns on.
          */
         post: operations["tradeMcpTokens"];
@@ -1913,7 +1913,9 @@ export interface paths {
         put?: never;
         /**
          * Call one of a menu server's tools as the signed-in user
-         * @description Only the tools in that server's `ui.tools` (its `callable` list in the menu).
+         * @description Only the tools in that server's `ui.tools` (its `callable` list in the menu). A server with
+         *     `tokenExchange` gets the login provider's access token for the user. Without one it isn't
+         *     called, and `outcome` says why.
          */
         post: operations["callTool"];
         delete?: never;
@@ -2952,6 +2954,14 @@ export interface components {
              * @description Start no request with it after this: the first of the token's own expiry, the run's storage token's and the sign-in's.
              */
             expiresAt?: string;
+        };
+        ToolRefused: {
+            error: string;
+            /**
+             * @description For a server with `tokenExchange`: why there is no access token for it (see `ExchangedToken`).
+             * @enum {string}
+             */
+            outcome?: "REAUTH_REQUIRED" | "PERMISSION_DENIED" | "TOKEN_SERVICE_UNAVAILABLE";
         };
         McpTokensRefused: {
             error: string;
@@ -8621,7 +8631,10 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
-            /** @description No valid run token, or the run's sign-in has ended; `exchanged` when `exchange` was asked for. */
+            /**
+             * @description No valid run token (a missing one, or one of another kind): only `error`. Or the run's sign-in or its
+             *     storage token is over: `exchanged` too, when `exchange` was asked for.
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -8734,14 +8747,22 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
-            401: components["responses"]["SignIn"];
-            /** @description The tool isn't one the app may call. */
+            /** @description Nobody signed in, or (`outcome`) they must sign in again to use this server. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolRefused"];
+                };
+            };
+            /** @description The tool isn't one the app may call, or (`outcome`) the user may not use this server. */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["ToolRefused"];
                 };
             };
             /** @description No such server in the menu. */
@@ -8769,6 +8790,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No access token can be had for the server right now. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolRefused"];
                 };
             };
         };

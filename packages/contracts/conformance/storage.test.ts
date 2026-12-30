@@ -1014,6 +1014,17 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
       const down = await call<{ error: string }>("POST", "/tools/conformance/search", { headers: alice, json: { arguments: {} }, expect: 502 });
       assert.equal(down.data.error, "Conformance isn't reachable right now");
     }
+    // One with tokenExchange, for a user whose sign-in has no token to exchange.
+    if (menu.data.tools.some((t) => t.server === "conformance-exchange")) {
+      const refused = await call<Schema["ToolRefused"]>("POST", "/tools/conformance-exchange/search", { headers: alice, json: { arguments: {} }, expect: 401 });
+      assert.equal(refused.data.outcome, "REAUTH_REQUIRED");
+      const run = await call<Schema["McpTokensRefused"]>("POST", "/identity/mcp-tokens", {
+        headers: storageToken("conformance|alice", "remote"),
+        json: { servers: { "conformance-exchange": ["exchange"] } },
+        expect: 200,
+      });
+      assert.deepEqual(run.data.exchanged, { "conformance-exchange": { outcome: "REAUTH_REQUIRED" } });
+    }
   });
 
   const skill = `conformance-${stamp}`;

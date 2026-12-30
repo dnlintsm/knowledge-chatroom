@@ -44,6 +44,7 @@ import {
   type PluginModes,
 } from "./plugin-groups";
 import { proposalsAuthor } from "./fallback-labels";
+import type { UnavailableServer } from "./server-notices";
 import { SkillsToolbar, TrustBadges, type Notice } from "./skill-hub";
 import { useWorkspace } from "./store";
 import { ToolChipRow, useToolMenu } from "./tool-menu";
@@ -89,7 +90,11 @@ export interface SkillUse {
 interface Turn {
   running: boolean;
   used: SkillUse[];
+  /** MCP servers it couldn't use (server-notices.tsx). */
+  unavailable: UnavailableServer[];
 }
+
+const NOTHING_YET = { used: [], unavailable: [] };
 
 interface Skills {
   skills: SkillInfo[];
@@ -249,10 +254,10 @@ export function SkillsProvider({ children }: { children: ReactNode }) {
     [load, threadId],
   );
 
-  // Which skills the current turn used, from the agent's "skill_used" events.
+  // Which skills the current turn used, and which servers it couldn't, from the agent's events.
   const { agent } = useAgent();
-  const [turn, setTurn] = useState<Turn>({ running: false, used: [] });
-  useEffect(() => setTurn({ running: false, used: [] }), [threadId]);
+  const [turn, setTurn] = useState<Turn>({ running: false, ...NOTHING_YET });
+  useEffect(() => setTurn({ running: false, ...NOTHING_YET }), [threadId]);
   // Another chat's choices (its "+" chips) don't carry over while this chat's load.
   useEffect(
     () =>
@@ -266,8 +271,12 @@ export function SkillsProvider({ children }: { children: ReactNode }) {
   );
   useEffect(() => {
     const sub = agent.subscribe({
-      onRunStartedEvent: () => setTurn({ running: true, used: [] }),
+      onRunStartedEvent: () => setTurn({ running: true, ...NOTHING_YET }),
       onCustomEvent: ({ event }) => {
+        if (event.name === "server_unavailable") {
+          const server = event.value as UnavailableServer;
+          setTurn((t) => ({ ...t, unavailable: [...t.unavailable, server] }));
+        }
         if (event.name !== "skill_used") return;
         const use = event.value as SkillUse;
         setTurn((t) =>

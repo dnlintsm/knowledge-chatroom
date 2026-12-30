@@ -771,10 +771,8 @@ def catalog(
     `layers` are the modes chosen for each plugin; its servers' modes follow them.
     `workspace` are the workspace's plugins/ folders (workspace_plugins), `hub` the
     installed hub plugins in the plugin layout (a hub skill is a plugin of its own).
-    A server with `tokenExchange` isn't listed: no chat can use one yet.
     """
     layers = layers or {}
-    servers = {name: server for name, server in servers.items() if not server.exchange}
     skills = list(skills)
     by_plugin: dict[str, list[str]] = {}
     for skill in skills:

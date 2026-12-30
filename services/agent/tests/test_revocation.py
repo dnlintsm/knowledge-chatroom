@@ -113,9 +113,9 @@ def test_the_adapter_checks_first_before_each_call_and_after_each_batch():
 
 
 class ScriptedModel:
-    """A Messages API that calls the lab tool `calls` times on the first chat turn and answers in text after."""
+    """A Messages API that calls `tool` `calls` times on each of the first `rounds` chat turns and answers in text after."""
 
-    def __init__(self, calls: int = 1) -> None:
+    def __init__(self, calls: int = 1, tool: str = TOOL, rounds: int = 1) -> None:
         self.turns = 0
         model = self
 
@@ -131,7 +131,7 @@ class ScriptedModel:
                 chat = bool(request.get("tools"))
                 if chat:
                     model.turns += 1
-                call = chat and model.turns == 1
+                call = chat and model.turns <= rounds
                 message_id = f"msg_{uuid.uuid4().hex}"
                 if request.get("stream") is False:
                     return self._json(
@@ -175,7 +175,7 @@ class ScriptedModel:
                             {
                                 "type": "tool_use",
                                 "id": f"toolu_{uuid.uuid4().hex}",
-                                "name": TOOL,
+                                "name": tool,
                                 "input": {},
                             },
                             {"type": "input_json_delta", "partial_json": "{}"},

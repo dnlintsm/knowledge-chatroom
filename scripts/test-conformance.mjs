@@ -36,10 +36,16 @@ const freePort = () =>
 const apiPort = await freePort();
 const base = `http://127.0.0.1:${apiPort}`;
 const authSecret = randomBytes(32).toString("hex");
-// One "+" menu server, for the /tools routes (api-py serves them).
-// Nothing listens on port 9, so a call answers 502.
+// Two "+" menu servers, for the /tools routes (api-py serves them).
+// Nothing listens on port 9, so a call answers 502. The one with tokenExchange isn't
+// called at all: the suite's users have no sign-in at a login provider.
 const mcpServers = JSON.stringify({
   conformance: { url: "http://127.0.0.1:9/mcp", forwardIdentity: true, ui: { label: "Conformance", tools: ["search"] } },
+  "conformance-exchange": {
+    url: "http://127.0.0.1:9/mcp",
+    tokenExchange: { audience: "conformance-mcp" },
+    ui: { label: "Exchange", tools: ["search"] },
+  },
 });
 
 const servicesDir = fileURLToPath(new URL("../services/", import.meta.url));
@@ -58,6 +64,11 @@ const api = spawn("uv", ["run", "--locked", "python", "-m", "api.app"], {
     // The workspace inventory's admins: api serves /platform alone.
     PLATFORM_ADMINS: "conformance|platform workspaces|platform",
     MCP_SERVERS: mcpServers,
+    // What a server with tokenExchange needs; nothing answers there.
+    OIDC_ISSUER: "http://localhost:9/conformance",
+    OIDC_CLIENT_ID: "conformance",
+    OIDC_CLIENT_SECRET: randomBytes(32).toString("hex"),
+    REFRESH_TOKEN_KEYS: randomBytes(32).toString("hex"),
     // api serves each user's own notes; nothing learns in the background.
     MEMORY: "on",
     MEMORY_LEARN: "off",
