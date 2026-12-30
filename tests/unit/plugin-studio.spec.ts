@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { pendingPlugins } from "../../apps/web/src/components/workspace/plugin-groups";
 import {
   AGENT_PLUGIN_MANIFEST,
   AGENT_PLUGIN_MCP_FILE,
@@ -6,8 +7,11 @@ import {
   AGENT_PLUGIN_SCHEMA,
   CLAUDE_PLUGIN_MANIFEST,
   CLAUDE_PLUGIN_MCP_FILE,
+  applySavedFileToDraft,
+  captureDraftBaseShas,
   createStarterPluginFiles,
   parsePluginPackage,
+  resolveExpectedSha,
   serializeMcpConfig,
   serializePluginManifest,
   validateMcpServers,
@@ -170,5 +174,56 @@ test.describe("plugin-studio-model", () => {
       { id: "2", name: "scale", type: "sse", url: "https://b.example.com/sse", headers: [], access: [] },
     ]);
     expect(duplicate.map((i) => i.code)).toEqual(["duplicateServerName"]);
+  });
+
+  test("preserves original draft base SHA across reloads and drops saved files on partial save", () => {
+    const initialShas = captureDraftBaseShas({}, ["plugin.json", "mcp.json"], (rel) =>
+      rel === "plugin.json" ? "sha-v1" : null,
+    );
+    expect(initialShas).toEqual({ "plugin.json": "sha-v1", "mcp.json": null });
+
+    // A second edit after the server advances to sha-v2 keeps sha-v1 so If-Match detects conflict.
+    const afterSecondEdit = captureDraftBaseShas(initialShas, ["plugin.json"], () => "sha-v2");
+    expect(afterSecondEdit["plugin.json"]).toBe("sha-v1");
+    expect(resolveExpectedSha("plugin.json", afterSecondEdit, "sha-v2")).toBe("sha-v1");
+    expect(resolveExpectedSha("mcp.json", afterSecondEdit, "sha-other")).toBeNull();
+
+    // After plugin.json succeeds and mcp.json fails, plugin.json leaves drafts and records its new sha.
+    const afterPartial = applySavedFileToDraft(
+      {
+        drafts: { "plugin.json": '{"name":"kit"}\n', "mcp.json": '{"mcpServers":{}}\n' },
+        baseShas: afterSecondEdit,
+        savedFiles: {} as Record<string, { path: string; content: string; sha256: string | null }>,
+      },
+      "plugin.json",
+      { path: "plugins/kit/plugin.json", content: '{"name":"kit"}\n', sha256: "sha-new" },
+    );
+    expect(Object.keys(afterPartial.drafts)).toEqual(["mcp.json"]);
+    expect(afterPartial.baseShas).toEqual({ "mcp.json": null });
+    expect(afterPartial.savedFiles["plugin.json"]?.sha256).toBe("sha-new");
+  });
+
+  test("pendingPlugins resolves workspace:<manifestName> when folder name differs from manifest name", () => {
+    const rows = pendingPlugins(
+      [
+        {
+          node: null,
+          path: "plugins/folder-a/plugin.json",
+          mine: true,
+          authorId: "u1",
+          authorName: "Alice",
+        },
+      ],
+      [{ plugin: "workspace:manifest-name", path: "plugins/folder-a/skills/s1/SKILL.md" }],
+    );
+    expect(rows).toEqual([
+      {
+        folder: "plugins/folder-a/",
+        name: "manifest-name",
+        pluginId: "workspace:manifest-name",
+        count: 1,
+        author: { mine: true, name: "Alice" },
+      },
+    ]);
   });
 });

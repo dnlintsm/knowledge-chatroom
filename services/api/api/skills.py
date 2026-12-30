@@ -291,6 +291,13 @@ class SkillService:
             if not is_skill_name(name):
                 raise UnknownSkillError(f"No plugin {plugin}")
             ws_manifest = next((m for m in manifests if m.name == name), None)
+            if ws_manifest is None:
+                ws_manifest = next((m for m in manifests if m.folder == name), None)
+                if ws_manifest is not None and found is None:
+                    found = next(
+                        (p for p in listed if p["id"] == f"workspace:{ws_manifest.name}"),
+                        None,
+                    )
             dir_name = ws_manifest.folder if (ws_manifest and ws_manifest.folder) else name
             folder = f"plugins/{dir_name}/"
             if ws_manifest is not None:

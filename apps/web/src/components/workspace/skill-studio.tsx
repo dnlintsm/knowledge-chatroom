@@ -56,6 +56,11 @@ import {
   type SkillSopSection,
 } from "./skill-sop";
 import { resolveMode } from "./plugin-groups";
+import type {
+  McpServerDraft,
+  PluginManifestDraft,
+  PluginSavedFile,
+} from "./plugin-studio-model";
 import { ScriptsBadge, useSkills } from "./skills";
 import { useCurrentWorkspace } from "./current-workspace";
 import { useWorkspace } from "./store";
@@ -106,6 +111,12 @@ export interface OpenPluginContext {
 
 export interface PluginDraftRecord {
   drafts: Record<string, string>;
+  baseShas: Record<string, string | null>;
+  savedFiles: Record<string, PluginSavedFile>;
+  editedManifest?: PluginManifestDraft;
+  editedServers?: McpServerDraft[];
+  editedSkills?: Record<string, SkillSopDocument>;
+  skippedBinaryCount?: number;
   newName: string;
   incomingUpdate: boolean;
   seenProposalsSig: string;
@@ -113,6 +124,8 @@ export interface PluginDraftRecord {
 
 export const EMPTY_PLUGIN_DRAFT: PluginDraftRecord = {
   drafts: {},
+  baseShas: {},
+  savedFiles: {},
   newName: "",
   incomingUpdate: false,
   seenProposalsSig: "",
@@ -131,6 +144,12 @@ export function updatePluginDraftMap(
   const next = updater(prev);
   const empty =
     Object.keys(next.drafts).length === 0 &&
+    Object.keys(next.baseShas).length === 0 &&
+    Object.keys(next.savedFiles).length === 0 &&
+    next.editedManifest === undefined &&
+    next.editedServers === undefined &&
+    (!next.editedSkills || Object.keys(next.editedSkills).length === 0) &&
+    !next.skippedBinaryCount &&
     next.newName === "" &&
     !next.incomingUpdate &&
     next.seenProposalsSig === "";

@@ -58,6 +58,8 @@ export interface PluginManifestDraft {
   chatroomExtensionKey: ChatroomExtensionKey;
   /** Server names referenced in chatroom.servers without a URL in mcp.json (e.g. built-in deployment servers). */
   staticServers: string[];
+  /** Preserved token access lists for servers in staticServers (e.g. while mcp.json has a parse error). */
+  staticServerAccess?: Record<string, ServerAccess[]>;
 }
 
 export interface ParsedPluginPackage {
@@ -246,7 +248,7 @@ export function parsePluginPackage(
             }
           }
           servers.push({
-            id: `srv-${idx++}-${srvName}`,
+            id: `srv-${idx++}`,
             name: srvName,
             type: transport,
             url: typeof entry.url === "string" ? entry.url : "",
@@ -260,9 +262,16 @@ export function parsePluginPackage(
     }
   }
 
+  const unmatchedServers = [...declaredInManifest].filter((n) => !mcpServerNames.has(n));
+  const staticServerAccess: Record<string, ServerAccess[]> = {};
+  for (const name of unmatchedServers) {
+    if (accessByServer[name]?.length) staticServerAccess[name] = accessByServer[name];
+  }
+
   manifest = {
     ...manifest,
-    staticServers: [...declaredInManifest].filter((n) => !mcpServerNames.has(n)),
+    staticServers: unmatchedServers,
+    staticServerAccess,
   };
 
   return {
@@ -296,7 +305,10 @@ export function serializePluginManifest(
 
   const chatroomServers: Record<string, Record<string, unknown>> = {};
   for (const staticName of manifest.staticServers) {
-    chatroomServers[staticName] = {};
+    const savedAccess = ACCESS_KINDS.filter((k) =>
+      (manifest.staticServerAccess?.[staticName] ?? []).includes(k),
+    );
+    chatroomServers[staticName] = savedAccess.length > 0 ? { access: savedAccess } : {};
   }
   for (const srv of servers) {
     const trimmed = srv.name.trim();
@@ -425,4 +437,65 @@ export function createStarterPluginFiles(options: {
     files[`skills/${options.initialSkill.name}/SKILL.md`] = options.initialSkill.content;
   }
   return files;
+}
+
+export interface PluginSavedFile {
+  /** Full workspace path written (e.g. "plugins/wafer-kit/plugin.json"). */
+  path: string;
+  content: string;
+  sha256: string | null;
+}
+
+/**
+ * Records the server sha256 (or null for a new file) the first time each relative
+ * path enters a draft, preserving it across tab switches and background reloads.
+ */
+export function captureDraftBaseShas(
+  prevBaseShas: Record<string, string | null>,
+  editedPaths: Iterable<string>,
+  currentServerSha: (rel: string) => string | null,
+): Record<string, string | null> {
+  let next: Record<string, string | null> | null = null;
+  for (const rel of editedPaths) {
+    if (rel in prevBaseShas) continue;
+    if (!next) next = { ...prevBaseShas };
+    next[rel] = currentServerSha(rel);
+  }
+  return next ?? prevBaseShas;
+}
+
+/**
+ * Returns the If-Match sha256 for a file write, preferring the snapshot captured
+ * when the draft started over any newer sha loaded later.
+ */
+export function resolveExpectedSha(
+  rel: string,
+  baseShas: Record<string, string | null>,
+  loadedSha: string | null,
+): string | null {
+  if (rel in baseShas) return baseShas[rel];
+  return loadedSha || null;
+}
+
+/**
+ * Updates draft maps immediately after one file in a multi-file save succeeds,
+ * so a subsequent failure does not resend If-None-Match: * for already-written files.
+ */
+export function applySavedFileToDraft<
+  T extends {
+    drafts: Record<string, string>;
+    baseShas: Record<string, string | null>;
+    savedFiles: Record<string, PluginSavedFile>;
+  },
+>(prev: T, rel: string, saved: PluginSavedFile): T {
+  const nextDrafts = { ...prev.drafts };
+  delete nextDrafts[rel];
+  const nextBaseShas = { ...prev.baseShas };
+  delete nextBaseShas[rel];
+  return {
+    ...prev,
+    drafts: nextDrafts,
+    baseShas: nextBaseShas,
+    savedFiles: { ...prev.savedFiles, [rel]: saved },
+  };
 }

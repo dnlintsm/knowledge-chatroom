@@ -504,30 +504,71 @@ test("plugins: Plugin Studio builds an Agent Plugins 1.0 package and inspects bu
   const studio = page.getByTestId("plugin-studio");
   await expect(studio.getByTestId("plugin-manifest-format")).toHaveText("Agent Plugins 1.0");
   await studio.getByTestId("plugin-name-input").fill("wafer-kit");
-  await studio.getByTestId("plugin-description-input").fill("Wafer metrology SOPs and remote MCP tools");
 
-  // Add a bundled skill and a remote streamable-http MCP server requesting storage token.
+  // Type description sequentially (spaces must not be stripped between keystrokes).
+  const descInput = studio.getByTestId("plugin-description-input");
+  await descInput.click();
+  await descInput.pressSequentially("Wafer metrology SOPs");
+  await expect(descInput).toHaveValue("Wafer metrology SOPs");
+
+  // Add a bundled skill and type its inline description sequentially with spaces.
   await studio.getByTestId("plugin-add-skill-button").click();
   await studio.getByTestId("plugin-new-skill-name").fill("wafer-check");
   await studio.getByTestId("plugin-confirm-add-skill").click();
   await expect(studio.getByTestId("plugin-skill-card-wafer-check")).toBeVisible();
+  const skillDesc = studio.getByTestId("plugin-skill-desc-wafer-check");
+  await skillDesc.click();
+  await skillDesc.pressSequentially("Check wafer limits");
+  await expect(skillDesc).toHaveValue("Check wafer limits");
 
+  // Add a remote streamable-http MCP server, type its name sequentially (must keep focus),
+  // add a blank header row and type into it, and verify duplicate server name shows an error.
   await studio.getByTestId("plugin-add-server-button").click();
-  await studio.getByTestId("plugin-server-name-0").fill("metrology");
+  const serverNameInput = studio.getByTestId("plugin-server-name-0");
+  await serverNameInput.fill("");
+  await serverNameInput.pressSequentially("metrology");
+  await expect(serverNameInput).toHaveValue("metrology");
   await studio.getByTestId("plugin-server-url-0").fill("https://metrology.example.com/mcp");
   await studio.getByTestId("plugin-server-access-0-storage").check();
+  await studio.getByTestId("plugin-server-add-header-0").click();
+  await expect(studio.getByTestId("plugin-server-header-key-0-0")).toBeVisible();
+  await studio.getByTestId("plugin-server-header-key-0-0").pressSequentially("X-Line");
+  await studio.getByTestId("plugin-server-header-val-0-0").pressSequentially("fab-1");
+
+  // Temporarily add a second server with a duplicate name: it must stay mounted and report duplicateServerName.
+  await studio.getByTestId("plugin-add-server-button").click();
+  await studio.getByTestId("plugin-server-name-1").fill("metrology");
+  await expect(studio.getByTestId("plugin-server-card-1")).toBeVisible();
+  await expect(studio.getByTestId("plugin-mcp-errors")).toContainText("Duplicate server name.");
+  await expect(studio.getByTestId("plugin-save-button")).toBeDisabled();
+  await studio.getByTestId("plugin-server-remove-1").click();
+  await expect(studio.getByTestId("plugin-save-button")).toBeEnabled();
   await shot(page, "05h-plugin-studio");
 
-  // Verify generated Agent Plugins 1.0 root plugin.json and mcp.json in Source view.
+  // Invalid JSON in mcp.json must not be wiped when editing manifest version in Package view,
+  // and Save must stay disabled until fixed.
+  await studio.getByTestId("plugin-file-mcp.json").click();
+  const rawEditor = studio.getByTestId("plugin-raw-editor");
+  const validMcpSource = await rawEditor.inputValue();
+  expect(validMcpSource).toContain("https://agent-plugins.org/schemas/1.0.0/mcp.schema.json");
+  expect(validMcpSource).toContain('"streamable-http"');
+  expect(validMcpSource).toContain('"X-Line": "fab-1"');
+  await rawEditor.fill('{"mcpServers": {');
+  await studio.getByTestId("plugin-view-package").click();
+  await expect(studio.getByTestId("plugin-mcp-parse-error")).toBeVisible();
+  await expect(studio.getByTestId("plugin-save-button")).toBeDisabled();
+  await studio.getByTestId("plugin-version-input").fill("1.0.1");
+  await studio.getByTestId("plugin-file-mcp.json").click();
+  await expect(rawEditor).toHaveValue('{"mcpServers": {');
+  await rawEditor.fill(validMcpSource);
+  await expect(studio.getByTestId("plugin-save-button")).toBeEnabled();
+
+  // Verify generated Agent Plugins 1.0 root plugin.json in Source view.
   await studio.getByTestId("plugin-file-plugin.json").click();
-  const manifestSource = await studio.getByTestId("plugin-raw-editor").inputValue();
+  const manifestSource = await rawEditor.inputValue();
   expect(manifestSource).toContain("https://agent-plugins.org/schemas/1.0.0/plugin.schema.json");
   expect(manifestSource).toContain('"storage"');
-
-  await studio.getByTestId("plugin-file-mcp.json").click();
-  const mcpSource = await studio.getByTestId("plugin-raw-editor").inputValue();
-  expect(mcpSource).toContain("https://agent-plugins.org/schemas/1.0.0/mcp.schema.json");
-  expect(mcpSource).toContain('"streamable-http"');
+  expect(manifestSource).toContain('"1.0.1"');
 
   // Save writes plugins/wafer-kit/ locally and switches to workspace:wafer-kit Studio tab.
   await studio.getByTestId("plugin-save-button").click();

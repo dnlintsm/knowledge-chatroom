@@ -40,10 +40,13 @@ import {
   ACCESS_KINDS,
   MAX_MCP_HEADERS,
   MAX_MCP_SERVERS,
+  applySavedFileToDraft,
+  captureDraftBaseShas,
   createStarterPluginFiles,
   manifestPathFor,
   mcpPathFor,
   parsePluginPackage,
+  resolveExpectedSha,
   serializeMcpConfig,
   serializePluginManifest,
   validateMcpServers,
@@ -178,26 +181,61 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
 
-  const { drafts, newName, incomingUpdate } = draftRecord;
+  const { drafts, baseShas, savedFiles, newName, incomingUpdate, skippedBinaryCount } = draftRecord;
+
+  // Surface a skipped-binary notice set when copying a read-only plugin onto this tab.
+  useEffect(() => {
+    if (!skippedBinaryCount) return;
+    setNotice({
+      kind: "ok",
+      key: "pluginCopiedSkippedBinary",
+      values: { count: skippedBinaryCount },
+    });
+    updatePluginDraftRecord(currentDraftKey, (prev) => ({
+      ...prev,
+      skippedBinaryCount: undefined,
+    }));
+  }, [skippedBinaryCount, currentDraftKey, updatePluginDraftRecord]);
 
   // Initialize new-plugin starter draft once (Agent Plugins 1.0 by default)
   useEffect(() => {
     if (!isNew) return;
-    if (Object.keys(draftRecord.drafts).length > 0 || draftRecord.newName !== "") return;
+    if (
+      Object.keys(draftRecord.drafts).length > 0 ||
+      Object.keys(draftRecord.savedFiles).length > 0 ||
+      draftRecord.newName !== ""
+    ) {
+      return;
+    }
     const starterName = "new-plugin";
     updatePluginDraftRecord(currentDraftKey, (prev) => {
-      if (Object.keys(prev.drafts).length > 0 || prev.newName !== "") return prev;
+      if (
+        Object.keys(prev.drafts).length > 0 ||
+        Object.keys(prev.savedFiles).length > 0 ||
+        prev.newName !== ""
+      ) {
+        return prev;
+      }
+      const starter = createStarterPluginFiles({
+        name: starterName,
+        version: "1.0.0",
+        format: "agent-plugins",
+      });
       return {
         ...prev,
         newName: starterName,
-        drafts: createStarterPluginFiles({
-          name: starterName,
-          version: "1.0.0",
-          format: "agent-plugins",
-        }),
+        drafts: starter,
+        baseShas: captureDraftBaseShas(prev.baseShas, Object.keys(starter), () => null),
       };
     });
-  }, [isNew, currentDraftKey, draftRecord.drafts, draftRecord.newName, updatePluginDraftRecord]);
+  }, [
+    isNew,
+    currentDraftKey,
+    draftRecord.drafts,
+    draftRecord.savedFiles,
+    draftRecord.newName,
+    updatePluginDraftRecord,
+  ]);
 
   const setNewName = useCallback(
     (next: string | ((prev: string) => string)) => {
@@ -213,6 +251,11 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
     updatePluginDraftRecord(currentDraftKey, (prev) => ({
       ...prev,
       drafts: {},
+      baseShas: {},
+      savedFiles: {},
+      editedManifest: undefined,
+      editedServers: undefined,
+      editedSkills: undefined,
       incomingUpdate: false,
     }));
   }, [currentDraftKey, updatePluginDraftRecord]);
@@ -343,12 +386,31 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
     };
   }, [folderPrefix, pluginProposals, proposalsSignature, currentDraftKey, updatePluginDraftRecord]);
 
+  const targetPrefix = useMemo(() => {
+    if (!isNew) return folderPrefix ?? "";
+    const slug = slugifySkillName(newName);
+    return slug ? `plugins/${slug}/` : "";
+  }, [isNew, folderPrefix, newName]);
+
   const baseFilesMap = useMemo(() => {
     const map = new Map<string, SkillContentFile>();
     const list = detail?.files ?? localFiles;
     for (const f of list) map.set(f.path, f);
+    if (targetPrefix) {
+      for (const [rel, saved] of Object.entries(savedFiles)) {
+        if (saved.path === `${targetPrefix}${rel}`) {
+          map.set(rel, {
+            path: rel,
+            size: saved.content.length,
+            sha256: saved.sha256 ?? "",
+            binary: false,
+            content: saved.content,
+          });
+        }
+      }
+    }
     return map;
-  }, [detail, localFiles]);
+  }, [detail, localFiles, targetPrefix, savedFiles]);
 
   const allFilePaths = useMemo(() => {
     const set = new Set<string>();
@@ -425,7 +487,16 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
     [currentFilesMap, fallbackName],
   );
 
-  const mcpIssues = useMemo(() => validateMcpServers(pkg.servers), [pkg.servers]);
+  // Keep live Package-view form state beside serialized JSON until raw Source
+  // edits or draft resets replace it, so typing spaces, adding blank headers,
+  // or editing server names never loses characters or focus.
+  const manifest = pkg.manifestError ? pkg.manifest : (draftRecord.editedManifest ?? pkg.manifest);
+  const servers = pkg.mcpError ? pkg.servers : (draftRecord.editedServers ?? pkg.servers);
+  const mcpIssues = useMemo(
+    () => (pkg.mcpError ? [] : validateMcpServers(servers)),
+    [pkg.mcpError, servers],
+  );
+  const canSaveNow = pkg.manifestError === null && pkg.mcpError === null && mcpIssues.length === 0;
 
   const activeContent = currentContentFor(selectedFile);
   const activeIsBinary = Boolean(
@@ -470,36 +541,103 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
     setOpenPlugin,
   ]);
 
+  const currentServerSha = useCallback(
+    (rel: string): string | null => baseFilesMap.get(rel)?.sha256 || null,
+    [baseFilesMap],
+  );
+
   const updateDraftFiles = useCallback(
-    (updates: Record<string, string>, removeKeys: string[] = []) => {
+    (
+      updates: Record<string, string>,
+      options: {
+        removeKeys?: string[];
+        editedManifest?: PluginManifestDraft | null;
+        editedServers?: McpServerDraft[] | null;
+        editedSkill?: { name: string; doc: SkillSopDocument | null };
+      } = {},
+    ) => {
+      const removeKeys = options.removeKeys ?? [];
       updatePluginDraftRecord(currentDraftKey, (prev) => {
-        const next = { ...prev.drafts, ...updates };
-        for (const k of removeKeys) delete next[k];
-        return { ...prev, drafts: next };
+        const nextDrafts = { ...prev.drafts, ...updates };
+        const nextBaseShas = captureDraftBaseShas(
+          prev.baseShas,
+          Object.keys(updates),
+          currentServerSha,
+        );
+        const prunedBaseShas = removeKeys.length > 0 ? { ...nextBaseShas } : nextBaseShas;
+        for (const k of removeKeys) {
+          delete nextDrafts[k];
+          delete prunedBaseShas[k];
+        }
+        let nextEditedSkills = prev.editedSkills;
+        if (options.editedSkill) {
+          const { name, doc } = options.editedSkill;
+          if (doc === null) {
+            if (prev.editedSkills && name in prev.editedSkills) {
+              const copy = { ...prev.editedSkills };
+              delete copy[name];
+              nextEditedSkills = Object.keys(copy).length > 0 ? copy : undefined;
+            }
+          } else {
+            nextEditedSkills = { ...prev.editedSkills, [name]: doc };
+          }
+        }
+        return {
+          ...prev,
+          drafts: nextDrafts,
+          baseShas: prunedBaseShas,
+          editedManifest:
+            options.editedManifest === undefined
+              ? prev.editedManifest
+              : (options.editedManifest ?? undefined),
+          editedServers:
+            options.editedServers === undefined
+              ? prev.editedServers
+              : (options.editedServers ?? undefined),
+          editedSkills: nextEditedSkills,
+        };
       });
       setNotice(null);
     },
-    [currentDraftKey, updatePluginDraftRecord],
+    [currentDraftKey, currentServerSha, updatePluginDraftRecord],
   );
 
-  const updateManifestAndServers = useCallback(
-    (
-      nextManifest: PluginManifestDraft,
-      nextServers: McpServerDraft[],
-      options: { switchingFormat?: boolean } = {},
-    ) => {
+  const updateRawFile = useCallback(
+    (relPath: string, nextContent: string) => {
+      const skillMatch = /^skills\/([^/]+)\/SKILL\.md$/.exec(relPath);
+      updateDraftFiles(
+        { [relPath]: nextContent },
+        {
+          editedManifest: relPath === pkg.manifestPath || relPath === pkg.mcpPath ? null : undefined,
+          editedServers: relPath === pkg.mcpPath ? null : undefined,
+          editedSkill: skillMatch ? { name: skillMatch[1], doc: null } : undefined,
+        },
+      );
+    },
+    [pkg.manifestPath, pkg.mcpPath, updateDraftFiles],
+  );
+
+  const updateManifest = useCallback(
+    (nextManifest: PluginManifestDraft) => {
+      if (pkg.manifestError) return;
       const targetManifestPath = manifestPathFor(nextManifest.format);
-      const targetMcpPath = mcpPathFor(nextManifest.format);
-      const updates: Record<string, string> = {
-        [targetManifestPath]: serializePluginManifest(nextManifest, nextServers),
-      };
+      updateDraftFiles(
+        { [targetManifestPath]: serializePluginManifest(nextManifest, servers) },
+        { editedManifest: nextManifest },
+      );
+    },
+    [pkg.manifestError, servers, updateDraftFiles],
+  );
+
+  const updateServers = useCallback(
+    (nextServers: McpServerDraft[]) => {
+      if (pkg.mcpError) return;
+      const targetMcpPath = mcpPathFor(manifest.format);
+      const updates: Record<string, string> = {};
       const removeKeys: string[] = [];
-      if (options.switchingFormat) {
-        if (pkg.manifestPath !== targetManifestPath) removeKeys.push(pkg.manifestPath);
-        if (pkg.mcpPath !== targetMcpPath) removeKeys.push(pkg.mcpPath);
-      }
-      const allowEmptyMcp = pkg.hasMcpFile && (!options.switchingFormat || nextServers.length > 0);
-      const mcpText = serializeMcpConfig(nextServers, nextManifest.format, {
+
+      const allowEmptyMcp = pkg.hasMcpFile || baseFilesMap.has(targetMcpPath);
+      const mcpText = serializeMcpConfig(nextServers, manifest.format, {
         allowEmpty: allowEmptyMcp,
       });
       if (mcpText !== null) {
@@ -507,37 +645,82 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
       } else if (targetMcpPath in drafts && !baseFilesMap.has(targetMcpPath)) {
         removeKeys.push(targetMcpPath);
       }
-      updateDraftFiles(updates, removeKeys);
+
+      // Sync token access declarations in plugin.json only when plugin.json is valid
+      // and its serialized output actually changed.
+      if (!pkg.manifestError) {
+        const targetManifestPath = manifestPathFor(manifest.format);
+        const nextManifestText = serializePluginManifest(manifest, nextServers);
+        if (nextManifestText !== currentContentFor(targetManifestPath)) {
+          updates[targetManifestPath] = nextManifestText;
+        }
+      }
+
+      updateDraftFiles(updates, { removeKeys, editedServers: nextServers });
     },
-    [pkg.manifestPath, pkg.mcpPath, pkg.hasMcpFile, drafts, baseFilesMap, updateDraftFiles],
+    [
+      pkg.mcpError,
+      pkg.hasMcpFile,
+      pkg.manifestError,
+      manifest,
+      baseFilesMap,
+      drafts,
+      currentContentFor,
+      updateDraftFiles,
+    ],
+  );
+
+  const updateInlineSkill = useCallback(
+    (name: string, relPath: string, nextDoc: SkillSopDocument) => {
+      updateDraftFiles(
+        { [relPath]: serializeSkillSop(nextDoc) },
+        { editedSkill: { name, doc: nextDoc } },
+      );
+    },
+    [updateDraftFiles],
   );
 
   const handleNameChange = (value: string) => {
     setNewName(value);
-    const nextManifest = { ...pkg.manifest, name: value };
-    updateManifestAndServers(nextManifest, pkg.servers);
+    if (pkg.manifestError) return;
+    updateManifest({ ...manifest, name: value });
   };
 
   const handleFormatSwitch = (nextFormat: ManifestFormat) => {
-    if (!isNew || nextFormat === pkg.format) return;
-    updateManifestAndServers(
-      { ...pkg.manifest, format: nextFormat },
-      pkg.servers,
-      { switchingFormat: true },
-    );
-    setSelectedFile(manifestPathFor(nextFormat));
+    if (!isNew || nextFormat === manifest.format || pkg.manifestError || pkg.mcpError) return;
+    const nextManifest: PluginManifestDraft = { ...manifest, format: nextFormat };
+    const targetManifestPath = manifestPathFor(nextFormat);
+    const targetMcpPath = mcpPathFor(nextFormat);
+    const updates: Record<string, string> = {
+      [targetManifestPath]: serializePluginManifest(nextManifest, servers),
+    };
+    const removeKeys: string[] = [];
+    if (pkg.manifestPath !== targetManifestPath) removeKeys.push(pkg.manifestPath);
+    if (pkg.mcpPath !== targetMcpPath) removeKeys.push(pkg.mcpPath);
+    const mcpText = serializeMcpConfig(servers, nextFormat, {
+      allowEmpty: servers.length > 0,
+    });
+    if (mcpText !== null) {
+      updates[targetMcpPath] = mcpText;
+    }
+    updateDraftFiles(updates, {
+      removeKeys,
+      editedManifest: nextManifest,
+      editedServers: servers,
+    });
+    setSelectedFile(targetManifestPath);
   };
 
   const addMcpServer = () => {
-    if (pkg.servers.length >= MAX_MCP_SERVERS) return;
-    const taken = new Set(pkg.servers.map((s) => s.name));
+    if (pkg.mcpError || servers.length >= MAX_MCP_SERVERS) return;
+    const taken = new Set(servers.map((s) => s.name));
     let candidate = "mcp-server";
     let n = 2;
     while (taken.has(candidate)) candidate = `mcp-server-${n++}`;
     const next: McpServerDraft[] = [
-      ...pkg.servers,
+      ...servers,
       {
-        id: `srv-${Date.now()}-${pkg.servers.length}`,
+        id: `srv-${Date.now()}-${servers.length}`,
         name: candidate,
         type: "streamable-http",
         url: "https://",
@@ -545,17 +728,17 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
         access: [],
       },
     ];
-    updateManifestAndServers(pkg.manifest, next);
+    updateServers(next);
   };
 
   const updateServer = (idx: number, updater: (prev: McpServerDraft) => McpServerDraft) => {
-    const next = pkg.servers.map((s, i) => (i === idx ? updater(s) : s));
-    updateManifestAndServers(pkg.manifest, next);
+    const next = servers.map((s, i) => (i === idx ? updater(s) : s));
+    updateServers(next);
   };
 
   const removeServer = (idx: number) => {
-    const next = pkg.servers.filter((_, i) => i !== idx);
-    updateManifestAndServers(pkg.manifest, next);
+    const next = servers.filter((_, i) => i !== idx);
+    updateServers(next);
   };
 
   const addPluginSkill = (nameInput: string, templateDoc?: Omit<SkillSopDocument, "name">) => {
@@ -586,7 +769,7 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
             { id: "sec-2", heading: sop("report"), body: "- " },
           ],
         };
-    updateDraftFiles({ [relPath]: serializeSkillSop(doc) });
+    updateInlineSkill(slug, relPath, doc);
     setEditingSkill(slug);
     setAddingSkill(false);
     setNewSkillName("");
@@ -598,7 +781,7 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
     const starter = clean.endsWith(".json")
       ? "{}\n"
       : `# ${clean.split("/").pop() ?? "Notes"}\n\n`;
-    updateDraftFiles({ [clean]: starter });
+    updateRawFile(clean, starter);
     setSelectedFile(clean);
     setView("raw");
     setAddingFile(false);
@@ -612,7 +795,11 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
       return;
     }
     if (pkg.manifestError || pkg.mcpError) {
-      setNotice({ kind: "error", key: "pluginValidationFailed", detail: pkg.manifestError || pkg.mcpError || undefined });
+      setNotice({
+        kind: "error",
+        key: "pluginValidationFailed",
+        detail: pkg.manifestError || pkg.mcpError || undefined,
+      });
       return;
     }
     if (mcpIssues.length > 0) {
@@ -626,7 +813,7 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
     // Ensure new plugin manifest name matches the slugified folder name
     const finalEntries = entries.map(([rel, content]) => {
       if (isNew && rel === pkg.manifestPath) {
-        return [rel, serializePluginManifest({ ...pkg.manifest, name: targetName }, pkg.servers)] as const;
+        return [rel, serializePluginManifest({ ...manifest, name: targetName }, servers)] as const;
       }
       return [rel, content] as const;
     });
@@ -634,6 +821,7 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
     const prefix = isNew ? `plugins/${targetName}/` : (folderPrefix ?? `plugins/${targetName}/`);
     setBusy(true);
     setNotice(null);
+    let wroteAny = false;
     try {
       if (ws.storageMode === "local") {
         for (const [rel, content] of finalEntries) {
@@ -650,12 +838,12 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
 
       for (const [rel, content] of finalEntries) {
         const path = `${prefix}${rel}`;
-        const existingBase = baseFilesMap.get(rel);
+        const expectedSha = resolveExpectedSha(rel, baseShas, baseFilesMap.get(rel)?.sha256 ?? null);
         const headers: Record<string, string> = { "Content-Type": contentTypeFor(rel) };
 
         if (canDirectSave) {
-          if (existingBase?.sha256) {
-            headers["If-Match"] = `"${existingBase.sha256}"`;
+          if (expectedSha) {
+            headers["If-Match"] = `"${expectedSha}"`;
           } else {
             headers["If-None-Match"] = "*";
           }
@@ -667,12 +855,18 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
           if (!res.ok) {
             const body = (await res.json().catch(() => ({}))) as { error?: string };
             if (res.status === 412) {
-              throw existingBase?.sha256
+              throw expectedSha
                 ? new FileChangedError(path, null)
                 : new FileExistsError(path);
             }
             throw new StudioError("pluginSaveFailed", body.error);
           }
+          const written = (await res.json().catch(() => null)) as { sha256?: string } | null;
+          const nextSha = typeof written?.sha256 === "string" ? written.sha256 : null;
+          wroteAny = true;
+          updatePluginDraftRecord(currentDraftKey, (prev) =>
+            applySavedFileToDraft(prev, rel, { path, content, sha256: nextSha }),
+          );
         } else {
           const url = `${fileUrl(path, null)}?propose&note=${encodeURIComponent(`Update plugin ${targetName}`)}`;
           const res = await apiFetch(url, {
@@ -684,6 +878,10 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
             const body = (await res.json().catch(() => ({}))) as { error?: string };
             throw new StudioError("proposalFailed", body.error);
           }
+          wroteAny = true;
+          updatePluginDraftRecord(currentDraftKey, (prev) =>
+            applySavedFileToDraft(prev, rel, { path, content, sha256: null }),
+          );
         }
       }
 
@@ -701,6 +899,9 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
         values: { name: targetName },
       });
     } catch (err) {
+      if (wroteAny && !isNew) {
+        await Promise.all([ws.refresh(), skillsCtx.reload(), loadDetail()]).catch(() => {});
+      }
       setNotice(failure(err, canDirectSave ? "pluginSaveFailed" : "proposalFailed"));
     } finally {
       setBusy(false);
@@ -785,26 +986,36 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
 
       const copyName = slugifySkillName(`${effectiveName}-custom`) || "custom-plugin";
       const copyManifest: PluginManifestDraft = {
-        ...pkg.manifest,
+        ...manifest,
         format: "agent-plugins",
         name: copyName,
         staticServers: [],
       };
       const outFiles: Record<string, string> = {
-        [manifestPathFor("agent-plugins")]: serializePluginManifest(copyManifest, pkg.servers),
+        [manifestPathFor("agent-plugins")]: serializePluginManifest(copyManifest, servers),
       };
-      const mcpText = serializeMcpConfig(pkg.servers, "agent-plugins");
+      const mcpText = serializeMcpConfig(servers, "agent-plugins");
       if (mcpText !== null) outFiles[mcpPathFor("agent-plugins")] = mcpText;
       for (const [rel, content] of Object.entries(currentFilesMap)) {
         if (rel === pkg.manifestPath || rel === pkg.mcpPath) continue;
         outFiles[rel] = content;
       }
+      const skippedBinary = (detail?.files ?? []).filter((f) => f.binary).length;
+      const copyPluginId = `workspace:${copyName}`;
+      const recordSkippedBinary = () => {
+        if (skippedBinary <= 0) return;
+        updatePluginDraftRecord(pluginDraftKey(workspaceKey, copyPluginId), (prev) => ({
+          ...prev,
+          skippedBinaryCount: skippedBinary,
+        }));
+      };
 
       if (ws.storageMode === "local") {
         for (const [rel, content] of Object.entries(outFiles)) {
           ws.write(`plugins/${copyName}/${rel}`, content);
         }
-        workbench.editor.open(pluginStudioTab(`workspace:${copyName}`));
+        recordSkippedBinary();
+        workbench.editor.open(pluginStudioTab(copyPluginId));
         return;
       }
       for (const [rel, content] of Object.entries(outFiles)) {
@@ -818,7 +1029,8 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
         }
       }
       await ws.refresh();
-      workbench.editor.open(pluginStudioTab(`workspace:${copyName}`));
+      recordSkippedBinary();
+      workbench.editor.open(pluginStudioTab(copyPluginId));
     } catch (err) {
       setNotice(failure(err, "pluginCopyFailed"));
     } finally {
@@ -900,6 +1112,7 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
               type="text"
               aria-label={t("pluginName")}
               data-testid="plugin-name-input"
+              disabled={pkg.manifestError !== null}
               value={newName}
               onChange={(e) => handleNameChange(e.target.value)}
               onBlur={() => {
@@ -907,7 +1120,7 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
                 if (slug && slug !== newName) handleNameChange(slug);
               }}
               placeholder={t("pluginNameHint")}
-              className="w-44 rounded border border-[var(--border)] bg-[var(--background)] px-2 py-0.5 font-[family-name:var(--font-code)] text-body font-medium focus:border-[var(--ring)] focus:outline-none"
+              className="w-44 rounded border border-[var(--border)] bg-[var(--background)] px-2 py-0.5 font-[family-name:var(--font-code)] text-body font-medium focus:border-[var(--ring)] focus:outline-none disabled:opacity-60"
             />
           ) : (
             <h2 className="truncate font-[family-name:var(--font-code)] text-title font-semibold">
@@ -982,7 +1195,7 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
             <Button
               size="sm"
               data-testid="plugin-save-button"
-              disabled={busy || mcpIssues.length > 0}
+              disabled={busy || !canSaveNow}
               onClick={() => void saveOrPropose()}
             >
               {canDirectSave ? <Check className="size-3.5" /> : <Send className="size-3.5" />}
@@ -1267,7 +1480,7 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
                   aria-label={t("source", { file: selectedFile })}
                   data-testid="plugin-raw-editor"
                   value={activeContent}
-                  onChange={(e) => updateDraftFiles({ [selectedFile]: e.target.value })}
+                  onChange={(e) => updateRawFile(selectedFile, e.target.value)}
                   onSelect={(e) => captureSelection(e.currentTarget)}
                   rows={22}
                   spellCheck={false}
@@ -1305,12 +1518,13 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
                           <button
                             key={opt.id}
                             type="button"
-                            aria-pressed={pkg.format === opt.id}
+                            disabled={pkg.manifestError !== null || pkg.mcpError !== null}
+                            aria-pressed={manifest.format === opt.id}
                             data-testid={`plugin-format-${opt.id}`}
                             onClick={() => handleFormatSwitch(opt.id)}
                             className={cn(
-                              "rounded px-2 py-0.5 cursor-pointer",
-                              pkg.format === opt.id
+                              "rounded px-2 py-0.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50",
+                              manifest.format === opt.id
                                 ? "bg-brand-tint font-medium text-brand-text"
                                 : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
                             )}
@@ -1326,16 +1540,22 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
                     )}
                   </div>
                   <CardDescription className="text-label">
-                    {pkg.format === "agent-plugins"
+                    {manifest.format === "agent-plugins"
                       ? t("manifestFormatAgentHint")
                       : t("manifestFormatClaudeHint")}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3 p-4 pt-1">
                   {pkg.manifestError && (
-                    <p className="rounded-md border border-[var(--destructive)]/40 bg-[var(--destructive)]/10 px-3 py-2 text-label text-[var(--foreground)]">
-                      {pkg.manifestError}
-                    </p>
+                    <div
+                      data-testid="plugin-manifest-error"
+                      className="rounded-md border border-[var(--destructive)]/40 bg-[var(--destructive)]/10 px-3 py-2 text-label text-[var(--foreground)]"
+                    >
+                      <p className="font-medium">{pkg.manifestError}</p>
+                      <p className="mt-0.5 text-caption text-[var(--muted-foreground)]">
+                        {t("fixInSourceHint")}
+                      </p>
+                    </div>
                   )}
                   <div className="grid gap-3 md:grid-cols-3">
                     <div className="space-y-1 md:col-span-2">
@@ -1346,18 +1566,16 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
                         <Input
                           id="plugin-desc"
                           data-testid="plugin-description-input"
-                          value={pkg.manifest.description}
+                          disabled={pkg.manifestError !== null}
+                          value={manifest.description}
                           onChange={(e) =>
-                            updateManifestAndServers(
-                              { ...pkg.manifest, description: e.target.value },
-                              pkg.servers,
-                            )
+                            updateManifest({ ...manifest, description: e.target.value })
                           }
                           placeholder={t("pluginDescriptionHint")}
                         />
                       ) : (
                         <p className="text-body text-[var(--foreground)]">
-                          {pkg.manifest.description || t("noDescription")}
+                          {manifest.description || t("noDescription")}
                         </p>
                       )}
                     </div>
@@ -1369,19 +1587,17 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
                         <Input
                           id="plugin-version"
                           data-testid="plugin-version-input"
-                          value={pkg.manifest.version}
+                          disabled={pkg.manifestError !== null}
+                          value={manifest.version}
                           onChange={(e) =>
-                            updateManifestAndServers(
-                              { ...pkg.manifest, version: e.target.value },
-                              pkg.servers,
-                            )
+                            updateManifest({ ...manifest, version: e.target.value })
                           }
                           placeholder="1.0.0"
                           className="font-[family-name:var(--font-code)]"
                         />
                       ) : (
                         <p className="font-[family-name:var(--font-code)] text-body text-[var(--foreground)]">
-                          {pkg.manifest.version || "—"}
+                          {manifest.version || "—"}
                         </p>
                       )}
                     </div>
@@ -1473,7 +1689,7 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
                     pkg.skillNames.map((name) => {
                       const relPath = `skills/${name}/SKILL.md`;
                       const md = currentContentFor(relPath);
-                      const doc = parseSkillSop(md, name);
+                      const doc = draftRecord.editedSkills?.[name] ?? parseSkillSop(md, name);
                       const expanded = editingSkill === name;
                       return (
                         <div
@@ -1524,13 +1740,12 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
                                   </label>
                                   {isEditable ? (
                                     <textarea
+                                      data-testid={`plugin-skill-desc-${name}`}
                                       value={doc.description}
                                       onChange={(e) =>
-                                        updateDraftFiles({
-                                          [relPath]: serializeSkillSop({
-                                            ...doc,
-                                            description: e.target.value,
-                                          }),
+                                        updateInlineSkill(name, relPath, {
+                                          ...doc,
+                                          description: e.target.value,
                                         })
                                       }
                                       rows={2}
@@ -1546,13 +1761,12 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
                                   </label>
                                   {isEditable ? (
                                     <Input
+                                      data-testid={`plugin-skill-inputs-${name}`}
                                       value={doc.argumentHint}
                                       onChange={(e) =>
-                                        updateDraftFiles({
-                                          [relPath]: serializeSkillSop({
-                                            ...doc,
-                                            argumentHint: e.target.value,
-                                          }),
+                                        updateInlineSkill(name, relPath, {
+                                          ...doc,
+                                          argumentHint: e.target.value,
                                         })
                                       }
                                       placeholder={t("inputsExample")}
@@ -1569,7 +1783,7 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
                                 {isEditable ? (
                                   <textarea
                                     value={md}
-                                    onChange={(e) => updateDraftFiles({ [relPath]: e.target.value })}
+                                    onChange={(e) => updateRawFile(relPath, e.target.value)}
                                     onSelect={(e) => captureSelection(e.currentTarget)}
                                     rows={10}
                                     spellCheck={false}
@@ -1597,14 +1811,15 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
                     <CardTitle className="flex items-center gap-1.5 text-body font-semibold">
                       <Server aria-hidden="true" className="size-4 text-[var(--muted-foreground)]" />
                       {plugins("componentServers", {
-                        count: pkg.servers.length + pkg.manifest.staticServers.length,
+                        count: servers.length + manifest.staticServers.length,
                       })}
                     </CardTitle>
-                    {isEditable && pkg.servers.length < MAX_MCP_SERVERS && (
+                    {isEditable && servers.length < MAX_MCP_SERVERS && (
                       <Button
                         variant="outline"
                         size="xs"
                         data-testid="plugin-add-server-button"
+                        disabled={pkg.mcpError !== null}
                         onClick={addMcpServer}
                       >
                         <Plus className="size-3.5" /> {t("addMcpServer")}
@@ -1617,9 +1832,15 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
                 </CardHeader>
                 <CardContent className="space-y-3 p-4 pt-1">
                   {pkg.mcpError && (
-                    <p className="rounded-md border border-[var(--destructive)]/40 bg-[var(--destructive)]/10 px-3 py-2 text-label text-[var(--foreground)]">
-                      {pkg.mcpError}
-                    </p>
+                    <div
+                      data-testid="plugin-mcp-parse-error"
+                      className="rounded-md border border-[var(--destructive)]/40 bg-[var(--destructive)]/10 px-3 py-2 text-label text-[var(--foreground)]"
+                    >
+                      <p className="font-medium">{pkg.mcpError}</p>
+                      <p className="mt-0.5 text-caption text-[var(--muted-foreground)]">
+                        {t("fixInSourceHint")}
+                      </p>
+                    </div>
                   )}
 
                   {mcpIssues.length > 0 && (
@@ -1639,9 +1860,9 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
                   )}
 
                   {/* Built-in / deployment static servers referenced in chatroom.servers */}
-                  {pkg.manifest.staticServers.length > 0 && (
+                  {!pkg.mcpError && manifest.staticServers.length > 0 && (
                     <div className="space-y-1.5">
-                      {pkg.manifest.staticServers.map((srvName) => (
+                      {manifest.staticServers.map((srvName) => (
                         <div
                           key={srvName}
                           className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-surface-raised px-3 py-2 text-label"
@@ -1657,12 +1878,12 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
                     </div>
                   )}
 
-                  {pkg.servers.length === 0 && pkg.manifest.staticServers.length === 0 ? (
+                  {servers.length === 0 && manifest.staticServers.length === 0 ? (
                     <p className="rounded-md border border-dashed border-[var(--border)] p-3 text-label text-[var(--muted-foreground)]">
                       {t("pluginNoServers")}
                     </p>
                   ) : (
-                    pkg.servers.map((srv, idx) => (
+                    servers.map((srv, idx) => (
                       <div
                         key={srv.id}
                         data-testid={`plugin-server-card-${idx}`}
@@ -1707,7 +1928,7 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
                                 className="h-8 w-full rounded-md border border-[var(--input)] bg-[var(--background)] px-2 font-[family-name:var(--font-code)] text-label focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
                               >
                                 <option value="streamable-http">
-                                  {pkg.format === "agent-plugins" ? "streamable-http" : "http"}
+                                  {manifest.format === "agent-plugins" ? "streamable-http" : "http"}
                                 </option>
                                 <option value="sse">sse</option>
                               </select>
@@ -1800,6 +2021,7 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
                               {isEditable && srv.headers.length < MAX_MCP_HEADERS && (
                                 <button
                                   type="button"
+                                  data-testid={`plugin-server-add-header-${idx}`}
                                   onClick={() =>
                                     updateServer(idx, (s) => ({
                                       ...s,
@@ -1818,6 +2040,7 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
                                   <>
                                     <Input
                                       aria-label={t("headerName")}
+                                      data-testid={`plugin-server-header-key-${idx}-${hIdx}`}
                                       value={hdr.key}
                                       onChange={(e) =>
                                         updateServer(idx, (s) => ({
@@ -1832,6 +2055,7 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
                                     />
                                     <Input
                                       aria-label={t("headerValue")}
+                                      data-testid={`plugin-server-header-val-${idx}-${hIdx}`}
                                       value={hdr.value}
                                       onChange={(e) =>
                                         updateServer(idx, (s) => ({

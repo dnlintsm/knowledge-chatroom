@@ -1168,11 +1168,58 @@ def test_agent_plugins_1_0_root_manifest_and_mcp_json(tmp_path: Path):
     assert dual_manifests[0].description == "Root"
     assert dual_manifests[0].declared[0].url == "https://root.example.com/mcp"
 
+    # Claude Code manifests (.claude-plugin/plugin.json) ignore their own $schema URL.
+    claude_schema = "https://json.schemastore.org/claude-code-plugin-manifest.json"
+    cc_manifest = parse_manifest(
+        {"$schema": claude_schema, "name": "cc-kit", "description": "Legacy Claude plugin"},
+        "cc-kit",
+        manifest_path=".claude-plugin/plugin.json",
+    )
+    assert cc_manifest.name == "cc-kit"
+    assert cc_manifest.description == "Legacy Claude plugin"
+    cc_ws_manifests, cc_ws_skills = workspace_plugins(
+        [
+            (
+                "plugins/cc-kit/.claude-plugin/plugin.json",
+                json.dumps(
+                    {"$schema": claude_schema, "name": "cc-kit", "description": "Claude kit"}
+                ).encode(),
+            ),
+            ("plugins/cc-kit/skills/hello/SKILL.md", md("hello")),
+        ]
+    )
+    assert [m.name for m in cc_ws_manifests] == ["cc-kit"]
+    assert [s.name for s in cc_ws_skills] == ["hello"]
+    cc_hub = hub_manifest(
+        "cc-kit",
+        [
+            SkillFile(
+                ".claude-plugin/plugin.json",
+                json.dumps(
+                    {"$schema": claude_schema, "name": "cc-kit", "description": "Hub Claude kit"}
+                ).encode(),
+            )
+        ],
+    )
+    assert cc_hub.description == "Hub Claude kit"
+    cc_imported, _cc_files, _cc_cmds = plugin_files(
+        [
+            SkillFile(
+                ".claude-plugin/plugin.json",
+                json.dumps({"$schema": claude_schema, "name": "cc-kit"}).encode(),
+            ),
+            SkillFile("skills/hello/SKILL.md", md("hello")),
+        ],
+        "cc-kit",
+    )
+    assert cc_imported.name == "cc-kit"
+
     # Validation errors on Agent Plugins 1.0 files.
     with pytest.raises(ValueError, match=r"\$schema must be"):
         parse_manifest(
             {"$schema": "https://agent-plugins.org/schemas/2.0.0/plugin.schema.json", "name": "x"},
             "x",
+            manifest_path="plugin.json",
         )
     with pytest.raises(ValueError, match=r"mcp\.json: \$schema must be"):
         declared_servers(
@@ -1359,3 +1406,22 @@ async def test_agent_plugin_import_publish_fork_and_detail(database):
         )
         pub_mcp = await api.post("/hub", headers=ALICE, json={"plugin": "mcp-only"})
         assert pub_mcp.status_code == 201, pub_mcp.text
+
+        # 7. Workspace plugin whose folder differs from manifest name resolves via folder too.
+        await api.put(
+            "/files/plugins/folder-kit/plugin.json",
+            headers={**ALICE, "Content-Type": "application/json"},
+            content=json.dumps(
+                {
+                    "$schema": AGENT_PLUGIN_SCHEMA,
+                    "name": "named-kit",
+                    "description": "Folder differs from manifest name",
+                }
+            ).encode(),
+        )
+        by_folder = await api.get("/plugins/workspace%3Afolder-kit/detail", headers=ALICE)
+        assert by_folder.status_code == 200, by_folder.text
+        folder_body = by_folder.json()
+        assert folder_body["folder"] == "plugins/folder-kit/"
+        assert folder_body["plugin"]["id"] == "workspace:named-kit"
+        assert [f["path"] for f in folder_body["files"]] == ["plugin.json"]

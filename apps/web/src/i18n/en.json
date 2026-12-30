@@ -438,6 +438,8 @@
     "headerValue": "Header value",
     "removeHeader": "Remove header",
     "pluginTrustNote": "Remote HTTP/SSE servers only (no local commands or environment variables). Workspace plugin servers stay inactive until published to the Hub and approved by a Hub Admin.",
+    "pluginCopiedSkippedBinary": "Copied text files; {count, plural, one {# binary file was} other {# binary files were}} skipped and must be added manually.",
+    "fixInSourceHint": "Fix the JSON syntax error in Source view before editing these fields here.",
     "mcpIssue_maxServers": "A plugin may declare at most 8 MCP servers.",
     "mcpIssue_invalidServerName": "Use letters, digits, _ or - (max 64 chars, not copilotkit).",
     "mcpIssue_duplicateServerName": "Duplicate server name.",

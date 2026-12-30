@@ -605,7 +605,10 @@ export function SkillsPanel({ fallback }: { fallback: ReactNode }) {
     () => pendingSkills(ws.proposals).filter((item) => item.inStudio),
     [ws.proposals],
   );
-  const pendingPluginDrafts = useMemo(() => pendingPlugins(ws.proposals), [ws.proposals]);
+  const pendingPluginDrafts = useMemo(
+    () => pendingPlugins(ws.proposals, skills),
+    [ws.proposals, skills],
+  );
   const pendingCount = pendingStandaloneSkills.length + pendingPluginDrafts.length;
   const reviewSkill = async ({ inStudio, name }: (typeof pendingStandaloneSkills)[number]) => {
     if (inStudio) editor.open(skillTab(name));

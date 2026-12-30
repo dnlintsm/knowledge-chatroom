@@ -197,7 +197,11 @@ def parse_manifest(raw: Any, folder: str, *, manifest_path: str | None = None) -
     if not isinstance(raw, dict):
         raise ValueError("plugin.json must be an object")
     schema = raw.get("$schema")
-    if schema is not None and (not isinstance(schema, str) or schema != AGENT_PLUGIN_SCHEMA):
+    if (
+        manifest_path == AGENT_PLUGIN_MANIFEST
+        and schema is not None
+        and (not isinstance(schema, str) or schema != AGENT_PLUGIN_SCHEMA)
+    ):
         raise ValueError(f"$schema must be {AGENT_PLUGIN_SCHEMA}")
     name = raw.get("name", folder)
     if not is_skill_name(name):

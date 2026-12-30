@@ -171,13 +171,26 @@ export interface PendingPlugin {
 /** Proposed changes under plugins/<name>/ at the workspace root, grouped by plugin folder. */
 export function pendingPlugins(
   proposals: { node: string | null; path: string; mine: boolean; authorId: string; authorName: string | null }[],
+  skills: { plugin?: string | null; path?: string | null }[] = [],
 ): PendingPlugin[] {
+  const pluginIdByFolder = new Map<string, string>();
+  for (const skill of skills) {
+    if (!skill.plugin?.startsWith("workspace:") || !skill.path) continue;
+    const match = /^(plugins\/[^/]+\/)/.exec(skill.path);
+    if (match && !pluginIdByFolder.has(match[1])) {
+      pluginIdByFolder.set(match[1], skill.plugin);
+    }
+  }
   const byFolder = new Map<string, PendingPlugin>();
   const firstAuthor = new Map<string, string>();
   for (const { node, path, mine, authorId, authorName } of proposals) {
     const match = node === null ? /^(plugins\/([^/]+)\/)/.exec(path) : null;
     if (!match) continue;
-    const [, folder, name] = match;
+    const [, folder, folderName] = match;
+    const resolvedId = pluginIdByFolder.get(folder) ?? `workspace:${folderName}`;
+    const displayName = resolvedId.startsWith("workspace:")
+      ? resolvedId.slice("workspace:".length)
+      : folderName;
     const found = byFolder.get(folder);
     if (found) {
       found.count += 1;
@@ -186,8 +199,8 @@ export function pendingPlugins(
       firstAuthor.set(folder, authorId);
       byFolder.set(folder, {
         folder,
-        name,
-        pluginId: `workspace:${name}`,
+        name: displayName,
+        pluginId: resolvedId,
         count: 1,
         author: { mine, name: authorName },
       });
