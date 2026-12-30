@@ -1,10 +1,10 @@
 import { agentProxy } from "@/lib/agent-proxy";
 
 /**
- * The workspace inventory and Owner recovery, for the deployment's admins:
- * forwards to the API server's /platform (docs/workspaces.md,
- * "Workspace inventory"). The server decides who may.
+ * The platform admins, the workspace inventory and Owner recovery: forwards to
+ * the API server's /platform (docs/workspaces.md, "Platform admins"). The
+ * server decides who may.
  */
 const proxy = agentProxy("platform");
 
-export { proxy as GET, proxy as POST };
+export { proxy as GET, proxy as POST, proxy as DELETE };

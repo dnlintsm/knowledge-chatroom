@@ -134,7 +134,8 @@ names and roles of who has access, never its content.
 | Groups: create, rename, delete, set members | ✓ | ✓ | ✗ | ✗ |
 | Read the audit log (redacted, below) | ✓ | ✓ | ✗ | ✗ |
 | Create a new workspace | Any signed-in user, unless restricted (decision 4) | | | |
-| List every workspace in the deployment; add an Owner to one | Deployment admins only (`PLATFORM_ADMINS`), never content, #255 | | | |
+| List every workspace in the deployment; add an Owner to one | [Platform admins](#platform-admins) only, never content, #255 | | | |
+| Add or remove a platform admin | Platform admins the server names (`PLATFORM_ADMINS`) only, #472 | | | |
 
 Today the people, group and audit operations need a root `owner` grant
 (`services/api/api/session.py`, the `need(None, "owner")` calls). They move to Owner or
@@ -678,11 +679,48 @@ never gets around a node they can't read (#178).
   the agent, which also check the author), move to "maintainer or collaborator" together,
   in one migration and in both servers.
 
+### Platform admins
+
+For whoever runs the deployment, who isn't necessarily a member of every workspace. Someone
+is a platform admin (also "deployment admin" in this document) in either of two ways, or both:
+
+- **Named on the server.** `PLATFORM_ADMINS` on the API server names them (emails or login
+  subjects, as `WORKSPACE_CREATORS` and `HUB_ADMINS` do). An email that more than one account
+  has names none of them, so a login subject is the safer way to name someone.
+- **Added on the page.** An admin the server names adds someone who has signed in, at
+  `/platform/admins` (`platform_admins`, by account, so an email that changes hands gives
+  nobody the role).
+
+| Can | Named on the server | Added on the page |
+| --- | --- | --- |
+| See the workspace inventory, add an Owner to a workspace | ✓ | ✓ |
+| See who the platform admins are, and changes to them | ✓ | ✓ |
+| Add or remove platform admins | ✓ | ✗ |
+
+In local mode the local user is one, and there is nobody to add. Nobody is one by default.
+
+- `GET /platform` tells anyone signed in whether they are one, so the app knows whether to
+  offer the page. The switcher asks each time it opens; an open page asks again when its tab is
+  looked at. A refused request hides what an open page shows until that answer confirms the
+  role.
+- `GET /platform/admins` lists them with what makes each one: the setting, being added (when,
+  and by whom), or both. A `PLATFORM_ADMINS` entry that names nobody, because no account matches
+  or several share the email, is listed as it is written, in lower case. When the server named someone isn't recorded.
+- `POST /platform/admins` `{userId}` adds someone; 409 if the server already names them.
+- `DELETE /platform/admins/{id}` takes away the role given on the page, at once. Someone the
+  server names too stays an admin through it, and someone only it names is refused (409). So
+  nobody can be locked out from the page. If the setting is emptied, the added ones keep the
+  role, but nobody can add more until it names someone.
+- **While a change runs.** Adding an Owner checks the role again in its own transaction and
+  holds the admin's `platform_admins` row until it ends, so a removal waits for it, or comes
+  first and the change is refused.
+- `GET /platform/activity` lists who added and removed whom, newest first
+  (`platform_log`, written in the same transaction). A workspace's audit log doesn't have it,
+  as it belongs to no workspace.
+
 ### Workspace inventory
 
-For whoever runs the deployment, who isn't necessarily a member of every workspace.
-`PLATFORM_ADMINS` on api-py names them (emails or login subjects, as `WORKSPACE_CREATORS`
-and `HUB_ADMINS` do). In local mode the local user is one. Nobody is one by default.
+The first section of `/platform`, for platform admins.
 
 - `GET /platform/workspaces` lists every workspace, active and archived: name, slug,
   status, who created it and when, how many members, its Owners (names and emails), and
@@ -727,7 +765,7 @@ Experiment's title shows only to readers who can see that Experiment.
 | Archived workspaces | A section of the switcher, for Owners, with Restore. |
 | Experiment header | "Maintained by Alice · started by Bob" when they differ, and the collaborators. The maintainer adds and removes collaborators from the workspace's members (the server refuses one who can't view the node, and says so), and hands over. "No longer a member" by a departed maintainer, with Hand over for Owners and Admins. |
 | Read-only reasons (`read-only.ts`) | "Only Alice and the collaborators can edit this experiment", and the archived reason names the maintainer. |
-| Workspace inventory | A page for deployment admins only (`/platform`, linked from the switcher), with the list and "Add an Owner". |
+| Platform admin | Pages for platform admins only, linked from the switcher and Settings: Workspaces (`/platform`, the inventory with "Add an Owner"), Admins (`/platform/admins`) and Activity (`/platform/activity`). |
 
 ### Tests this batch asks for
 
@@ -754,7 +792,7 @@ In the conformance suite, against the same backend as before:
   after they are added again; the new maintainer or collaborator must be able to
   view the node; agent tokens can't manage collaborators. These run in the default
   workspace.
-- Workspace inventory: refused to anyone not in `PLATFORM_ADMINS`, no content in the
+- Workspace inventory: refused to anyone who isn't a platform admin, no content in the
   answer, adding an Owner is audited in the workspace.
 - Recovery where the unavailable creator held the only direct root Full access grant and
   no group holds Full access: an Owner added without `fullAccess` can't Share (403); one
