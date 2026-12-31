@@ -1585,7 +1585,7 @@ test("an announcement reaches everyone at once, and closing it holds until it is
     await expect(link).toHaveAttribute("rel", /noopener/);
   }
   await expect(banner(bob).locator("b")).toHaveCount(0);
-  await shot(bob, "35k-announcement");
+  await shot(bob, "announcements/banner");
 
   // Bob closes it: gone from his other tab too, and still there for Alice.
   await banner(bob).getByRole("button", { name: "Close announcement" }).click();
@@ -1620,7 +1620,7 @@ test("an announcement reaches everyone at once, and closing it holds until it is
   await write.getByLabel("Ends").fill(`${day}T20:00`);
   await expect(write.getByLabel("Show until")).toHaveValue(`${day}T20:00`);
   await expect(banner(alice)).toContainText(/Maintenance · .*6:00.*8:00/);
-  await shot(alice, "35l-announcement-write");
+  await shot(alice, "announcements/write");
   await write.getByRole("button", { name: "Publish" }).click();
   await expect(write).toHaveCount(0);
   await expect(banner(bob)).toContainText("The app will be down");
@@ -1628,7 +1628,7 @@ test("an announcement reaches everyone at once, and closing it holds until it is
   // With two, maintenance shows first and Alice steps to the other.
   await expect(banner(aliceApp)).toContainText("1 of 2");
   await expect(banner(aliceApp)).toContainText("The app will be down");
-  await shot(aliceApp, "35m-announcement-maintenance");
+  await shot(aliceApp, "announcements/banner-maintenance");
   const next = banner(aliceApp).getByRole("button", { name: "Next announcement" });
   await next.focus();
   await aliceApp.keyboard.press("Enter");
@@ -1645,7 +1645,7 @@ test("an announcement reaches everyone at once, and closing it holds until it is
   await expect(banner(bob)).toContainText("維護");
   const height = async () => (await banner(bob).boundingBox())?.height ?? 0;
   const short = await height();
-  await shot(bob, "35n-announcement-phone");
+  await shot(bob, "announcements/banner-phone-zh-tw");
   await banner(bob).getByRole("button", { name: "更多" }).click();
   await expect(banner(bob).getByRole("button", { name: "收合" })).toBeVisible();
   expect(await height()).toBeGreaterThan(short);
@@ -1681,7 +1681,7 @@ test("an announcement reaches everyone at once, and closing it holds until it is
   await edit.getByRole("button", { name: "Save" }).click();
   await expect(edit).toHaveCount(0);
   await expect(banner(bob)).toContainText("The app will be down for two hours");
-  await shot(alice, "35o-announcements");
+  await shot(alice, "announcements/platform-list");
 
   // Ending one takes it from every page, and keeps it under Past.
   await current.getByRole("button", { name: /^End “The app will be down/ }).click();
