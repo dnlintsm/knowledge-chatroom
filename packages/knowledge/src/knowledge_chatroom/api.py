@@ -135,6 +135,34 @@ class ReportDetails(BaseModel):
     """
     The language the app is shown in.
     """
+    run: Annotated[
+        str | None, Field(pattern="^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$")
+    ] = None
+    """
+    For a report about a chat reply, the id of the run that failed, to find it in the
+    servers' logs. It gives no way to open the chat.
+
+    """
+    error: Annotated[str | None, Field(max_length=400)] = None
+    """
+    For a report from the crash page, the kind of error and where in the app's code it
+    happened, without its message, which may quote content.
+
+    """
+
+
+class ReportChat(BaseModel):
+    """
+    The question and the final answer of the chat turn a report is about, as its sender saw
+    them before sending. Nothing else of the chat: no step, tool result or working note.
+
+    """
+
+    question: Annotated[str, Field(max_length=20000)]
+    answer: Annotated[str, Field(max_length=20000)]
+    """
+    Empty when the turn ended without one.
+    """
 
 
 class NewReportScreenshot(BaseModel):
@@ -2762,6 +2790,10 @@ class NewReport(BaseModel):
     """
     Null when the person took them out.
     """
+    chat: ReportChat | None = None
+    """
+    Only when the person chose to include it.
+    """
     screenshots: Annotated[list[NewReportScreenshot], Field(max_length=3)]
 
 
@@ -2777,20 +2809,24 @@ class Report(BaseModel):
     """
     Null when the person took them out.
     """
+    chat: ReportChat | None
+    """
+    Null when the person didn't include it, and once it was deleted (`cleanedAt`).
+    """
     status: ReportStatus
     fixedVersion: str | None
     createdAt: Timestamp
     attachments: list[ReportScreenshot]
-    screenshotsDeletedAt: Timestamp | None
+    cleanedAt: Timestamp | None
     """
-    When its screenshots were deleted, REPORT_RETENTION_DAYS after it was fixed or closed.
+    When its screenshots and chat text were deleted, REPORT_RETENTION_DAYS after it was fixed or closed.
     """
 
 
 class ReportPage(BaseModel):
-    screenshotDays: int
+    retentionDays: int
     """
-    How many days a report keeps its screenshots once it is fixed or closed (REPORT_RETENTION_DAYS).
+    How many days a report keeps its screenshots and chat text once it is fixed or closed (REPORT_RETENTION_DAYS).
     """
     reports: list[Report]
     next: str | None
@@ -2815,13 +2851,17 @@ class PlatformReport(BaseModel):
     """
     Null when the person took them out.
     """
+    chat: ReportChat | None
+    """
+    Null when the person didn't include it, and once it was deleted (`cleanedAt`).
+    """
     status: ReportStatus
     fixedVersion: str | None
     createdAt: Timestamp
     attachments: list[ReportScreenshot]
-    screenshotsDeletedAt: Timestamp | None
+    cleanedAt: Timestamp | None
     """
-    When its screenshots were deleted, REPORT_RETENTION_DAYS after it was fixed or closed.
+    When its screenshots and chat text were deleted, REPORT_RETENTION_DAYS after it was fixed or closed.
     """
     from_: Annotated[PlatformPerson | None, Field(alias="from")]
     """

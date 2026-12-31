@@ -114,7 +114,9 @@ statements is a vulnerability; a consequence of one is not.
   nothing. Who published it is shown only to platform admins. Each such change is logged for
   platform admins. They read no workspace content, with
   one exception: what people send them with [Report a problem](docs/reports.md), including
-  its screenshots, which may show anything that was on the sender's screen. Whoever can set environment
+  its screenshots, which may show anything that was on the sender's screen, and the question
+  and answer of a failed chat reply when the sender ticks them. A report names the reply's run,
+  which finds its lines in the servers' logs but doesn't open the chat. Whoever can set environment
   variables or reach the database can do anything.
 - Name people in these lists by login subject. An email is matched only when the login
   provider marked it verified. In `PLATFORM_ADMINS`, one that several accounts have names none

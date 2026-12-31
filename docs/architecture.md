@@ -624,6 +624,8 @@ question; each can be opened again, renamed, archived or deleted.
   code and class, whether the agent opened the run, whether it continued a turn, whether it
   had text, how many tool calls, whether it was saved, and how long it took. It holds no
   message text, tool argument or result, error message, user or chat id.
+- What the Python chat agent logs during a run starts with `[run <id>]`, the same id
+  (`services/agent/agent/run_log.py`). A run that ends with an error gets a line with its code.
 - The Python chat agent adds workspace context to the model's input. Its AG-UI events
   echo the original user text and attachments so the chat history preserves what the user sent.
 - `apps/web/src/lib/chat-store.ts` saves them through the API server's `/chats` API
@@ -944,9 +946,10 @@ For local setup, see [Development](development.md).
   (`038_service_policy.sql`, `current_user = session_user`) for an account that only reads
   and writes data. A user's transaction has switched role, so only the per-user policies
   apply to it.
-- **Reports** (`services/api/api/reports.py`, `047_reports.sql`): problems and ideas people
+- **Reports** (`services/api/api/reports.py`, `047_reports.sql`, `048_report_chats.sql`): problems and ideas people
   send from inside the app, for the platform admins ([Reports](reports.md)). They belong to
-  no workspace, and their screenshots are kept apart from files so they can be deleted.
+  no workspace, and their screenshots are kept apart from files so they can be deleted. One about a chat reply
+  can carry its question and answer, which the browser sends when the person ticks them.
 - **Download links**: set `S3_PUBLIC_URL` to the object store's address as browsers reach it
   (e.g. `http://localhost:8333` with `docker compose`, or `https://s3.<region>.amazonaws.com`)
   and images and other binary files download straight from the store. After the access

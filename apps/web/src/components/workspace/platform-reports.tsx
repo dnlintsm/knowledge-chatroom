@@ -2,14 +2,11 @@
 
 import { useCallback, useEffect, useId, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ChevronDown, ChevronRight } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ModalDialog } from "@/components/ui/modal-dialog";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
-import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
 import { personName } from "@/lib/platform";
 import {
   REPORT_KINDS,
@@ -22,7 +19,9 @@ import {
   type ReportKind,
   type ReportStatus,
 } from "@/lib/reports";
+import { ReportSummary } from "./my-reports";
 import { usePlatformApi } from "./platform-page";
+import { ReportContents, useDetailRows } from "./report-contents";
 
 const field = "rounded-md border border-[var(--input)] bg-[var(--background)] px-2 text-sm outline-none focus:border-[var(--ring)]";
 
@@ -157,75 +156,20 @@ function ReportRow({
   onDeleted: () => void;
 }) {
   const t = useTranslations("reports");
-  const fmt = useWorkspaceFormat();
   const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState<"issue" | "delete" | null>(null);
   const id = useId();
-  const first = report.message.split("\n", 1)[0];
   const from = personName(report.from) ?? t("someone");
-  const Chevron = open ? ChevronDown : ChevronRight;
-  const details: [string, string][] = [
+  const rows: [string, string][] = [
     [t("from"), report.from?.email && report.from.email !== from ? `${from} · ${report.from.email}` : from],
-    ...(report.workspace ? [[t("workspace"), report.workspace.name] as [string, string]] : []),
-    ...(report.details
-      ? ([
-          [t("version"), report.details.version],
-          [t("screen"), `${t(`screen_${report.details.screen}`)} · ${t(`place_${report.details.place}`)}`],
-          [t("browser"), report.details.browser],
-          [t("language"), report.details.language],
-        ] as [string, string][])
-      : []),
+    ...useDetailRows(report.details, report.workspace?.name),
   ];
   return (
     <li>
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen(!open)}
-        className="flex w-full cursor-pointer items-start gap-2 px-3 py-2.5 text-left text-sm hover:bg-[var(--secondary)]"
-      >
-        <Chevron className="mt-0.5 size-4 shrink-0 text-[var(--muted-foreground)]" />
-        <span className="min-w-0 flex-1">
-          <span className={open ? "sr-only" : "block truncate font-medium"}>{first}</span>
-          <span className="block text-xs text-[var(--muted-foreground)]">
-            {t(report.kind)} · {from} · {fmt.when(report.createdAt)}
-          </span>
-        </span>
-        <Badge variant={report.status === "new" ? "default" : "outline"} className="shrink-0 whitespace-nowrap">
-          {report.fixedVersion ? t("fixedIn", { version: report.fixedVersion }) : t(`status_${report.status}`)}
-        </Badge>
-      </button>
+      <ReportSummary report={report} open={open} controls={id} onToggle={() => setOpen(!open)} about={`${t(report.kind)} · ${from}`} />
       {open && (
         <div id={id} className="space-y-4 px-3 pb-4 pl-9 text-sm">
-          <p className="whitespace-pre-wrap break-words">{report.message}</p>
-          {report.attachments.length > 0 && (
-            <ul aria-label={t("screenshots")} className="flex flex-wrap gap-2">
-              {report.attachments.map((shot, n) => {
-                const src = `/api/reports/${report.id}/attachments/${shot.id}`;
-                return (
-                  <li key={shot.id}>
-                    <a href={src} target="_blank" rel="noreferrer" aria-label={t("openShot", { n: n + 1 })}>
-                      <img src={src} alt={t("shot", { n: n + 1 })} className="h-32 max-w-60 rounded-md border border-[var(--border)] object-contain" />
-                    </a>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {report.screenshotsDeletedAt && (
-            <p className="text-xs text-[var(--muted-foreground)]">
-              {t("shotsDeleted", { date: fmt.date(report.screenshotsDeletedAt) })}
-            </p>
-          )}
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-            {details.map(([name, value]) => (
-              <div key={name} className="contents">
-                <dt className="text-[var(--muted-foreground)]">{name}</dt>
-                <dd className="min-w-0 break-words">{value}</dd>
-              </div>
-            ))}
-          </dl>
+          <ReportContents report={report} rows={rows} />
           {/* Keyed by revision: after a save it starts again from what was saved. */}
           <Handling key={report.revision} report={report} onChanged={onChanged} />
           <div className="flex flex-wrap gap-2">

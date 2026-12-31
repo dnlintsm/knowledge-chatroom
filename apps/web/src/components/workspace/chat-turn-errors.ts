@@ -106,10 +106,13 @@ function trailingUserMessageId(messages: readonly Message[] | undefined): string
  */
 export class TurnErrors {
   private tracker: TurnTracker = createTurnTracker();
-  private readonly transportFailed = new Set<string>();
+  /** The turns whose request failed before a RUN_ERROR came, each with that run's id. */
+  private readonly transportFailed = new Map<string, string | null>();
   private statuses = new Map<string, TurnStatus>();
   private failed = new Set<string>();
   private activeTurn: string | null = null;
+  /** The run under way: the id the browser gave it, then the one it started with. */
+  private activeRun: string | null = null;
   private runOpen = false;
   private orphanError = false;
   private foreignRun = false;
@@ -122,6 +125,7 @@ export class TurnErrors {
     this.tracker = createTurnTracker();
     this.transportFailed.clear();
     this.activeTurn = null;
+    this.activeRun = null;
     this.runOpen = false;
     this.foreignRun = false;
     this.sync();
@@ -132,6 +136,7 @@ export class TurnErrors {
     messages: readonly Message[] | undefined,
     expectedThreadId?: string | null,
     eventThreadId?: string | null,
+    runId?: string | null,
   ) {
     if (eventThreadId && expectedThreadId && eventThreadId !== expectedThreadId) {
       this.foreignRun = true;
@@ -140,6 +145,7 @@ export class TurnErrors {
     this.foreignRun = false;
     const userId = lastUserMessageId(messages);
     this.activeTurn = userId;
+    this.activeRun = runId ?? null;
   }
 
   /** Records live or replayed AG-UI events while filtering out foreign threads. */
@@ -201,6 +207,9 @@ export class TurnErrors {
 
       this.runOpen = true;
       this.activeTurn = turnUserId;
+      // A reopened chat streams a run under way that this browser didn't start:
+      // the id it knew until now is the connection's, or none after a replay.
+      if (typeof event.runId === "string") this.activeRun = event.runId;
       if (turnUserId) this.transportFailed.delete(turnUserId);
       this.tracker.observe(observed);
       this.sync();
@@ -226,15 +235,17 @@ export class TurnErrors {
         // auth/workspace/history errors): bind to the active turn instead of orphan.
         const target = this.activeTurn;
         this.transportFailed.delete(target);
+        const runId = typeof event.runId === "string" ? event.runId : this.activeRun;
         this.tracker.observe({
           type: "RUN_STARTED",
           ...(eventThreadId ? { threadId: eventThreadId } : {}),
-          ...(typeof event.runId === "string" ? { runId: event.runId } : {}),
+          ...(runId ? { runId } : {}),
           input: { messages: [{ id: target, role: "user", content: "" }] },
         });
       }
       this.runOpen = false;
       this.activeTurn = null;
+      this.activeRun = null;
       this.tracker.observe(event);
       this.sync();
       return;
@@ -266,15 +277,28 @@ export class TurnErrors {
         if (!settled) target = trailing;
       }
     }
+    const runId = this.activeRun;
     this.activeTurn = null;
+    this.activeRun = null;
     this.runOpen = false;
     if (!target) return;
-    this.transportFailed.add(target);
+    this.transportFailed.set(target, runId ?? this.transportFailed.get(target) ?? null);
     this.sync();
   }
 
   turnStatuses(): ReadonlyMap<string, TurnStatus> {
     return this.statuses;
+  }
+
+  /**
+   * The id of the run a turn ended with, to find it in the servers' logs; null
+   * when that run has none, never another run's. `userId` null: the failed run
+   * that belongs to no question (hasOrphanError).
+   */
+  runOf(userId: string | null): string | null {
+    if (userId !== null && this.transportFailed.has(userId)) return this.transportFailed.get(userId) ?? null;
+    const turn = this.tracker.turns().findLast((t) => t.userMessageId === userId && (userId !== null || t.status === "failed"));
+    return turn?.runs.at(-1)?.runId ?? null;
   }
 
   failedTurns(): ReadonlySet<string> {
@@ -302,7 +326,7 @@ export class TurnErrors {
         orphanError = true;
       }
     }
-    for (const userId of this.transportFailed) {
+    for (const userId of this.transportFailed.keys()) {
       statuses.set(userId, "failed");
     }
     const failed = new Set<string>();

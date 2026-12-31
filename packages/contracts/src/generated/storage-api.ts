@@ -3240,6 +3240,25 @@ export interface components {
             browser: string;
             /** @description The language the app is shown in. */
             language: string;
+            /**
+             * @description For a report about a chat reply, the id of the run that failed, to find it in the
+             *     servers' logs. It gives no way to open the chat.
+             */
+            run?: string | null;
+            /**
+             * @description For a report from the crash page, the kind of error and where in the app's code it
+             *     happened, without its message, which may quote content.
+             */
+            error?: string | null;
+        };
+        /**
+         * @description The question and the final answer of the chat turn a report is about, as its sender saw
+         *     them before sending. Nothing else of the chat: no step, tool result or working note.
+         */
+        ReportChat: {
+            question: string;
+            /** @description Empty when the turn ended without one. */
+            answer: string;
         };
         NewReport: {
             kind: components["schemas"]["ReportKind"];
@@ -3248,6 +3267,8 @@ export interface components {
             workspaceId: string | null;
             /** @description Null when the person took them out. */
             details: components["schemas"]["ReportDetails"] | null;
+            /** @description Only when the person chose to include it. */
+            chat?: components["schemas"]["ReportChat"] | null;
             screenshots: components["schemas"]["NewReportScreenshot"][];
         };
         NewReportScreenshot: {
@@ -3267,16 +3288,18 @@ export interface components {
             message: string;
             /** @description Null when the person took them out. */
             details: components["schemas"]["ReportDetails"] | null;
+            /** @description Null when the person didn't include it, and once it was deleted (`cleanedAt`). */
+            chat: components["schemas"]["ReportChat"] | null;
             status: components["schemas"]["ReportStatus"];
             fixedVersion: string | null;
             createdAt: components["schemas"]["Timestamp"];
             attachments: components["schemas"]["ReportScreenshot"][];
-            /** @description When its screenshots were deleted, REPORT_RETENTION_DAYS after it was fixed or closed. */
-            screenshotsDeletedAt: components["schemas"]["Timestamp"] | null;
+            /** @description When its screenshots and chat text were deleted, REPORT_RETENTION_DAYS after it was fixed or closed. */
+            cleanedAt: components["schemas"]["Timestamp"] | null;
         };
         ReportPage: {
-            /** @description How many days a report keeps its screenshots once it is fixed or closed (REPORT_RETENTION_DAYS). */
-            screenshotDays: number;
+            /** @description How many days a report keeps its screenshots and chat text once it is fixed or closed (REPORT_RETENTION_DAYS). */
+            retentionDays: number;
             reports: components["schemas"]["Report"][];
             /** @description The next page's `before`; null on the last page. */
             next: string | null;
@@ -3291,12 +3314,14 @@ export interface components {
             message: string;
             /** @description Null when the person took them out. */
             details: components["schemas"]["ReportDetails"] | null;
+            /** @description Null when the person didn't include it, and once it was deleted (`cleanedAt`). */
+            chat: components["schemas"]["ReportChat"] | null;
             status: components["schemas"]["ReportStatus"];
             fixedVersion: string | null;
             createdAt: components["schemas"]["Timestamp"];
             attachments: components["schemas"]["ReportScreenshot"][];
-            /** @description When its screenshots were deleted, REPORT_RETENTION_DAYS after it was fixed or closed. */
-            screenshotsDeletedAt: components["schemas"]["Timestamp"] | null;
+            /** @description When its screenshots and chat text were deleted, REPORT_RETENTION_DAYS after it was fixed or closed. */
+            cleanedAt: components["schemas"]["Timestamp"] | null;
             /** @description Who sent it; null once their account is gone. */
             from: components["schemas"]["PlatformPerson"] | null;
             /** @description The workspace it was sent from, unless the person took the details out. */

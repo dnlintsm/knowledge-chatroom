@@ -350,14 +350,18 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
   step("reports", async () => {
     const platform = user("conformance|platform", "platform");
     const pixels = Buffer.from("89504e470d0a1a0a00", "hex");
-    const details: Schema["ReportDetails"] = { version: "0.5.0", screen: "files", place: "node", browser: "A browser", language: "en" };
+    const details: Schema["ReportDetails"] = { version: "0.5.0", screen: "files", place: "node", browser: "A browser", language: "en", run: "run-1" };
+    const chat: Schema["ReportChat"] = { question: "What is the dose?", answer: "" };
     const report: Schema["NewReport"] = {
-      kind: "problem", message: `The list is empty ${stamp}`, workspaceId: workspace, details,
+      kind: "problem", message: `The list is empty ${stamp}`, workspaceId: workspace, details, chat,
       screenshots: [{ data: pixels.toString("base64") }],
     };
     const sent = (await call<Schema["ReportAnswer"]>("POST", "/reports", { headers: bob, json: report, expect: 201 })).data.report;
-    await call("POST", "/reports", { headers: alice, json: { ...report, kind: "idea", workspaceId: null, details: null, screenshots: [] }, expect: 201 });
+    assert.deepEqual([sent.details, sent.chat, sent.cleanedAt], [details, chat, null]);
+    await call("POST", "/reports", { headers: alice, json: { ...report, kind: "idea", workspaceId: null, details: null, chat: null, screenshots: [] }, expect: 201 });
     await call("POST", "/reports", { headers: bob, json: { ...report, message: " " }, expect: 400 });
+    await call("POST", "/reports", { headers: bob, json: { ...report, chat: { question: "Only this" } }, expect: 400 });
+    await call("POST", "/reports", { headers: bob, json: { ...report, details: { ...details, run: "not an id" } }, expect: 400 });
     await call("POST", "/reports", { headers: bob, json: { ...report, screenshots: [{ data: Buffer.alloc(5 * 1024 * 1024 + 1).toString("base64") }] }, expect: 413 });
     await call("POST", "/reports", { json: report, expect: 401 });
     // Claude, acting for someone, neither sends nor reads them.
