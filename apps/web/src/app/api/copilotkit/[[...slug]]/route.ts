@@ -4,7 +4,6 @@ import {
   createCopilotEndpoint,
 } from "@copilotkit/runtime/v2";
 import { createDefaultAgent, createSuggesterAgent, dynamicSuggestions } from "@/agent";
-import { handle } from "hono/vercel";
 import {
   IDENTITY_HEADER,
   MEMORY_HEADER,
@@ -89,7 +88,7 @@ const app = createCopilotEndpoint({
   basePath: BASE_PATH,
 });
 
-const handler = handle(app);
+const handler = (req: Request) => app.fetch(req);
 
 // The runtime forwards x-* request headers to the agent, so the API server
 // learns who a run is for from the signed X-Knowledge-User header set here
