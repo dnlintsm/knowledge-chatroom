@@ -1103,7 +1103,7 @@ dev = [
 requires-dist = [
     { name = "cryptography", specifier = ">=51.0.1" },
     { name = "pydantic", marker = "extra == 'api'", specifier = ">=2.14.4" },
-    { name = "pyjwt", extras = ["crypto"], marker = "extra == 'callers'", specifier = ">=2.15" },
+    { name = "pyjwt", extras = ["crypto"], marker = "extra == 'callers'", specifier = ">=2.15.1" },
 ]
 provides-extras = ["api", "callers"]
 
@@ -1111,7 +1111,7 @@ provides-extras = ["api", "callers"]
 dev = [
     { name = "datamodel-code-generator", specifier = "==0.116.0" },
     { name = "pydantic", specifier = ">=2.14.4" },
-    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15.1" },
     { name = "pytest", specifier = ">=8" },
     { name = "pyyaml", specifier = ">=6" },
 ]
