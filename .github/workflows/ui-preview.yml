@@ -425,14 +425,17 @@ jobs:
             const shots = list("preview/screenshots").filter((area) => plain.test(area)).flatMap((area) =>
               list(`preview/screenshots/${area}`)
                 .filter((f) => f.endsWith(".png") && plain.test(f.slice(0, -4)))
-                .map((f) => ({ area, name: f.slice(0, -4), id: `${area}/${f.slice(0, -4)}` })));
+                .map((f) => f.slice(0, -4))
+                .sort() // without .png, so a screen comes before its variants
+                .map((name) => ({ area, name, id: `${area}/${name}` })));
             const sentence = (words) => words.charAt(0).toUpperCase() + words.slice(1).replace(/-/g, " ");
             const title = (name) => {
               const [, screen, variants] = name.match(/^(.+?)((?:-(?:dark|phone|zh-tw))*)$/);
               const shown = ["dark", "phone", "zh-tw"].filter((v) => variants.includes(`-${v}`)).map((v) => v.replace("tw", "TW"));
               return sentence(screen) + (shown.length ? ` (${shown.join(", ")})` : "");
             };
-            const image = (s, width) => `<img src="${base}/screenshots/${s.id}.png" width="${width}" alt="${title(s.name)}">`;
+            // A phone's screen is narrow: at a desktop screen's width it would fill the page.
+            const image = (s, width) => `<img src="${base}/screenshots/${s.id}.png" width="${/-phone(-|$)/.test(s.name) ? width / 2 : width}" alt="${title(s.name)}">`;
 
             // Screens whose shot() line this PR adds. A line it only moves is also
             // removed, and a long list is a rename: neither is a new screen.
@@ -467,7 +470,7 @@ jobs:
                 const inArea = shots.filter((s) => s.area === area);
                 const section = [`<details><summary><b>${sentence(area)}</b> (${inArea.length})</summary>`, "", "<table>"];
                 for (let i = 0; i < inArea.length; i += 2) {
-                  section.push(`<tr>${inArea.slice(i, i + 2).map((s) => `<td>${title(s.name)}<br>${image(s, 400)}</td>`).join("")}</tr>`);
+                  section.push(`<tr>${inArea.slice(i, i + 2).map((s) => `<td valign="top">${title(s.name)}<br>${image(s, 400)}</td>`).join("")}</tr>`);
                 }
                 section.push("</table>", "", "</details>");
                 // GitHub refuses a comment over 65,536 characters.
