@@ -107,6 +107,13 @@ and it pushes images and writes the comment only while its commit is still the
 PR's head (checked before the push and again just before the comment), so an
 older run cannot replace a newer run's preview.
 
+The `ui-previews` branch holds only the open PRs' images. When a PR closes, `cleanup`
+removes its images and says so in its comment; the artifacts keep them for 14 days after the
+run. It also replaces the branch with a single commit (with a lease, so a parallel publish is
+not undone), because a history of every image ever published would reach every full clone. GitHub does not run the workflow when a PR with merge conflicts closes, so
+`cleanup` looks at every folder on the branch and removes those of all closed PRs. A PR whose
+comment could not be updated keeps its folder until the next cleanup.
+
 ## Review requests
 
 `review-request.yml` starts a maintainer's Claude review task when their review is

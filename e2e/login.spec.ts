@@ -3,6 +3,7 @@ import type { Browser, Page } from "@playwright/test";
 import { test, expect, homeWorkspace, inWorkspace } from "./fixtures";
 import { expectStoredNote } from "./storage-assertions";
 import { showPlaces } from "./places";
+import { shot } from "./shot";
 
 /** Shows the Files view; clicking it while it is already shown would fold the sidebar away. */
 async function showFiles(page: Page) {
@@ -15,12 +16,6 @@ async function showFiles(page: Page) {
  * The config supplies the test OIDC provider and public signing key.
  * Use a fresh disposable database: the first sign-in becomes its owner.
  */
-const SCREENSHOT_DIR = "preview/screenshots";
-
-async function shot(page: Page, name: string) {
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/${name}.png` });
-}
 
 const TECH = "Lithography";
 
@@ -103,7 +98,7 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   await dialog.getByLabel("Role to give").selectOption("viewer");
   await dialog.getByRole("button", { name: "Share", exact: true }).click();
   await expect(dialog.getByRole("list", { name: "People with access" })).toContainText("Bob Builder");
-  await shot(alice, "16-share-dialog");
+  await shot(alice, "access/share-dialog");
   await dialog.getByRole("button", { name: "Close" }).click();
 
   // Bob now sees it, can read the note, and gets no editing controls.
@@ -119,7 +114,7 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   await expect(bob.getByRole("button", { name: "New file", exact: true })).toHaveCount(0);
   await expect(bob.getByRole("button", { name: "Upload files" })).toHaveCount(0);
   await bob.mouse.move(600, 500);
-  await shot(bob, "17-read-only-viewer");
+  await shot(bob, "access/read-only-viewer");
 
   // Actions follow the role where the run lives: Alice adds a run to the
   // tech; Bob, a viewer there, can open it and start a chat but not generate
@@ -156,7 +151,7 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
     }
   }
   await bob.mouse.move(600, 500);
-  await shot(bob, "18-actions-by-role");
+  await shot(bob, "access/actions-by-role");
 
   // Once Alice has generated the rules, Bob can open them, but only read them:
   // his role in the run decides, as for any of its files.
@@ -230,19 +225,19 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   await litho.getByLabel("Add a member to Litho team").selectOption({ label: "Bob Builder" });
   await expect(litho).toContainText("1 member");
   await expect(litho.getByRole("button", { name: "Remove Bob Builder from Litho team" })).toBeVisible();
-  await shot(alice, "19-admin-groups");
+  await shot(alice, "admin/groups");
 
   await admin.getByRole("tab", { name: /^People/ }).click();
   await admin.getByLabel("Access to the workspace for Bob Builder").selectOption("editor");
   await expect(admin.getByLabel("Access to the workspace for Bob Builder")).toHaveValue("editor");
   await expect(peopleTable).toContainText("Litho team");
-  await shot(alice, "20-admin-people");
+  await shot(alice, "admin/people");
 
   await admin.getByRole("tab", { name: "Activity" }).click();
   const changes = admin.getByRole("list", { name: "Activity" });
   await expect(changes).toContainText("added Bob Builder to Litho team");
   await expect(changes).toContainText("gave Bob Builder edit access to the workspace");
-  await shot(alice, "21-admin-activity");
+  await shot(alice, "admin/activity");
   await admin.getByRole("button", { name: "Close" }).click();
 
   // The workspace role reaches Bob on his next request.
@@ -320,7 +315,7 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   expect(html).toContain('<html lang="zh-TW"');
   expect(html).toContain("無法開啟此工作區");
   expect(await denied.innerText()).toBe(message);
-  await shot(localized, "22-workspace-access-zh-TW");
+  await shot(localized, "admin/access-zh-tw");
 
   await alice.getByRole("button", { name: "Admin", exact: true }).click();
   const add = admin.getByRole("form", { name: "Add a member" });
@@ -336,7 +331,7 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   await add.getByLabel("Role").selectOption("admin");
   await add.getByRole("button", { name: "Add" }).click();
   await expect(add.getByRole("alert")).toContainText("already in this workspace, as Member");
-  await shot(alice, "22-admin-add-member");
+  await shot(alice, "admin/add-member");
   await admin.getByRole("button", { name: "Close" }).click();
 
   // Now he can, from the switcher too.
@@ -370,7 +365,7 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   const transfer = alice.getByRole("dialog", { name: "Make Bob Builder an Owner" });
   await transfer.getByLabel("Become an Admin").check();
   await expect(transfer.getByLabel(/Give them Full access/)).toBeChecked();
-  await shot(alice, "30-admin-transfer");
+  await shot(alice, "admin/transfer-content");
   const reloaded = alice.waitForEvent("load");
   await transfer.getByRole("button", { name: "Make Owner" }).click();
   // Her own role changed, so the page loads again.
@@ -395,7 +390,7 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   const removal = bob.getByRole("dialog", { name: "Remove Alice Admin?" });
   await expect(removal.getByLabel("What goes")).toContainText("1 direct access they were given");
   await expect(removal.getByRole("list", { name: "Experiments they maintain" })).toContainText("Lab finding");
-  await shot(bob, "31-admin-remove-member");
+  await shot(bob, "admin/remove-member");
   // Opening one of them closes the panel, to show it.
   await removal.getByRole("button", { name: "Lab finding" }).click();
   await expect(bobAdmin).toHaveCount(0);
@@ -418,7 +413,7 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   await expect(findingPanel.getByTestId("read-only-reason")).toHaveText(
     "Only Alice Admin can edit this experiment. Rerun it to work on your own copy.",
   );
-  await shot(bob, "32-experiment-maintainer-left");
+  await shot(bob, "access/experiment-maintainer-left");
   await people.getByRole("button", { name: "Hand over" }).click();
   const handOver = bob.getByRole("dialog", { name: "Hand over the experiment" });
   // A departed maintainer isn't kept on, so there's nothing to choose about it.
@@ -448,7 +443,7 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   await expect(addCollaborator).toHaveCount(0);
   await expect(people.getByRole("list", { name: "Collaborators" })).toHaveText("Alice Admin");
   await expect(people.getByRole("button", { name: "Remove Alice Admin as a collaborator" })).toBeVisible();
-  await shot(bob, "33-experiment-collaborators");
+  await shot(bob, "access/experiment-collaborators");
 
   await alice.goto(findingUrl);
   await expect(alice.getByRole("navigation", { name: "Location" })).toContainText("Lab finding");
@@ -534,7 +529,7 @@ test("signing out ends the sign-in itself, everywhere when asked, and an Owner c
   await admin.getByRole("button", { name: "Sign out Bob Builder" }).click();
   const confirm = alice.getByRole("dialog", { name: "Sign Bob Builder out everywhere?" });
   await expect(confirm).toContainText("They stay a member");
-  await shot(alice, "36-admin-sign-out");
+  await shot(alice, "admin/sign-out-member");
   await confirm.getByRole("button", { name: "Sign out" }).click();
   await expect(confirm).toHaveCount(0);
   await expect(alice.getByText(/Ended \d+ sign-ins of Bob Builder\./)).toBeVisible();
@@ -549,7 +544,7 @@ test("signing out ends the sign-in itself, everywhere when asked, and an Owner c
     await expect(page.getByRole("button", { name: "Account" })).toContainText("Bob Builder");
   }
   await phone.getByRole("button", { name: "Settings" }).click();
-  await shot(phone, "36b-settings-sign-out-everywhere");
+  await shot(phone, "settings/sign-out-everywhere");
   await phone.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Sign out everywhere" }).click();
   await expect(phone.getByText("You're signed out in every browser.")).toBeVisible();
   expect([await status(laptop), await status(phone)]).toEqual([401, 401]);
@@ -663,13 +658,13 @@ test("the workspace inventory is for the deployment's admins, who add Owners but
   await add.getByRole("button", { name: "Find" }).click();
   await expect(add).toContainText("bob@example.com");
   await expect(add.getByLabel(/Also give them Full access/)).not.toBeChecked();
-  await shot(alice, "34-workspace-inventory-add-owner");
+  await shot(alice, "platform/workspaces-add-owner");
   await add.getByRole("button", { name: "Make Owner" }).click();
   await expect(add).toHaveCount(0);
   await expect(alice.getByRole("status")).toContainText(`Bob Builder is now an Owner of ${name}.`);
   await expect(inventory.getByRole("list", { name: `Owners of ${name}` })).toContainText("Bob Builder");
   await alice.getByRole("searchbox", { name: "Find a workspace" }).fill("");
-  await shot(alice, "35-workspace-inventory");
+  await shot(alice, "platform/workspaces");
   await alice.context().addCookies([
     { name: "knowledge-chatroom.locale", value: "zh-TW", url: new URL("/", alice.url()).href },
   ]);
@@ -678,7 +673,7 @@ test("the workspace inventory is for the deployment's admins, who add Owners but
   const table = alice.getByRole("table", { name: "工作區" });
   await expect(table.getByRole("list", { name: `${name} 的擁有者` })).toContainText("Bob Builder");
   await expect(table.getByRole("button", { name: `為 ${name} 新增擁有者` })).toBeVisible();
-  await shot(alice, "35-workspace-inventory-zh-TW");
+  await shot(alice, "platform/workspaces-zh-tw");
 
   // Bob now has it, as an Owner.
   const mine = (await (await api(bob).get("/api/workspaces")).json()) as { workspaces: { name: string; role: string }[] };
@@ -700,7 +695,7 @@ test("a platform admin the server names adds and removes others, who can't", asy
   const { version } = JSON.parse(readFileSync("apps/web/package.json", "utf8")) as { version: string };
   await expect(settings).toContainText(`Version ${version}`);
   await settings.getByRole("button", { name: "Platform", exact: true }).click();
-  await shot(alice, "35f-settings-version");
+  await shot(alice, "settings/version");
   await settings.getByRole("button", { name: "Open" }).click();
   await expect(alice).toHaveURL(/\/platform$/);
   const sections = alice.getByRole("navigation", { name: "Platform sections" });
@@ -721,12 +716,12 @@ test("a platform admin the server names adds and removes others, who can't", asy
   await expect(add.getByTestId("found-person")).toHaveCount(0);
   await add.getByRole("button", { name: "Find" }).click();
   await expect(add.getByTestId("found-person")).toContainText("Bob Builder");
-  await shot(alice, "35b-platform-admin-add");
+  await shot(alice, "platform/admins-add");
   await add.getByRole("button", { name: "Make platform admin" }).click();
   await expect(add).toHaveCount(0);
   await expect(alice.getByRole("status")).toContainText("Bob Builder is now a platform admin.");
   await expect(admins.getByRole("row", { name: "Bob Builder" })).toContainText("Added by Alice Admin");
-  await shot(alice, "35c-platform-admins");
+  await shot(alice, "platform/admins");
 
   // Bob's page is already open: his switcher offers the page the next time it is opened.
   await bob.getByRole("button", { name: "Switch workspace" }).click();
@@ -786,7 +781,7 @@ test("a platform admin the server names adds and removes others, who can't", asy
   const activity = alice.getByRole("list", { name: "Activity" }).getByRole("listitem");
   await expect(activity.nth(0)).toContainText("Alice Admin removed Bob Builder as a platform admin");
   await expect(activity.nth(1)).toContainText("Alice Admin made Bob Builder a platform admin");
-  await shot(alice, "35d-platform-activity");
+  await shot(alice, "platform/activity");
 
   // On a phone, in the dark theme and Chinese, the page itself doesn't scroll sideways.
   await alice.context().addCookies([
@@ -797,7 +792,7 @@ test("a platform admin the server names adds and removes others, who can't", asy
   await alice.goto("/platform/admins");
   await expect(alice.getByRole("row", { name: "Alice Admin" })).toContainText("由伺服器設定");
   expect(await alice.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await shot(alice, "35e-platform-admins-phone");
+  await shot(alice, "platform/admins-phone");
 
   await alice.context().close();
   await bob.context().close();
@@ -871,18 +866,18 @@ test("restricting a node: the preview, the lock, and who keeps it", async ({ bro
   // Groups whose access from higher up stops are listed too, also unchecked.
   await expect(preview.getByRole("list", { name: "Groups losing access" })).toContainText("Can view on Process");
   await expect(preview.getByRole("checkbox", { name: "Keep Process team at Can view" })).not.toBeChecked();
-  await shot(alice, "36-restrict-preview");
+  await shot(alice, "access/restrict-confirm");
   await preview.getByRole("button", { name: "Restrict", exact: true }).click();
   await expect(share).toContainText("Access from higher up stops here.");
   await expect(who).toContainText("Inheritance stops here");
   await expect(who).not.toContainText("Bob Builder");
-  await shot(alice, "37-restricted-sharing");
+  await shot(alice, "access/restricted-sharing");
   await share.getByRole("button", { name: "Close" }).click();
 
   // The lock shows in the tree and the breadcrumb.
   await expect(recipesRow.getByRole("img", { name: "Restricted" })).toBeVisible();
   await expect(alice.getByRole("navigation", { name: "Location" }).getByRole("img", { name: "Restricted" })).toBeVisible();
-  await shot(alice, "38-restricted-lock");
+  await shot(alice, "access/restricted-lock");
 
   // Bob loses it from his open tree, and a link to it finds nothing.
   await expect(bobTree.getByTestId("knowledge-node").filter({ hasText: "Customer recipes" })).toHaveCount(0);
@@ -903,7 +898,7 @@ test("restricting a node: the preview, the lock, and who keeps it", async ({ bro
   await expect(view.getByRole("region", { name: "Who has access" })).toContainText("Alice Admin");
   await expect(view.getByRole("button", { name: "Take over…" })).toHaveCount(0);
   await bob.mouse.move(900, 600);
-  await shot(bob, "39-restricted-admin-view");
+  await shot(bob, "access/restricted-admin-view");
   await view.getByRole("button", { name: "Close" }).click();
 
   // As an Owner he can take it over, after a confirmation; Alice sees that he did.
@@ -923,7 +918,7 @@ test("restricting a node: the preview, the lock, and who keeps it", async ({ bro
   const notice = alice.getByRole("navigation", { name: "Location" }).getByText("Taken over by Bob Builder");
   await expect(notice).toBeVisible();
   await expect(notice).toHaveAttribute("title", /^Bob Builder took over Customer recipes on /);
-  await shot(alice, "40-takeover-notice");
+  await shot(alice, "access/restricted-takeover-notice");
   await alice.getByRole("button", { name: "Share", exact: true }).click();
   await expect(share).toContainText(/Bob Builder took over on/);
   // A long list of who has access scrolls inside the dialog, so Restrict stays reachable.
@@ -1000,7 +995,7 @@ test("two people discuss a Run, resolve the thread, and its conclusion is accept
   await expect(aliceThread.getByRole("list", { name: "Replies" })).toContainText("Power drives it.");
   await expect(bobThread.getByRole("list", { name: "Replies" })).toContainText("Power drives it.");
   await bob.mouse.move(600, 500);
-  await shot(bob, "41-discussion-thread");
+  await shot(bob, "runs/discussion-thread");
   await aliceThread.getByRole("button", { name: "Resolve" }).click();
   await expect(alicePanel.getByRole("button", { name: "Resolved thread by Bob Builder" })).toBeVisible();
   await expect(alicePanel.getByRole("heading", { name: "Discussion", exact: true })).toBeVisible();
@@ -1008,7 +1003,7 @@ test("two people discuss a Run, resolve the thread, and its conclusion is accept
   // Bob proposes the conclusion to Etch, from the resolved thread.
   const folded = bobPanel.getByRole("button", { name: "Resolved thread by Bob Builder" });
   await expect(folded).toContainText("Bob Builder: The rate rose to 42.5 nm/min at 300 W. alert(1) Is power the main driver?");
-  await shot(bob, "42-discussion-resolved");
+  await shot(bob, "runs/discussion-resolved");
   await folded.click();
   await bobThread.getByRole("button", { name: "Propose as conclusion" }).click();
   const form = bobThread.getByRole("form", { name: "Propose as conclusion" });
@@ -1017,7 +1012,7 @@ test("two people discuss a Run, resolve the thread, and its conclusion is accept
   await expect(preview).toContainText("conclusions/Overnight sweep.md · new file");
   await expect(preview).toContainText("From the discussion on [Overnight sweep]");
   await preview.scrollIntoViewIfNeeded();
-  await shot(bob, "43-propose-conclusion");
+  await shot(bob, "runs/discussion-propose-conclusion");
   await form.getByRole("button", { name: "Propose to Etch" }).click();
   await expect(bobThread.getByTestId("conclusion")).toHaveText("Proposed to Etch · conclusions/Overnight sweep.md · open");
 
@@ -1029,7 +1024,7 @@ test("two people discuss a Run, resolve the thread, and its conclusion is accept
   const from = card.getByRole("region", { name: "From a discussion on Overnight sweep" });
   await expect(from).toContainText("Is power the main driver?");
   await expect(from).toContainText("Power drives it.");
-  await shot(alice, "44-review-conclusion");
+  await shot(alice, "runs/discussion-review-conclusion");
   await card.getByRole("button", { name: "Accept" }).click();
   await expect(card).toHaveCount(0);
 
@@ -1046,7 +1041,7 @@ test("two people discuss a Run, resolve the thread, and its conclusion is accept
   const admin = alice.getByRole("dialog", { name: "Admin" });
   await admin.getByRole("tab", { name: "Activity" }).click();
   await expect(admin.getByRole("list", { name: "Activity" })).toContainText("resolved a thread on Overnight sweep");
-  await shot(alice, "45-activity-discussion");
+  await shot(alice, "runs/discussion-activity");
 
   await alice.context().close();
   await bob.context().close();
@@ -1160,7 +1155,7 @@ test("a link you can't open shows a page that names nothing, and opens once it i
   // The link stays, so it opens once it is shared.
   await expect(bob).toHaveURL(new RegExp(`experiment_id=${draft}`));
   await bob.mouse.move(600, 500);
-  await shot(bob, "46-link-no-access");
+  await shot(bob, "access/link-no-access");
   // One that doesn't exist says the same.
   await bob.goto(`/w/${ws.slug}?experiment_id=00000000-0000-4000-8000-000000000000`);
   await expect(noAccess).toContainText("You can't open this experiment");
@@ -1244,12 +1239,12 @@ test("a chat is shared read-only with a person, updated, and stopped", async ({ 
   await dialog.getByLabel("Person or group").selectOption({ label: "Bob Builder" });
   await dialog.getByRole("button", { name: "Add", exact: true }).click();
   await expect(dialog.getByRole("list", { name: "People with access" })).toContainText("Bob Builder");
-  await shot(alice, "47-share-chat");
+  await shot(alice, "chat-sharing/share-dialog");
   await share.click();
   await expect(dialog.getByRole("status")).toContainText("Shared.");
   const link = await dialog.getByLabel("Link to the shared chat").inputValue();
   expect(link).toContain(`/w/${ws.slug}?shared_chat_id=`);
-  await shot(alice, "48-share-chat-shared");
+  await shot(alice, "chat-sharing/share-dialog-shared");
   await dialog.getByRole("button", { name: "Close" }).click();
   await alice.getByRole("button", { name: "Chat history" }).click();
   await expect(alice.getByTestId("chat-shared-mark")).toHaveCount(1);
@@ -1260,7 +1255,7 @@ test("a chat is shared read-only with a person, updated, and stopped", async ({ 
   await bob.getByRole("button", { name: "Chat history" }).click();
   await bob.getByRole("button", { name: "Shared with me" }).click();
   await expect(bob.getByTestId("shared-chat-item")).toContainText("Alice Admin");
-  await shot(bob, "49-shared-with-me");
+  await shot(bob, "chat-sharing/shared-with-me");
   await bob.getByTestId("shared-chat-item").click();
   const shared = bob.getByTestId("shared-chat");
   await expect(shared).toContainText("Shared by Alice Admin");
@@ -1269,7 +1264,7 @@ test("a chat is shared read-only with a person, updated, and stopped", async ({ 
   await expect(bob.getByTestId("copilot-chat-textarea")).toBeHidden();
   await expect(bob.getByRole("button", { name: "Share chat" })).toHaveCount(0);
   await bob.mouse.move(600, 500);
-  await shot(bob, "50-shared-chat");
+  await shot(bob, "chat-sharing/shared-copy");
   await bob.getByRole("button", { name: "Back to your chat" }).click();
   await expect(shared).toHaveCount(0);
   await expect(bob.getByTestId("copilot-chat-textarea")).toBeVisible();
@@ -1290,7 +1285,7 @@ test("a chat is shared read-only with a person, updated, and stopped", async ({ 
   await alice.getByRole("button", { name: "Share chat" }).click();
   await expect(dialog.getByTestId("chat-share-stale")).toBeVisible();
   await expect(preview).toContainText("And after that one?");
-  await shot(alice, "51-share-chat-stale");
+  await shot(alice, "chat-sharing/share-dialog-stale");
 
   // The share changed in another tab meanwhile: nothing is saved, and the dialog shows how it is now.
   const chats = (await (await api(alice).get("/api/copilotkit/threads?agentId=default", { headers: inWs })).json()) as {
@@ -1327,7 +1322,7 @@ test("a chat is shared read-only with a person, updated, and stopped", async ({ 
   await small.goto(link);
   await expect(small.getByTestId("shared-chat")).toContainText("由 Alice Admin 分享");
   await expect(small.getByTestId("shared-chat")).toBeInViewport();
-  await shot(small, "52-shared-chat-phone-zh-TW");
+  await shot(small, "chat-sharing/shared-copy-phone-zh-tw");
   await phone.close();
 
   // Once stopped, the link says no more than one that never existed.
@@ -1337,7 +1332,7 @@ test("a chat is shared read-only with a person, updated, and stopped", async ({ 
   await bob.reload();
   const gone = bob.getByTestId("shared-chat-unavailable");
   await expect(gone).toContainText("You can’t open this chat");
-  await shot(bob, "53-shared-chat-gone");
+  await shot(bob, "chat-sharing/shared-copy-stopped");
   const words = await gone.innerText();
   await bob.goto(`/w/${ws.slug}?shared_chat_id=00000000-0000-4000-8000-000000000000`);
   await expect(gone).toBeVisible();
@@ -1480,7 +1475,7 @@ test("sharing a chat names who gets it and shows the copy they get", async ({ br
   await expect(dialog.getByRole("alert")).toContainText("Couldn’t load the people and groups");
   await expect(dialog.getByRole("button", { name: "Stop sharing" })).toBeEnabled();
   await locked();
-  await shot(alice, "55-share-chat-no-directory");
+  await shot(alice, "chat-sharing/share-dialog-no-directory");
   await dialog.getByRole("button", { name: "Try again" }).click();
   await unlocked();
   await expect(dialog.getByRole("alert")).toHaveCount(0);
@@ -1515,7 +1510,7 @@ test("sharing a chat names who gets it and shows the copy they get", async ({ br
   await expect(stored).not.toContainText("Public notes");
   await expect(updated).toContainText("Public notes");
   await picker.selectOption({ label: "Bob Builder" });
-  await shot(alice, "54-share-chat-two-copies");
+  await shot(alice, "chat-sharing/share-dialog-two-copies");
   await dialog.getByRole("button", { name: "Save changes" }).click();
   await expect(dialog.getByRole("status")).toContainText("Shared.");
   expect(await sharedWith()).toEqual({ users: [bobId], groups: [etchB] });
@@ -1584,7 +1579,7 @@ test("someone reports a problem from inside the app, and a platform admin handle
   await bob.getByRole("button", { name: "Report a problem" }).click();
   await expect(form.getByLabel("What happened?")).toHaveValue(/I pressed it twice/);
   await expect(form.getByRole("img", { name: "Screenshot 1" })).toBeVisible();
-  await shot(bob, "36-report-form");
+  await shot(bob, "reports/form");
   await bob.route("**/api/reports", (route) => route.fulfill({ status: 503, json: { error: "Starting" } }));
   await form.getByRole("button", { name: "Send" }).click();
   await expect(form.getByRole("alert").filter({ hasText: "This couldn't be sent" })).toBeVisible();
@@ -1636,7 +1631,7 @@ test("someone reports a problem from inside the app, and a platform admin handle
   await alice.getByRole("button", { name: "All", exact: true }).click();
   await expect(problem).toContainText("Fixed in 0.6.0");
   await problem.getByRole("button", { name: /The export button does nothing/ }).click();
-  await shot(alice, "36b-platform-reports");
+  await shot(alice, "reports/platform-list");
 
   // The draft for a GitHub issue leaves out who sent it and her note.
   await problem.getByRole("button", { name: "Copy as GitHub issue" }).click();
@@ -1645,7 +1640,7 @@ test("someone reports a problem from inside the app, and a platform admin handle
   const body = await draft.getByLabel("Description", { exact: true }).inputValue();
   expect(body).toContain("I pressed it twice.");
   expect(body).not.toMatch(/bob|toolbar/i);
-  await shot(alice, "36c-report-github-draft");
+  await shot(alice, "reports/github-draft");
   await draft.getByRole("button", { name: "Close" }).click();
 
   // What Bob gets of his own report has its status, never the note.
@@ -1671,7 +1666,7 @@ test("someone reports a problem from inside the app, and a platform admin handle
   await row.getByRole("button", { name: /export button/ }).click();
   await expect(row).toContainText("已於 0.6.0 修正");
   expect(await alice.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await shot(alice, "36d-platform-reports-phone");
+  await shot(alice, "reports/platform-list-phone-zh-tw");
 
   // Changed elsewhere since she opened it, it isn't deleted.
   await row.getByRole("button", { name: "刪除", exact: true }).click();
@@ -1702,7 +1697,7 @@ test("someone reports a problem from inside the app, and a platform admin handle
   await form.getByLabel("What happened?").fill("The list is cut off on my phone.");
   await expect(form.getByRole("button", { name: "Send" })).toBeInViewport();
   expect(await bob.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await shot(bob, "36e-report-form-phone");
+  await shot(bob, "reports/form-phone");
 
   await alice.context().close();
   await bob.context().close();
