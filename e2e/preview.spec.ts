@@ -763,25 +763,42 @@ test("Claude remembers across chats, and you see, undo and edit it", async ({ pa
   await expect(editor.getByRole("button", { name: "Save" })).toBeDisabled();
   await shot(page, "29b-memory-panel");
 
-  // Clicking outside dismisses the memory popover, and toggling incognito closes it immediately.
-  await page.getByTestId("memory-status").locator("summary").click();
+  // The memory popover sits flush above its trigger and closes on outside click or focus leave.
+  const memoryStatus = page.getByTestId("memory-status");
+  const memoryTrigger = memoryStatus.locator("summary");
+  await memoryTrigger.click();
   await expect(page.getByTestId("memory-incognito")).toBeVisible();
+  const triggerBox = await memoryTrigger.boundingBox();
+  const panelBox = await memoryStatus.locator("div").first().boundingBox();
+  expect(triggerBox).not.toBeNull();
+  expect(panelBox).not.toBeNull();
+  expect(Math.abs(panelBox!.x - triggerBox!.x)).toBeLessThanOrEqual(1);
+  expect(panelBox!.y + panelBox!.height).toBeLessThan(triggerBox!.y);
+  await shot(page, "29b2-memory-popover");
   await page.getByRole("region", { name: "Chat" }).locator("header").getByText("Chat", { exact: true }).click();
   await expect(page.getByTestId("memory-incognito")).toBeHidden();
 
-  // An incognito chat leaves memory alone.
-  await page.getByTestId("memory-status").locator("summary").click();
-  await page.getByTestId("memory-incognito").click();
-  await expect(page.getByTestId("memory-status")).toContainText("Incognito");
+  await memoryTrigger.click();
+  await expect(page.getByTestId("memory-incognito")).toBeVisible();
+  await expect(memoryTrigger).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
   await expect(page.getByTestId("memory-incognito")).toBeHidden();
+
+  // An incognito chat leaves memory alone; toggling closes the menu and returns focus to its trigger.
+  await memoryTrigger.click();
+  await page.getByTestId("memory-incognito").click();
+  await expect(memoryStatus).toContainText("Incognito");
+  await expect(page.getByTestId("memory-incognito")).toBeHidden();
+  await expect(memoryTrigger).toBeFocused();
   await send(page, "Remember that I like tables.");
   await expect(page.getByTestId("copilot-assistant-message").last()).toContainText("mock agent", reply);
   await expect(chip).toHaveCount(0);
   await shot(page, "29c-memory-incognito");
-  await page.getByTestId("memory-status").locator("summary").click();
+  await memoryTrigger.click();
   await page.getByTestId("memory-incognito").click();
   await expect(page.getByTestId("memory-incognito")).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByTestId("memory-incognito")).toBeHidden();
+  await expect(memoryTrigger).toBeFocused();
 
   // Ask first: Claude's change waits in the inbox until accepted.
   await page.getByTestId("memory-mode").selectOption("ask");

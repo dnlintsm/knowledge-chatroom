@@ -43,8 +43,15 @@ function PopoverMenu({
         if (detailsRef.current) detailsRef.current.open = false;
       }
     };
+    const handleWindowBlur = () => {
+      if (detailsRef.current) detailsRef.current.open = false;
+    };
     document.addEventListener("pointerdown", handlePointerDown);
-    return () => document.removeEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("blur", handleWindowBlur);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("blur", handleWindowBlur);
+    };
   }, [open]);
 
   return (
@@ -84,9 +91,11 @@ function PopoverMenu({
   );
 }
 
-/** Closes the menu that holds this element. */
+/** Closes the menu that holds this element and returns focus to its trigger. */
 function closePopoverMenu(element: Element) {
-  element.closest("details")?.removeAttribute("open");
+  const details = element.closest("details");
+  details?.removeAttribute("open");
+  details?.querySelector("summary")?.focus();
 }
 
 function PopoverMenuItem({ className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) {

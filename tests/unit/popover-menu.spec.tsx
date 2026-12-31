@@ -34,11 +34,20 @@ test("shouldDismissPopover closes only for targets outside the menu container", 
   expect(shouldDismissPopover(null, outside)).toBe(false);
 });
 
-test("closePopoverMenu removes the open attribute from the enclosing details element", () => {
+test("closePopoverMenu closes the enclosing details element and returns focus to its summary trigger", () => {
   let removed: string | null = null;
+  let focused = false;
+  const summary = {
+    focus() {
+      focused = true;
+    },
+  };
   const details = {
     removeAttribute(name: string) {
       removed = name;
+    },
+    querySelector(selector: string) {
+      return selector === "summary" ? summary : null;
     },
   };
   const item = {
@@ -49,4 +58,5 @@ test("closePopoverMenu removes the open attribute from the enclosing details ele
 
   closePopoverMenu(item);
   expect(removed).toBe("open");
+  expect(focused).toBe(true);
 });
