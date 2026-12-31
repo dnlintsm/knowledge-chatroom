@@ -41,7 +41,6 @@ from .access import (
     iso,
 )
 from .comments import CommentError, CommentGoneError
-from .db import as_user
 from .experiments import ANYWHERE, ExperimentError, ExperimentExistsError, clean_input, same_json
 from .files import FileChangedError, FileExistsError_, FileService
 from .nodes import NodeError, NodeNotFoundError
@@ -307,14 +306,8 @@ class Session:
     @asynccontextmanager
     async def scoped(self) -> AsyncGenerator[AsyncConnection]:
         """One transaction for this principal: as the restricted role when row security is on."""
-        if self.storage.row_security:
-            async with as_user(
-                self.storage.pool, self.principal.user_id, self.storage.role
-            ) as conn:
-                yield conn
-        else:
-            async with self.storage.pool.connection() as conn, conn.transaction():
-                yield conn
+        async with self.storage.as_person(self.principal.user_id) as conn:
+            yield conn
 
     def _audit(self, action: str, target: dict[str, Any]):
         async def record(conn: AsyncConnection) -> None:
@@ -2427,8 +2420,8 @@ class Session:
         # Only wakes open streams to recheck membership (workspaces.py, update).
         if op == "workspace":
             return False
-        # For people, wherever they are in the tree (announcements.py).
-        if op == "announcement":
+        # For people, wherever they are in the tree (announcements.py, notifications.py).
+        if op in ("announcement", "notification"):
             return not self.principal.via
         # Hidden nodes stay hidden: not even their ids go out.
         if op == "node":

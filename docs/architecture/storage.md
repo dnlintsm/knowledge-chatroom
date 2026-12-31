@@ -154,6 +154,10 @@ For local setup, see [Development](../develop/setup.md).
   send from inside the app, for the platform admins ([Reports](../operate/reports.md)). They belong to
   no workspace, and their screenshots are kept apart from files so they can be deleted. One about a chat reply
   can carry its question and answer, which the browser sends when the person ticks them.
+- **Notifications** (`services/api/api/notifications.py`, `050_notifications.sql`): what happened that
+  involves one person, for the bell ([Notifications](../specs/workspaces.md#notifications)). A row is
+  written in the transaction of what it tells about and holds only ids; what a line says is read with
+  the access its reader has now.
 - **Download links**: set `S3_PUBLIC_URL` to the object store's address as browsers reach it
   (e.g. `http://localhost:8333` with `docker compose`, or `https://s3.<region>.amazonaws.com`)
   and images and other binary files download straight from the store. After the access

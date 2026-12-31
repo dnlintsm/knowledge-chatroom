@@ -9,12 +9,12 @@ import { IconButton } from "@/components/ui/icon-button";
 import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
 import {
   nextEnd,
-  onAnnouncementsChanged,
   roundKey,
   toShow,
   type Announcement,
   type AnnouncementList,
 } from "@/lib/announcements";
+import { announcementsChanged } from "@/lib/signal";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "./server-files";
 import { useWorkspace } from "./store";
@@ -88,7 +88,7 @@ function useAnnouncements(): { shown: Announcement[]; close: (a: Announcement) =
     const again = () => void refresh();
     const looked = () => document.visibilityState === "visible" && again();
     again();
-    const unsubscribe = onAnnouncementsChanged(again);
+    const unsubscribe = announcementsChanged.on(again);
     window.addEventListener("focus", looked);
     document.addEventListener("visibilitychange", looked);
     return () => {

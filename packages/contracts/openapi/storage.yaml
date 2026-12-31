@@ -76,6 +76,7 @@ tags:
   - name: workspaces
   - name: platform
   - name: announcements
+  - name: notifications
   - name: reports
   - name: pipelines
   - name: skills
@@ -2890,6 +2891,67 @@ paths:
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /notifications:
+    get:
+      tags: [notifications]
+      operationId: listNotifications
+      summary: What happened that involves you, newest first
+      description: |
+        For anyone signed in, from every workspace they are in: chats shared with them, and
+        their proposals that someone else accepted or rejected. Each is put together with
+        the access the user has now: one about something they can't open any more isn't
+        listed or counted. Read ones are kept for 30 days, unread ones for 90. 403 for
+        storage tokens and pipelines. A `NotificationEvent` on the user's open watch streams
+        says when to ask again.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: cursor, in: query, description: "The last page's `nextCursor`.", schema: { type: string } }
+      responses:
+        "200":
+          description: A page of them, and how many are unread in all.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Notifications" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /notifications/read:
+    post:
+      tags: [notifications]
+      operationId: markNotificationsRead
+      summary: Mark the notifications on screen as read
+      description: |
+        Names each with the revision that was on screen. One that something was added to
+        since stays unread, and so does any that isn't named. Ids that aren't the user's are
+        skipped. Heard on the user's own watch streams, in whichever workspace. 403 for
+        storage tokens and pipelines.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  maxItems: 500
+                  items: { $ref: "#/components/schemas/SeenNotification" }
+      responses:
+        "200":
+          description: How many are unread after.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UnreadNotifications" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
@@ -6504,6 +6566,89 @@ components:
           description: The server's clock, to tell how long each still shows.
           $ref: "#/components/schemas/Timestamp"
 
+    Notification:
+      type: object
+      required: [id, revision, kind, events, at, read, by, workspace, sharedChat, proposal]
+      properties:
+        id: { type: string }
+        revision: { type: integer, minimum: 1, description: Goes up with everything added to it; marking it read names it. }
+        kind:
+          type: string
+          enum: [chat_share, proposal]
+          description: What it is about, in the field of the same meaning; the other is null.
+        events: { type: integer, minimum: 1, description: How many things happened since the last one was read. }
+        at: { $ref: "#/components/schemas/Timestamp" }
+        read: { type: boolean }
+        by:
+          description: Who did it, the last one when several did; null once their account is gone.
+          oneOf:
+            - $ref: "#/components/schemas/Collaborator"
+            - type: "null"
+        workspace: { $ref: "#/components/schemas/NotificationWorkspace" }
+        sharedChat:
+          oneOf:
+            - $ref: "#/components/schemas/NotificationChat"
+            - type: "null"
+        proposal:
+          oneOf:
+            - $ref: "#/components/schemas/NotificationProposal"
+            - type: "null"
+
+    NotificationWorkspace:
+      type: object
+      required: [id, slug, name]
+      properties:
+        id: { type: string }
+        slug: { type: string }
+        name: { type: string }
+
+    NotificationChat:
+      type: object
+      required: [id, title]
+      description: A chat shared with the user, by the id `GET /shared-chats/{id}` takes.
+      properties:
+        id: { type: string }
+        title: { type: [string, "null"] }
+
+    NotificationProposal:
+      type: object
+      required: [id, decision, author, path, node, fileExists]
+      description: A proposal of the user's, or of Claude's for them, that someone else decided.
+      properties:
+        id: { type: string }
+        decision: { type: string, enum: [accepted, rejected] }
+        author: { type: string, enum: [user, agent] }
+        path: { type: string }
+        node:
+          description: The node the file is in; null at the workspace root.
+          oneOf:
+            - $ref: "#/components/schemas/NamedNode"
+            - type: "null"
+        fileExists: { type: boolean, description: Whether there is a file at that path now. }
+
+    Notifications:
+      type: object
+      required: [notifications, nextCursor, unread]
+      properties:
+        notifications:
+          type: array
+          items: { $ref: "#/components/schemas/Notification" }
+        nextCursor: { type: [string, "null"] }
+        unread: { type: integer, minimum: 0, description: "How many are unread in all, not only on this page." }
+
+    SeenNotification:
+      type: object
+      required: [id, revision]
+      properties:
+        id: { type: string, format: uuid }
+        revision: { type: integer, minimum: 1 }
+
+    UnreadNotifications:
+      type: object
+      required: [unread]
+      properties:
+        unread: { type: integer, minimum: 0 }
+
     PlatformAnnouncement:
       type: object
       required: [id, round, revision, kind, text, link, startsAt, endsAt, showUntil, current, endedAt, createdAt, createdBy]
@@ -6707,6 +6852,15 @@ components:
       properties:
         op: { type: string, const: announcement }
 
+    NotificationEvent:
+      type: object
+      required: [op]
+      description: >-
+        The user's notifications changed: ask `GET /notifications` again. Heard only by the
+        person they are for, in every workspace; never by storage tokens or pipelines.
+      properties:
+        op: { type: string, const: notification }
+
     WorkspaceEvent:
       description: One change on the /files?watch stream.
       oneOf:
@@ -6717,6 +6871,7 @@ components:
         - $ref: "#/components/schemas/ProposalEvent"
         - $ref: "#/components/schemas/CommentEvent"
         - $ref: "#/components/schemas/AnnouncementEvent"
+        - $ref: "#/components/schemas/NotificationEvent"
 
     NodeType:
       type: object

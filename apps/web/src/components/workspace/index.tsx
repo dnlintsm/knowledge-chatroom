@@ -28,6 +28,7 @@ import { useWorkspaceAgent } from "./agent-bridge";
 import { StepsModeProvider } from "./agent-steps-view";
 import { HideFilesProvider } from "./hide-rules-settings";
 import { useChatSuggestions } from "./use-chat-suggestions";
+import { NotificationsBell } from "./notifications";
 import { ChatPane } from "./chat-pane";
 import { ChatModelProvider } from "./chat-model";
 import { EditorPane } from "./editor-pane";
@@ -164,6 +165,7 @@ function TitleBar() {
         <ShareButton />
         <AdminButton />
         <ChatPaneToggle />
+        <NotificationsBell />
         {account.login && account.user ? <AccountMenu /> : <ThemeToggle />}
       </div>
     </header>

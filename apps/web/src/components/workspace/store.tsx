@@ -11,7 +11,8 @@ import {
   type ReactNode,
 } from "react";
 import { parseWorkspaceEvent } from "@knowledge-chatroom/contracts/storage-contract";
-import { announcementsChanged } from "@/lib/announcements";
+import { placeFromSearch, type PlaceLink } from "@/lib/place-link";
+import { announcementsChanged, notificationsChanged } from "@/lib/signal";
 import { announceCommentEvent } from "./discussion";
 import { announceRunEvent, rerunRun } from "./run-records";
 import { DEFAULT_SLUG, workspaceUrl } from "@/lib/workspace-request";
@@ -234,6 +235,11 @@ interface WorkspaceValue {
   enterNode: (id: NodeId) => Promise<boolean>;
   /** Moves into an experiment; false if it's gone. */
   enterExperiment: (id: string) => Promise<boolean>;
+  /**
+   * Goes to a node (null: the root) and, with `file`, opens that file there.
+   * False, without moving, when either isn't there or isn't shared with you.
+   */
+  visit: (link: PlaceLink) => Promise<boolean>;
   /**
    * Starts a new experiment of yours on a node (a fork of its files) or at
    * the root (null, empty) and moves into it. These throw with a message too.
@@ -484,7 +490,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }
       // The banner asks for them again.
       if (event.op === "announcement") {
-        announcementsChanged();
+        announcementsChanged.send();
+        return;
+      }
+      // So does the bell.
+      if (event.op === "notification") {
+        notificationsChanged.send();
         return;
       }
       if (event.op === "experiment") {
@@ -545,11 +556,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     let onServer = workspaceId !== null;
 
     (async () => {
-      // Open the run a link names (?experiment_id=), else return to the place
-      // this browser was last in, if it still exists. Its files are asked for
+      // Open the run a link names (?experiment_id=) or the place one does
+      // (?node_id=, ?file=), else return to the place this browser was last in,
+      // if it still exists. Its files are asked for
       // alongside the root's and the account, rather than one after another.
       const linked = experimentFromSearch(window.location.search);
-      const lastNode = linked ? experimentPlace(linked) : savedState().getItem(NODE_KEY);
+      const linkedPlace = placeFromSearch(window.location.search);
+      const lastNode = linked
+        ? experimentPlace(linked)
+        : linkedPlace
+          ? linkedPlace.node
+          : savedState().getItem(NODE_KEY);
       const firstThere = lastNode ? listServerFiles(lastNode).catch(() => null) : Promise.resolve(null);
       // Storage answers 503 while it migrates on startup; give it a moment.
       const firstList = (async () => {
@@ -639,7 +656,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       events.onerror = () => (dropped = true);
       events.onopen = () => {
         // Also the first time: one may have come out before the stream was open.
-        announcementsChanged();
+        announcementsChanged.send();
+        notificationsChanged.send();
         if (!dropped) return;
         dropped = false;
         void refreshTree();
@@ -870,6 +888,27 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (!Array.isArray(list)) throw new Error("Couldn't reach storage to refresh the files.");
     await resync(list);
   }, [resync, refreshTree, refreshProposals, enterNode]);
+
+  const latestVisit = useRef(0);
+  const visit = useCallback<WorkspaceValue["visit"]>(
+    async ({ node: at, file }) => {
+      const mine = ++latestVisit.current;
+      const here = () => file === null || files.current.some((f) => f.path === file);
+      if (!(placeRef.current === at && here())) {
+        // Asked for before moving, so what is gone moves nobody.
+        const list = await listServerFiles(at);
+        if (mine !== latestVisit.current) return true; // They went on to something else.
+        if (!Array.isArray(list) || !(file === null || list.some((f) => f.path === file))) return false;
+        if (placeRef.current === at) await resync(list);
+        else if (!(await enterNode(at))) return true; // So here: a later move won.
+        if (mine !== latestVisit.current) return true;
+      }
+      if (!here()) return false;
+      if (file !== null) open(file);
+      return true;
+    },
+    [enterNode, open, resync],
+  );
 
   const createNode = useCallback(
     async (parentId: NodeId, name: string) => {
@@ -1131,6 +1170,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       account,
       enterNode,
       enterExperiment,
+      visit,
       createNode,
       renameNode,
       deleteNode,
@@ -1150,7 +1190,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [
     state, selection, openCount, reveal, setSelection, getFile, serverHash, loadFile, open, close, write, create, remove, rename, refresh, storageMode,
     syncError, storageDown, conflicts, resolveConflict, theirVersion, edits, node, experiment, lineage, tree, experiments, placeRole, canEdit, account,
-    enterNode, enterExperiment, createNode, renameNode, deleteNode, createExperiment, rerunExperiment, rerunAsYourOwn,
+    enterNode, enterExperiment, visit, createNode, renameNode, deleteNode, createExperiment, rerunExperiment, rerunAsYourOwn,
     importFolder, updateExperiment, changeExperimentPeople, deleteExperiment, restoreExperiment, addRunInputs, proposals, decideProposal,
     promote,
   ]);

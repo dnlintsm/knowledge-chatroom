@@ -87,7 +87,8 @@ As it was before this was built.
    cross-site requests the way a cookie could.
    Only the storage routes take a key (`/files`, `/nodes`, `/experiments`, `/runs`,
    `/search`, `/proposals`). `/api/chat`, `/api/copilotkit`, `/api/memory`, `/api/skills`,
-   `/api/access`, `/api/workspaces`, `/api/platform` and `/api/announcements` refuse it.
+   `/api/access`, `/api/workspaces`, `/api/platform`, `/api/announcements` and
+   `/api/notifications` refuse it.
    - **No watches.** A change stream (`GET /files?watch`) keeps delivering without another
      request, so a key revoked while it is open would keep reading. A pipeline's
      `?watch` answers 403 ("A pipeline can't watch for changes: list the files again

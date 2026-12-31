@@ -88,6 +88,9 @@ statements is a vulnerability; a consequence of one is not.
   and nothing detects that: the owner decides from the preview. The audit log records who
   shared with whom, by id, without the chat's name or text. Claude and pipelines can neither
   share a chat nor read a shared one.
+- **Notifications** are each person's own: nobody else reads them, Owners and platform admins
+  included, and Claude and pipelines are refused. One is kept as ids only, and what it says is
+  read with the access the person has now, so it never names something they can't open.
 - **A viewer on a node** reads its files and may propose changes. **An editor** also writes,
   deletes (history is kept), and accepts or rejects proposals. **An owner** of a node also
   deletes it and manages who it is shared with.

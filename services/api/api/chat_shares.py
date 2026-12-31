@@ -24,6 +24,7 @@ from typing import Any
 from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
 
+from . import notifications
 from .access import is_uuid, iso
 from .chats import read_cursor, said, valid_chat_id
 from .paths import js_trim
@@ -251,6 +252,7 @@ async def set_share(
         )
     if version is not None and not now["messages"]:
         raise ChatShareError("This chat has nothing to share yet")
+    before = await notifications.share_readers(conn, share["id"], user_id) if share else set()
     if share is None:
         cur = await conn.execute(
             """
@@ -295,6 +297,7 @@ async def set_share(
         UNION ALL SELECT %(share)s::uuid, NULL, g FROM unnest(%(groups)s::uuid[]) g""",
         {"share": share_id, "users": list(people), "groups": list(teams)},
     )
+    await notifications.chat_shared(conn, share_id, user_id, before)
     return await get_share(conn, workspace_id, user_id, chat_id)
 
 
@@ -311,11 +314,18 @@ async def remove_share(
         (chat_id, user_id, workspace_id),
     )
     cur = await conn.execute(
-        "DELETE FROM chat_shares WHERE chat_id = %s AND owner_id = %s AND workspace_id = %s RETURNING id",
+        """
+        SELECT id FROM chat_shares WHERE chat_id = %s AND owner_id = %s AND workspace_id = %s
+        FOR UPDATE""",
         (chat_id, user_id, workspace_id),
     )
     row = await cur.fetchone()
-    return str(row[0]) if row else None
+    if row is None:
+        return None
+    readers = await notifications.share_readers(conn, str(row[0]), user_id)
+    await conn.execute("DELETE FROM chat_shares WHERE id = %s", (row[0],))
+    await notifications.chat_unshared(conn, readers)
+    return str(row[0])
 
 
 _SHARED = """

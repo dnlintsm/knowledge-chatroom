@@ -692,6 +692,28 @@
     "yourDraft": "あなたの版",
     "useDraft": "自分の版を使う"
   },
+  "notifications": {
+    "title": "通知",
+    "label": "{count, plural, =0 {通知} other {通知、未読 # 件}}",
+    "loading": "読み込み中…",
+    "empty": "通知はまだありません",
+    "emptyHint": "誰かがあなたにチャットを共有したとき、またはあなたが提案した変更を承認・却下したときに、ここに表示されます。",
+    "failed": "通知を読み込めませんでした。",
+    "retry": "再試行",
+    "more": "さらに表示",
+    "markAll": "すべて既読にする",
+    "markThese": "{count, plural, other {この # 件を既読にする}}",
+    "unread": "未読",
+    "someone": "誰か",
+    "sharedChat": "<b>{name}</b> がチャット <b>{title}</b> をあなたに共有しました",
+    "sharedUntitled": "<b>{name}</b> があなたにチャットを共有しました",
+    "accepted": "<b>{name}</b> が <file>{path}</file> へのあなたの変更を承認しました",
+    "rejected": "<b>{name}</b> が <file>{path}</file> へのあなたの変更を却下しました",
+    "acceptedAgent": "{assistantName} があなたのために提案した <file>{path}</file> への変更を、<b>{name}</b> が承認しました",
+    "rejectedAgent": "{assistantName} があなたのために提案した <file>{path}</file> への変更を、<b>{name}</b> が却下しました",
+    "times": "{count, plural, other {# 回}}",
+    "inNode": "{node} 内"
+  },
   "reports": {
     "title": "問題を報告",
     "mine": "自分の報告",
@@ -1350,7 +1372,11 @@
     "fileAccessDenied": "ここのファイル（{path}）は変更できません。編集権限を依頼してください。",
     "emptyTree": "{top}はまだありません。+ で追加してから、その下に{levels}の階層を追加してください。",
     "nodes": "ノード",
-    "importThere": "その場所"
+    "importThere": "その場所",
+    "cantOpenExperiment": "この実験は開けません",
+    "cantOpenPlace": "この場所は開けません",
+    "cantOpenFile": "このファイルは開けません",
+    "cantOpenWhy": "存在しないか、削除されたか、あなたに共有されていません。誰かからこのリンクを受け取った場合は、共有してもらうよう依頼してください。"
   },
   "access": {
     "couldnTLookUpThatEmail": "そのメールアドレスを検索できませんでした（{status}）。",

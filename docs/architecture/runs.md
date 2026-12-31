@@ -34,6 +34,9 @@ Both need server storage; a browser-only workspace has neither.
   somewhere else. A link without a workspace (`/?experiment_id=`) opens in the workspace
   of yours that the experiment is in. Links made before `experiment_id` (`?experiment=<id>`)
   still open theirs and are rewritten to `?experiment_id=`; old `?run=` links are dropped.
+- A link can also name a node and a file (`?node_id=<id>&file=<path>`, `place-link.ts`), as the
+  lines of the bell do. The page opens it and drops it from the URL; one you can't open shows the
+  same no-access page.
 
 ## When Claude runs one
 

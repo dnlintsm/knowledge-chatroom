@@ -141,6 +141,7 @@ names and roles of who has access, never its content.
 | Add or remove a platform admin | Platform admins the server names (`PLATFORM_ADMINS`) only, #472 | | | |
 | Publish, edit or end an [announcement](#announcements) | Platform admins only, #476 | | | |
 | Read the current announcements, close one for yourself | Anyone signed in, a member of a workspace or not; never Claude or a pipeline | | | |
+| Read your own [notifications](#notifications), mark them read | Anyone signed in, theirs alone; never Claude or a pipeline | | | |
 
 Today the people, group and audit operations need a root `owner` grant
 (`services/api/api/session.py`, the `need(None, "owner")` calls). They move to Owner or
@@ -218,8 +219,8 @@ grants.
     subtree's events, paths and Experiment details, while events they can still see keep
     coming. A draft's events still go only to its author.
   - A few events are about people, not a workspace: [announcements](#announcements) go to
-    everyone's streams, or to one person's, in whichever workspace each is open. Streams opened
-    by Claude or a pipeline never get them.
+    everyone's streams, or to one person's, and [notifications](#notifications) to one person's,
+    in whichever workspace each is open. Streams opened by Claude or a pipeline never get them.
 - **Signed download links** stay valid until they expire (`DOWNLOAD_LINK_SECONDS`, 300 s
   today). Revoking access doesn't recall a link already handed out.
 
@@ -759,6 +760,39 @@ sees the current ones in a banner above the title bar, in every workspace.
 - **When the server is down** a page that is already open keeps its banner; a new one can't load
   it. So an announcement can only warn beforehand.
 - **Without login** everyone is the one local user: closing one closes it for all.
+
+### Notifications
+
+What happened that involves you, under the bell in the title bar: a chat was shared with you,
+or someone else accepted or rejected a change you proposed, or one Claude proposed for you.
+Never what you did yourself. They come from every workspace you are in, and a line from another
+one names it. There is no email and no sound. The bell shows only with login.
+
+- **What is kept.** `notifications` has who a line is for, who did it, and what it is about, by
+  id. It has no names or text: a line is put together when it is read, with the access you have
+  then. Something you can't open any more, because the share stopped, the node was restricted or
+  deleted, or you left the workspace, takes its line and its count with it. What you see
+  names nobody else the chat is shared with.
+- **Who is told** is worked out in the database, by one function for each kind
+  (`notify_chat_shared`, `notify_proposal_decided` in `050_notifications.sql`), in the
+  transaction of what happened. If that fails, nobody is told. Changing who a chat is shared
+  with tells only the people it is new for, and updating the copy tells nobody.
+- **One unread line for each thing.** Something new about the same thing is added to its
+  unread line, whose `events` and `revision` go up. Once that line is read, the next starts another.
+- **Reading.** `GET /notifications` answers a page, newest first, and how many are unread in all.
+  Opening a line marks it read. `POST /notifications/read` `{items: [{id, revision}]}` names the
+  lines as they were on screen: one that something was added to since stays unread. So does one
+  that wasn't on screen, and the button says **Mark these 20 as read** until every unread line is
+  loaded. There is no "everything until now", since what a transaction adds can appear after the
+  list was read with an earlier time.
+- **Live.** A change is heard on that person's own change streams, whichever workspace each is
+  of. The event says only that their notifications changed, and the app asks for them again. It
+  also asks when the tab is looked at and when the stream reconnects.
+- **How long.** Read ones for 30 days, unread ones for 90.
+- **Where a line leads.** To the shared chat, or to the file, with a link that names its place:
+  `/w/<slug>?node_id=<id>&file=<path>`, without `node_id` at the workspace root. Where a rejected
+  change left no file, to its node. Going to another workspace asks about unsaved edits first, as
+  the switcher does.
 
 ### Workspace inventory
 

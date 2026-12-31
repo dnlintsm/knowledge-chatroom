@@ -1406,6 +1406,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What happened that involves you, newest first
+         * @description For anyone signed in, from every workspace they are in: chats shared with them, and
+         *     their proposals that someone else accepted or rejected. Each is put together with
+         *     the access the user has now: one about something they can't open any more isn't
+         *     listed or counted. Read ones are kept for 30 days, unread ones for 90. 403 for
+         *     storage tokens and pipelines. A `NotificationEvent` on the user's open watch streams
+         *     says when to ask again.
+         */
+        get: operations["listNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark the notifications on screen as read
+         * @description Names each with the revision that was on screen. One that something was added to
+         *     since stays unread, and so does any that isn't named. Ids that aren't the user's are
+         *     skipped. Heard on the user's own watch streams, in whichever workspace. 403 for
+         *     storage tokens and pipelines.
+         */
+        post: operations["markNotificationsRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/platform": {
         parameters: {
             query?: never;
@@ -3407,6 +3455,62 @@ export interface components {
             /** @description The server's clock, to tell how long each still shows. */
             now: components["schemas"]["Timestamp"];
         };
+        Notification: {
+            id: string;
+            /** @description Goes up with everything added to it; marking it read names it. */
+            revision: number;
+            /**
+             * @description What it is about, in the field of the same meaning; the other is null.
+             * @enum {string}
+             */
+            kind: "chat_share" | "proposal";
+            /** @description How many things happened since the last one was read. */
+            events: number;
+            at: components["schemas"]["Timestamp"];
+            read: boolean;
+            /** @description Who did it, the last one when several did; null once their account is gone. */
+            by: components["schemas"]["Collaborator"] | null;
+            workspace: components["schemas"]["NotificationWorkspace"];
+            sharedChat: components["schemas"]["NotificationChat"] | null;
+            proposal: components["schemas"]["NotificationProposal"] | null;
+        };
+        NotificationWorkspace: {
+            id: string;
+            slug: string;
+            name: string;
+        };
+        /** @description A chat shared with the user, by the id `GET /shared-chats/{id}` takes. */
+        NotificationChat: {
+            id: string;
+            title: string | null;
+        };
+        /** @description A proposal of the user's, or of Claude's for them, that someone else decided. */
+        NotificationProposal: {
+            id: string;
+            /** @enum {string} */
+            decision: "accepted" | "rejected";
+            /** @enum {string} */
+            author: "user" | "agent";
+            path: string;
+            /** @description The node the file is in; null at the workspace root. */
+            node: components["schemas"]["NamedNode"] | null;
+            /** @description Whether there is a file at that path now. */
+            fileExists: boolean;
+        };
+        Notifications: {
+            notifications: components["schemas"]["Notification"][];
+            nextCursor: string | null;
+            /** @description How many are unread in all, not only on this page. */
+            unread: number;
+        };
+        SeenNotification: {
+            /** Format: uuid */
+            id: string;
+            revision: number;
+        };
+        UnreadNotifications: {
+            unread: number;
+        };
         PlatformAnnouncement: {
             id: string;
             round: number;
@@ -3569,8 +3673,13 @@ export interface components {
             /** @constant */
             op: "announcement";
         };
+        /** @description The user's notifications changed: ask `GET /notifications` again. Heard only by the person they are for, in every workspace; never by storage tokens or pipelines. */
+        NotificationEvent: {
+            /** @constant */
+            op: "notification";
+        };
         /** @description One change on the /files?watch stream. */
-        WorkspaceEvent: components["schemas"]["FileEvent"] | components["schemas"]["NodeEvent"] | components["schemas"]["ExperimentEvent"] | components["schemas"]["RunEvent"] | components["schemas"]["ProposalEvent"] | components["schemas"]["CommentEvent"] | components["schemas"]["AnnouncementEvent"];
+        WorkspaceEvent: components["schemas"]["FileEvent"] | components["schemas"]["NodeEvent"] | components["schemas"]["ExperimentEvent"] | components["schemas"]["RunEvent"] | components["schemas"]["ProposalEvent"] | components["schemas"]["CommentEvent"] | components["schemas"]["AnnouncementEvent"] | components["schemas"]["NotificationEvent"];
         NodeType: {
             /** @description A level of the tree, such as tech (depth 1) or process (depth 4). */
             name: string;
@@ -8144,6 +8253,66 @@ export interface operations {
             401: components["responses"]["SignIn"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    listNotifications: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description The last page's `nextCursor`. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of them, and how many are unread in all. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notifications"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    markNotificationsRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    items: components["schemas"]["SeenNotification"][];
+                };
+            };
+        };
+        responses: {
+            /** @description How many are unread after. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnreadNotifications"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["StorageError"];
             503: components["responses"]["Starting"];
         };

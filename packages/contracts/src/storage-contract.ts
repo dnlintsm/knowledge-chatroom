@@ -79,7 +79,12 @@ export interface AnnouncementEvent {
   op: "announcement";
 }
 
-export type WorkspaceEvent = FileEvent | NodeEvent | ExperimentEvent | RunEvent | ProposalEvent | CommentEvent | AnnouncementEvent;
+/** The user's notifications changed: they are asked for again. */
+export interface NotificationEvent {
+  op: "notification";
+}
+
+export type WorkspaceEvent = FileEvent | NodeEvent | ExperimentEvent | RunEvent | ProposalEvent | CommentEvent | AnnouncementEvent | NotificationEvent;
 
 export class StorageContractError extends TypeError {}
 
@@ -135,6 +140,8 @@ export function parseWorkspaceEvent(value: unknown): WorkspaceEvent {
         ["create", "update", "delete"].includes(item.change)) return item as unknown as CommentEvent;
   } else if (item.op === "announcement") {
     return item as unknown as AnnouncementEvent;
+  } else if (item.op === "notification") {
+    return item as unknown as NotificationEvent;
   }
   if (item.op === "proposal" && text(item.id) && (item.node === null || text(item.node)) &&
       canonicalPath(item.path) && author(item.author) && text(item.authorId) && text(item.change) &&
