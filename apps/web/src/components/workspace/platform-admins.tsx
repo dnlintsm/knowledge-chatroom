@@ -12,6 +12,7 @@ import {
   adminsNote,
   personName,
   type PlatformAdmin,
+  type PlatformInit,
   type PlatformAdminList,
   type PlatformPerson,
 } from "@/lib/platform";
@@ -188,7 +189,7 @@ function useChange(onDone: (list: PlatformAdminList) => void) {
   const api = usePlatformApi();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const change = async (path: string, init: RequestInit) => {
+  const change = async (path: string, init: PlatformInit) => {
     setBusy(true);
     setError(null);
     const { status, body } = await api<PlatformAdminList>(path, init);
@@ -288,6 +289,7 @@ function AddAdminDialog({
       <ul className="mb-4 list-disc space-y-1 pl-4 text-xs text-[var(--muted-foreground)]">
         <li>{t("canSee")}</li>
         <li>{t("canRecover")}</li>
+        <li>{t("canReadReports")}</li>
       </ul>
     </AdminDialogBox>
   );

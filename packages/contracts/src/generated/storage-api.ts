@@ -1494,6 +1494,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/platform/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What people reported from inside the app, newest first
+         * @description 403 for anyone who isn't a platform admin, and for storage tokens.
+         */
+        get: operations["listPlatformReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform/reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a report and its screenshots */
+        delete: operations["deletePlatformReport"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a report's status, the version it was fixed in, or the admins' note
+         * @description What isn't named stays. Only a `fixed` report has a version. 409 when someone changed
+         *     the report since `revision`; nothing is changed then.
+         */
+        patch: operations["changePlatformReport"];
+        trace?: never;
+    };
+    "/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The reports the user sent, newest first
+         * @description Without what is the platform admins' own, such as their note, also when the user is one.
+         *     403 for storage tokens.
+         */
+        get: operations["listReports"];
+        put?: never;
+        /**
+         * Report a problem or an idea to the platform admins
+         * @description For anyone signed in, in a workspace or not. The report is kept in this deployment and
+         *     read by its platform admins. A report that can't be kept leaves no screenshots behind.
+         *     403 for storage tokens. 413 when a screenshot is over 5 MB, or all of them over 10 MB.
+         *     429 after 20 in an hour.
+         */
+        post: operations["sendReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/{id}/attachments/{attachment}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One of a report's screenshots
+         * @description For its sender and whoever is a platform admin when it is asked for; 404 for anyone else.
+         *     Always through this server, never by a signed link.
+         */
+        get: operations["readReportScreenshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/platform/workspaces": {
         parameters: {
             query?: never;
@@ -3030,9 +3121,123 @@ export interface components {
             email: string | null;
             lastSeenAt: components["schemas"]["Timestamp"] | null;
         };
+        /** @enum {string} */
+        ReportKind: "problem" | "idea";
+        /** @enum {string} */
+        ReportStatus: "new" | "planned" | "fixed" | "closed";
+        /**
+         * @description What the app adds to a report. It names no file, node or Experiment, which the
+         *     report's readers may have no access to: only which kind of screen it was.
+         */
+        ReportDetails: {
+            /** @description The app's version. */
+            version: string;
+            /**
+             * @description Which view the explorer showed; `other` for a page outside the workspace.
+             * @enum {string}
+             */
+            screen: "files" | "search" | "knowledge" | "experiments" | "plugins" | "memory" | "other";
+            /**
+             * @description Whether that was the workspace's own files, a knowledge node or an Experiment.
+             * @enum {string}
+             */
+            place: "workspace" | "node" | "experiment";
+            /** @description The browser's user agent. */
+            browser: string;
+            /** @description The language the app is shown in. */
+            language: string;
+        };
+        NewReport: {
+            kind: components["schemas"]["ReportKind"];
+            message: string;
+            /** @description The workspace it is about, which the user belongs to; null for none. */
+            workspaceId: string | null;
+            /** @description Null when the person took them out. */
+            details: components["schemas"]["ReportDetails"] | null;
+            screenshots: components["schemas"]["NewReportScreenshot"][];
+        };
+        NewReportScreenshot: {
+            /** @description A PNG */
+            data: string;
+        };
+        ReportScreenshot: {
+            id: string;
+            /** @enum {string} */
+            mime: "image/png" | "image/jpeg" | "image/webp";
+            size: number;
+        };
+        /** @description A report as its sender sees it. */
+        Report: {
+            id: string;
+            kind: components["schemas"]["ReportKind"];
+            message: string;
+            /** @description Null when the person took them out. */
+            details: components["schemas"]["ReportDetails"] | null;
+            status: components["schemas"]["ReportStatus"];
+            fixedVersion: string | null;
+            createdAt: components["schemas"]["Timestamp"];
+            attachments: components["schemas"]["ReportScreenshot"][];
+            /** @description When its screenshots were deleted, REPORT_RETENTION_DAYS after it was fixed or closed. */
+            screenshotsDeletedAt: components["schemas"]["Timestamp"] | null;
+        };
+        ReportPage: {
+            /** @description How many days a report keeps its screenshots once it is fixed or closed (REPORT_RETENTION_DAYS). */
+            screenshotDays: number;
+            reports: components["schemas"]["Report"][];
+            /** @description The next page's `before`; null on the last page. */
+            next: string | null;
+        };
+        ReportAnswer: {
+            report: components["schemas"]["Report"];
+        };
+        /** @description A report as the platform admins see it. */
+        PlatformReport: {
+            id: string;
+            kind: components["schemas"]["ReportKind"];
+            message: string;
+            /** @description Null when the person took them out. */
+            details: components["schemas"]["ReportDetails"] | null;
+            status: components["schemas"]["ReportStatus"];
+            fixedVersion: string | null;
+            createdAt: components["schemas"]["Timestamp"];
+            attachments: components["schemas"]["ReportScreenshot"][];
+            /** @description When its screenshots were deleted, REPORT_RETENTION_DAYS after it was fixed or closed. */
+            screenshotsDeletedAt: components["schemas"]["Timestamp"] | null;
+            /** @description Who sent it; null once their account is gone. */
+            from: components["schemas"]["PlatformPerson"] | null;
+            /** @description The workspace it was sent from, unless the person took the details out. */
+            workspace: components["schemas"]["PlatformReportWorkspace"] | null;
+            /** @description The admins' own; its sender never gets it. */
+            note: string | null;
+            /** @description Goes up with every change. */
+            revision: number;
+            updatedAt: components["schemas"]["Timestamp"];
+        };
+        PlatformReportWorkspace: {
+            id: string;
+            name: string;
+        };
+        PlatformReportPage: {
+            reports: components["schemas"]["PlatformReport"][];
+            /** @description The next page's `before`; null on the last page. */
+            next: string | null;
+        };
+        PlatformReportAnswer: {
+            report: components["schemas"]["PlatformReport"];
+        };
+        /** @description At least one of status, fixedVersion and note. */
+        PlatformReportChange: {
+            /** @description The one the admin saw. */
+            revision: number;
+            status?: components["schemas"]["ReportStatus"];
+            fixedVersion?: string | null;
+            note?: string | null;
+        };
         PlatformStanding: {
             /** @description Named in PLATFORM_ADMINS, added by such an admin, or the local user without login. */
             admin: boolean;
+            /** @description How many reports are new; null for anyone but an admin. */
+            newReports: number | null;
             /** @description Whether they add and remove admins: only those PLATFORM_ADMINS names, with login. */
             managesAdmins: boolean;
         };
@@ -7961,6 +8166,227 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["SignIn"];
             403: components["responses"]["Forbidden"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    listPlatformReports: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["ReportStatus"];
+                kind?: components["schemas"]["ReportKind"];
+                /** @description The `next` of the page before, for the reports after it. */
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reports. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformReportPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    deletePlatformReport: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description The report's `revision` as the admin saw it, quoted or bare. 400 without it; 412 when
+                 *     someone changed the report since, and nothing is deleted then.
+                 */
+                "If-Match": string;
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Someone changed it since. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    changePlatformReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformReportChange"];
+            };
+        };
+        responses: {
+            /** @description The report after. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformReportAnswer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Someone changed it since. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    listReports: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the page before, for the reports after it. */
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reports. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    sendReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewReport"];
+            };
+        };
+        responses: {
+            /** @description The report. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportAnswer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            /** @description The screenshots are too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many reports in the last hour. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    readReportScreenshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                attachment: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image. */
+            200: {
+                headers: {
+                    /** @description `sandbox`: opened as a page, it can't act as the app. */
+                    "Content-Security-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                    "image/webp": string;
+                };
+            };
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["StorageError"];
             503: components["responses"]["Starting"];
         };

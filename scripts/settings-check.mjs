@@ -29,6 +29,7 @@ export const SHARED_PYTHON = ["packages/knowledge/src"];
 export const NOT_SETTINGS = new Set([
   "NODE_ENV", // set by Node tooling
   "NEXT_RUNTIME", // set by Next.js
+  "NEXT_PUBLIC_APP_VERSION", // set in next.config.ts, from package.json
   "PATH", // the system's, extended for skill scripts
   "NO_PROXY", // the system's, extended for the model key proxy
   "CLAUDE_CODE_TMPDIR", // set for Claude Code in runs with skills' scripts

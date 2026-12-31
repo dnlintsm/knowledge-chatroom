@@ -838,8 +838,10 @@ describe("workspaces: platform admins (#472)", { skip: !enabled && "STORAGE_URL 
   test("anyone signed in may ask whether they are one; nobody else learns more", async () => {
     need();
     await ok(401, "GET", "/platform");
-    assert.deepEqual(await ok(200, "GET", "/platform", { headers: nell }), { admin: false, managesAdmins: false });
-    assert.deepEqual(await ok(200, "GET", "/platform", { headers: admin }), { admin: true, managesAdmins: true });
+    assert.deepEqual(await ok(200, "GET", "/platform", { headers: nell }), { admin: false, managesAdmins: false, newReports: null });
+    const named = await ok<{ admin: boolean; managesAdmins: boolean; newReports: number }>(200, "GET", "/platform", { headers: admin });
+    assert.deepEqual(named, { admin: true, managesAdmins: true, newReports: named.newReports });
+    assert.ok(named.newReports >= 0);
     for (const path of ["/platform/admins", "/platform/activity"]) {
       await ok(401, "GET", path);
       await ok(403, "GET", path, { headers: nell });
@@ -852,7 +854,8 @@ describe("workspaces: platform admins (#472)", { skip: !enabled && "STORAGE_URL 
   test("an added admin sees the inventory and recovers Owners, but doesn't change who the admins are", async () => {
     need();
     await ok(200, "POST", "/platform/admins", { headers: admin, json: { userId: ids.nell } });
-    assert.deepEqual(await ok(200, "GET", "/platform", { headers: nell }), { admin: true, managesAdmins: false });
+    const standing = await ok(200, "GET", "/platform", { headers: nell });
+    assert.deepEqual([standing.admin, standing.managesAdmins], [true, false]);
     const { admins, managesAdmins } = await list(nell);
     assert.equal(managesAdmins, false);
     const entry = admins.find((a) => a.id === ids.nell);

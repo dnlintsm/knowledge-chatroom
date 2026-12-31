@@ -135,6 +135,7 @@ names and roles of who has access, never its content.
 | Read the audit log (redacted, below) | ✓ | ✓ | ✗ | ✗ |
 | Create a new workspace | Any signed-in user, unless restricted (decision 4) | | | |
 | List every workspace in the deployment; add an Owner to one | [Platform admins](#platform-admins) only, never content, #255 | | | |
+| Read what people reported from inside the app | Platform admins only, and each person their own, #471 | | | |
 | Add or remove a platform admin | Platform admins the server names (`PLATFORM_ADMINS`) only, #472 | | | |
 
 Today the people, group and audit operations need a root `owner` grant
@@ -694,6 +695,7 @@ is a platform admin (also "deployment admin" in this document) in either of two 
 | Can | Named on the server | Added on the page |
 | --- | --- | --- |
 | See the workspace inventory, add an Owner to a workspace | ✓ | ✓ |
+| Read, handle and delete [reports](reports.md) | ✓ | ✓ |
 | See who the platform admins are, and changes to them | ✓ | ✓ |
 | Add or remove platform admins | ✓ | ✗ |
 
@@ -746,7 +748,8 @@ The first section of `/platform`, for platform admins.
 - Both are audited in that workspace's log, with the deployment admin as the actor:
   `platform.owner`, and `grant.set` with `recovery: true` for the grant. The workspace's
   Owners and Admins see both.
-- Being a deployment admin gives nothing else: no membership, no content, no audit log.
+- Being a deployment admin gives nothing else but the [reports](reports.md) people send
+  them: no membership, no content, no audit log.
 
 ### Audit
 
@@ -765,7 +768,7 @@ Experiment's title shows only to readers who can see that Experiment.
 | Archived workspaces | A section of the switcher, for Owners, with Restore. |
 | Experiment header | "Maintained by Alice · started by Bob" when they differ, and the collaborators. The maintainer adds and removes collaborators from the workspace's members (the server refuses one who can't view the node, and says so), and hands over. "No longer a member" by a departed maintainer, with Hand over for Owners and Admins. |
 | Read-only reasons (`read-only.ts`) | "Only Alice and the collaborators can edit this experiment", and the archived reason names the maintainer. |
-| Platform admin | Pages for platform admins only, linked from the switcher and Settings: Workspaces (`/platform`, the inventory with "Add an Owner"), Admins (`/platform/admins`) and Activity (`/platform/activity`). |
+| Platform admin | Pages for platform admins only, linked from the switcher and Settings: Workspaces (`/platform`, the inventory with "Add an Owner"), Reports (`/platform/reports`), Admins (`/platform/admins`) and Activity (`/platform/activity`). |
 
 ### Tests this batch asks for
 
