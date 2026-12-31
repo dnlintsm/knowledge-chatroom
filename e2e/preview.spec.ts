@@ -1,17 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
+import { shot } from "./shot";
 
-/**
- * Screens captured for PR previews. Each `shot` lands in preview/screenshots
- * with a numbered name so the PR comment lists them in walkthrough order.
- */
-const SCREENSHOT_DIR = "preview/screenshots";
-
-async function shot(page: Page, name: string) {
-  // Let animations and streamed text settle before capturing.
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/${name}.png` });
-}
+/** The browser suite: the walkthrough, and the screens captured for PR previews (shot.ts). */
 
 // A sample run folder from the seed files (apps/web/src/components/workspace/seed.ts).
 // Without server storage it is only a folder: runs are experiments, which
@@ -91,14 +82,14 @@ test("workspace walkthrough", async ({ page }) => {
   await expect(page.getByTestId("chat-context-run")).toHaveCount(0);
   // A new chat says what Claude can work with instead of starting blank.
   await expect(page.getByTestId("chat-empty")).toContainText("Ask Claude about your workspace");
-  await shot(page, "01-workspace");
+  await shot(page, "workspace/overview");
 
   // A report from a sample run folder, and Claude seeing it.
   await page.locator(`[role="treeitem"][title="${REPORT}"]`).click();
   await expect(page.getByTestId("file-preview")).toContainText("xDOE report: etch rate");
   await expect(page.getByRole("treeitem", { name: /effects\.csv/ })).toBeVisible();
   await expect(page.getByTestId("copilot-suggestion").first()).toBeVisible();
-  await shot(page, "02-report");
+  await shot(page, "files/report-preview");
 
   // Selecting text in the preview shows up as chat context.
   await page.getByTestId("file-preview").getByText("RF power dominates etch rate").selectText();
@@ -112,17 +103,17 @@ test("workspace walkthrough", async ({ page }) => {
   await expect(page.getByTestId("copilot-suggestion").first()).toBeVisible(reply);
   await expectCopyBesideBubble(page);
   await page.getByTestId("copilot-user-message").first().hover();
-  await shot(page, "03-claude-writes-artifact");
+  await shot(page, "chat/claude-writes-file");
 
   await page.locator(`[role="treeitem"][title="${REPORT}"]`).click();
   await expect(page.getByTestId("file-preview").locator("table").first()).toBeVisible();
   await page.getByRole("button", { name: "edit", exact: true }).click();
   await expect(page.getByTestId("file-editor")).toBeVisible();
-  await shot(page, "04-edit-mode");
+  await shot(page, "files/edit-mode");
 
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
   await page.getByRole("treeitem", { name: /summarize/ }).click();
-  await shot(page, "05-skills");
+  await shot(page, "skills/skill-list");
 
   // The app's own name and icon in the browser tab.
   await expect(page).toHaveTitle("Knowledge Chatroom");
@@ -133,7 +124,7 @@ test("workspace walkthrough", async ({ page }) => {
   await page.getByRole("button", { name: "Chat history" }).click();
   await expect(page.getByTestId("chat-history")).toBeVisible();
   await expect(page.getByTestId("copilot-chat-textarea")).toBeHidden();
-  await shot(page, "07-chats-list");
+  await shot(page, "chat/chat-list");
   await page.getByRole("button", { name: "Chat history" }).click();
   await expect(page.getByTestId("copilot-chat-textarea")).toBeVisible();
   // Hidden while showing the history, the chat reopens on the conversation.
@@ -143,7 +134,7 @@ test("workspace walkthrough", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Hide chat", exact: true })).toHaveCount(1);
   await page.getByTestId("toggle-chat-pane").click();
   await expect(page.locator('[data-pane="chat"]')).toBeHidden();
-  await shot(page, "07b-chat-collapsed");
+  await shot(page, "chat/chat-pane-collapsed");
   await page.getByTestId("toggle-chat-pane").click();
   await expect(page.locator('[data-pane="chat"]')).toBeVisible();
 
@@ -177,7 +168,7 @@ test("plugins: search and quick filters leave the catalog intact", async ({ page
   await expect(panel.getByTestId("plugin")).toHaveAttribute("data-plugin", "deployment:lab");
   await search.fill("/paper-search");
   await expect(panel.getByTestId("plugin")).toHaveAttribute("data-plugin", "builtin:papers");
-  await shot(page, "05a-plugin-filter");
+  await shot(page, "plugins/plugin-filter");
   await filters.getByRole("button", { name: "Skills" }).click();
   await expect(panel.locator('[data-plugin="deployment:lab"]')).toHaveCount(0);
   await search.fill("");
@@ -220,7 +211,7 @@ test("change language without replacing the workspace or its drafts", async ({ p
   await expect(dialog.getByRole("combobox", { name: "語言" })).toHaveValue("zh-TW");
   await expect(dialog.getByRole("alert")).toContainText("單一副檔名");
   await expect(dialog.getByLabel("新增檔案副檔名")).toHaveValue("tar.gz");
-  await shot(page, "05b-language-zh-TW");
+  await shot(page, "settings/language-zh-tw");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "設定", exact: true })).toBeFocused();
   await expect(panel.getByRole("searchbox", { name: "搜尋外掛程式與技能" })).toHaveValue("/paper-search");
@@ -231,7 +222,7 @@ test("change language without replacing the workspace or its drafts", async ({ p
   await expect(composer).toHaveValue("保留這份草稿");
   await expect(page).toHaveURL(url);
   expect(navigations).toEqual([]);
-  await shot(page, "05c-plugins-zh-TW");
+  await shot(page, "plugins/plugin-list-zh-tw");
   await panel.getByRole("searchbox").fill("no-such-plugin");
   await expect(panel.getByRole("status")).toHaveText("找不到相符的外掛程式或技能。");
 
@@ -248,7 +239,7 @@ test("change language without replacing the workspace or its drafts", async ({ p
   const appearance = dialog.getByTestId("settings-appearance");
   await expect(appearance).toBeVisible();
   expect(await appearance.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await shot(page, "05d-language-mobile");
+  await shot(page, "settings/language-phone");
   await dialog.getByRole("combobox", { name: "語言" }).selectOption("en");
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await expect(dialog.getByRole("radio", { name: "Dark" })).toBeChecked();
@@ -282,7 +273,7 @@ test("skills: modes, the / menu and used-skill chips", async ({ page }) => {
   await expect(inspector).toContainText("Find, read, cite and save academic papers.");
   await expect(inspector.getByTestId("plugin-server")).toContainText('in the + menu as "Papers"');
   await expect(inspector.locator('[data-skill="paper-search"]')).toBeVisible();
-  await shot(page, "05e-plugins");
+  await shot(page, "plugins/plugin-list");
 
   // 2-state sidebar switch off takes tldr out of the / menu; back on brings it back.
   await toggle.click();
@@ -299,7 +290,7 @@ test("skills: modes, the / menu and used-skill chips", async ({ page }) => {
   await page.getByTestId("copilot-chat-textarea").fill("/t");
   await expect(page.getByTestId("skill-menu")).toContainText("/tldr");
   await expect(page.getByTestId("skill-menu")).toContainText("[what to focus on]");
-  await shot(page, "05b-skill-menu");
+  await shot(page, "skills/skill-menu");
   // Clicking inside the input keeps the / menu open; clicking outside dismisses it.
   await page.getByTestId("copilot-chat-textarea").click();
   await expect(page.getByTestId("skill-menu")).toBeVisible();
@@ -317,7 +308,7 @@ test("skills: modes, the / menu and used-skill chips", async ({ page }) => {
   await expect(page.getByTestId("skill-used")).toHaveText("/tldr", reply);
   await expect(page.getByTestId("skill-activity")).toContainText("Used:");
   await expect(page.getByTestId("copilot-assistant-message").last()).toContainText("TL;DR", reply);
-  await shot(page, "05c-skill-status");
+  await shot(page, "skills/skill-used-chips");
 });
 
 test("servers the answer couldn't use: why, and the way to sign in again", async ({ page }) => {
@@ -331,7 +322,7 @@ test("servers the answer couldn't use: why, and the way to sign in again", async
     reply,
   );
   await expect(page.getByTestId("copilot-assistant-message").last()).toContainText("mock agent", reply);
-  await shot(page, "05f-unavailable-servers");
+  await shot(page, "chat/servers-unavailable");
 
   // They belong to that answer: the next one doesn't show them.
   await page.getByTestId("copilot-chat-textarea").fill("Thanks");
@@ -388,7 +379,7 @@ test("a turn without an answer still says which server needs a sign-in, once", a
     const notice = page.getByTestId(events.at(-1) === failed ? "chat-turn-error" : "chat-turn-status");
     await expect(notice, prompt).toHaveCount(1, reply);
     await expect(page.getByRole("button", { name: "Sign in again" }), prompt).toHaveCount(1);
-    if (prompt === "It fails") await shot(page, "05f-unavailable-server-no-answer");
+    if (prompt === "It fails") await shot(page, "chat/servers-unavailable-no-answer");
   }
 
   // A next turn that has none of it.
@@ -414,14 +405,14 @@ test("skills: defaults for everyone, your choice, and one chat's own", async ({ 
   // Your own choice wins until you go back to the default.
   await inspector.getByTestId("plugin-user-mode").selectOption("auto");
   await expect(inspector).toContainText("You have your own choice, so you keep Auto.");
-  await shot(page, "05d-skill-defaults");
+  await shot(page, "skills/skill-defaults");
 
   // Off in this chat only: the / command no longer runs it here.
   const chatMode = inspector.getByTestId("plugin-chat-mode");
   await expect(chatMode).toHaveValue("");
   await chatMode.selectOption("off");
   await expect(tldrCard.getByTestId("skill-note")).toHaveText("This chat: Off");
-  await shot(page, "05e-skill-this-chat");
+  await shot(page, "skills/skill-this-chat");
   // Auto filter uses the personal choice, with the chat override still visible.
   const filters = page.getByRole("group", { name: "Filter plugins" });
   await filters.getByRole("button", { name: "Auto" }).click();
@@ -506,7 +497,7 @@ test("skills: Skill Studio SOP viewer and process template onboarding", async ({
   await expect(heading).toHaveValue("First step");
   await studio.getByTestId("skill-sop-title").fill("Wafer ");
   await expect(studio.getByTestId("skill-sop-title")).toHaveValue("Wafer ");
-  await shot(page, "05f-sop-lines");
+  await shot(page, "skills/studio-sop-lines");
 
   await studio.getByTestId("skill-view-raw").click();
   const raw = studio.getByTestId("skill-raw-editor");
@@ -518,7 +509,7 @@ test("skills: Skill Studio SOP viewer and process template onboarding", async ({
   await page.getByRole("tab", { name: "welcome.md" }).click();
   await page.getByRole("tab", { name: "New skill" }).click();
   await expect(studio.getByTestId("skill-sop-title")).toHaveValue("蝕刻均勻度 SOP");
-  await shot(page, "05f-skill-studio");
+  await shot(page, "skills/studio");
 
   // Save writes skills/metrology-check/SKILL.md and switches the tab to /metrology-check.
   await studio.getByTestId("skill-save-button").click();
@@ -554,7 +545,7 @@ test("Skill Studio translates open notices but keeps SOP content and composer pr
   await studio.getByTestId("skill-save-button").click();
   const notice = studio.getByTestId("skill-studio-notice");
   await expect(notice).toContainText("技能名稱需使用小寫英數字");
-  await shot(page, "05g-studio-zh-TW");
+  await shot(page, "skills/studio-zh-tw");
 
   await switchLanguage(page, "en");
   await expect(notice).toContainText("Use lowercase letters");
@@ -622,7 +613,7 @@ test("plugins: Plugin Studio builds an Agent Plugins 1.0 package and inspects bu
   await expect(studio.getByTestId("plugin-save-button")).toBeDisabled();
   await studio.getByTestId("plugin-server-remove-1").click();
   await expect(studio.getByTestId("plugin-save-button")).toBeEnabled();
-  await shot(page, "05h-plugin-studio");
+  await shot(page, "plugins/plugin-studio");
 
   // Invalid JSON in mcp.json must not be wiped when editing manifest version in Package view,
   // and Save must stay disabled until fixed.
@@ -742,7 +733,7 @@ test("Claude remembers across chats, and you see, undo and edit it", async ({ pa
   await expect(page.getByTestId("copilot-assistant-message").last()).toContainText("keep that in mind", reply);
   await expect(chip).toContainText("reply-style");
   await expect(chip).toHaveAttribute("data-kind", "create");
-  await shot(page, "29-memory-saved");
+  await shot(page, "memory/note-saved");
 
   // Undo takes Claude's change back.
   await page.getByTestId("memory-undo").click();
@@ -761,7 +752,7 @@ test("Claude remembers across chats, and you see, undo and edit it", async ({ pa
   await editor.getByRole("button", { name: "Save" }).click();
   await expect(editor.getByTestId("memory-version")).toHaveCount(2);
   await expect(editor.getByRole("button", { name: "Save" })).toBeDisabled();
-  await shot(page, "29b-memory-panel");
+  await shot(page, "memory/panel");
 
   // The memory popover sits flush above its trigger and closes on outside click or focus leave.
   const memoryStatus = page.getByTestId("memory-status");
@@ -774,7 +765,7 @@ test("Claude remembers across chats, and you see, undo and edit it", async ({ pa
   expect(panelBox).not.toBeNull();
   expect(Math.abs(panelBox!.x - triggerBox!.x)).toBeLessThanOrEqual(1);
   expect(panelBox!.y + panelBox!.height).toBeLessThan(triggerBox!.y);
-  await shot(page, "29b2-memory-popover");
+  await shot(page, "memory/popover");
   await page.getByRole("region", { name: "Chat" }).locator("header").getByText("Chat", { exact: true }).click();
   await expect(page.getByTestId("memory-incognito")).toBeHidden();
 
@@ -793,7 +784,7 @@ test("Claude remembers across chats, and you see, undo and edit it", async ({ pa
   await send(page, "Remember that I like tables.");
   await expect(page.getByTestId("copilot-assistant-message").last()).toContainText("mock agent", reply);
   await expect(chip).toHaveCount(0);
-  await shot(page, "29c-memory-incognito");
+  await shot(page, "memory/incognito");
   await memoryTrigger.click();
   await page.getByTestId("memory-incognito").click();
   await expect(page.getByTestId("memory-incognito")).toHaveAttribute("aria-pressed", "false");
@@ -810,7 +801,7 @@ test("Claude remembers across chats, and you see, undo and edit it", async ({ pa
   await expect(item).toContainText("Change");
   await page.getByRole("button", { name: "Recent changes by Claude" }).click();
   await expect(page.getByTestId("memory-activity-item").first()).toContainText("reply-style");
-  await shot(page, "29d-memory-inbox");
+  await shot(page, "memory/inbox");
   await item.getByRole("button", { name: "Accept reply-style" }).click();
   await expect(item).toHaveCount(0);
   await expect(editor.getByLabel("Note")).toHaveValue("I prefer tables for comparisons.");
@@ -831,7 +822,7 @@ test("Claude remembers across chats, and you see, undo and edit it", async ({ pa
   await expect(sharedRow).toBeVisible();
   await sharedRow.getByLabel("Mode for reply-style").selectOption("manual");
   await expect(sharedEditor.getByLabel("Mode for you")).toHaveValue("manual");
-  await shot(page, "29e-shared-memory");
+  await shot(page, "memory/shared-notes");
 
   // Import another assistant's memory: each note waits in the inbox.
   await page.getByRole("button", { name: "Import memory…" }).click();
@@ -856,7 +847,7 @@ test("Claude remembers across chats, and you see, undo and edit it", async ({ pa
   await expect(page.getByTestId("pack-install").filter({ hasText: "thin-film-glossary" })).toBeVisible();
   const packRow = page.getByTestId("shared-memory-row").filter({ hasText: "film-terms" });
   await expect(packRow.getByLabel("Mode for film-terms")).toHaveValue("manual");
-  await shot(page, "29f-memory-packs");
+  await shot(page, "memory/packs");
   await packRow.getByRole("button").first().click();
   await expect(sharedEditor.getByTestId("pack-badge")).toContainText("thin-film-glossary v1");
   await expect(sharedEditor.getByLabel("Note")).toHaveAttribute("readonly", "");
@@ -880,7 +871,7 @@ test("a workspace with no runs still has the chat", async ({ page }) => {
   }, "knowledge-chatroom.workspace.v1");
   await page.goto("/");
   await expect(page.getByTestId("copilot-chat-textarea")).toBeVisible();
-  await shot(page, "20-chat-without-runs");
+  await shot(page, "chat/no-runs");
 });
 
 test("chats come back after the page reloads", async ({ page }) => {
@@ -902,14 +893,14 @@ test("chats come back after the page reloads", async ({ page }) => {
   await page.getByRole("button", { name: "Chat history" }).click();
   const chat = page.getByTestId("chat-history").getByRole("option", { name: question });
   await expect(chat).toBeVisible();
-  await shot(page, "28-chat-history-after-reload");
+  await shot(page, "chat/history-after-reload");
 
   await chat.click();
   await expect(page.getByTestId("copilot-chat-textarea")).toBeVisible();
   await expect(page.getByText(question)).toBeVisible();
   await expect(page.getByTestId("copilot-assistant-message").first()).toBeVisible();
   await expect(page.getByTestId("copilot-suggestion").first()).toBeVisible(reply);
-  await shot(page, "28b-chat-reopened");
+  await shot(page, "chat/reopened");
 
   // Deleting a chat from history uses the custom native modal dialog instead of window.confirm.
   let nativeDialog = false;
@@ -922,7 +913,7 @@ test("chats come back after the page reloads", async ({ page }) => {
   await row.getByRole("button", { name: `Delete ${question}` }).click();
   const confirmDialog = page.getByTestId("chat-delete-dialog");
   await expect(confirmDialog).toBeVisible();
-  await shot(page, "28d-chat-delete-dialog");
+  await shot(page, "chat/delete-dialog");
   // Clicking inside the dialog's own padding stays open rather than acting as a backdrop click.
   await confirmDialog.click({ position: { x: 8, y: 8 } });
   await expect(confirmDialog).toBeVisible();
@@ -1048,7 +1039,7 @@ test("failed and interrupted replies show friendly in-place notices without raw 
   await send(page, "Continue after error");
   await expect(page.getByTestId("copilot-assistant-message")).toHaveCount(2, reply);
   await expect(notices).toHaveCount(3);
-  await shot(page, "28e-chat-reply-errors");
+  await shot(page, "chat/reply-errors");
 });
 
 test("stopped and confirmed empty replies show neutral in-place notices without false positives", async ({ page }) => {
@@ -1176,7 +1167,7 @@ test("stopped and confirmed empty replies show neutral in-place notices without 
   await expect(page.getByTestId("copilot-assistant-message")).toHaveCount(2, reply);
   await expect(statuses).toHaveCount(4);
   await expect(errors).toHaveCount(0);
-  await shot(page, "28f-chat-empty-and-stopped");
+  await shot(page, "chat/reply-empty-and-stopped");
 });
 
 test("long chats show recent turns while keeping the whole conversation for the agent", async ({ page, request }) => {
@@ -1203,7 +1194,7 @@ test("long chats show recent turns while keeping the whole conversation for the 
   await expect(first).toHaveCount(0);
   const earlier = page.getByRole("button", { name: "Show earlier messages" });
   await earlier.scrollIntoViewIfNeeded();
-  await shot(page, "28c-chat-earlier-messages");
+  await shot(page, "chat/earlier-messages");
 
   const posted = page.waitForRequest((req) => new URL(req.url()).pathname === runPath);
   await send(page, "Continue the long history");
@@ -1248,7 +1239,7 @@ test("files keep the open editor, filter and paths when switching languages", as
   await expect(page.getByRole("textbox", { name: `編輯 ${REPORT}` })).toHaveValue(text);
   await expect(page.getByRole("button", { name: "收合所有資料夾" })).toBeVisible();
   await expect(page.locator(`[role="treeitem"][title="${REPORT}"]`)).toBeVisible();
-  await shot(page, "35-files-zh-TW");
+  await shot(page, "files/file-list-zh-tw");
   await page.getByRole("button", { name: "關閉篩選" }).click();
   const rail = page.getByRole("navigation", { name: "側欄檢視" });
   await rail.getByRole("button", { name: "記憶" }).click();
@@ -1287,7 +1278,7 @@ test("collapsed folders stay collapsed across views and reloads", async ({ page 
   await folder("runs").click();
   await expect(folder("summarize")).toHaveAttribute("aria-expanded", "false");
   await expect(skill).toHaveCount(0);
-  await shot(page, "19-collapsed-folders");
+  await shot(page, "files/collapsed-folders");
 
   // Away to another view and back, then a reload: still as left.
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
@@ -1319,7 +1310,7 @@ test("file toolbar: collapse all, filter and new file in a folder", async ({ pag
   await expect(folder("runs")).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("button", { name: "Collapse all folders" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Reveal open file" })).toHaveCount(0);
-  await shot(page, "35-file-toolbar");
+  await shot(page, "files/toolbar");
   await folder("uploads").click();
   await expect(folder("uploads")).toHaveAttribute("aria-expanded", "false");
 
@@ -1329,7 +1320,7 @@ test("file toolbar: collapse all, filter and new file in a folder", async ({ pag
   await expect(page.getByRole("treeitem", { name: /effects\.csv/ })).toBeVisible();
   await expect(page.getByRole("treeitem", { name: /sales\.csv/ })).toBeVisible();
   await expect(page.getByRole("treeitem", { name: /welcome\.md/ })).toHaveCount(0);
-  await shot(page, "35b-file-filter");
+  await shot(page, "files/filter");
   await page.getByRole("searchbox", { name: "Filter files by name" }).fill("no such file");
   await expect(page.getByText("No file names match")).toBeVisible();
   // New file still works after a search that found nothing: it clears the filter.
@@ -1350,7 +1341,7 @@ test("file toolbar: collapse all, filter and new file in a folder", async ({ pag
   await box.press("Enter");
   await expect(page.getByRole("alert").filter({ hasText: `${REPORT} already exists` })).toBeVisible();
   await box.fill("runs/etch-2026-10-01/plots/notes");
-  await shot(page, "35c-new-file");
+  await shot(page, "files/new-file");
   await box.press("Enter");
   const created = page.locator('[role="treeitem"][title="runs/etch-2026-10-01/plots/notes.md"]');
   await expect(created).toBeVisible();
@@ -1415,7 +1406,7 @@ test("hide technical files in the Files sidebar", async ({ page }) => {
   }
   expect(labelBox.x + labelBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width + 1);
   expect(showAllBox.x + showAllBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width + 1);
-  await shot(page, "35d-hide-technical-files");
+  await shot(page, "files/hide-technical-files");
   await splitter.dblclick();
 
   // Preference persists across page reloads.
@@ -1534,7 +1525,7 @@ test("customize hidden files and folders", async ({ page }) => {
   await settings.getByLabel("Add folder to hide").press("Enter");
   await expect(settings.getByRole("button", { name: "Remove raw" })).toBeVisible();
   await expect(settings.getByTestId("hide-rules-preview")).toContainText("Hides 2 files here");
-  await shot(page, "35e-customize-hidden-files");
+  await shot(page, "files/hide-custom-list");
 
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
@@ -1648,7 +1639,7 @@ test("hide a file type from the types found here", async ({ page }) => {
   await expect(rules.getByRole("button", { name: "Remove .tmp" })).toBeVisible();
   await expect(rules.getByTestId("hide-rules-preview")).toContainText("Hides 1 file here");
   await chip().scrollIntoViewIfNeeded();
-  await shot(page, "35f-hide-file-types");
+  await shot(page, "files/hide-file-type");
   await closeSettings();
   await expect(row("notes/scratch.tmp")).toHaveCount(0);
 
@@ -1716,7 +1707,7 @@ test("hide a folder from its row", async ({ page }) => {
   await expect(dialog.getByRole("radio", { name: /^Only trial\/cache \(1 file here/ })).toBeChecked();
   await expect(dialog.getByRole("radio", { name: /^Every folder named cache, .*2 files here/ })).not.toBeChecked();
   await expect(dialog).toContainText("“Hide technical files” turns on too");
-  await shot(page, "35g-hide-this-folder");
+  await shot(page, "files/hide-folder");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(row("trial/cache/a.csv")).toBeVisible();
@@ -1817,7 +1808,7 @@ test("IME confirmation keeps file creation and rename open", async ({ page }) =>
   await name.dispatchEvent("keydown", { key: "Enter", keyCode: 229 });
   await name.dispatchEvent("keydown", { key: "Escape", isComposing: true });
   await expect(name).toBeFocused();
-  await shot(page, "18-ime-rename");
+  await shot(page, "files/rename-ime");
   await name.press("Enter");
   await expect(page.getByRole("tab", { name: /筆記\.md/ })).toBeVisible();
 });
@@ -1833,7 +1824,7 @@ test("rename a file", async ({ page }) => {
   const input = page.getByRole("textbox", { name: `New name for ${NOTES}/untitled-1.md` });
   await expect(input).toBeFocused();
   await input.fill("etch-plan.md");
-  await shot(page, "18-file-rename");
+  await shot(page, "files/rename");
   await page.keyboard.press("Enter");
   const renamed = page.getByRole("treeitem", { name: /etch-plan\.md/ });
   await expect(renamed).toHaveAttribute("title", `${NOTES}/etch-plan.md`);
@@ -1858,7 +1849,7 @@ test("rename a file", async ({ page }) => {
 test("dark mode", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await openHome(page);
-  await shot(page, "12-dark-mode");
+  await shot(page, "workspace/overview-dark");
   // Without login, the title bar keeps a direct theme toggle.
   const toggle = page.getByRole("button", { name: "Toggle theme" });
   await expect(toggle).toBeVisible();
@@ -1885,7 +1876,7 @@ test("settings: the gear at the bottom left gathers your own choices", async ({ 
   await expect(theme.getByRole("radio", { name: "System" })).toHaveAttribute("aria-checked", "true");
   await dialog.getByRole("radiogroup", { name: "Agent steps" }).getByRole("radio", { name: "Detailed" }).click();
   await expect(page.getByTestId("steps-mode")).toHaveAttribute("aria-pressed", "true");
-  await shot(page, "36-settings-appearance");
+  await shot(page, "settings/appearance");
   await theme.getByRole("radio", { name: "Dark" }).click();
   await expect(page.locator("html")).toHaveClass(/\bdark\b/);
 
@@ -1893,7 +1884,7 @@ test("settings: the gear at the bottom left gathers your own choices", async ({ 
   await sections.getByRole("button", { name: "Skills and plugins" }).click();
   const tldr = dialog.locator('[data-testid="settings-skill"][data-skill="tldr"]');
   await tldr.getByRole("combobox", { name: "tldr mode for you" }).selectOption("off");
-  await shot(page, "36b-settings-skills");
+  await shot(page, "settings/skills");
   await dialog.getByRole("button", { name: "Open the Plugins panel" }).click();
   await expect(dialog).toHaveCount(0);
   const inPanel = page.getByTestId("skills-panel").locator('[data-skill="tldr"]').getByTestId("plugin-toggle");
@@ -1905,7 +1896,7 @@ test("settings: the gear at the bottom left gathers your own choices", async ({ 
   await page.getByRole("button", { name: "Settings" }).click();
   await sections.getByRole("button", { name: "Memory" }).click();
   await expect(dialog.getByTestId("settings-memory-mode")).toHaveValue("on");
-  await shot(page, "36c-settings-memory");
+  await shot(page, "settings/memory");
 
   // The keyboard stays in Settings: Tab and Shift+Tab go round it, and Escape returns to the gear.
   const inside = () => page.evaluate(() => !!document.activeElement?.closest('[data-testid="settings-dialog"]'));
@@ -1928,18 +1919,18 @@ test("mobile layout", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Chat", exact: true })).toBeVisible();
   await expect(page.getByTestId("file-preview")).toBeVisible();
-  await shot(page, "13-mobile-editor");
+  await shot(page, "workspace/editor-phone");
   await page.getByRole("button", { name: "Files" }).last().click();
-  await shot(page, "14-mobile-files");
+  await shot(page, "workspace/files-phone");
   // Tapping a file switches to the editor.
   await page.locator(`[role="treeitem"][title="${REPORT}"]`).click();
   await expect(page.getByTestId("file-preview")).toBeVisible();
   await page.getByRole("button", { name: "Chat", exact: true }).click();
   await expect(page.getByTestId("copilot-chat-textarea")).toBeVisible();
-  await shot(page, "15-mobile-chat");
+  await shot(page, "workspace/chat-phone");
   await page.getByRole("button", { name: "Chat history" }).click();
   await expect(page.getByTestId("chat-history")).toBeVisible();
-  await shot(page, "16-mobile-chat-history");
+  await shot(page, "workspace/chat-history-phone");
 });
 
 // The mock agent answers "read next" with references to notes/reading-list.md
@@ -1963,7 +1954,7 @@ test("file references in answers open the cited lines", async ({ page }) => {
   const cited = page.getByTestId("file-preview").locator("[data-revealed]");
   await expect(cited).toHaveText(/The Pragmatic Programmer/);
   await expect(cited).toBeInViewport();
-  await shot(page, "16-file-reference");
+  await shot(page, "chat/file-reference");
 
   // The editor selects the same line.
   await page.getByRole("button", { name: "edit", exact: true }).click();
@@ -2012,7 +2003,7 @@ test("chat suggestions: first round follows what is open, then follow-ups", asyn
   await expect(chip("Draft a note")).toBeVisible();
   await expect(chip("Analyze the report")).toHaveCount(0);
   await expect(chip("Search similar experiments")).toHaveCount(0);
-  await shot(page, "17-chat-suggestions");
+  await shot(page, "chat/suggestions");
 
   // The summarize chip follows the open file.
   await page.getByRole("treeitem", { name: /effects\.csv/ }).click();
@@ -2048,7 +2039,7 @@ test("chat suggestions: first round follows what is open, then follow-ups", asyn
     const promptBox = await prompts.boundingBox();
     expect(composer!.y - (promptBox!.y + promptBox!.height)).toBeLessThan(45);
   }
-  await shot(page, "17-chat-follow-ups");
+  await shot(page, "chat/follow-ups");
 });
 
 test("chat composer uses the advertised model and stops a streamed reply", async ({ page, request }) => {
@@ -2138,17 +2129,17 @@ test("paper search: the + menu, the Papers chip and paper cards", async ({ page,
   await page.getByTestId("copilot-add-menu-button").click();
   await expect(page.getByTestId("chat-add-menu")).toBeVisible();
   await expect(page.getByTestId("add-menu-slash")).toBeVisible();
-  await shot(page, "33a-plus-menu-root");
+  await shot(page, "chat/plus-menu");
   await page.getByTestId("add-menu-plugins").click();
   await expect(page.getByRole("menuitemcheckbox", { name: "Search papers" })).toBeVisible();
-  await shot(page, "33-plus-menu-papers");
+  await shot(page, "chat/plus-menu-papers");
   await page.getByRole("menuitemcheckbox", { name: "Search papers" }).click();
   await page.keyboard.press("Escape");
   const chip = page.locator('[data-tool-chip="papers"]');
   await expect(chip).toContainText("Papers");
   await page.getByTestId("copilot-chat-textarea").fill("Find the key papers on retrieval augmented generation");
   await page.mouse.move(0, 0);
-  await shot(page, "33b-papers-chip");
+  await shot(page, "chat/papers-chip");
 
   await page.getByTestId("copilot-send-button").click();
   const cards = page.getByTestId("paper-results");
@@ -2160,7 +2151,7 @@ test("paper search: the + menu, the Papers chip and paper cards", async ({ page,
   await expect(page.getByTestId("paper-save")).toHaveCount(0);
   await page.getByTestId("paper-ask").first().click();
   await expect(page.getByTestId("copilot-chat-textarea")).toHaveValue(/^Tell me more about \[Retrieval-Augmented Generation/);
-  await shot(page, "33c-paper-cards");
+  await shot(page, "chat/paper-cards");
 
   // The chip went out with the run, and stays on in this chat until it's turned off.
   const lastRun = await (await request.get(`${process.env.LOCAL_AGENT_URL}/last-run`)).json();
@@ -2193,7 +2184,7 @@ test("Claude asks questions in a card, and the turn goes on with the answers", a
   await card.getByRole("checkbox", { name: "Findings" }).check();
   await card.getByRole("checkbox", { name: "Next steps" }).check();
   await card.getByRole("textbox", { name: "Your own answer to: Which sections should it cover?" }).fill("Open questions");
-  await shot(page, "37-question-card");
+  await shot(page, "chat/question-card");
   await switchLanguage(page, "zh-TW");
   await expect(card.getByRole("button", { name: "送出答案" })).toBeEnabled();
   await expect(card.getByRole("checkbox", { name: "Findings" })).toBeChecked();
@@ -2209,7 +2200,7 @@ test("Claude asks questions in a card, and the turn goes on with the answers", a
   await expect(card).toHaveCount(0);
   const answer = page.getByTestId("copilot-assistant-message").last();
   await expect(answer).toContainText("Going with Markdown (Recommended), covering Findings, Next steps, Open questions.", reply);
-  await shot(page, "37b-question-answered");
+  await shot(page, "chat/question-answered");
 
   // Reopened from the history: the answers, not the open card.
   await expect(page.getByTestId("copilot-suggestion").first()).toBeVisible(reply);
@@ -2299,7 +2290,7 @@ test("chat language follows Settings without replacing the thread or changing a 
   await expect(page.getByTestId("agent-steps")).toContainText("已讀取 notes/reading-list.md");
   await expect(page.getByTestId("copilot-assistant-message").last()).toContainText("none of your notes cover it yet");
   await expect(composer).toHaveValue("保留 draft {A}");
-  await shot(page, "34-chat-zh-TW");
+  await shot(page, "chat/chat-zh-tw");
   await page.getByRole("button", { name: "對話紀錄" }).click();
   await expect(page.getByRole("listbox", { name: "你的對話" })).toBeVisible();
   await page.getByRole("button", { name: "對話紀錄" }).click();
@@ -2319,7 +2310,7 @@ test("thinking and tool steps fold into one block per turn", async ({ page }) =>
   await expect(summary).toContainText("Reading notes/reading-list.md…", reply);
   await expect(steps).toHaveAttribute("data-live", "true");
   await expect(page.getByTestId("agent-step")).toHaveCount(0);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/34-steps-running.png` });
+  await shot(page, "chat/steps-running", { settle: 0 });
 
   // Done: the block says how long it worked, and only the answer shows below it.
   await expect(summary).toHaveText(/^Worked for \d+s · 4 steps$/, reply);
@@ -2328,7 +2319,7 @@ test("thinking and tool steps fold into one block per turn", async ({ page }) =>
   await expect(page.getByText("Let me look at your reading list.")).toHaveCount(0);
   await expect(page.getByTestId("agent-step")).toHaveCount(0);
   await expect(page.getByTestId("copilot-suggestion").first()).toBeVisible(reply);
-  await shot(page, "34b-steps-collapsed");
+  await shot(page, "chat/steps-collapsed");
 
   // Opened: each step in plain words, and a step opens into its tool call.
   await summary.click();
@@ -2345,7 +2336,7 @@ test("thinking and tool steps fold into one block per turn", async ({ page }) =>
   await expect(details).toContainText("The Pragmatic Programmer (Next)");
   await rows.nth(0).getByRole("button").click();
   await expect(rows.nth(0)).toContainText("check the reading list first");
-  await shot(page, "34c-steps-open");
+  await shot(page, "chat/steps-open");
 
   // Detailed mode, for developers: blocks start open with every step's details.
   await page.getByTestId("steps-mode").click();
@@ -2363,7 +2354,7 @@ test("thinking and tool steps fold into one block per turn", async ({ page }) =>
   await expect(summary).toHaveText(/^Worked for \d+s · 4 steps$/);
   await expect(steps).toHaveAttribute("data-open", "true");
   await expect(page.getByTestId("agent-step-details")).toHaveCount(2);
-  await shot(page, "34d-steps-detailed");
+  await shot(page, "chat/steps-detailed");
 
   // Back to compact for the other screens.
   await page.getByTestId("steps-mode").click();
@@ -2454,7 +2445,7 @@ test("wide previews size to the editor and scroll tables locally", async ({ page
     }
     await page.setViewportSize({ width: 2560, height: 1080 });
   }
-  await shot(page, "30f-wide-table");
+  await shot(page, "files/preview-wide-table");
 });
 
 test("narrow preview is remembered in this browser", async ({ page }) => {
@@ -2467,7 +2458,7 @@ test("narrow preview is remembered in this browser", async ({ page }) => {
   const widen = page.getByRole("button", { name: "Use wide preview" });
   await expect(widen).toHaveAttribute("aria-pressed", "false");
   await expect(preview).toHaveCSS("max-width", "768px");
-  await shot(page, "30g-narrow-preview");
+  await shot(page, "files/preview-narrow");
   await widen.click();
   await expect(preview).toHaveCSS("max-width", "1440px");
   await page.getByRole("button", { name: "edit", exact: true }).click();
@@ -2491,11 +2482,11 @@ test("preview images, code, HTML, tables, audio and other files", async ({ page 
 
   await openFile("etch-report.png");
   await expect(page.getByTestId("image-size")).toContainText("×");
-  await shot(page, "30-image-preview");
+  await shot(page, "files/preview-image");
 
   await openFile("fit.py");
   await expect(page.getByTestId("code-preview")).toContainText("def etch_rate");
-  await shot(page, "30b-code-preview");
+  await shot(page, "files/preview-code");
 
   await openFile("summary.html");
   const html = page.frameLocator('[data-testid="html-preview"]');
@@ -2503,7 +2494,7 @@ test("preview images, code, HTML, tables, audio and other files", async ({ page 
   // Opaque-origin sandbox: the page's own scripts run, but parent/app access is blocked.
   await expect(html.locator("body")).toContainText("scripts ran");
   await expect(html.locator("body")).not.toContainText("parent leaked");
-  await shot(page, "30c-html-preview");
+  await shot(page, "files/preview-html");
 
   // Workspace files download from the editor toolbar and from the file tree.
   const [editorDownload] = await Promise.all([
@@ -2522,11 +2513,11 @@ test("preview images, code, HTML, tables, audio and other files", async ({ page 
 
   await openFile("chamber-tone.wav");
   await expect(page.getByTestId("audio-preview")).toBeVisible();
-  await shot(page, "30d-audio-preview");
+  await shot(page, "files/preview-audio");
 
   await openFile("photo.heic");
   await expect(page.getByTestId("preview-error")).toContainText("Couldn't show this image");
-  await shot(page, "30e-image-unsupported");
+  await shot(page, "files/preview-image-unsupported");
 
   await openFile("raw-data.zip");
   await expect(page.getByRole("link", { name: "Download" })).toBeVisible();
@@ -2540,7 +2531,7 @@ test("files loading", async ({ page }) => {
   await expect(page.getByTestId("files-loading")).toBeVisible();
   await expect(page.getByTestId("file-loading")).toBeVisible();
   await expect(page.getByRole("treeitem", { name: /welcome\.md/ })).toHaveCount(0);
-  await shot(page, "31-files-loading");
+  await shot(page, "files/list-loading");
 });
 
 test("a file loads when it is opened", async ({ page }) => {
@@ -2565,7 +2556,7 @@ test("a file loads when it is opened", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("treeitem", { name: /big-note\.md/ }).click();
   await expect(page.getByTestId("file-loading")).toContainText("Loading big-note.md");
-  await shot(page, "32-file-loading-on-open");
+  await shot(page, "files/file-loading");
   send();
   await expect(page.getByTestId("file-preview")).toContainText("All here now.");
 });
