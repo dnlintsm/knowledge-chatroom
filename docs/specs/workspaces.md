@@ -786,7 +786,9 @@ one names it. There is no email and no sound. The bell shows only with login.
   loaded. There is no "everything until now", since what a transaction adds can appear after the
   list was read with an earlier time.
 - **Live.** A change is heard on that person's own change streams, whichever workspace each is
-  of. The event says only that their notifications changed, and the app asks for them again. It
+  of. The event says only that their notifications changed, and the app asks for them again. A
+  change of who can see what (a group, a grant, a node, a member, an archived workspace) sends it
+  too, to those with a line it may concern, so an open list loses what they lost. The app
   also asks when the tab is looked at and when the stream reconnects.
 - **How long.** Read ones for 30 days, unread ones for 90.
 - **Where a line leads.** To the shared chat, or to the file, with a link that names its place:

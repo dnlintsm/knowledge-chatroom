@@ -369,7 +369,15 @@ async def test_only_signed_in_people_and_what_the_requests_take(api):
     ):
         bad = await api.post("/notifications/read", headers=BOB, json=body)
         assert bad.status_code == 400, body
-    for query in ("limit=0", "limit=101", "limit=x", "cursor=x", "cursor=2026-01-01|x"):
+    for query in (
+        "limit=0000000101",
+        "limit=" + "9" * 5000,
+        "limit=0",
+        "limit=101",
+        "limit=x",
+        "cursor=x",
+        "cursor=2026-01-01|x",
+    ):
         assert (await api.get(f"/notifications?{query}", headers=BOB)).status_code == 400, query
     assert (await api.get("/notifications/read", headers=BOB)).status_code == 405
     assert (await api.post("/notifications", headers=BOB)).status_code == 405
@@ -418,6 +426,69 @@ async def test_the_stream_reaches_only_that_person_in_any_workspace(database):
             await until(3)  # The line is gone.
             await asyncio.sleep(0.2)
             assert [lines.count(HEARD) for lines in heard] == [3, 3, 0, 0, 0]
+
+
+@needs_s3
+async def test_a_change_of_access_tells_its_readers_to_look_again(database):
+    """Their list may be open, in another workspace."""
+    async with Client(database, SECRET, s3=s3()) as (api, app), served(app) as base:
+        await api.get("/access", headers=ALICE)  # the first to sign in owns the workspace
+        lab = (await api.post("/workspaces", headers=ALICE, json={"name": "Lab"})).json()["id"]
+        [bob, _carol] = await join(api, ALICE, BOB, CAROL, ws=lab)
+        own = (await api.post("/workspaces", headers=BOB, json={"name": "Own"})).json()["id"]
+        there = {**ALICE, WS_HEADER: lab}
+        bobs = {**BOB, WS_HEADER: lab}
+
+        async def change(method: str, path: str, **body) -> dict:
+            done = await api.request(method, path, headers=there, json=body or None)
+            assert done.status_code in (200, 201, 204), done.text
+            return done.json() if done.content else {}
+
+        async def group(name: str, parent: str | None = None) -> str:
+            made = await change("POST", "/access/groups", parentId=parent, name=name)
+            return made["id"]
+
+        async def node(name: str, above: str | None = None) -> tuple[str, str]:
+            """A node with a proposal of Bob's accepted, and the grant, on it or `above`, he sees it with."""
+            made = (await change("POST", "/nodes", parentId=above, name=name))["id"]
+            grant = {"principalType": "user", "principalId": bob, "role": "viewer"}
+            given = await change("POST", "/access/grants", node=above or made, **grant)
+            await decide(api, await propose(api, made, "a.md", bobs), "accept", there)
+            return made, given["id"]
+
+        fab = await group("Fab")
+        etch = await group("Etch", fab)
+        await change("PUT", f"/access/groups/{etch}/members/{bob}")
+        await shared(api, there, "t1", [], [fab])
+        area = (await change("POST", "/nodes", parentId=None, name="Area"))["id"]
+        hidden, _ = await node("Hidden", area)
+        _, grant = await node("Granted")
+        deleted, _ = await node("Deleted")
+        await node("Left")
+        assert await unread(api) == 5
+
+        async with listening(base, (BOB, own), (CAROL, lab)) as heard:
+
+            async def leaves(count: int, *request, **body):
+                before = heard[0].count(HEARD)
+                await change(*request, **body)
+                async with asyncio.timeout(10):
+                    while heard[0].count(HEARD) == before:
+                        await asyncio.sleep(0.02)
+                assert await unread(api) == count, request
+
+            member = f"/access/groups/{etch}/members/{bob}"
+            await leaves(4, "DELETE", member)
+            await leaves(5, "PUT", member)
+            await leaves(4, "DELETE", f"/access/groups/{fab}")
+            await leaves(3, "PUT", f"/nodes/{hidden}/restriction", restricted=True)
+            await leaves(2, "DELETE", f"/access/grants/{grant}")
+            await leaves(1, "DELETE", f"/nodes/{deleted}")
+            await leaves(0, "PATCH", f"/workspaces/{lab}", status="archived")
+            await leaves(1, "PATCH", f"/workspaces/{lab}", status="active")
+            await leaves(0, "DELETE", f"/workspaces/{lab}/members/{bob}")
+            # Carol has no line that any of it could concern.
+            assert heard[1].count(HEARD) == 0
 
 
 async def test_row_security_shows_and_changes_only_your_own(api, database):

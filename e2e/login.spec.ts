@@ -2456,11 +2456,30 @@ test("the bell tells what involves you, from every workspace, and its lines lead
   await expect(bob.getByTestId("shared-chat")).toContainText("Shared by Alice Admin");
   await expect(bell(bob)).toHaveAccessibleName("Notifications");
 
+  // A file on another node of this workspace opens on the first click.
+  await decided("notes/first-click.md", "accept");
+  await bob.getByRole("navigation", { name: "Location" }).getByRole("button", { name: ws.name, exact: true }).click();
+  await expect(bob.getByRole("navigation", { name: "Location" })).not.toContainText("Etch");
+  await bell(bob).click();
+  await line("notes/first-click.md").getByRole("link").click();
+  await expect(bob.getByRole("tab", { name: /first-click\.md/ })).toHaveAttribute("aria-selected", "true");
+  await expect(bob.getByTestId("link-no-access")).toHaveCount(0);
+
   // No longer shared: the line goes too, while the list is open.
   await bell(bob).click();
   await expect(line("Reading list")).toHaveCount(1);
   expect((await api(alice).delete(`/api/chats/${chat}/share`, { headers: inWs })).ok()).toBe(true);
   await expect(line("Reading list")).toHaveCount(0);
+  // Shared with a group instead: leaving the group takes the line and its count, still without a click.
+  const team = ((await (await api(alice).post("/api/access/groups", { headers: inWs, data: { parentId: null, name: "Etch team" } })).json()) as { id: string }).id;
+  const seat = `/api/access/groups/${team}/members/${bobId}`;
+  expect((await api(alice).put(seat, { headers: inWs })).ok()).toBe(true);
+  expect((await api(alice).put(`/api/chats/${chat}/share`, { headers: inWs, data: { ...sharing, users: [], groups: [team] } })).ok()).toBe(true);
+  await expect(line("Reading list")).toHaveCount(1);
+  await expect(bell(bob)).toHaveAccessibleName("Notifications, 1 unread");
+  expect((await api(alice).delete(seat, { headers: inWs })).ok()).toBe(true);
+  await expect(line("Reading list")).toHaveCount(0);
+  await expect(bell(bob)).toHaveAccessibleName("Notifications");
 
   // More than a page of them: the button marks what is on screen, and says so.
   for (let n = 1; n <= 23; n++) await decided(`notes/run-${n}.md`, "accept");

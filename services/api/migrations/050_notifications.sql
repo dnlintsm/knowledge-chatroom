@@ -83,6 +83,51 @@ CREATE FUNCTION notify_proposal_decided(proposal uuid) RETURNS SETOF uuid
   RETURNING n.user_id
 $$;
 
+-- A line is there only while its reader can open what it is about, so whatever
+-- changes who can see what tells the readers it may concern to look again.
+-- Here rather than in each route, as a change can also come through a cascade
+-- (a removed member's grants, a deleted group's sub-groups). The event is the one
+-- storage.notify_people sends, on the same channel (storage.EVENTS_CHANNEL).
+CREATE FUNCTION notified_look_again() RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
+DECLARE
+  r record := COALESCE(NEW, OLD);
+  ws uuid;
+  who uuid;  -- NULL: whoever has a line about something in the workspace.
+BEGIN
+  CASE TG_TABLE_NAME
+    WHEN 'workspaces' THEN ws := r.id;
+    WHEN 'workspace_members' THEN ws := r.workspace_id; who := r.user_id;
+    WHEN 'group_members' THEN
+      -- Gone with its group: then the group's own trigger tells.
+      SELECT g.workspace_id INTO ws FROM groups g WHERE g.id = r.group_id;
+      who := r.user_id;
+    WHEN 'grants' THEN
+      ws := r.workspace_id;
+      IF r.principal_type = 'user' THEN who := r.principal_id; END IF;
+    ELSE ws := r.workspace_id;
+  END CASE;
+  PERFORM pg_notify('workspace_files', json_build_object('op', 'notification', 'people', n.user_id)::text)
+  FROM (
+    SELECT DISTINCT user_id FROM notifications
+    WHERE workspace_id = ws AND (who IS NULL OR user_id = who)
+  ) n;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER workspaces_notified AFTER UPDATE OF status ON workspaces
+  FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status) EXECUTE FUNCTION notified_look_again();
+CREATE TRIGGER workspace_members_notified AFTER INSERT OR DELETE ON workspace_members
+  FOR EACH ROW EXECUTE FUNCTION notified_look_again();
+CREATE TRIGGER groups_notified AFTER DELETE ON groups
+  FOR EACH ROW EXECUTE FUNCTION notified_look_again();
+CREATE TRIGGER group_members_notified AFTER INSERT OR DELETE ON group_members
+  FOR EACH ROW EXECUTE FUNCTION notified_look_again();
+CREATE TRIGGER grants_notified AFTER INSERT OR UPDATE OR DELETE ON grants
+  FOR EACH ROW EXECUTE FUNCTION notified_look_again();
+CREATE TRIGGER nodes_notified AFTER UPDATE OF restricted, deleted_at ON nodes
+  FOR EACH ROW WHEN ((OLD.restricted, OLD.deleted_at) IS DISTINCT FROM (NEW.restricted, NEW.deleted_at))
+  EXECUTE FUNCTION notified_look_again();
+
 ALTER TABLE notifications ENABLE ROW LEVEL SECURITY;
 -- People read and mark their own.
 CREATE POLICY notifications_own ON notifications FOR SELECT USING (user_id = app_user());

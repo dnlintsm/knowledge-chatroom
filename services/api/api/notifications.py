@@ -16,7 +16,9 @@ appear after the list was read with an earlier time.
 Each row is written in the transaction of what it tells about (`chat_shared`,
 `proposal_decided`), by a database function that works out who hears. The change
 stream (GET /files?watch) tells those people only that something changed, in
-whichever workspace their app is open; it then asks for the list again.
+whichever workspace their app is open; it then asks for the list again. The
+database tells them too when a change of access may take lines away or bring
+them back (`notified_look_again`).
 """
 
 from __future__ import annotations
@@ -281,9 +283,13 @@ def _limit(request: Request) -> int:
     given = request.query_params.get("limit")
     if given is None:
         return PAGE
-    if not given.isascii() or not given.isdigit() or not 1 <= int(given[:9]) <= MAX_PAGE:
+    try:
+        limit = int(given) if given.isascii() and given.isdigit() else 0
+    except ValueError:  # More digits than Python reads.
+        limit = 0
+    if not 1 <= limit <= MAX_PAGE:
         raise NotificationError(f"limit must be from 1 to {MAX_PAGE}")
-    return int(given)
+    return limit
 
 
 async def _route(request: Request, storage: Storage, user_id: str) -> Response:
