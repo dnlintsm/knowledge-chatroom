@@ -8,7 +8,7 @@
     DELETE /platform/reports/<id>                    If-Match: "<revision>" -> 204
 
 People read their own reports, in that user's transaction (Session.scoped
-elsewhere, as_user here, as a report is in no workspace). The platform admins
+elsewhere, Storage.as_person here, as a report is in no workspace). The platform admins
 read all of them, as the service, after platform.py has checked who they are.
 What the sender gets never has the admins' note.
 
@@ -34,8 +34,7 @@ import contextlib
 import logging
 import re
 import uuid
-from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Request
@@ -47,7 +46,6 @@ from psycopg_pool import AsyncConnectionPool
 
 from .access import is_uuid, iso
 from .blobs import BlobStore, is_not_found
-from .db import as_user
 from .identity import identify
 from .paths import js_trim, utf16_len
 from .request_body import declares_json, parse_body, read_body, read_json
@@ -333,17 +331,6 @@ async def new_reports(conn: AsyncConnection) -> int:
     return row[0] if row else 0
 
 
-@asynccontextmanager
-async def _scoped(storage: Storage, user_id: str) -> AsyncGenerator[AsyncConnection]:
-    """One transaction for this user, as the restricted role when row security is on."""
-    if storage.row_security:
-        async with as_user(storage.pool, user_id, storage.role) as conn:
-            yield conn
-    else:
-        async with storage.pool.connection() as conn, conn.transaction():
-            yield conn
-
-
 async def _may_send(conn: AsyncConnection, user_id: str) -> None:
     cur = await conn.execute(
         "SELECT count(*) FROM reports WHERE user_id = %s AND created_at > now() - interval '1 hour'",
@@ -401,7 +388,7 @@ async def send_report(storage: Storage, user_id: str, body: dict[str, Any]) -> d
     images = await asyncio.to_thread(_screenshots, body.get("screenshots"))
     ids = await _store(storage, images)
     try:
-        async with _scoped(storage, user_id) as conn:
+        async with storage.as_person(user_id) as conn:
             # One at a time for each person, so the limit counts them all.
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended('report:' || %s, 0))", (user_id,)
@@ -448,7 +435,7 @@ async def own_reports(
     storage: Storage, user_id: str, before: int | None, limit: int
 ) -> dict[str, Any]:
     """The user's own reports, newest first."""
-    async with _scoped(storage, user_id) as conn:
+    async with storage.as_person(user_id) as conn:
         cur = conn.cursor(row_factory=dict_row)
         await cur.execute(
             _OWN
@@ -674,7 +661,7 @@ async def _route(request: Request, user_id: str) -> Response:
         return _send(200, {**page, "retentionDays": days})
     if not parts and request.method == "POST":
         # Before the body is read: it can be megabytes.
-        async with _scoped(storage, user_id) as conn:
+        async with storage.as_person(user_id) as conn:
             await _may_send(conn, user_id)
         data = await read_body(request, MAX_BODY_BYTES)
         if data is None:

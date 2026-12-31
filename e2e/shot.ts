@@ -13,6 +13,7 @@ export const SHOT_AREAS = [
   "files",
   "knowledge",
   "memory",
+  "notifications",
   "platform",
   "plugins",
   "reports",

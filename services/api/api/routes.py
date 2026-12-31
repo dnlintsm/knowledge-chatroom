@@ -13,6 +13,7 @@ from . import (
     announcements,
     login_sessions,
     memory_routes,
+    notifications,
     pipelines,
     platform,
     reports,
@@ -31,12 +32,13 @@ from . import (
 # - /identity/public-key, /identity/mcp-tokens and /suggest (server_routes.py; no storage needed)
 # - /identity/sessions and /identity/session (login_sessions.py)
 # - /workspaces (workspaces.py), /platform (platform.py), /reports (reports.py),
-#   /announcements (announcements.py)
+#   /announcements (announcements.py), /notifications (notifications.py)
 #   and /pipelines (pipelines.py)
 ROUTERS: list[APIRouter] = [
     workspaces.router,
     platform.router,
     announcements.router,
+    notifications.router,
     reports.router,
     pipelines.router,
     storage_routes.router,
@@ -63,6 +65,7 @@ STORAGE_PREFIXES = (
     "/workspaces",
     "/platform",
     "/announcements",
+    "/notifications",
     "/reports",
     "/pipelines",
     "/comments",

@@ -13,6 +13,7 @@ import {
 } from "react";
 import { CircleAlert, CircleCheck, Info, X } from "lucide-react";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
+import { placeFromSearch, searchWithoutPlace } from "@/lib/place-link";
 import { cn } from "@/lib/utils";
 import { sameText, useShowText, type ShownText } from "@/i18n/message-ref";
 import type { LineRange } from "./file-refs";
@@ -212,6 +213,28 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     }
     if (!hasListScope() && !experimentId && node !== null) writeListScope({ node, descendants: true });
   }, [storageMode, experimentId, node, nodes]);
+  // A link to a place and a file in it (place-link.ts): the store has gone to
+  // the place by now, if you can open it. Once opened it is out of the URL, so
+  // a reload stays where you went since.
+  const placeChecked = useRef(false);
+  useEffect(() => {
+    if (storageMode !== "server" || placeChecked.current) return;
+    placeChecked.current = true;
+    const link = placeFromSearch(openedWith.current);
+    if (!link || experimentFromSearch(openedWith.current)) return;
+    if (link.file !== null) {
+      if (link.node !== node || !files.some((f) => f.path === link.file)) {
+        setUnopenedLink({ kind: "file", id: link.file });
+        return;
+      }
+      open(link.file);
+    } else if (link.node !== node) {
+      setUnopenedLink({ kind: "node", id: link.node! });
+      return;
+    }
+    const { pathname, search, hash } = window.location;
+    window.history.replaceState(window.history.state, "", pathname + searchWithoutPlace(search) + hash);
+  }, [storageMode, node, files, open]);
   // Going anywhere else leaves a link you couldn't open: opening a file or
   // tab (even the one shown), or another place.
   const unopened = useUnopenedLink();

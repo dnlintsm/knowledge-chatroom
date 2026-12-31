@@ -11,7 +11,8 @@ import {
   type ReactNode,
 } from "react";
 import { parseWorkspaceEvent } from "@knowledge-chatroom/contracts/storage-contract";
-import { announcementsChanged } from "@/lib/announcements";
+import { placeFromSearch, type PlaceLink } from "@/lib/place-link";
+import { announcementsChanged, notificationsChanged } from "@/lib/signal";
 import { announceCommentEvent } from "./discussion";
 import { announceRunEvent, rerunRun } from "./run-records";
 import { DEFAULT_SLUG, workspaceUrl } from "@/lib/workspace-request";
@@ -22,6 +23,7 @@ import type { Reveal } from "./file-focus";
 export type { Reveal } from "./file-focus";
 import { useFileFocus } from "./use-file-focus";
 import { experimentFromSearch } from "./runs";
+import type { Visit } from "./place-navigation";
 import { usePlaceNavigation } from "./use-place-navigation";
 import { importFolder as importServerFolder, type FolderImport, type FolderImportRequest } from "./folder-import";
 import { useCurrentWorkspace } from "./current-workspace";
@@ -235,6 +237,12 @@ interface WorkspaceValue {
   /** Moves into an experiment; false if it's gone. */
   enterExperiment: (id: string) => Promise<boolean>;
   /**
+   * Goes to a node (null: the root) and, with `file`, opens that file there.
+   * "gone", without moving, when either isn't there or isn't shared with you;
+   * "superseded" when the user went somewhere else meanwhile.
+   */
+  visit: (link: PlaceLink) => Promise<Visit>;
+  /**
    * Starts a new experiment of yours on a node (a fork of its files) or at
    * the root (null, empty) and moves into it. These throw with a message too.
    */
@@ -418,7 +426,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const { place, setPlace, enterNode, enterExperiment } = usePlaceNavigation({
+  const { place, setPlace, enterNode, enterExperiment, visitPlace } = usePlaceNavigation({
     mode, placeRef, files, setState, flushSaves: leavePlace, resync, resetFocus,
   });
 
@@ -484,7 +492,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }
       // The banner asks for them again.
       if (event.op === "announcement") {
-        announcementsChanged();
+        announcementsChanged.send();
+        return;
+      }
+      // So does the bell.
+      if (event.op === "notification") {
+        notificationsChanged.send();
         return;
       }
       if (event.op === "experiment") {
@@ -545,11 +558,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     let onServer = workspaceId !== null;
 
     (async () => {
-      // Open the run a link names (?experiment_id=), else return to the place
-      // this browser was last in, if it still exists. Its files are asked for
+      // Open the run a link names (?experiment_id=) or the place one does
+      // (?node_id=, ?file=), else return to the place this browser was last in,
+      // if it still exists. Its files are asked for
       // alongside the root's and the account, rather than one after another.
       const linked = experimentFromSearch(window.location.search);
-      const lastNode = linked ? experimentPlace(linked) : savedState().getItem(NODE_KEY);
+      const linkedPlace = placeFromSearch(window.location.search);
+      const lastNode = linked
+        ? experimentPlace(linked)
+        : linkedPlace
+          ? linkedPlace.node
+          : savedState().getItem(NODE_KEY);
       const firstThere = lastNode ? listServerFiles(lastNode).catch(() => null) : Promise.resolve(null);
       // Storage answers 503 while it migrates on startup; give it a moment.
       const firstList = (async () => {
@@ -639,7 +658,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       events.onerror = () => (dropped = true);
       events.onopen = () => {
         // Also the first time: one may have come out before the stream was open.
-        announcementsChanged();
+        announcementsChanged.send();
+        notificationsChanged.send();
         if (!dropped) return;
         dropped = false;
         void refreshTree();
@@ -870,6 +890,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (!Array.isArray(list)) throw new Error("Couldn't reach storage to refresh the files.");
     await resync(list);
   }, [resync, refreshTree, refreshProposals, enterNode]);
+
+  const visit = useCallback<WorkspaceValue["visit"]>(
+    async ({ node: at, file }) => {
+      const came = await visitPlace(at, file);
+      if (came === "there" && file !== null) open(file);
+      return came;
+    },
+    [visitPlace, open],
+  );
 
   const createNode = useCallback(
     async (parentId: NodeId, name: string) => {
@@ -1131,6 +1160,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       account,
       enterNode,
       enterExperiment,
+      visit,
       createNode,
       renameNode,
       deleteNode,
@@ -1150,7 +1180,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [
     state, selection, openCount, reveal, setSelection, getFile, serverHash, loadFile, open, close, write, create, remove, rename, refresh, storageMode,
     syncError, storageDown, conflicts, resolveConflict, theirVersion, edits, node, experiment, lineage, tree, experiments, placeRole, canEdit, account,
-    enterNode, enterExperiment, createNode, renameNode, deleteNode, createExperiment, rerunExperiment, rerunAsYourOwn,
+    enterNode, enterExperiment, visit, createNode, renameNode, deleteNode, createExperiment, rerunExperiment, rerunAsYourOwn,
     importFolder, updateExperiment, changeExperimentPeople, deleteExperiment, restoreExperiment, addRunInputs, proposals, decideProposal,
     promote,
   ]);

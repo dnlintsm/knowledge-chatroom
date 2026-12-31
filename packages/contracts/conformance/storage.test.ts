@@ -517,6 +517,8 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("POST", `/proposals/${p1.id}/accept`, { headers: alice, json: { sha256: p1.sha256, base: null }, expect: 409 });
     await call("POST", `/proposals/${p1.id}/accept`, { headers: alice, json: { sha256: 1 }, expect: 400 });
     await call("POST", `/proposals/${p1.id}/accept`, { headers: alice, json: { sha256: p1.sha256 }, expect: 200 });
+    const { data: bell } = await call<Schema["Notifications"]>("GET", "/notifications?limit=100", { headers: bob, expect: 200 });
+    assert.equal(bell.notifications.find((n) => n.proposal?.id === p1.id)?.proposal?.decision, "accepted");
     await call("POST", `/proposals/${p2.id}/reject`, { headers: alice, expect: 200 });
     await call("POST", `/proposals/${p3.id}/withdraw`, { headers: bob, expect: 200 });
   });
@@ -993,6 +995,20 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("GET", "/shared-chats", { headers: storageToken("conformance|alice"), expect: 403 });
     const opened = (await call<{ messages: Schema["SharedChatMessage"][] }>("GET", `/shared-chats/${share.id}`, { headers: bob, expect: 200 })).data;
     assert.deepEqual(opened.messages, preview.messages);
+    // Bob's bell says so, and what was on screen is marked read.
+    const bell = (await call<Schema["Notifications"]>("GET", "/notifications?limit=100", { headers: bob, expect: 200 })).data;
+    const told = bell.notifications.find((n) => n.sharedChat?.id === share.id)!;
+    assert.deepEqual([told.kind, told.events, told.read, told.proposal], ["chat_share", 1, false, null]);
+    const seen = { items: [{ id: told.id, revision: told.revision }] };
+    const marked = await call<Schema["UnreadNotifications"]>("POST", "/notifications/read", { headers: bob, json: seen, expect: 200 });
+    assert.equal(marked.data.unread, bell.unread - 1);
+    await call("POST", "/notifications/read", { headers: bob, json: { items: [{ id: "nope", revision: 1 }] }, expect: 400 });
+    await call("GET", "/notifications?cursor=nope", { headers: bob, expect: 400 });
+    for (const [method, path] of [["GET", "/notifications"], ["POST", "/notifications/read"]] as const) {
+      const json = method === "POST" ? seen : undefined;
+      await call(method, path, { headers: storageToken("conformance|bob"), json, expect: 403 });
+      await call(method, path, { json, expect: 401 });
+    }
     await call("GET", `/chats/${chatId}`, { headers: bob, expect: 404 });
     await call("DELETE", `/chats/${chatId}/share`, { headers: alice, expect: 200 });
     await call("DELETE", `/chats/${chatId}/share`, { headers: alice, expect: 404 });

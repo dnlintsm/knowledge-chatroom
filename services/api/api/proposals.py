@@ -17,6 +17,7 @@ from typing import Any
 from psycopg import AsyncConnection
 from psycopg.errors import UniqueViolation
 
+from . import notifications
 from .access import is_uuid, iso
 from .blobs import sha256_hex
 from .nodes import NodeNotFoundError
@@ -455,6 +456,8 @@ async def decide_in(
             raise ProposalChangedError(REVISED)
         raise ProposalError("This proposal was already accepted, rejected or withdrawn")
     node, path, author, author_id = row
+    if decision != "withdraw":
+        await notifications.proposal_decided(conn, proposal_id)
     await storage.notify(
         conn,
         {

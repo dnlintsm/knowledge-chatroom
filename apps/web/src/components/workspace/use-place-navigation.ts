@@ -21,10 +21,12 @@ interface Options {
 /** Move, restore per-place tabs, and reconcile after capturing the old edits. */
 export function usePlaceNavigation({ mode, placeRef, files, setState, flushSaves, resync, resetFocus }: Options) {
   const [place, setPlace] = useState<PlaceId>(null);
-  const enterNode = useMemo(() => createPlaceNavigator({
+  const { enter: enterNode, visit: visitPlace } = useMemo(() => createPlaceNavigator({
     getMode: () => mode.current,
     getPlace: () => placeRef.current,
     list: listServerFiles,
+    has: (path) => files.current.some((f) => f.path === path),
+    resync,
     apply: async (id, list) => {
       flushSaves();
       placeRef.current = id;
@@ -40,5 +42,5 @@ export function usePlaceNavigation({ mode, placeRef, files, setState, flushSaves
     },
   }), [mode, placeRef, files, setState, flushSaves, resync, resetFocus]);
   const enterExperiment = useCallback((id: string) => enterNode(experimentPlace(id)), [enterNode]);
-  return { place, setPlace, enterNode, enterExperiment };
+  return { place, setPlace, enterNode, enterExperiment, visitPlace };
 }

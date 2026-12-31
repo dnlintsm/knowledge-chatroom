@@ -946,6 +946,8 @@ test("the Admin panel is one place to manage a workspace, and a Member only gets
   // A change made meanwhile doesn't move the next page.
   await inLab.post("/api/access/groups", { data: { parentId: null, name: "Late shift" } });
   await admin.getByRole("button", { name: "Show more" }).click();
+  // The button has another name while it loads, so the next page is waited for itself.
+  await expect(changes.nth(50)).toBeVisible();
   await expect(admin.getByRole("button", { name: "Show more" })).toHaveCount(0);
   const texts = await changes.allTextContents();
   for (let i = 1; i <= 52; i++) expect(texts.filter((t) => t.endsWith(`created the group Shift ${i}`)), `Shift ${i}`).toHaveLength(1);
@@ -2361,4 +2363,244 @@ test("a failed reply and a crash are reported from where they happened, and thei
 
   await alice.context().close();
   await bob.context().close();
+});
+
+test("the bell tells what involves you, from every workspace, and its lines lead there", async ({ browser }) => {
+  const alice = await signIn(browser, "Alice Admin");
+  const bob = await signIn(browser, "Bob Builder");
+  // What the tests before this one left Bob; a retry starts the same way.
+  const left = (await (await api(bob).get("/api/notifications?limit=100")).json()) as {
+    notifications: { id: string; revision: number }[];
+  };
+  const items = left.notifications.map(({ id, revision }) => ({ id, revision }));
+  expect(await (await api(bob).post("/api/notifications/read", { data: { items } })).json()).toEqual({ unread: 0 });
+
+  const created = await api(alice).post("/api/workspaces", { data: { name: `Bell lab ${Date.now()}` } });
+  expect(created.status()).toBe(201);
+  const ws = (await created.json()) as { id: string; slug: string; name: string };
+  const inWs = { "X-Knowledge-Workspace": ws.id };
+  const bobId = ((await (await api(bob).get("/api/access")).json()) as { me: { id: string } }).me.id;
+  expect((await api(alice).post(`/api/workspaces/${ws.id}/members`, { data: { userId: bobId, role: "member", access: "none" } })).status()).toBe(201);
+  const node = ((await (await api(alice).post("/api/nodes", { headers: inWs, data: { parentId: null, name: "Etch" } })).json()) as { id: string }).id;
+  const grant = { node, principalType: "user", principalId: bobId, role: "viewer" };
+  expect((await api(alice).post("/api/access/grants", { headers: inWs, data: grant })).ok()).toBe(true);
+  /** Bob proposes a new file on the node, and Alice decides. */
+  const decided = async (path: string, decision: "accept" | "reject") => {
+    const made = await api(bob).put(`/api/files/${path}?node=${node}&propose`, {
+      headers: { ...inWs, "Content-Type": "text/markdown" },
+      data: `# ${path}\n\nEtch rate 8% per minute.`,
+    });
+    expect(made.status()).toBe(201);
+    const { id } = (await made.json()) as { id: string };
+    expect((await api(alice).post(`/api/proposals/${id}/${decision}`, { headers: inWs })).ok()).toBe(true);
+  };
+  await alice.goto(`/w/${ws.slug}`);
+  await expect(alice.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  await alice.getByTestId("copilot-chat-textarea").fill("What should I read next?");
+  await alice.getByTestId("copilot-send-button").click();
+  await expect(alice.getByTestId("copilot-suggestion").first()).toBeVisible({ timeout: 90_000 });
+  const threads = (await (await api(alice).get("/api/copilotkit/threads?agentId=default", { headers: inWs })).json()) as { threads: { id: string }[] };
+  const chat = threads.threads[0].id;
+  expect((await api(alice).patch(`/api/copilotkit/threads/${chat}`, { headers: inWs, data: { agentId: "default", name: "Reading list" } })).ok()).toBe(true);
+
+  // Nothing unread, and the panel is one to read: Escape goes back to the bell.
+  const bell = (page: Page) => page.getByRole("button", { name: /^Notifications/ });
+  const panel = bob.getByRole("dialog", { name: "Notifications" });
+  const line = (text: string | RegExp) => panel.getByRole("listitem").filter({ hasText: text });
+  await bob.route("**/api/notifications?*", (route) => route.fulfill({ json: { notifications: [], nextCursor: null, unread: 0 } }));
+  await bob.reload();
+  await expect(bell(bob)).toHaveAccessibleName("Notifications");
+  await bell(bob).click();
+  await expect(panel).toContainText("Nothing yet");
+  await shot(bob, "notifications/empty");
+  await bob.unroute("**/api/notifications?*");
+  await bob.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(bell(bob)).toBeFocused();
+
+  // Bob is in another workspace; it still arrives by itself, and names where it is from.
+  await decided("notes/recipe.md", "accept");
+  await expect(bell(bob)).toHaveAccessibleName("Notifications, 1 unread");
+  await decided("notes/draft.md", "reject");
+  const { preview } = (await (await api(alice).get(`/api/chats/${chat}/share`, { headers: inWs })).json()) as { preview: { version: string } };
+  const sharing = { replaces: null, version: preview.version, users: [bobId], groups: [] };
+  expect((await api(alice).put(`/api/chats/${chat}/share`, { headers: inWs, data: sharing })).ok()).toBe(true);
+  await expect(bell(bob)).toHaveAccessibleName("Notifications, 3 unread");
+  // Alice did all of it herself.
+  await expect(bell(alice)).toHaveAccessibleName("Notifications");
+  await bell(bob).click();
+  await expect(line("Alice Admin accepted your change to notes/recipe.md")).toContainText(`${ws.name} · in Etch`);
+  await expect(line("Alice Admin rejected your change to notes/draft.md")).toBeVisible();
+  await expect(line("Alice Admin shared the chat Reading list with you")).toBeVisible();
+  await shot(bob, "notifications/list");
+  await bob.evaluate(() => document.documentElement.classList.add("dark"));
+  await shot(bob, "notifications/list-dark");
+  await bob.evaluate(() => document.documentElement.classList.remove("dark"));
+
+  // The file, in the other workspace. The link is used up once it has opened.
+  await line("notes/recipe.md").getByRole("link").click();
+  await expect(bob).toHaveURL(new RegExp(`/w/${ws.slug}(\\?list=${node})?$`));
+  await expect(bob.getByRole("tab", { name: /recipe\.md/ })).toHaveAttribute("aria-selected", "true");
+  await expect(bob.locator('[data-pane="editor"]')).toContainText("Etch rate 8% per minute.");
+  await expect(bell(bob)).toHaveAccessibleName("Notifications, 2 unread");
+
+  // Here now, so the rest opens in place. A rejected new file isn't there: its node is.
+  await bob.getByRole("navigation", { name: "Location" }).getByRole("button", { name: ws.name, exact: true }).click();
+  await expect(bob.getByRole("navigation", { name: "Location" })).not.toContainText("Etch");
+  await bell(bob).click();
+  await expect(line("notes/draft.md")).not.toContainText(ws.name);
+  await line("notes/draft.md").getByRole("link").click();
+  await expect(bob.getByRole("navigation", { name: "Location" })).toContainText("Etch");
+  await bell(bob).click();
+  await line("Reading list").getByRole("link").click();
+  await expect(bob.getByTestId("shared-chat")).toContainText("Shared by Alice Admin");
+  await expect(bell(bob)).toHaveAccessibleName("Notifications");
+
+  // A file on another node of this workspace opens on the first click.
+  await decided("notes/first-click.md", "accept");
+  await bob.getByRole("navigation", { name: "Location" }).getByRole("button", { name: ws.name, exact: true }).click();
+  await expect(bob.getByRole("navigation", { name: "Location" })).not.toContainText("Etch");
+  await bell(bob).click();
+  await line("notes/first-click.md").getByRole("link").click();
+  await expect(bob.getByRole("tab", { name: /first-click\.md/ })).toHaveAttribute("aria-selected", "true");
+  await expect(bob.getByTestId("link-no-access")).toHaveCount(0);
+
+  // No longer shared: the line goes too, while the list is open.
+  await bell(bob).click();
+  await expect(line("Reading list")).toHaveCount(1);
+  expect((await api(alice).delete(`/api/chats/${chat}/share`, { headers: inWs })).ok()).toBe(true);
+  await expect(line("Reading list")).toHaveCount(0);
+  // Shared with a group instead: leaving the group takes the line and its count, still without a click.
+  const team = ((await (await api(alice).post("/api/access/groups", { headers: inWs, data: { parentId: null, name: "Etch team" } })).json()) as { id: string }).id;
+  const seat = `/api/access/groups/${team}/members/${bobId}`;
+  expect((await api(alice).put(seat, { headers: inWs })).ok()).toBe(true);
+  expect((await api(alice).put(`/api/chats/${chat}/share`, { headers: inWs, data: { ...sharing, users: [], groups: [team] } })).ok()).toBe(true);
+  await expect(line("Reading list")).toHaveCount(1);
+  await expect(bell(bob)).toHaveAccessibleName("Notifications, 1 unread");
+  expect((await api(alice).delete(seat, { headers: inWs })).ok()).toBe(true);
+  await expect(line("Reading list")).toHaveCount(0);
+  await expect(bell(bob)).toHaveAccessibleName("Notifications");
+
+  // More than a page of them: the button marks what is on screen, and says so.
+  for (let n = 1; n <= 23; n++) await decided(`notes/run-${n}.md`, "accept");
+  await expect(bell(bob)).toHaveAccessibleName("Notifications, 23 unread");
+  await expect(bell(bob)).toContainText("9+");
+  await expect(panel.getByRole("listitem")).toHaveCount(20);
+  await shot(bob, "notifications/more-than-a-page");
+  await panel.getByRole("button", { name: "Mark these 20 as read" }).click();
+  await expect(bell(bob)).toHaveAccessibleName("Notifications, 3 unread");
+  await panel.getByRole("button", { name: "Show more" }).click();
+  await expect(line("notes/run-1.md")).toHaveCount(1);
+  await panel.getByRole("button", { name: "Mark all as read" }).click();
+  await expect(bell(bob)).toHaveAccessibleName("Notifications");
+  await expect(panel.getByRole("button", { name: /^Mark/ })).toHaveCount(0);
+  await bob.keyboard.press("Escape");
+  await expect(bell(bob)).toBeFocused();
+
+  // On a phone the panel is as wide as the screen, under the bar.
+  await decided("notes/phone.md", "accept");
+  await bob.setViewportSize({ width: 390, height: 844 });
+  await bell(bob).click();
+  await expect(line("notes/phone.md")).toBeVisible();
+  const box = (await panel.boundingBox())!;
+  expect([box.x, Math.round(box.width)]).toEqual([0, 390]);
+  expect(box.y).toBeGreaterThanOrEqual((await bell(bob).boundingBox())!.y + 28);
+  await shot(bob, "notifications/list-phone");
+  await line("notes/phone.md").getByRole("link").click();
+  await expect(bob.locator('[data-pane="editor"]')).toContainText("# notes/phone.md".slice(2));
+  await bob.setViewportSize({ width: 1440, height: 900 });
+
+  // A link to a file that is gone says so, and names nothing; the link stays until Bob goes elsewhere.
+  const gone = `/w/${ws.slug}?node_id=${node}&file=notes%2Fgone.md`;
+  await bob.goto(gone);
+  const noAccess = bob.getByTestId("link-no-access");
+  await expect(noAccess).toContainText("You can't open this file");
+  await expect(bob).toHaveURL(/file=notes%2Fgone\.md/);
+  await noAccess.getByRole("button", { name: "Go to the workspace home" }).click();
+  await expect(noAccess).toHaveCount(0);
+  await expect(bob).not.toHaveURL(/file=|node_id=/);
+  // One deleted since the list was read: the same page, without leaving where Bob is.
+  await bob.route("**/api/notifications?*", async (route) => {
+    const res = await route.fetch();
+    const body = await res.text();
+    await route.fulfill({ response: res, body: body.replace("notes/phone.md", "notes/gone.md") });
+  });
+  await bell(bob).click();
+  await line("notes/gone.md").getByRole("link").click();
+  await expect(noAccess).toContainText("You can't open this file");
+  await expect(bob.getByRole("navigation", { name: "Location" })).not.toContainText("Etch");
+  await bob.unroute("**/api/notifications?*");
+
+  // When the list can't be read, it says so and can be tried again.
+  await bob.route("**/api/notifications?*", (route) => route.fulfill({ status: 500, json: { error: "Storage error" } }));
+  await bob.reload();
+  await expect(bob.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  await bell(bob).click();
+  await expect(panel.getByRole("alert")).toContainText("Couldn't load your notifications.");
+  await bob.unroute("**/api/notifications?*");
+  await panel.getByRole("button", { name: "Retry" }).click();
+  await expect(line("notes/phone.md")).toHaveCount(1);
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  for (const page of [alice, bob]) await page.context().close();
+});
+
+test("a line about the workspace root goes there, and a later move wins over one still opening", async ({ browser }) => {
+  const alice = await signIn(browser, "Alice Admin");
+  const bob = await signIn(browser, "Bob Builder");
+  const created = await api(alice).post("/api/workspaces", { data: { name: `Root lab ${Date.now()}` } });
+  expect(created.status()).toBe(201);
+  const ws = (await created.json()) as { id: string; slug: string };
+  const inWs = { "X-Knowledge-Workspace": ws.id };
+  const bobId = ((await (await api(bob).get("/api/access")).json()) as { me: { id: string } }).me.id;
+  expect((await api(alice).post(`/api/workspaces/${ws.id}/members`, { data: { userId: bobId, role: "member", access: "viewer" } })).status()).toBe(201);
+  const node = async (name: string) =>
+    ((await (await api(alice).post("/api/nodes", { headers: inWs, data: { parentId: null, name } })).json()) as { id: string }).id;
+  const [etch, litho] = [await node("Etch"), await node("Litho")];
+  const decided = async (path: string, where: string, decision: "accept" | "reject") => {
+    const made = await api(bob).put(`/api/files/${path}?${where}propose`, {
+      headers: { ...inWs, "Content-Type": "text/markdown" },
+      data: `# ${path}`,
+    });
+    expect(made.status()).toBe(201);
+    const { id } = (await made.json()) as { id: string };
+    expect((await api(alice).post(`/api/proposals/${id}/${decision}`, { headers: inWs })).ok()).toBe(true);
+  };
+  const place = bob.getByRole("navigation", { name: "Location" });
+  const line = (text: string) => bob.getByRole("dialog", { name: "Notifications" }).getByRole("listitem").filter({ hasText: text });
+  const openBell = () => bob.getByRole("button", { name: /^Notifications/ }).click();
+
+  // Bob was last on a node there; a rejected new file at the root still leads to the root.
+  await bob.goto(`/w/${ws.slug}?node_id=${litho}`);
+  await expect(place).toContainText("Litho");
+  await bob.goto("/");
+  await expect(bob.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  await decided("root-draft.md", "", "reject");
+  await openBell();
+  await line("root-draft.md").getByRole("link").click();
+  await expect(bob).toHaveURL(new RegExp(`/w/${ws.slug}`));
+  await expect(bob.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  await expect(place).not.toContainText("Litho");
+  await expect(bob).not.toHaveURL(/node_id=/);
+
+  // A line's file list is slow, and Bob picks another node meanwhile: he stays there.
+  await decided("notes/slow.md", `node=${etch}&`, "accept");
+  await showPlaces(bob);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  let answered = 0;
+  await bob.route(`**/api/files?node=${etch}`, async (route) => {
+    await held;
+    await route.continue();
+    answered++;
+  });
+  await openBell();
+  await line("notes/slow.md").getByRole("link").click();
+  await bob.getByTestId("knowledge-node").filter({ hasText: "Litho" }).click();
+  await expect(place).toContainText("Litho");
+  answer();
+  await expect.poll(() => answered).toBeGreaterThan(0);
+  await bob.waitForTimeout(500);
+  await expect(place).toContainText("Litho");
+  await expect(bob.getByRole("tab", { name: /slow\.md/ })).toHaveCount(0);
+  for (const page of [alice, bob]) await page.context().close();
 });

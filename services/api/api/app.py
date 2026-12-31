@@ -26,6 +26,7 @@ from .identity import RefuseSignedWithoutLogin
 from .login_sessions import forget_expired
 from .memory_agent import RECALL_TEXT
 from .memory_learn import MemoryLearner
+from .notifications import forget_old
 from .pipelines import Pipelines
 from .platform import Platform, parse_admins
 from .refresh_tokens import Cipher, RefreshTokens
@@ -99,6 +100,7 @@ async def _try_storage(app: FastAPI, pool: AsyncConnectionPool, settings: Settin
         _start_search(app, storage, settings)
         _start_learner(app, settings)
         app.state.jobs.append(asyncio.create_task(forget_expired(pool)))
+        app.state.jobs.append(asyncio.create_task(forget_old(pool)))
         if storage.blobs:
             app.state.jobs.append(
                 asyncio.create_task(keep_clean(pool, storage.blobs, settings.report_retention_days))

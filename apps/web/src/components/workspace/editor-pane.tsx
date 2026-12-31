@@ -682,13 +682,14 @@ function LinkNoAccess({ link }: { link: UnopenedLink }) {
   const { enterNode } = useWorkspace();
   const { sidebar } = useWorkbench();
   const [, setListScope] = useListScope();
-  const { title, detail } = noAccessText(link);
+  const text = noAccessText(link);
+  const title = ui(text.title);
   return (
     <Centered>
       <div data-testid="link-no-access" role="region" aria-label={title}>
         <Lock className="mx-auto mb-3 size-5" aria-hidden />
         <h2 className="mb-1 text-base font-semibold text-[var(--foreground)]">{title}</h2>
-        <p className="mb-4">{detail}</p>
+        <p className="mb-4">{ui(text.detail)}</p>
         <Button
           type="button"
           variant="outline"

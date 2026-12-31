@@ -274,6 +274,30 @@ class AnnouncementEnd(BaseModel):
     end: Literal[True]
 
 
+class NotificationWorkspace(BaseModel):
+    id: str
+    slug: str
+    name: str
+
+
+class NotificationChat(BaseModel):
+    """
+    A chat shared with the user, by the id `GET /shared-chats/{id}` takes.
+    """
+
+    id: str
+    title: str | None
+
+
+class SeenNotification(BaseModel):
+    id: UUID
+    revision: Annotated[int, Field(ge=1)]
+
+
+class UnreadNotifications(BaseModel):
+    unread: Annotated[int, Field(ge=0)]
+
+
 class CreatedBy(BaseModel):
     """
     Who published it; null once their account is gone.
@@ -462,7 +486,15 @@ class AnnouncementEvent(BaseModel):
     op: Literal["announcement"]
 
 
-type WorkspaceEvent = FileEvent | NodeEvent | ExperimentEvent | RunEvent | ProposalEvent | CommentEvent | AnnouncementEvent
+class NotificationEvent(BaseModel):
+    """
+    The user's notifications changed: ask `GET /notifications` again. Heard only by the person they are for, in every workspace; never by storage tokens or pipelines.
+    """
+
+    op: Literal["notification"]
+
+
+type WorkspaceEvent = FileEvent | NodeEvent | ExperimentEvent | RunEvent | ProposalEvent | CommentEvent | AnnouncementEvent | NotificationEvent
 """
 One change on the /files?watch stream.
 """
@@ -2181,6 +2213,10 @@ class DismissAnnouncementRequest(BaseModel):
     round: Annotated[int, Field(ge=1)]
 
 
+class MarkNotificationsReadRequest(BaseModel):
+    items: Annotated[list[SeenNotification], Field(max_length=500)]
+
+
 class AddPlatformAdminRequest(BaseModel):
     userId: str
 
@@ -2950,6 +2986,25 @@ class Announcements(BaseModel):
     """
 
 
+class NotificationProposal(BaseModel):
+    """
+    A proposal of the user's, or of Claude's for them, that someone else decided.
+    """
+
+    id: str
+    decision: Literal["accepted", "rejected"]
+    author: Literal["user", "agent"]
+    path: str
+    node: NamedNode | None
+    """
+    The node the file is in; null at the workspace root.
+    """
+    fileExists: bool
+    """
+    Whether there is a file at that path now.
+    """
+
+
 class PlatformAnnouncement(BaseModel):
     id: str
     round: int
@@ -3478,6 +3533,40 @@ class PlatformActivityPage(BaseModel):
     next: str | None
     """
     The next page's `before`; null on the last page.
+    """
+
+
+class Notification(BaseModel):
+    id: str
+    revision: Annotated[int, Field(ge=1)]
+    """
+    Goes up with everything added to it; marking it read names it.
+    """
+    kind: Literal["chat_share", "proposal"]
+    """
+    What it is about, in the field of the same meaning; the other is null.
+    """
+    events: Annotated[int, Field(ge=1)]
+    """
+    How many things happened since the last one was read.
+    """
+    at: Timestamp
+    read: bool
+    by: Collaborator | None
+    """
+    Who did it, the last one when several did; null once their account is gone.
+    """
+    workspace: NotificationWorkspace
+    sharedChat: NotificationChat | None
+    proposal: NotificationProposal | None
+
+
+class Notifications(BaseModel):
+    notifications: list[Notification]
+    nextCursor: str | None
+    unread: Annotated[int, Field(ge=0)]
+    """
+    How many are unread in all, not only on this page.
     """
 
 

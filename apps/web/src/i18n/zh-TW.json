@@ -692,6 +692,28 @@
     "yourDraft": "你的版本",
     "useDraft": "使用我的版本"
   },
+  "notifications": {
+    "title": "通知",
+    "label": "{count, plural, =0 {通知} other {通知，# 則未讀}}",
+    "loading": "載入中…",
+    "empty": "目前沒有通知",
+    "emptyHint": "有人與你共用對話，或接受、拒絕你提議的變更時，會顯示在這裡。",
+    "failed": "無法載入你的通知。",
+    "retry": "重試",
+    "more": "顯示更多",
+    "markAll": "全部標示為已讀",
+    "markThese": "{count, plural, other {將這 # 則標示為已讀}}",
+    "unread": "未讀",
+    "someone": "某人",
+    "sharedChat": "<b>{name}</b>與你共用了對話<b>{title}</b>",
+    "sharedUntitled": "<b>{name}</b>與你共用了一個對話",
+    "accepted": "<b>{name}</b>接受了你對 <file>{path}</file> 的變更",
+    "rejected": "<b>{name}</b>拒絕了你對 <file>{path}</file> 的變更",
+    "acceptedAgent": "<b>{name}</b>接受了 {assistantName} 代你對 <file>{path}</file> 提議的變更",
+    "rejectedAgent": "<b>{name}</b>拒絕了 {assistantName} 代你對 <file>{path}</file> 提議的變更",
+    "times": "{count, plural, other {# 次}}",
+    "inNode": "位於 {node}"
+  },
   "reports": {
     "title": "回報問題",
     "mine": "我的回報",
@@ -1350,7 +1372,11 @@
     "fileAccessDenied": "你沒有權限在這裡修改檔案（{path}）。請申請編輯權限。",
     "emptyTree": "目前沒有{top}。按 + 新增，再於下方新增 {levels} 層級。",
     "nodes": "節點",
-    "importThere": "該位置"
+    "importThere": "該位置",
+    "cantOpenExperiment": "你無法開啟這個實驗",
+    "cantOpenPlace": "你無法開啟這個位置",
+    "cantOpenFile": "你無法開啟這個檔案",
+    "cantOpenWhy": "它不存在、已被刪除，或未與你共用。如果這個連結是別人傳給你的，請對方與你共用。"
   },
   "access": {
     "couldnTLookUpThatEmail": "無法查詢該電子郵件地址（{status}）。",

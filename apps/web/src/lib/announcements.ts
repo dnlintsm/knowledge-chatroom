@@ -31,19 +31,6 @@ export function nextEnd(list: readonly Announcement[], now: number): number | nu
   return ends.length ? Math.min(...ends) : null;
 }
 
-// Changes heard on the workspace's event stream, for the banner. The store hands them on here.
-const changes = new EventTarget();
-
-export function announcementsChanged() {
-  changes.dispatchEvent(new Event("change"));
-}
-
-/** Calls `listener` whenever announcements may have changed; returns the unsubscribe. */
-export function onAnnouncementsChanged(listener: () => void): () => void {
-  changes.addEventListener("change", listener);
-  return () => changes.removeEventListener("change", listener);
-}
-
 // The admin's form
 
 /** What the form holds: times as a datetime-local input has them, in the browser's time zone. */

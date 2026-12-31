@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from typing import Any, LiteralString
 
@@ -20,7 +22,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from .access import AccessService
 from .blobs import BlobStore, S3Settings
-from .db import APP_ROLE
+from .db import APP_ROLE, as_user
 from .events import EVERYONE, EventHub
 from .search import SearchService
 from .semantic import SemanticIndex
@@ -55,6 +57,8 @@ TABLE_PRIVILEGES: tuple[tuple[LiteralString, LiteralString], ...] = (
     # Shared copies of chats, and who they are for (044_chat_shares.sql).
     ("SELECT, INSERT, UPDATE, DELETE", "chat_shares"),
     ("SELECT, INSERT, DELETE", "chat_share_access"),
+    # What happened that involves a person (050_notifications.sql).
+    ("SELECT, UPDATE", "notifications"),
     # What people report from inside the app (047_reports.sql).
     ("SELECT, INSERT", "reports, report_attachments"),
     # Draft skills tried in one chat (034_skill_draft_trials.sql).
@@ -115,6 +119,16 @@ class Storage:
     @property
     def search(self) -> SearchService:
         return SearchService(self.workspace_id, self.blobs, self.semantic)
+
+    @asynccontextmanager
+    async def as_person(self, user_id: str) -> AsyncGenerator[AsyncConnection]:
+        """One transaction for this user: as the restricted role when row security is on."""
+        if self.row_security:
+            async with as_user(self.pool, user_id, self.role) as conn:
+                yield conn
+        else:
+            async with self.pool.connection() as conn, conn.transaction():
+                yield conn
 
     async def notify(self, conn: AsyncConnection, event: dict[str, Any]) -> None:
         """Tells every process about a change, when `conn`'s transaction commits."""

@@ -692,6 +692,28 @@
     "yourDraft": "Your version",
     "useDraft": "Use my version"
   },
+  "notifications": {
+    "title": "Notifications",
+    "label": "{count, plural, =0 {Notifications} other {Notifications, # unread}}",
+    "loading": "Loading…",
+    "empty": "Nothing yet",
+    "emptyHint": "When someone shares a chat with you, or accepts or rejects a change you proposed, it shows here.",
+    "failed": "Couldn't load your notifications.",
+    "retry": "Retry",
+    "more": "Show more",
+    "markAll": "Mark all as read",
+    "markThese": "{count, plural, one {Mark this # as read} other {Mark these # as read}}",
+    "unread": "Unread",
+    "someone": "Someone",
+    "sharedChat": "<b>{name}</b> shared the chat <b>{title}</b> with you",
+    "sharedUntitled": "<b>{name}</b> shared a chat with you",
+    "accepted": "<b>{name}</b> accepted your change to <file>{path}</file>",
+    "rejected": "<b>{name}</b> rejected your change to <file>{path}</file>",
+    "acceptedAgent": "<b>{name}</b> accepted the change to <file>{path}</file> that {assistantName} proposed for you",
+    "rejectedAgent": "<b>{name}</b> rejected the change to <file>{path}</file> that {assistantName} proposed for you",
+    "times": "{count, plural, one {# time} other {# times}}",
+    "inNode": "in {node}"
+  },
   "reports": {
     "title": "Report a problem",
     "mine": "My reports",
@@ -1350,7 +1372,11 @@
     "fileAccessDenied": "You can't change files here ({path}). Ask for edit access.",
     "emptyTree": "No {top} yet. Use + to add one, then add {levels} levels under it.",
     "nodes": "nodes",
-    "importThere": "there"
+    "importThere": "there",
+    "cantOpenExperiment": "You can't open this experiment",
+    "cantOpenPlace": "You can't open this place",
+    "cantOpenFile": "You can't open this file",
+    "cantOpenWhy": "It doesn't exist, it was deleted, or it isn't shared with you. If someone sent you this link, ask them to share it with you."
   },
   "access": {
     "couldnTLookUpThatEmail": "Couldn't look up that email ({status}).",
