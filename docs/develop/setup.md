@@ -53,10 +53,10 @@ shown in [Testing](testing.md).
 
 ## Runs, rules and semantic search
 
-A run is an experiment with a report (`report.md`), so runs need server storage.
+Experiments and their Runs need server storage.
 `RULES_API_URL` configures the server-side rules provider; when
 unset, the built-in mock answers and the file says its rules are a sample. Actions, and what may happen to the generated rules file,
-follow the user's role in the run. See [Architecture](../architecture/overview.md).
+follow the user's role in the run. See [Actions](../architecture/runs.md#actions).
 
 With pgvector, semantic search downloads a local embedding model on first use
 and caches it under `EMBEDDING_CACHE_DIR` or `~/.cache/knowledge-chatroom/models`.
@@ -89,12 +89,12 @@ run's report, search similar experiments with server storage). After each reply
 the agent's `POST /suggest` makes one small-model call for follow-ups:
 `SUGGESTIONS_MODEL` (default `claude-haiku-5-5`, or `CLAUDE_MODEL` when that is
 not a Claude model). `CHAT_SUGGESTIONS=static` on the UI keeps the first-round chips
-and makes no extra calls. See [Chat suggestions](../architecture/overview.md#chat-suggestions).
+and makes no extra calls. See [Chat suggestions](../architecture/chat.md#chat-suggestions).
 
 Each answer's thinking and tool calls fold into one "Worked for 14s · 5 steps" line above it.
 The steps button in the chat header switches a user to Detailed (every step open, with its
 arguments and result); `CHAT_STEPS=detailed` on the UI makes that the default. See
-[Agent steps in the chat](../architecture/overview.md#agent-steps-in-the-chat).
+[Agent steps in the chat](../architecture/chat.md#agent-steps-in-the-chat).
 
 ## Skills
 
@@ -105,16 +105,16 @@ Slash commands run only enabled skills; used skills appear beneath the answer.
 `AGENT_PY_WORKDIR` sets the chat agent's per-user working directory; with server
 storage it also holds a read-only copy of the user's files that Claude searches with
 Read/Glob/Grep (`AGENT_WORKDIR=off` turns it off; see
-[Working folder](../architecture/overview.md#working-folder)).
+[Working folder](../architecture/skills-and-plugins.md#working-folder)).
 Skills are instructions; embedded shell commands are not executed. With
 `SKILL_SCRIPTS=on` (for both api-py and agent-py, which `pnpm dev` gives the same `.env`) the
 chat agent runs skills' scripts in the SDK's sandbox, which needs bubblewrap and socat
 (`apt-get install bubblewrap socat`; macOS has its own) on the agent host. With both
 installed, `services/agent/tests/test_sandbox.py` runs real scripts in it; see
-[Skill scripts](../architecture/overview.md#skill-scripts). `HUB_ADMINS`
+[Skill scripts](../architecture/skills-and-plugins.md#skill-scripts). `HUB_ADMINS`
 (emails or login subjects, comma-separated) names who may verify hub skills and
 dismiss reports; without login the built-in user is an admin. See
-[Architecture](../architecture/overview.md#skills) for the behavior and limits.
+[Architecture](../architecture/skills-and-plugins.md#skills) for the behavior and limits.
 
 ## Outside MCP servers
 
@@ -250,7 +250,7 @@ services need the mode spelled out: `pnpm dev` passes `AUTH_MODE=local` for them
 `.env` sets no login, and started any other way they refuse to start without it. The [Deployment guide](../operate/deployment.md) covers the private agent boundary.
 
 Chat history needs nothing extra: each user's chats are kept by the API server, in
-Postgres with `DATABASE_URL` and in memory without it ([Architecture](../architecture/overview.md#chat-history)).
+Postgres with `DATABASE_URL` and in memory without it ([Architecture](../architecture/chat.md#chat-history)).
 `CPK_INTELLIGENCE_API_KEY` is optional and keeps threads in CopilotKit Intelligence
 instead. Its browser gate is resolved at build time, so rebuild after changing it for a
 production run.

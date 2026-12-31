@@ -48,7 +48,7 @@ something private, so read it before posting it anywhere public.
 A report about a chat reply names its run. Search the logs for that ID:
 
 - the web server's line for the run, `[chat] run {"run":"<id>",...}`, says how it ended and
-  the error's code ([Architecture](../architecture/overview.md));
+  the error's code ([Chat history](../architecture/chat.md#chat-history));
 - the chat agent starts each line it logs during a run with `[run <id>]`, up to
   `the run ended with an error`.
 
