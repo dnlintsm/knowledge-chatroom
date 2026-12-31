@@ -199,6 +199,7 @@ export function PipelinesSection({
         <KeyReveal name={revealed.name} pipelineKey={revealed.key} onDone={() => setRevealed(null)} />
       ) : creating ? (
         <NewPipeline
+          onBusy={onBusy}
           onCancel={() => setCreating(false)}
           onMade={async (made) => {
             setCreating(false);
@@ -485,9 +486,12 @@ function ConfirmBox({
 }
 
 function NewPipeline({
+  onBusy,
   onCancel,
   onMade,
 }: {
+  /** Whether it is being made: its key is in the answer, so the dialog around it stays open. */
+  onBusy: (busy: boolean) => void;
   onCancel: () => void;
   onMade: (made: { pipeline: Pipeline; key: NewPipelineKey }) => Promise<void>;
 }) {
@@ -520,12 +524,15 @@ function NewPipeline({
     e.preventDefault();
     if ("problem" in ready) return setError(problem);
     setBusy(true);
+    onBusy(true);
     setError(null);
     try {
       await onMade(await pipelinesApi<{ pipeline: Pipeline; key: NewPipelineKey }>("", { method: "POST", body: JSON.stringify(ready.body) }));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);
+    } finally {
+      onBusy(false);
     }
   };
 

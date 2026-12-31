@@ -203,9 +203,10 @@ export function Dialog({
     <ModalDialog
       aria-label={label}
       onClose={onClose}
-      className={cn("mt-[12vh] max-h-[80vh] w-[calc(100%-2rem)] overflow-y-auto", wide ? "max-w-xl" : "max-w-md")}
+      className={cn("mt-[12vh] w-[calc(100%-2rem)]", wide ? "max-w-xl" : "max-w-md")}
     >
-      <div className="p-4">
+      {/* This scrolls, not the dialog: a press on the dialog's own scrollbar would count as one outside it. */}
+      <div className="max-h-[80vh] overflow-y-auto p-4">
         <header className="mb-3 flex items-center justify-between">
           <h2 className="text-sm font-semibold">{label}</h2>
           <button

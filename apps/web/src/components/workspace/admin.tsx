@@ -96,7 +96,8 @@ export function AdminDialog({
   const [me, setMe] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  // A change to a pipeline or the workspace itself is being made: the panel stays open for its result.
+  // A change to a pipeline or the workspace itself is being made: the panel stays open, on the same
+  // section, for its result. A new key is in that answer and nowhere else.
   const [busy, setBusy] = useState(false);
   // Pipelines stay as they were left when another section shows: a new key is shown only once.
   const [pipelinesOpened, setPipelinesOpened] = useState(initial === "pipelines");
@@ -191,9 +192,10 @@ export function AdminDialog({
                   key={id}
                   type="button"
                   aria-current={shown === id ? "page" : undefined}
+                  disabled={busy}
                   onClick={() => open(id)}
                   className={cn(
-                    "flex shrink-0 cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-start text-[13px]",
+                    "flex shrink-0 cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-start text-[13px] disabled:cursor-wait",
                     shown === id
                       ? "bg-[var(--secondary)] font-medium text-[var(--foreground)]"
                       : "text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]",

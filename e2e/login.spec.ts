@@ -843,8 +843,32 @@ test("the Admin panel is one place to manage a workspace, and a Member only gets
   await admin.getByRole("button", { name: "Everyone's" }).click();
   await expect(admin.getByRole("listitem", { name: "Bob's import" })).toBeVisible();
   await shot(alice, "admin/pipelines");
-  // A key that shows only once is still there after a look at another section.
+  // While a key is being made, nothing takes the panel away from it: not another section's
+  // change, Close or Escape.
+  const hold = async (path: string) => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await alice.route(path, async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.continue();
+    });
+    return async () => {
+      release();
+      await expect(admin.getByTestId("pipeline-secret")).toBeVisible();
+      await alice.unroute(path);
+    };
+  };
+  const stays = async () => {
+    for (const section of ["Settings", "Activity"]) await expect(sections.getByRole("button", { name: section })).toBeDisabled();
+    await admin.getByRole("button", { name: "Close" }).click();
+    await alice.keyboard.press("Escape");
+    await expect(admin).toBeVisible();
+  };
+  const keyMade = await hold("**/api/pipelines/*/keys");
   await admin.getByRole("listitem", { name: "Alice's import" }).getByRole("button", { name: "New key" }).click();
+  await stays();
+  await keyMade();
+  // A key that shows only once is still there after a look at another section.
   const secret = await admin.getByTestId("pipeline-secret").textContent();
   await sections.getByRole("button", { name: "Settings" }).click();
   await expect(admin.getByTestId("pipeline-secret")).toBeHidden();
@@ -852,6 +876,16 @@ test("the Admin panel is one place to manage a workspace, and a Member only gets
   await shot(alice, "admin/settings");
   await sections.getByRole("button", { name: "Pipelines" }).click();
   await expect(admin.getByTestId("pipeline-secret")).toHaveText(secret!);
+  await admin.getByRole("button", { name: "Done" }).click();
+  // The same for a new pipeline, whose first key is in the answer.
+  const pipelineMade = await hold("**/api/pipelines");
+  await admin.getByRole("button", { name: "New pipeline" }).click();
+  const form = admin.getByRole("form", { name: "New pipeline" });
+  await form.getByRole("textbox", { name: "Name" }).fill("Alice's export");
+  await form.getByRole("button", { name: "Make pipeline" }).click();
+  await stays();
+  await pipelineMade();
+  await admin.getByRole("button", { name: "Done" }).click();
 
   // People are found by name, email or group.
   await sections.getByRole("button", { name: /^People/ }).click();
@@ -893,7 +927,7 @@ test("the Admin panel is one place to manage a workspace, and a Member only gets
   const texts = await changes.allTextContents();
   for (let i = 1; i <= 52; i++) expect(texts.filter((t) => t.endsWith(`created the group Shift ${i}`)), `Shift ${i}`).toHaveLength(1);
   await admin.getByRole("combobox", { name: "Kind of change" }).selectOption({ label: "Pipelines" });
-  await expect(changes).toHaveCount(4);
+  await expect(changes).toHaveCount(5);
   await admin.getByRole("combobox", { name: "Made by" }).selectOption({ label: "By Bob Builder" });
   await expect(changes).toHaveCount(2);
   await expect(changes.first()).toContainText("Bob Builder made a key for the pipeline Bob's import");
