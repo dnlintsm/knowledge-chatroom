@@ -1554,12 +1554,19 @@ test("an announcement reaches everyone at once, and closing it holds until it is
   await aliceApp.goto("/");
   await expect(aliceApp.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
   const banner = (page: Page) => page.getByTestId("announcement");
+  // A retry starts without what the attempt before it left showing.
+  const before = (await (await api(alice).get("/api/platform/announcements")).json()) as {
+    announcements: { id: string; revision: number; current: boolean }[];
+  };
+  for (const { id, revision } of before.announcements.filter((a) => a.current)) {
+    const data = { revision, end: true };
+    expect((await api(alice).patch(`/api/platform/announcements/${id}`, { data })).status()).toBe(200);
+  }
   for (const page of [bob, bobsLab, aliceApp]) await expect(banner(page)).toHaveCount(0);
 
   await alice.goto("/platform");
   await alice.getByRole("link", { name: "Announcements" }).click();
   await expect(alice).toHaveURL(/\/platform\/announcements$/);
-  await expect(alice.getByTestId("platform-page")).toContainText("No announcements yet.");
   await alice.getByRole("button", { name: "New announcement" }).click();
   const write = alice.getByRole("dialog", { name: "New announcement" });
   // Nothing is sent until it can be.
