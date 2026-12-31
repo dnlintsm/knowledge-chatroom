@@ -1,6 +1,6 @@
 import type { ActivityTranslator } from "../../i18n/messages";
 /**
- * Discussion on an Experiment (docs/discussion.md): threads of comments on it
+ * Discussion on an Experiment (docs/specs/discussion.md): threads of comments on it
  * and its Runs, and conclusions proposed from them to its node. The API's
  * /experiments/{id}/comments and /comments routes, the comment changes from
  * the event stream, and what the screens say about them.

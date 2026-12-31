@@ -411,4 +411,4 @@ To test a backend built on the Claude Agent SDK without a key, point its
 `ANTHROPIC_BASE_URL` at `e2e/mock-anthropic.mjs` (`MOCK_MODEL_PORT`, default 9500): it
 streams scripted turns, and `GET /last-request` shows what the engine sent the model.
 `pnpm test:e2e:python` runs the chat this way against `services/agent`
-([Testing](testing.md)).
+([Testing](../develop/testing.md)).

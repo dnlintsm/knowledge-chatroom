@@ -5,7 +5,7 @@ import { apiFetch, fileUrl, type PlaceId, type RunProvenance } from "./server-fi
 
 /**
  * What a run keeps as evidence, as the run panel and Claude see it
- * (docs/run-evidence.md): whether each recorded input still has the bytes it
+ * (docs/specs/run-evidence.md): whether each recorded input still has the bytes it
  * was recorded with, and which versions of its Rules were written and read.
  */
 

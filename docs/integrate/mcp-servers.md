@@ -1,13 +1,13 @@
 # MCP servers
 
 How to bring a tool to Claude as an MCP server, and the rules a server meets before it
-joins a deployment. [services/mcp-template](../services/mcp-template/README.md) follows
+joins a deployment. [services/mcp-template](../../services/mcp-template/README.md) follows
 every rule here and has a test for each. Start a new server by copying it
 ([below](#starting-from-the-template)).
 
 How servers are connected (`MCP_SERVERS`, the "+" menu, tokens) is in
-[Development](development.md#outside-mcp-servers). What each server is trusted with is
-in [SECURITY.md](../SECURITY.md#claude-and-outside-tools).
+[Development](../develop/setup.md#outside-mcp-servers). What each server is trusted with is
+in [SECURITY.md](../../SECURITY.md#claude-and-outside-tools).
 
 ## Which way in
 
@@ -22,7 +22,7 @@ whose credential it uses, not who wrote it.
 | Secrets | `${VAR}`, filled from the agent's environment | One virtual key per server, as a `${VAR}`; upstream credentials stay in the gateway | None beyond the literal headers |
 | Chatroom tokens | The ones its `MCP_SERVERS` entry asks for | None | At most the ones the admin grants |
 | Who it serves | Each user, as themselves | Everyone in the deployment, as one key | Each user, as the vendor signs them in |
-| Examples | `services/papers-mcp`, `services/lab-tools` | [examples/litellm-mcp](../examples/litellm-mcp/README.md) | A vendor's own remote MCP server |
+| Examples | `services/papers-mcp`, `services/lab-tools` | [examples/litellm-mcp](../../examples/litellm-mcp/README.md) | A vendor's own remote MCP server |
 
 Make it a **first-party server** when it:
 
@@ -327,7 +327,7 @@ A tool writes with Claude's rights, never more:
   doesn't hold up the others.
 - Log what happened (which tool, for whom, how long, the outcome), never tokens or the
   content of files, memory or results.
-- Each setting the server reads gets a row in its table in [settings](settings.md); the
+- Each setting the server reads gets a row in its table in [settings](../operate/settings.md); the
   settings check compares them. The name setting (`<NAME>_NAME`) must match the server's
   name in `MCP_SERVERS`, since tokens are signed for that name.
 
@@ -375,9 +375,9 @@ the tools the team asked for, and each server gets its own virtual key.
    - `pyproject.toml`: `known-first-party`, pyrefly's `project-includes` and
      `search-path`, coverage's `source`;
    - `.github/workflows/quality.yml`: `coverage_sources`;
-   - `scripts/settings-check.mjs` and a section in `docs/settings.md`;
+   - `scripts/settings-check.mjs` and a section in `docs/operate/settings.md`;
    - `scripts/ci-changes.mjs` with a case in `tests/unit/ci-changes.spec.ts`, and the
-     table in `docs/ci.md`;
+     table in `docs/develop/ci.md`;
    - `scripts/docker-changes.mjs` with a case in `tests/unit/docker-changes.spec.ts`;
    - the project map in `CONTRIBUTING.md`.
 3. Run `uv lock`, then the checks above and `pnpm check:web` (it runs the unit specs).

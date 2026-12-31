@@ -8,7 +8,7 @@ expected to exist; a bundled Postgres and SeaweedFS can be turned on for trials.
 helm install knowledge infra/helm/knowledge-chatroom -n knowledge --create-namespace -f my-values.yaml
 ```
 
-[docs/kubernetes.md](../../../docs/kubernetes.md) explains the values: images, secrets,
+[docs/operate/kubernetes.md](../../../docs/operate/kubernetes.md) explains the values: images, secrets,
 login and the agent's public key, migrations with separate schema and data accounts,
 Ingress settings, and the agent's volumes. `values.yaml` documents each one, and `ci/`
 holds the value sets CI renders.

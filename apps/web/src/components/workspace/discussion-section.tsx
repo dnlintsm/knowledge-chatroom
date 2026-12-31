@@ -148,7 +148,7 @@ export function RunsAndDiscussion({ experiment, canChange, canRerun }: { experim
 }
 
 /**
- * Discussion, below Runs (docs/discussion.md, "Screens"): the threads, newest
+ * Discussion, below Runs (docs/specs/discussion.md, "Screens"): the threads, newest
  * activity first, and a box to start one, on the whole Experiment or on a Run.
  */
 export function DiscussionSection({
@@ -724,7 +724,7 @@ function Composer({
 type Target = { mode: "new"; path: string } | { mode: "section"; path: string };
 
 /**
- * Propose as conclusion (docs/discussion.md, decision 8): the text, drafted
+ * Propose as conclusion (docs/specs/discussion.md, decision 8): the text, drafted
  * from the thread's first comment, the file in the node it goes to, and the
  * file as the reviewer will see it. The proposal names the version previewed,
  * so a file that changed meanwhile is shown again rather than overwritten.
@@ -934,7 +934,7 @@ function ConclusionForm({
 
 /**
  * The thread a conclusion came from, read only, for its reviewer
- * (docs/discussion.md, "Review"). Only shown when the proposal names one,
+ * (docs/specs/discussion.md, "Review"). Only shown when the proposal names one,
  * which it does only to a reader who can see the Experiment.
  */
 export function ConclusionThread({

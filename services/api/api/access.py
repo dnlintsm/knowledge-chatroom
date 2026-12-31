@@ -65,7 +65,7 @@ def parse_admins(value: str | None) -> frozenset[str]:
 
 @dataclass(frozen=True)
 class PipelineScope:
-    """What a pipeline's key reaches (docs/pipeline-identities.md): its places and operations."""
+    """What a pipeline's key reaches (docs/specs/pipeline-identities.md): its places and operations."""
 
     id: str
     name: str
@@ -99,7 +99,7 @@ class Principal:
 
 
 # A storage or memory token without a `ws` claim. It names no workspace, and is
-# refused (401) since the compatibility cut-off (docs/workspaces.md, "Legacy tokens").
+# refused (401) since the compatibility cut-off (docs/specs/workspaces.md, "Legacy tokens").
 LEGACY_TOKEN = "legacy:default"
 
 
@@ -492,7 +492,7 @@ class AccessService:
         """
         Adds or removes a group member. Adding one for `actor` is refused when the
         group reaches inside a restricted node they don't have Full access on
-        (docs/restricted-knowledge.md, decision 7).
+        (docs/specs/restricted-knowledge.md, decision 7).
         """
         if not is_uuid(group_id) or not is_uuid(user_id):
             return False

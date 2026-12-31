@@ -203,7 +203,7 @@ interface WorkspaceValue {
   resolveConflict: (path: string, keep: "mine" | "theirs") => Promise<void>;
   theirVersion: (path: string) => Promise<string | null>;
   /**
-   * Leaving the workspace (docs/workspaces.md, "Switching with unsaved
+   * Leaving the workspace (docs/specs/workspaces.md, "Switching with unsaved
    * edits"): whether an edit hasn't saved yet; saving them all (throws with a
    * message when one can't); or dropping those still waiting.
    */

@@ -1,4 +1,4 @@
-"""The FastAPI app: POST /agent/report, as docs/remote-agent.md describes.
+"""The FastAPI app: POST /agent/report, as docs/integrate/remote-agent.md describes.
 
     uv run python -m agent.app    # http://127.0.0.1:9300, then AGENT_URL=http://127.0.0.1:9300
 

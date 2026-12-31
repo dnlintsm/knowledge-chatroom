@@ -89,7 +89,7 @@ export function checkIdentityFormat(env: Env = process.env): void {
   throw new Error(
     `IDENTITY_FORMAT=${env.IDENTITY_FORMAT} is no longer supported: identity tokens are always v2 ` +
       "(Ed25519). Unset it, and have outside services verify with the public key from " +
-      "GET /identity/public-key (docs/remote-agent.md).",
+      "GET /identity/public-key (docs/integrate/remote-agent.md).",
   );
 }
 

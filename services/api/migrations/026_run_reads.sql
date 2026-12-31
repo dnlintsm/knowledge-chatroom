@@ -1,7 +1,7 @@
 -- Which versions of a run's own recorded files (its generated Rules,
 -- models/general_rules.md) an agent or tool read while the run was running,
 -- so the run can say which Rules it read rather than which were there at the
--- end (docs/run-evidence.md). One row per run, path and version: the first
+-- end (docs/specs/run-evidence.md). One row per run, path and version: the first
 -- read of it. Only a maintainer's or collaborator's agent records one, through
 -- a storage token; a person viewing the file isn't the run reading it.
 

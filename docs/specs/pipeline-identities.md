@@ -25,7 +25,7 @@ on every execution, who started it, what it ran as, and what authorized it.
 | --- | --- | --- |
 | Credentials | Identity tokens (5 min) and storage tokens (`STORAGE_TOKEN_SECONDS`, an hour), signed with a key derived from `AUTH_SECRET`, minted only for a signed-in request or a chat run. | Nothing a background program can hold, and no token is revoked before it expires (signed tokens are checked, not looked up). |
 | Scope | A storage token is bound to its workspace (`ws`) and acts as Claude for its user: proposals in Knowledge, no deleting, sharing or managing access (`agent_refusal`). | No narrower scope: a token reaches everything its user can. |
-| Revocation | Membership and grants are read again on every request and every tool call (docs/workspaces.md, Revalidation). agent-py stops a run at its next tool boundary once the user isn't a member (`agent/revocation.py`). | There is nothing to revoke but the person's access. |
+| Revocation | Membership and grants are read again on every request and every tool call (docs/specs/workspaces.md, Revalidation). agent-py stops a run at its next tool boundary once the user isn't a member (`agent/revocation.py`). | There is nothing to revoke but the person's access. |
 | Record | A Run has `startedBy` (a person) and `provenance` (chat, model, skill, tools). The audit log has `actor_type` user or agent, `actor_id` and `via`. | A Run doesn't say what it ran as or what authorized it, and the audit log can't name a pipeline. |
 
 ## Decisions
@@ -214,7 +214,7 @@ contract adds the routes, `Pipeline`, `PipelineKey`, `RunExecution` and the 401 
 | `PIPELINES` | `off` | `on` lets Members make pipelines and lets keys reach the storage routes. Off, `/pipelines` answers 404 and keys are refused. |
 | `PIPELINE_KEY_MAX_DAYS` | `365` | The longest a key may last. |
 
-Both get rows in `docs/settings.md` and entries in `.env.example`.
+Both get rows in `docs/operate/settings.md` and entries in `.env.example`.
 
 ## Tests this batch asks for
 
@@ -267,7 +267,7 @@ Both get rows in `docs/settings.md` and entries in `.env.example`.
    audit log.
 
 `SECURITY.md` gains a line for pipelines under "Claude and outside tools" in step 2, and
-`docs/workspaces.md`'s operation matrix gains the pipeline rows.
+`docs/specs/workspaces.md`'s operation matrix gains the pipeline rows.
 
 ## Open points for review
 

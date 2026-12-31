@@ -14,7 +14,7 @@ import { FindPerson } from "./find-person";
 import { usePlatformApi } from "./platform-page";
 
 /**
- * The workspace inventory (docs/workspaces.md, "Workspace
+ * The workspace inventory (docs/specs/workspaces.md, "Workspace
  * inventory"): every workspace in the deployment, active and archived, with
  * who created it, how many members it has, its Owners and when it was last
  * used, and no content. "Add an Owner" is for a workspace whose Owners can no

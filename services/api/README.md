@@ -29,7 +29,7 @@ What it serves:
 | Shared memory and memory packs | The memory overview (`GET /memory`), shared notes at the workspace, a node or a group (share, edit, delete, modes, proposals and their decisions), and memory packs (`/memory/packs`, `/memory/installs`: publish, install, fork, uninstall, verify, yank) | `memory_routes.py`, `shared_memory.py`, `memory_packs.py` |
 | Memory import, and memory for chat runs | `/memory/import`: pasted memory, `.md` files and `.zip` exports into the inbox, with plain text sorted into notes by the small model (`llm.py`). `/memory/agent` for a chat run or a remote backend's run: the prompt's memory section and the `memory_*` and `chats_*` tools, with search by meaning when the embedding model is set here | `memory_import.py`, `llm.py`, `memory_agent.py` |
 | Learning from chats | The background learner: chats quiet for `MEMORY_IDLE_MINUTES` are read by the small model, which adds, updates or deletes notes (with Undo) or, in Ask first, proposes them | `memory_learn.py`, `app.py` |
-| Workspaces | `/workspaces` (list, create, members, exact-email lookup, add a member), and the workspace of every storage, memory and skills request: the `X-Knowledge-Workspace` header, `?workspace=` or a token's `ws` claim, with membership checked each time ([design](../../docs/workspaces.md)). | `workspaces.py`, `storage.py` |
+| Workspaces | `/workspaces` (list, create, members, exact-email lookup, add a member), and the workspace of every storage, memory and skills request: the `X-Knowledge-Workspace` header, `?workspace=` or a token's `ws` claim, with membership checked each time ([design](../../docs/specs/workspaces.md)). | `workspaces.py`, `storage.py` |
 | Identity keys, MCP tokens and suggestions | `GET /identity/public-key` (the key outside services verify tokens with), `POST /identity/mcp-tokens` (a remote backend's run tokens traded for its MCP servers' tokens, or for the login provider's own by token exchange) and `POST /suggest` (the chat's follow-up chips: one small-model call, answered as AG-UI events) | `server_routes.py`, `mcp_tokens.py`, `token_exchange.py`, `refresh_tokens.py`, `suggest.py` |
 
 Behind them:
@@ -96,7 +96,7 @@ never both apply one. Then it checks the database:
 With `MIGRATIONS=off`, it only waits for another process to apply them. It also waits when
 its database account may not change the schema (one for data only, beside an account that
 owns the schema): `python -m api.migrate` then applies them with `MIGRATION_DATABASE_URL`
-([deployment guide](../../docs/deployment.md#separate-schema-and-data-accounts)).
+([deployment guide](../../docs/operate/deployment.md#separate-schema-and-data-accounts)).
 
 ## Run it
 

@@ -17,7 +17,7 @@ import {
 
 /**
  * Which agent the chat talks to (apps/web/src/lib/agent-target.ts) and what each run
- * tells it (apps/web/src/lib/chatroom-props.ts); docs/remote-agent.md is the contract.
+ * tells it (apps/web/src/lib/chatroom-props.ts); docs/integrate/remote-agent.md is the contract.
  */
 
 test("without AGENT_URL the chat uses the Python chat agent", () => {

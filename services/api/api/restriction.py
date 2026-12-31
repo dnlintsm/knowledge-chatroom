@@ -1,4 +1,4 @@
-"""Restricted Knowledge nodes (docs/restricted-knowledge.md).
+"""Restricted Knowledge nodes (docs/specs/restricted-knowledge.md).
 
 A restricted node stops grants above it (on its ancestors and on the
 workspace root) from reaching it or anything below it. The boundary itself

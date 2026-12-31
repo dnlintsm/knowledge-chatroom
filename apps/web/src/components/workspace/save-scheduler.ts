@@ -175,7 +175,7 @@ export class SaveScheduler {
   };
 
   /**
-   * Leaving the workspace with "Save" (docs/workspaces.md, Screens): every
+   * Leaving the workspace with "Save" (docs/specs/workspaces.md, Screens): every
    * edit, in every place, with those here that failed tried once more.
    */
   settleAll = () => {

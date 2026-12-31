@@ -14,7 +14,7 @@ import { useWorkbench } from "./workbench";
 
 /**
  * The end of the Experiments view: the deleted experiments you may restore
- * (docs/run-evidence.md, "Recovering a deleted Experiment"), behind a
+ * (docs/specs/run-evidence.md, "Recovering a deleted Experiment"), behind a
  * "Recently deleted" link that shows only when there are some.
  */
 export function RecentlyDeleted() {

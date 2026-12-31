@@ -4,7 +4,7 @@ import { requireSignIn } from "../sign-in";
 
 export const dynamic = "force-dynamic";
 
-/** What people reported from inside the app (docs/reports.md). */
+/** What people reported from inside the app (docs/operate/reports.md). */
 export default async function PlatformReportsPage() {
   await requireSignIn("/platform/reports");
   return (

@@ -2,7 +2,7 @@ name: JavaScript dependency audit
 
 # The pnpm side of python-audit.yml (issue #304): fails on an advisory against a
 # locked production dependency unless pnpm-workspace.yaml lists it as reviewed
-# (auditConfig.ignoreGhsas, each explained in docs/development.md).
+# (auditConfig.ignoreGhsas, each explained in docs/develop/setup.md).
 
 on:
   pull_request:

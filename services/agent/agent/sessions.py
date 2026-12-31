@@ -11,7 +11,7 @@ that knew none of the earlier turns.
 Here the links are files under `<AGENT_PY_WORKDIR>/.sessions/<run folder>/`,
 one per chat, named by a hash of the chat's id. They are of use only together
 with the transcripts, so a deployment keeps both across restarts: this folder
-and Claude Code's home (docs/deployment.md).
+and Claude Code's home (docs/operate/deployment.md).
 
 A link whose transcript is gone (Claude Code removes old ones, or its home was
 not kept) is dropped when it is read, and the chat starts a new session, as it

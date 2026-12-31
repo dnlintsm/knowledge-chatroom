@@ -1,4 +1,4 @@
--- Discussion on Experiments (docs/discussion.md): comments on an Experiment,
+-- Discussion on Experiments (docs/specs/discussion.md): comments on an Experiment,
 -- each optionally naming one of its Runs, in threads one level deep. They are
 -- not evidence: a Run's record, files and provenance never include them.
 --

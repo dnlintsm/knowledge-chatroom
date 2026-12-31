@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { adminsNote, personName, type PlatformAdmin } from "../../apps/web/src/lib/platform";
 
-/** The platform page's Admins section (docs/workspaces.md, "Platform admins"). */
+/** The platform page's Admins section (docs/specs/workspaces.md, "Platform admins"). */
 
 const someone: PlatformAdmin = {
   id: "1",

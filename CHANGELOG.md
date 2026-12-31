@@ -25,7 +25,7 @@ stops or comes back empty says so in its place. Six database migrations run on s
   | `GET /skills/run` | `GET /plugins/run`, with a chat run's storage token |
 
   An Experiment's new `latestRun` field is the id of its latest Run, also in the answer that
-  starts one. A remote backend that followed step 5 of docs/remote-agent.md finishes its runs
+  starts one. A remote backend that followed step 5 of [docs/remote-agent.md](docs/integrate/remote-agent.md) finishes its runs
   by the old route, so change it before you upgrade.
 - Claude's `set_experiment_results` tool is gone with them: `finish_run` does the same by the
   Run's id. If a skill of your own names the old tool, change it.
@@ -37,7 +37,7 @@ stops or comes back empty says so in its place. Six database migrations run on s
   notes of an app that ran without server storage until now.
 - If `ROW_SECURITY_ROLE` names a role your database's admins manage, and it doesn't get
   privileges on new tables by default
-  ([Deployment](docs/deployment.md#separate-schema-and-data-accounts)), grant it
+  ([Deployment](docs/operate/deployment.md#separate-schema-and-data-accounts)), grant it
   `SELECT, INSERT, UPDATE, DELETE` on `chat_shares`, `SELECT, INSERT, DELETE` on
   `chat_share_access`, and `SELECT, INSERT` on `reports` and `report_attachments`. Storage
   isn't served (503) until it has them.
@@ -72,7 +72,7 @@ stops or comes back empty says so in its place. Six database migrations run on s
   them at `/platform/reports`, with a status, the version it was fixed in, a private note, and
   a draft to paste into a GitHub issue. Nothing is sent outside your deployment. Screenshots
   and chat text are deleted `REPORT_RETENTION_DAYS` (90) after a report is closed. See
-  [Reports](docs/reports.md).
+  [Reports](docs/operate/reports.md).
 - **Announcements** (#476): platform admins write a short message for everyone, Info or
   Maintenance with its times, and it shows as a banner on every open page until it ends. Closing
   one closes it for you everywhere.
@@ -88,7 +88,7 @@ stops or comes back empty says so in its place. Six database migrations run on s
   renew it during a long run. Without a token the server isn't contacted, and the answer says
   why beneath. It needs login, a database, the `OIDC_*` settings and `REFRESH_TOKEN_KEYS` on
   `api`. `OIDC_OFFLINE_ACCESS=true` on the UI keeps it working after the provider's session
-  ends. See [MCP servers](docs/mcp-servers.md#tokens-the-chatroom-gets-from-keycloak).
+  ends. See [MCP servers](docs/integrate/mcp-servers.md#tokens-the-chatroom-gets-from-keycloak).
 - **Plugin Studio** (#469): make and edit a whole plugin beside the chat: its manifest, its
   skills and its MCP servers, with compare, review, export and publish
   (`GET /plugins/{id}/detail`).
@@ -193,14 +193,14 @@ database migrations run on start.
   setting on `api`, and on `agent` keep each variable a server names as `${VAR}` in its
   headers or `env`, since `agent` still fills those in. A deployment that set
   `MCP_SERVERS` on `agent` alone must move it to `api`. A remote backend that read its own
-  copy can keep doing so, or switch to `GET /plugins/run` (docs/remote-agent.md, step 8).
+  copy can keep doing so, or switch to `GET /plugins/run` ([docs/remote-agent.md](docs/integrate/remote-agent.md), step 8).
 - Migrations `033_chat_snapshot_messages.sql` and `034_skill_draft_trials.sql` run on start:
   they add tables for saved chat messages and for trying a skill draft in one chat. Existing
   chats keep working as they are.
 - Some older chats show a copy of Claude's workspace note inside your own messages. New ones
   don't (#354). To clean the old ones, run `python -m api.repair_chat_history`, which only
   counts them until you add `--apply`; see
-  [Repair older saved chat messages](docs/deployment.md#repair-older-saved-chat-messages)
+  [Repair older saved chat messages](docs/operate/deployment.md#repair-older-saved-chat-messages)
   for the order to do it in (#355).
 - Migration `034_plugin_settings.sql` runs on start: it adds the tables that keep plugin
   modes (for everyone, for each user, and for each chat). Nothing changes until someone sets
@@ -271,7 +271,7 @@ database migrations run on start.
   in this browser. It changes the page in place, with your open file and drafts as they were.
   `UI_DEFAULT_LOCALE` (`en` or `zh-TW`) sets the default for everyone else. What people and
   Claude wrote isn't translated, nor are some error details from the API
-  ([Interface language](docs/i18n.md)).
+  ([Interface language](docs/develop/i18n.md)).
 - **Skill Studio** (#367): a skill opens in a tab beside the chat as a process SOP (when to
   use it, inputs, steps, output), as a diff or as the raw `SKILL.md`. Start from the current
   chat, a template or questions from Claude, and ask Claude to change one section. **Try draft**
@@ -282,7 +282,7 @@ database migrations run on start.
   choose. The search runs in the background, and its ranking is kept for 24 hours. `mock` gives
   sample names; real rankings need a Python module of your own. Everyone who can open the
   process sees the same names, also ones outside their access, so turn it on only where that is
-  fine. See [Process similarity](docs/similarity.md) (`GET|POST /nodes/{id}/similarity`).
+  fine. See [Process similarity](docs/operate/similarity.md) (`GET|POST /nodes/{id}/similarity`).
 - **Your own name for the assistant** (#357): `ASSISTANT_NAME`, the same on the UI and `agent`,
   replaces "Claude" in the app and tells Claude its name.
 - **Hidden files** (#371, #379): Files has **Hide technical files**, off at first, which hides
@@ -295,7 +295,7 @@ database migrations run on start.
 - **LiteLLM gateway example** (#419): `examples/litellm-mcp` puts a team's MCP server behind a
   LiteLLM gateway, with a guide to publishing it as a plugin. It hasn't been run against a live
   gateway.
-- **MCP server rules and template** (#439): [docs/mcp-servers.md](docs/mcp-servers.md) says when
+- **MCP server rules and template** (#439): [docs/mcp-servers.md](docs/integrate/mcp-servers.md) says when
   a tool belongs in a first-party server, a team server behind the LiteLLM gateway or a
   vendor's, and the rules every server meets (who is calling, tool schemas and annotations,
   paged results, writes that name what they replace). `services/mcp-template` is a server that follows them, with a test for each:
@@ -319,7 +319,7 @@ database migrations run on start.
 - **Helm chart** (#374): `infra/helm/knowledge-chatroom` deploys the UI, `api` and `agent`
   to Kubernetes, with a Job for the migrations (the schema owner's login reaches only the
   Job), an Ingress for the UI only, volumes for the agent's sessions, and an optional
-  bundled Postgres and SeaweedFS for trials. See [Kubernetes](docs/kubernetes.md).
+  bundled Postgres and SeaweedFS for trials. See [Kubernetes](docs/operate/kubernetes.md).
 - **Settings** (#372): a gear at the bottom of the icon rail opens Settings, one place for
   your own choices: your account and Sign out, the theme (Light, Dark or System, now
   remembered in this browser) and Compact or Detailed agent steps, each skill's and
@@ -330,7 +330,7 @@ database migrations run on start.
   `MIGRATION_DATABASE_URL`, the schema's account, and also sets up search by meaning there.
   `ROW_SECURITY_ROLE` names a restricted role the database's admins manage instead of
   `knowledge_user`, so the app grants nothing. See
-  [Separate schema and data accounts](docs/deployment.md#separate-schema-and-data-accounts).
+  [Separate schema and data accounts](docs/operate/deployment.md#separate-schema-and-data-accounts).
 - **Plugins** (#360, step 1): the Skills view is the **Plugins** view. Skills are grouped
   under the plugin they come in, with the MCP servers each plugin uses and whether they are
   in the "+" menu; `GET /plugins` lists them and each skill in `GET /skills` names its
@@ -390,7 +390,7 @@ database migrations run on start.
   account menu, the active icon in the rail folds the sidebar, and the copy button is smaller
   and sits beside the message.
 - **Skill scripts work in the agent image, and read less** (#290, #302). The image now has
-  bubblewrap and socat; `docker-compose.scripts.yml` and `docs/kubernetes.md` have the container
+  bubblewrap and socat; `docker-compose.scripts.yml` and [`docs/kubernetes.md`](docs/operate/kubernetes.md) have the container
   options and limits scripts need. On Linux a script now reads only its run folder and the system's programs, not the
   rest of the disk. If you have `SKILL_SCRIPTS=on` with an interpreter or data
   outside `/usr` (such as `/opt/node`), name it in the new `SKILL_SCRIPTS_ALLOW_READ`.
@@ -496,7 +496,7 @@ lose their `-py` names and need Python 3.14. Six database migrations run on star
 - `pnpm env:check` lists eight new optional settings: `AGENT_PY_WORKDIR`,
   `AGENT_WORKDIR_IDLE_HOURS`, `CHAT_MODELS`, `MCP_SERVER_URL`, `OIDC_ASSUME_EMAIL_VERIFIED`,
   `PIPELINES`, `PIPELINE_KEY_MAX_DAYS` and `ROW_SECURITY`; `pnpm env:upgrade` appends them
-  commented out. [Settings](docs/settings.md) describes every setting each process reads.
+  commented out. [Settings](docs/operate/settings.md) describes every setting each process reads.
 - Storage API clients:
   - The run routes from before Runs (`POST /experiments/runs`, `/experiments/{id}/finish`,
     `/reads` and `/inputs`) still work in this release, act on the Experiment's latest Run,
@@ -511,11 +511,11 @@ lose their `-py` names and need Python 3.14. Six database migrations run on star
     the API server refuses storage (503) while Postgres can't enforce access itself.
   - A malformed path or percent-escape answers 400 where some routes answered 500.
 - Remote agent backends keep working: forwarded props stay at version 2, with a new
-  optional `model`. See [Remote agent](docs/remote-agent.md) for the model picker.
+  optional `model`. See [Remote agent](docs/integrate/remote-agent.md) for the model picker.
 
 ### Added
 
-- Runs (#267, batch C; [Experiments and Runs](docs/experiment-runs.md)). An Experiment is
+- Runs (#267, batch C; [Experiments and Runs](docs/specs/experiment-runs.md)). An Experiment is
   the question and each Run one execution of it, numbered in its Experiment, with its own
   label, parameters, results, state and provenance. Runs work in the Experiment's files and
   only one runs at a time; when a Run finishes it records every file of the Experiment
@@ -527,7 +527,7 @@ lose their `-py` names and need Python 3.14. Six database migrations run on star
 - Import folder as Experiment (#267, batch C): `POST /experiments/import` turns a folder
   already in the workspace into a new Experiment without sending its bytes again, with a
   preview first. A `params.json` at the folder's top gives the planned parameters.
-- Run evidence (#267, batch A; [Run evidence](docs/run-evidence.md)).
+- Run evidence (#267, batch A; [Run evidence](docs/specs/run-evidence.md)).
   `GET /files/<path>?version=<id>` reads one of a file's past versions with the live file's
   access check. A run records which versions of its Rules (`models/general_rules.md`) an
   agent or tool read (`GET /experiments/{id}/reads`). The run panel shows input drift
@@ -538,14 +538,14 @@ lose their `-py` names and need Python 3.14. Six database migrations run on star
   for what you may restore: your own, and for Owners and Admins shared and archived ones
   (`GET /experiments?deleted=1`, `POST /experiments/{id}/restore`).
 - Restricted Knowledge nodes (#267, batch B;
-  [Restricted Knowledge](docs/restricted-knowledge.md)). A restricted node stops access
+  [Restricted Knowledge](docs/specs/restricted-knowledge.md)). A restricted node stops access
   inherited from above: grants on its ancestors and the root no longer reach it or anything
   below it. Sharing on a node lists who can open it and why, and **Restrict** previews who
   and which groups would lose access, with a choice of whom to keep. A workspace Owner can
   take a restricted node over, which is audited and shown on the node. Routes:
   `GET /nodes/{id}/access`, `GET|PUT /nodes/{id}/restriction` and
   `POST /nodes/{id}/takeover`.
-- Pipelines (#267, batch D; [Pipeline identities](docs/pipeline-identities.md)), with
+- Pipelines (#267, batch D; [Pipeline identities](docs/specs/pipeline-identities.md)), with
   `PIPELINES=on`. A pipeline is a named identity a Member makes so a program that runs on
   its own (a nightly import, a CI job) can work in the workspace for them, narrowed to the
   places and operations (`read`, `write`, `runs`, `upload`) they choose and never past their
@@ -555,7 +555,7 @@ lose their `-py` names and need Python 3.14. Six database migrations run on star
   Knowledge are proposals, and the audit log, file versions and proposals credit it. The
   Pipelines dialog is in the workspace menu, and every Run records who started it, as whom
   it ran and who authorized it (`provenance.execution`).
-- Discussion on Experiments (#267, batch E; [Discussion](docs/discussion.md)). Anyone who
+- Discussion on Experiments (#267, batch E; [Discussion](docs/specs/discussion.md)). Anyone who
   can see an Experiment can comment on it or on one of its Runs, in threads one level deep,
   while it isn't archived. Authors edit (with earlier versions kept) and delete their own
   comments; the maintainer, and Owners and Admins on a shared Experiment, remove others'.
@@ -570,7 +570,7 @@ lose their `-py` names and need Python 3.14. Six database migrations run on star
   role, and `/health` says whether row security is on (#311).
 - [SECURITY.md](SECURITY.md) (how to report a vulnerability, and what each role and process
   is trusted with), [CONTRIBUTING.md](CONTRIBUTING.md), `AGENTS.md`, `REVIEW.md` for
-  reviews, issue and pull request templates, and [Settings](docs/settings.md), which a CI
+  reviews, issue and pull request templates, and [Settings](docs/operate/settings.md), which a CI
   check compares with the code.
 
 ### Changed
@@ -665,9 +665,9 @@ read-only flag, so roles alone decide who may write. Four database migrations ru
 
 ### Upgrading from 0.2.3
 
-- Move the backend to Python (issues #169, #176, #190 and #264; the [Deployment](docs/deployment.md)
-  guide and the [api-py](services/api-py/README.md) and
-  [agent-py](services/agent-py/README.md) READMEs have the details). The compose demo does
+- Move the backend to Python (issues #169, #176, #190 and #264; the [Deployment](docs/operate/deployment.md)
+  guide and the [api-py](services/api/README.md) and
+  [agent-py](services/agent/README.md) READMEs have the details). The compose demo does
   all of this; for your own deployment:
   1. Back up the database and the bucket first, as for any release with migrations: api-py
      applies them now. On a newer database than it knows, api-py refuses to start.
@@ -731,7 +731,7 @@ read-only flag, so roles alone decide who may write. Four database migrations ru
   `AGENT_PY_HOST`/`AGENT_PY_PORT` (`127.0.0.1:9300`).
 - Remote agent backends keep working: forwarded props stay at version 2. The run's storage
   and memory tokens now carry its workspace (`ws`), so a backend that uses them stays in the
-  workspace the run started in without any change ([Remote agent](docs/remote-agent.md)).
+  workspace the run started in without any change ([Remote agent](docs/integrate/remote-agent.md)).
 
 ### Added
 
@@ -822,7 +822,7 @@ read-only flag, so roles alone decide who may write. Four database migrations ru
     -F 'meta={"id":"0b8f6c2e-3d1a-4f5b-9c7e-2a4d6e8f0a1b","path":"Etch/Module 3/Endpoint/Recipe tuning","title":"Higher RF"}' \
     -F 'report.md=@./report.md' -F 'data/metrics.csv=@./metrics.csv'
   ```
-- Workspaces on the backend (issue #226, step 4 of [the design](docs/workspaces.md)): any
+- Workspaces on the backend (issue #226, step 4 of [the design](docs/specs/workspaces.md)): any
   signed-in user can create a workspace and becomes its Owner, with Full access on its root.
   Owners and Admins add people who have signed in, looked up by exact email, as Member or
   Admin with a starting access of none, Can view or Can edit. New routes: `GET`/`POST
@@ -871,7 +871,7 @@ read-only flag, so roles alone decide who may write. Four database migrations ru
 - Share and the Admin panel call the top content access **Full access** instead of
   Owner, so it doesn't read like the Owner workspace role next to it (issue #226).
 - Workspace administration on the API server (issue #255, step 2 of [Administration and
-  handover](docs/workspaces.md#administration-and-handover)). `PATCH
+  handover](docs/specs/workspaces.md#administration-and-handover)). `PATCH
   /workspaces/{id}/members/{userId}` changes a role: Owners set any role, Admins make a
   Member an Admin or step down themselves, and the last Owner can't be demoted (409);
   transferring ownership is making someone Owner, then stepping down. `DELETE
@@ -906,7 +906,7 @@ read-only flag, so roles alone decide who may write. Four database migrations ru
   stopped working on it, and they hear it even once they can't see it, so an open draft
   closes for them.
 - The workspace inventory and Owner recovery on the API server (issue #255, step 4 of
-  [Administration and handover](docs/workspaces.md#workspace-inventory)). `PLATFORM_ADMINS`
+  [Administration and handover](docs/specs/workspaces.md#workspace-inventory)). `PLATFORM_ADMINS`
   names the deployment's admins (emails or login subjects; in local mode the local user is
   one; nobody by default). `GET /platform/workspaces` lists every workspace, active and
   archived, with its creator, member count, Owners, when it was last used and whether
@@ -1057,7 +1057,7 @@ Nothing is removed or renamed in this release.
   `.env.example`. Without it the "+" menu has no Search papers entry.
 - Remote agent backends keep working: forwarded props stay at version 2 and only gain an
   optional `tools` field (the chips the user turned on). A Python backend that wants the
-  Papers chip follows step 8 in `docs/remote-agent.md`.
+  Papers chip follows step 8 in [`docs/remote-agent.md`](docs/integrate/remote-agent.md).
 
 ### Added
 
@@ -1185,7 +1185,7 @@ an upgrade, so follow the steps below.
   the app or agent still has `IDENTITY_FORMAT=v1` (or any value other than `v2`) set, the
   agent refuses to start and says why: remove the variable from `.env` and the compose
   file, and make sure remote backends and MCP servers verify with the public key from
-  `GET /identity/public-key` (see `docs/remote-agent.md`). Deployments without outside
+  `GET /identity/public-key` (see [`docs/remote-agent.md`](docs/integrate/remote-agent.md)). Deployments without outside
   services only need the variable unset, if it was set.
 - **Convert old run folders before upgrading** (#107). Folders holding `xdoe-report/` can
   no longer be turned into runs, and a run's report is only its top-level `report.md`.
@@ -1262,7 +1262,7 @@ and get their own storage tokens.
   `AUTH_SECRET` (`v2`, Ed25519) instead of HMAC with the secret itself (#88). Outside
   services verify them with the public key from the agent's `GET /identity/public-key`
   (also logged at startup), so they no longer need `AUTH_SECRET`. Remote backends and MCP
-  servers that verify `v1` tokens: switch to the public key (see `docs/remote-agent.md`
+  servers that verify `v1` tokens: switch to the public key (see [`docs/remote-agent.md`](docs/integrate/remote-agent.md)
   and `examples/python-agent`), or set `IDENTITY_FORMAT=v1` on the app and the agent until
   you do. `IDENTITY_FORMAT=v1` will be removed in the next release.
   Deployments without outside services need no change.
@@ -1367,7 +1367,7 @@ can go to a remote agent backend.
   off while storage and skills stay on this repo's server. Every chat run carries the
   user and where they are (node, experiment, open file) in
   `forwardedProps.knowledge_chatroom` (version 2: `experiment` with its `state` and
-  `report`, no `run_dir`). See `docs/remote-agent.md`.
+  `report`, no `run_dir`). See [`docs/remote-agent.md`](docs/integrate/remote-agent.md).
 - The Runs view (#82) replaces Traverse: every run here and below, a **+** to start one,
   and a **Runs** tab comparing them by state, place, parameters and results. Runs can
   sit at the workspace root, have a state (ready, running, done, failed), and open from a
@@ -1413,7 +1413,7 @@ suggestions, and login that fails closed in production.
 - Migrations `013` (whoever adds a knowledge node owns it) and `014_last_seen.sql`
   (`users.last_seen_at` for the admin panel) apply at agent startup. Back up first, as
   for any upgrade.
-- Serving over HTTPS: see the new HTTPS section in `docs/deployment.md`.
+- Serving over HTTPS: see the new HTTPS section in [`docs/deployment.md`](docs/operate/deployment.md).
 
 ### Added
 
@@ -1526,6 +1526,6 @@ open <http://localhost:3000> (#51). See the README for running from source.
 ### Known limitations
 
 - Single-user demo defaults: the Docker stack runs without login and with local
-  storage credentials. See `docs/deployment.md` before sharing it.
+  storage credentials. See [`docs/deployment.md`](docs/operate/deployment.md) before sharing it.
 - Chat needs an Anthropic API key; search by meaning downloads its model (about
   120 MB) on first start.

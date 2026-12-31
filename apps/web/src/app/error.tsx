@@ -18,7 +18,7 @@ function crashedAt(): ReportPlace {
 }
 
 /**
- * What shows in place of a page that stopped working (docs/reports.md). It
+ * What shows in place of a page that stopped working (docs/operate/reports.md). It
  * offers to report it when this server takes reports from this person, which it
  * asks, as nothing of the workspace is left to say so.
  */

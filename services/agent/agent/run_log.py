@@ -1,7 +1,7 @@
 """Which run a log line is about.
 
 The web server logs one line for each run, with its id, and a report someone
-sends about a failed reply carries that id too (docs/reports.md). What is
+sends about a failed reply carries that id too (docs/operate/reports.md). What is
 logged while a run is under way starts with the same id here, the library's
 lines included, so one search finds them all. (Its adapter prints its own once
 more, on a handler of its own, without the id.)

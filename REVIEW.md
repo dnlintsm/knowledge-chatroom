@@ -96,7 +96,7 @@ the rights of each actor. Apply the sections below when the diff touches that be
   Migrations are tracked by filename. Put changes needed by deployed databases in a new
   numbered migration and check workspace-content tables for applicable row policies.
   Check renamed or removed settings against `scripts/env-upgrade-plan.mjs` and published
-  settings against `docs/settings.md` and `.env.example`.
+  settings against `docs/operate/settings.md` and `.env.example`.
 - Follow an affected path through `scripts/ci-changes.mjs`, the workflow job and its gate.
   The documented required contexts are `checks`, `python` and `preview`. They must report
   on docs-only PRs and detect an unexpectedly skipped suite. Check path-rule tests and

@@ -27,7 +27,7 @@ function queryString(params: SearchParams): string {
 }
 
 /**
- * A workspace's page, /w/<slug> (docs/workspaces.md). The slug is
+ * A workspace's page, /w/<slug> (docs/specs/workspaces.md). The slug is
  * resolved to the workspace's id once, here; the page then sends that id with
  * every request (src/lib/workspace-request.ts). With login on, it is for
  * signed-in users only.
@@ -83,7 +83,7 @@ function Centered({ testId, children }: { testId: string; children: React.ReactN
 
 /**
  * The one page for a workspace that doesn't exist and one the user isn't a
- * member of (docs/workspaces.md, "Screens"). It never names what the URL
+ * member of (docs/specs/workspaces.md, "Screens"). It never names what the URL
  * asked for, so it can't tell anyone whether that workspace exists; it lists
  * the user's own instead.
  */

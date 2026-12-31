@@ -6,7 +6,7 @@ Status: **proposed**, tracked in
 of [#178](https://github.com/dnlintsm/knowledge-chatroom/issues/178).
 
 Today a run is an Experiment with a report (see "Runs are experiments" in
-[architecture.md](architecture.md#runs-are-experiments)). Running the same question again
+[architecture.md](../architecture/overview.md#runs-are-experiments)). Running the same question again
 makes a whole new Experiment, so an Experiment can't hold more than one execution. Runs of one
 question can't be compared inside it, and one run can't be archived or deleted on its own.
 #185 renamed what users see to "Experiment" and left the storage API's run names for this

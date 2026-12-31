@@ -111,7 +111,7 @@ test("the comment groups screens by area, with the ones the PR adds on top", asy
   write("work/preview/walkthrough.gif");
   const files = [
     { filename: "e2e/login.spec.ts", patch: '@@\n+  await shot(small, "chat-sharing/shared-copy-phone-zh-tw");\n-  await shot(page, "chat/steps-open");\n+    await shot(page, "chat/steps-open");' },
-    { filename: "docs/testing.md", patch: '+`shot(page, "skills/hub")`' },
+    { filename: "docs/develop/testing.md", patch: '+`shot(page, "skills/hub")`' },
   ];
   const [{ body }] = await runComment("name: Update PR comment\n", ran, { files });
   expect(body.startsWith(`${MARKER}\n## UI preview for aaaaaaa`)).toBe(true);

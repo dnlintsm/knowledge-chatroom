@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * The platform page's first section: every workspace in the deployment, for
- * its admins (docs/workspaces.md, "Platform admins" and "Workspace
+ * its admins (docs/specs/workspaces.md, "Platform admins" and "Workspace
  * inventory"). Anyone else is told the page isn't for them.
  */
 export default async function PlatformWorkspacesPage() {

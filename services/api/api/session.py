@@ -54,7 +54,7 @@ from .storage import Storage
 ROLE_VERB: dict[str, str] = {"viewer": "view", "editor": "edit", "owner": "manage"}
 ARCHIVED = "This experiment is archived; restore it to change it"
 DISCUSSION_CLOSED = "Discussion is closed while this experiment is archived"
-# Where a conclusion goes by default (docs/discussion.md, decision 8).
+# Where a conclusion goes by default (docs/specs/discussion.md, decision 8).
 CONCLUSIONS_FOLDER = "conclusions"
 # How many numbered names the default conclusion path tries before asking for one.
 CONCLUSION_PATH_TRIES = 50
@@ -125,7 +125,7 @@ class Session:
             return None
         return role
 
-    # A pipeline reaches only its places (docs/pipeline-identities.md, decision 3):
+    # A pipeline reaches only its places (docs/specs/pipeline-identities.md, decision 3):
     # a node and its subtree, an Experiment and its Runs. Outside them it is as if
     # its owner had no access. Everyone else reaches everything their access does.
 
@@ -226,7 +226,7 @@ class Session:
     async def execution(self) -> dict[str, Any]:
         """
         Who asks, what as, and what authorized it, for a Run's record
-        (docs/pipeline-identities.md, decision 11): the user, Claude in their
+        (docs/specs/pipeline-identities.md, decision 11): the user, Claude in their
         chat, or a pipeline acting for its owner.
         """
         principal = self.principal
@@ -358,7 +358,7 @@ class Session:
                     **node,
                     "role": role,
                     "fileCount": node["fileCount"] if role else 0,
-                    # Shown to everyone who can open it (docs/restricted-knowledge.md, decision 8).
+                    # Shown to everyone who can open it (docs/specs/restricted-knowledge.md, decision 8).
                     "takenOver": taken.get(node["id"]) if role else None,
                 }
             )
@@ -427,7 +427,7 @@ class Session:
                 self.principal.user_id,
             )
 
-    # Restricted nodes (docs/restricted-knowledge.md): turning restriction on or
+    # Restricted nodes (docs/specs/restricted-knowledge.md): turning restriction on or
     # off needs Full access on the node; Owners and Admins also see who can open
     # one, and an Owner can take one over.
 
@@ -1196,7 +1196,7 @@ class Session:
             )
         await self._refresh_report(await self.experiment(experiment_id), create=True)
 
-    # Runs (docs/experiment-runs.md): whoever sees an Experiment sees its Runs;
+    # Runs (docs/specs/experiment-runs.md): whoever sees an Experiment sees its Runs;
     # its maintainer and collaborators start, finish, archive, delete and
     # restore them while it isn't archived. Claude starts and finishes Runs but
     # doesn't archive, delete or restore them.
@@ -1511,7 +1511,7 @@ class Session:
 
     async def deleted_experiments(self) -> list[dict[str, Any]]:
         """
-        The deleted experiments you may restore (docs/run-evidence.md): your own,
+        The deleted experiments you may restore (docs/specs/run-evidence.md): your own,
         and as an Owner or Admin the shared and archived ones too.
         """
         self._need_person("list")
@@ -1571,7 +1571,7 @@ class Session:
 
     async def set_collaborator(self, experiment_id: str, user_id: str, add: bool) -> bool:
         """
-        Adds or removes a collaborator (docs/workspaces.md, "Experiment handover"):
+        Adds or removes a collaborator (docs/specs/workspaces.md, "Experiment handover"):
         the maintainer adds members who can view the node and removes anyone; a
         collaborator removes themselves. Whether anything changed.
         """
@@ -1936,7 +1936,7 @@ class Session:
 
     # Chat history: the principal's own, whatever their role (chats.py)
 
-    # Discussion (docs/discussion.md): whoever can see an Experiment comments on
+    # Discussion (docs/specs/discussion.md): whoever can see an Experiment comments on
     # it while it isn't archived. Comments are not evidence: nothing here touches
     # a Run. Claude reads them and proposes conclusions; it doesn't post.
 
@@ -2180,7 +2180,7 @@ class Session:
         base: str | None = None,
     ) -> dict[str, Any]:
         """
-        Proposes a thread's conclusion to its Experiment's node (docs/discussion.md,
+        Proposes a thread's conclusion to its Experiment's node (docs/specs/discussion.md,
         decision 8): a new file, by default the first free one of
         conclusions/<title>.md, <title> 2.md, ..., or a section added to an
         existing Markdown file. `base` is the version the proposer previewed
@@ -2446,7 +2446,7 @@ class Session:
                 user_id, str(event.get("id")), str(event.get("change"))
             )
         if op == "proposal":
-            # Its author too only while they can view its node (docs/restricted-knowledge.md).
+            # Its author too only while they can view its node (docs/specs/restricted-knowledge.md).
             return await self.role(event.get("node")) is not None
         if event.get("experiment"):
             return await self._experiment_access(str(event["experiment"])) is not None
@@ -2559,7 +2559,7 @@ class Session:
     ) -> tuple[list[dict[str, Any]], str | None]:
         """
         A page of changes, for Owners and Admins, and the `before` of the next. A target's name, path or title shows
-        only if the reader can see that target now (docs/workspaces.md, "Audit log
+        only if the reader can see that target now (docs/specs/workspaces.md, "Audit log
         visibility"): otherwise the entry keeps its ids and says `redacted`.
         """
         self.need_admin()

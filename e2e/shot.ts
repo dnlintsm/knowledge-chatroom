@@ -25,7 +25,7 @@ export const SHOT_AREAS = [
 /**
  * `<area>/<what it shows>`, in lowercase words joined by hyphens and without a
  * number. A variant of a screen ends with `-dark`, `-phone`, `-zh-tw` or `-ja`, in
- * that order (docs/testing.md, "Preview screenshots").
+ * that order (docs/develop/testing.md, "Preview screenshots").
  */
 export type ShotName = `${(typeof SHOT_AREAS)[number]}/${string}`;
 

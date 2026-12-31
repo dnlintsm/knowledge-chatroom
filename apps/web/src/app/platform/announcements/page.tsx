@@ -4,7 +4,7 @@ import { requireSignIn } from "../sign-in";
 
 export const dynamic = "force-dynamic";
 
-/** What the platform admins tell everyone (docs/workspaces.md, "Announcements"). */
+/** What the platform admins tell everyone (docs/specs/workspaces.md, "Announcements"). */
 export default async function PlatformAnnouncementsPage() {
   await requireSignIn("/platform/announcements");
   return (

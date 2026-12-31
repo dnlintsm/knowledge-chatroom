@@ -36,4 +36,4 @@ WARNING: auth.mode=local. Nobody signs in: anyone who reaches the app is its one
 Keep it on a private network.
 {{- end }}
 
-After deploying, run the checks in docs/kubernetes.md ("After installing").
+After deploying, run the checks in docs/operate/kubernetes.md ("After installing").

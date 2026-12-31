@@ -39,7 +39,7 @@
  * (FOLLOW_UPS), as the real agent's src/suggest.ts does with a small model.
  *
  * `POST /agent/report` answers like `POST /`, as a remote backend would
- * (AGENT_URL, docs/remote-agent.md), and `GET /last-run` returns the input of
+ * (AGENT_URL, docs/integrate/remote-agent.md), and `GET /last-run` returns the input of
  * the last chat run, so tests can check what the app sent.
  *
  * Failure injection, for tests of a run that goes wrong. Off unless the run's

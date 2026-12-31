@@ -1,5 +1,5 @@
 /**
- * Who may do what to whom among a workspace's members (* docs/workspaces.md, "Changing a role" and "Removing a member, or leaving"),
+ * Who may do what to whom among a workspace's members (* docs/specs/workspaces.md, "Changing a role" and "Removing a member, or leaving"),
  * for the screens to offer only what the API server would allow. The server
  * checks every change again. Client-safe and without React, so the unit tests
  * can call it directly.
@@ -143,7 +143,7 @@ export function transferSteps(
 
 /**
  * What `viewer` may change about who works on an Experiment, for its header
- * (docs/workspaces.md, "Experiment handover"): its maintainer adds and removes
+ * (docs/specs/workspaces.md, "Experiment handover"): its maintainer adds and removes
  * collaborators and hands it over; an Owner or Admin hands over a shared or
  * archived one whose maintainer is no longer a member; a collaborator leaves.
  */

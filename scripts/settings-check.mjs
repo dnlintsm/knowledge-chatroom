@@ -1,4 +1,4 @@
-// Keeps docs/settings.md in step with the settings the code reads.
+// Keeps docs/operate/settings.md in step with the settings the code reads.
 //
 //   node scripts/settings-check.mjs     # exits 1 and lists what differs
 //
@@ -10,7 +10,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-export const REFERENCE = "docs/settings.md";
+export const REFERENCE = "docs/operate/settings.md";
 
 // A table's heading in the reference, and the code of the process it describes.
 export const PROCESSES = [

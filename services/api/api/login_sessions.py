@@ -146,7 +146,7 @@ async def sessions_route(request: Request) -> Response:
             if exchanger and not token:
                 logger.warning(
                     "[sessions] the login provider gave the app no refresh token, so MCP servers "
-                    "with tokenExchange won't work for this sign-in (docs/mcp-servers.md)"
+                    "with tokenExchange won't work for this sign-in (docs/integrate/mcp-servers.md)"
                 )
             session_id, expires_at = await start(
                 pool, principal.user_id, exchanger.refresh if exchanger else None, token

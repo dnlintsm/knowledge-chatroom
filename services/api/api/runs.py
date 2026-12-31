@@ -1,4 +1,4 @@
-"""Runs: one execution of an Experiment (docs/experiment-runs.md, 029_runs.sql).
+"""Runs: one execution of an Experiment (docs/specs/experiment-runs.md, 029_runs.sql).
 
 A Run works in its Experiment's working files. When it finishes it keeps a
 record of every file there (path, version, sha256, size), so what it read and

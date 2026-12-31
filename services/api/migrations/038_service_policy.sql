@@ -2,7 +2,7 @@
 -- indexer, the memory learner, workspace lookups) reads and writes every row.
 -- Where one database account owns the tables, as by default, row-level
 -- security doesn't apply to it. A deployment that keeps the schema's account
--- apart from the app's (docs/deployment.md) runs the app as an account that
+-- apart from the app's (docs/operate/deployment.md) runs the app as an account that
 -- doesn't own them and may not bypass row-level security; these policies let
 -- it do what the owner could, without naming it.
 --

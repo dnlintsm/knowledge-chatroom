@@ -2,7 +2,7 @@
 
 The run's user may be
 removed from the workspace, leave it, or see it archived while Claude works
-(docs/workspaces.md, "Removing a member, or leaving"). The storage API checks
+(docs/specs/workspaces.md, "Removing a member, or leaving"). The storage API checks
 membership on every request, so this agent asks it again (GET /access, with the
 run's token and workspace) at every tool boundary, for tools of any kind (the
 workspace tools, memory, skills, outside MCP servers):

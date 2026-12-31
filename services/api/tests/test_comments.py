@@ -1,4 +1,4 @@
-"""Discussion on Experiments (docs/discussion.md): comments, threads and conclusions.
+"""Discussion on Experiments (docs/specs/discussion.md): comments, threads and conclusions.
 
 Needs TEST_DATABASE_URL and S3_ENDPOINT, as test_files.py.
 """

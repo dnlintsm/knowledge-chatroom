@@ -3,7 +3,7 @@
 The chatroom's chat agent in Python, on the
 [AG-UI adapter for the Claude Agent SDK](https://pypi.org/project/ag-ui-claude-sdk/)
 (`ag_ui_claude_sdk`) and FastAPI. The app reaches it through `AGENT_URL`, as any
-remote backend ([docs/remote-agent.md](../../docs/remote-agent.md)); this repo's
+remote backend ([docs/integrate/remote-agent.md](../../docs/integrate/remote-agent.md)); this repo's
 Python API server (`services/api`) serves storage, skills and memory on
 `LOCAL_AGENT_URL`.
 
@@ -72,7 +72,7 @@ for a gateway) in this server's environment.
 - `agent/sessions.py`: each chat's link to its Claude Code session, kept on disk so a
   chat is resumed after a restart or a long pause. Useful only with the transcripts in
   Claude Code's home (`~/.claude`): see
-  [what the chat agent keeps](../../docs/deployment.md#what-the-chat-agent-keeps-across-restarts).
+  [what the chat agent keeps](../../docs/operate/deployment.md#what-the-chat-agent-keeps-across-restarts).
 - `agent/adapter.py`: `ClaudeAgentAdapter` with the chatroom's per-run handling.
   The adapter keeps one Claude session per chat and builds its options once, so the
   system prompt stays fixed and each run's `context` (open file, selection, node,
@@ -144,7 +144,7 @@ for a gateway) in this server's environment.
   passed empty, and the run gets a stand-in API key that only a proxy inside agent-py
   accepts, on 127.0.0.1, which sends requests on to Anthropic with the real key. The host
   needs bubblewrap and socat, which the image has (and, in a container, permission to
-  create namespaces: [Deployment](../../docs/deployment.md#skill-scripts)) plus the
+  create namespaces: [Deployment](../../docs/operate/deployment.md#skill-scripts)) plus the
   interpreters the skills use; a command fails when the sandbox can't start.
 - `agent/memory.py`: the user's memory in the chat. With the run's `X-Knowledge-Memory` token (the app
   sends one per run; memory needs `MEMORY=on` on the API server), each run asks
@@ -183,7 +183,7 @@ this agent with the real Claude Code and a scripted model (`e2e/mock-anthropic.m
 a reply, a browser tool and its result, a `/tldr` skill and the follow-up chips
 (`e2e/python-agent.spec.ts`), and an answer the API interrupts, which keeps what was
 streamed while it runs and when the chat is reopened (`e2e/mock-interrupted-answer.spec.ts`).
-See [Testing](../../docs/testing.md). CI runs it too.
+See [Testing](../../docs/develop/testing.md). CI runs it too.
 
 The scripted model and the mock agent (`e2e/mock-agent.mjs`) can make a turn go wrong
 too. Put `[[mock-failure:<mode>]]` in the user's message: `start` fails before any

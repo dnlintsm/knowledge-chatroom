@@ -21,7 +21,7 @@ import { useWorkspace } from "./store";
 import { LeaveWorkspaceDialog } from "./workspace-settings";
 
 /**
- * The workspace switcher, at the root of the breadcrumb (* docs/workspaces.md, "Screens"): the workspace's name, which goes to its
+ * The workspace switcher, at the root of the breadcrumb (* docs/specs/workspaces.md, "Screens"): the workspace's name, which goes to its
  * root as the fixed word "Workspace" did, and a menu of the user's
  * workspaces, recent ones first, with Create. Shown whenever the server has
  * workspaces, also with only one, so Create is always there for those the
@@ -329,7 +329,7 @@ function SwitcherMenu({
 
 /**
  * Leaving this workspace for another page: right away when every edit has
- * saved, otherwise after asking to save, discard or stay (docs/workspaces.md,
+ * saved, otherwise after asking to save, discard or stay (docs/specs/workspaces.md,
  * "Switching with unsaved edits"). The page loads anew there, so nothing of
  * this workspace's carries over.
  */

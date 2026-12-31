@@ -64,7 +64,7 @@ export function scopedStorage(storage: BrowserStorage, s: SavedStateScope | null
 
 /**
  * Moves what this browser saved without a workspace into the default workspace,
- * for the first user who opens it here (docs/workspaces.md, decision 5): state
+ * for the first user who opens it here (docs/specs/workspaces.md, decision 5): state
  * from before workspaces, and the notes of an app that ran without server
  * storage until now, which the first visit then uploads (store.tsx).
  * Moved, not copied, so it happens once; state already saved there wins.
