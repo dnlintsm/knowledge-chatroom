@@ -20,7 +20,7 @@ No registry hosts the images. Build them from a release tag and push them to you
 
 ```bash
 REGISTRY=registry.example.com/knowledge
-TAG=0.5.0
+TAG=0.6.0
 docker build --target app -t $REGISTRY/knowledge-chatroom-app:$TAG .
 docker build -f services/api/Dockerfile -t $REGISTRY/knowledge-chatroom-api:$TAG .
 docker build -f services/agent/Dockerfile -t $REGISTRY/knowledge-chatroom-agent:$TAG .
@@ -28,7 +28,7 @@ docker push --all-tags $REGISTRY/knowledge-chatroom-app   # and the other two
 ```
 
 Then set `image.registry`, and `image.tag` too. The tag defaults to the chart's `appVersion`,
-the last release (0.5.0). A release bumps `appVersion` along with its other version files.
+the last release (0.6.0). A release bumps `appVersion` along with its other version files.
 
 [Separate schema and data accounts](#separate-schema-and-data-accounts) need `api`
 0.5.0 or later, which added `MIGRATION_DATABASE_URL` and `ROW_SECURITY_ROLE`. With
@@ -174,7 +174,7 @@ web:
 reads its chat runs' servers from its own `MCP_SERVERS`, and later ones get them from `api`
 and ignore the copy. The agent's copy leaves out servers with
 [`tokenExchange`](mcp-servers.md#tokens-the-chatroom-gets-from-keycloak), and the chart refuses
-one with an `api` image of 0.5.0 or earlier. A `${VAR}` named in a server's
+one with an `api` image older than 0.6.0. A `${VAR}` named in a server's
 headers must be set on both `api` and `agent`, for example through `extraEnv` from a Secret.
 
 ## Migrations

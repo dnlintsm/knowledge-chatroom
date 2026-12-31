@@ -46,8 +46,8 @@ straight into notes or artifacts outside a run.
    (keep the front matter as it is), following
    [reference/report-template.md](reference/report-template.md). Every
    number in it must come from the inputs; say what you couldn't determine.
-6. **Record the results** with `set_experiment_results`: the few headline
-   numbers, keys with units (e.g. `{"etchRate_nm_min": 41.2, "rows": 1200}`),
+6. **Record the results** with `finish_run`, passing the `run` that
+   `create_experiment` returned: `results`, the few headline numbers, keys with units (e.g. `{"etchRate_nm_min": 41.2, "rows": 1200}`),
    and `state` `done`. If the analysis couldn't be completed (unreadable
    file, missing columns), write why in the report and finish with `failed`.
 7. **Tell the user** in two or three lines: the main finding, a link to the

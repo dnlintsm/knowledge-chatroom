@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: knowledge-chatroom storage API
-  version: 0.5.0
+  version: 0.6.0
   description: |
     The storage API served by the Python API server (services/api/api/storage_routes.py):
     workspace files, the knowledge tree, experiments, search, proposals, chat
@@ -769,9 +769,10 @@ paths:
       summary: Change an experiment (its maintainer and collaborators)
       description: >-
         Only its maintainer changes the status (shares, archives or restores it). A state of done
-        or failed ends a run as POST /experiments/{id}/finish without `run` does, so it doesn't
-        end a run someone else started (409). A running experiment isn't marked ready (409): its
-        run ends by finishing.
+        or failed ends its running run when you started it; one someone else started keeps
+        running, and the 409 names it. With none running, it adds a finished run. Repeating how
+        your latest finished run ended is a retry, answered without change even while a newer run
+        runs. A running experiment isn't marked ready (409): its run ends by finishing.
       requestBody:
         required: true
         content:
@@ -806,11 +807,10 @@ paths:
     post:
       tags: [experiments]
       operationId: startRun
-      deprecated: true
-      summary: Start a run, or run an earlier one again
+      summary: Start a new experiment with its first run, or run an earlier one again
       description: >-
-        Deprecated: start a run with POST /experiments/{id}/runs (a new experiment with POST /experiments). It still works for this release and makes Run 1 of the new experiment.
-        A new run: a draft experiment in state running, on a node with a copy of its files or at the
+        For another run of an experiment, use POST /experiments/{id}/runs.
+        A new experiment and its Run 1 (`latestRun` is its id), together or not at all: a draft experiment in state running, on a node with a copy of its files or at the
         root (nodeId null or left out) empty, with each of `inputs` copied under inputs/ at its
         current version, and a report.md whose front matter records where it came from.
         `provenance` is what the caller says about it (e.g. chat, model, skill, tools; 400 when one of
@@ -819,7 +819,7 @@ paths:
         new one: its place, title, hypothesis and params unless given here, and its inputs read from
         its inputs/ at the content its record names, even if they were edited since (400 when one is
         gone or the record doesn't say). `inputs` instead reads those files at their current
-        versions. Finish it with /finish.
+        versions. Finish it with POST /runs/{id}/finish.
       requestBody:
         required: true
         content:
@@ -844,48 +844,6 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Experiment" }
-        "400": { $ref: "#/components/responses/BadRequest" }
-        "401": { $ref: "#/components/responses/SignIn" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "500": { $ref: "#/components/responses/StorageError" }
-        "503": { $ref: "#/components/responses/Starting" }
-
-  /experiments/{id}/finish:
-    parameters:
-      - $ref: "#/components/parameters/Id"
-    post:
-      tags: [experiments]
-      operationId: finishRun
-      deprecated: true
-      summary: Record a run's results and how it ended
-      description: >-
-        Deprecated: use POST /runs/{id}/finish. It still works for this release.
-        Sets results (replacing the old ones whole) and state done or failed, and refreshes the
-        record in its report.md front matter. Its maintainer and collaborators, while it isn't archived. A finished
-        run stays as it ended: the same call again answers it unchanged, a different one is refused.
-        The run it ends is `run` when given. Without it, a call that repeats how the caller's latest
-        finished run ended is a retry, answered without change even while a newer run runs;
-        otherwise it ends the running run only when the caller started it, and a 409 names a run
-        someone else started, which keeps running. A PATCH to state done or failed follows the same rule.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [results]
-              properties:
-                results: { type: object, additionalProperties: true }
-                state: { type: string, enum: [done, failed], default: done }
-                run: { type: string, format: uuid, description: The run it ends. }
-      responses:
-        "200":
-          description: The experiment, as it is after the finish.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Experiment" }
-        "409": { $ref: "#/components/responses/RunRunning" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -922,47 +880,15 @@ paths:
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
-  /experiments/{id}/reads:
-    parameters:
-      - $ref: "#/components/parameters/Id"
-    get:
-      tags: [experiments]
-      operationId: listRunReads
-      deprecated: true
-      summary: The Rules versions a run's agents read while it ran
-      description: >-
-        Deprecated: use GET /runs/{id}/reads. It still works for this release and answers the latest live run's reads.
-        Each version of the run's models/general_rules.md that an agent or tool of its maintainer or
-        a collaborator read through a storage token while the run was running, first read first; one
-        entry per version. For whoever can see the run.
-      responses:
-        "200":
-          description: The reads.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [reads]
-                properties:
-                  reads:
-                    type: array
-                    items: { $ref: "#/components/schemas/RunRead" }
-        "401": { $ref: "#/components/responses/SignIn" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "500": { $ref: "#/components/responses/StorageError" }
-        "503": { $ref: "#/components/responses/Starting" }
-
   /experiments/{id}/inputs:
     parameters:
       - $ref: "#/components/parameters/Id"
     post:
       tags: [experiments]
       operationId: addRunInputs
-      deprecated: true
       summary: Link files into an experiment as inputs
       description: >-
-        Deprecated: pass inputs to POST /experiments/{id}/runs. It still works for this release and adds to the running run's inputs. Each file is linked under inputs/ and recorded in the experiment's provenance. Its maintainer and collaborators, while it isn't archived or a finished run.
+        Each file is linked under inputs/ and recorded in the provenance of the experiment and of its running run, when it has one. To start a run with inputs, pass them to POST /experiments/{id}/runs. Its maintainer and collaborators, while it isn't archived or a finished run.
       requestBody:
         required: true
         content:
@@ -1573,7 +1499,10 @@ paths:
       tags: [runs]
       operationId: listReadsOfRun
       summary: The Rules versions a run's agents read while it ran
-      description: As /experiments/{id}/reads, for this run. For whoever can see its experiment.
+      description: >-
+        Each version of the run's models/general_rules.md that an agent or tool of its
+        experiment's maintainer or a collaborator read through a storage token while the run was
+        running, first read first; one entry per version. For whoever can see its experiment.
       responses:
         "200":
           description: The reads.
@@ -4197,37 +4126,6 @@ paths:
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
-  /skills/run:
-    get:
-      tags: [skills]
-      operationId: runSkills
-      summary: The skills a run gets, with their files (for agents outside this server)
-      security: [{}, {user: []}, {storage: []}]
-      description: |
-        Each skill that isn't off for you (in `thread`, that chat's modes apply), with its files, so an
-        agent outside this server (services/agent) can give its run the same skills as this one's.
-        Unlike the other /skills routes it takes the run's storage token.
-      parameters:
-        - name: thread
-          in: query
-          description: The chat; its modes apply.
-          schema: { type: string }
-      responses:
-        "200":
-          description: The run's skills.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [skills]
-                properties:
-                  skills:
-                    type: array
-                    items: { $ref: "#/components/schemas/RunSkill" }
-        "401": { $ref: "#/components/responses/SignIn" }
-        "500": { $ref: "#/components/responses/StorageError" }
-        "503": { $ref: "#/components/responses/Starting" }
-
   /skills/used:
     post:
       tags: [skills]
@@ -4574,8 +4472,8 @@ paths:
       summary: What a chat run gets, its skills and MCP servers (for the chat agent)
       security: [{}, {storage: []}]
       description: |
-        The skills as GET /skills/run gives them, and every MCP_SERVERS server not off for the user
-        (in the chat) with Claude Code's config for it, so the chat agent (services/agent) needs no MCP_SERVERS of its own. `${VAR}`
+        Each skill that isn't off for the user (in `thread`, that chat's modes apply), with its
+        files, and every MCP_SERVERS server not off for them, with Claude Code's config for it, so the chat agent (services/agent) needs no MCP_SERVERS of its own. `${VAR}`
         in a config's headers and env is left as written, for the agent to fill from its own
         environment. With login on it takes only a chat run's storage token (`via` "remote", as the
         app makes it): not the app's sign-in, and not a token an MCP server was given. Without
@@ -7027,7 +6925,7 @@ components:
       required:
         [id, nodeId, authorId, authorName, title, hypothesis, params, results, status, state,
          forkedAt, updatedAt, fileCount, provenance, access, mine, maintainerId, maintainerName,
-         maintainerIsMember, collaborators]
+         maintainerIsMember, collaborators, latestRun]
       properties:
         id: { type: string }
         nodeId: { type: [string, "null"], description: null at the workspace root. }
@@ -7039,19 +6937,18 @@ components:
         results:
           type: object
           additionalProperties: true
-          description: Deprecated, kept for one release as its latest live run's results ({} with none).
+          description: Its latest live run's results; before its first run, any recorded by hand ({} with none).
         status: { $ref: "#/components/schemas/ExperimentStatus" }
         state:
           $ref: "#/components/schemas/ExperimentState"
-          description: Deprecated, kept for one release as its latest live run's state (ready with none).
+          description: Its latest live run's state (ready with none).
         forkedAt: { $ref: "#/components/schemas/Timestamp" }
         updatedAt: { $ref: "#/components/schemas/Timestamp" }
         fileCount: { type: integer, minimum: 0 }
         provenance:
           description: >-
-            Deprecated, kept for one release as its latest live run's provenance (Run.provenance).
-            Where a run came from; {} when nobody recorded it. Once a run finishes (through /finish
-            or a PATCH of its state), `files` has the
+            Its latest live run's provenance (Run.provenance), or the inputs added before its first.
+            Where a run came from; {} when nobody recorded it. Once a run finishes, `files` has the
             version of its models/general_rules.md at the end (null when there was none) and `reads`
             the reads recorded while it ran (RunRead, without `by`).
           type: object
@@ -7070,6 +6967,9 @@ components:
           type: array
           description: Members its maintainer added to work on it.
           items: { $ref: "#/components/schemas/Collaborator" }
+        latestRun:
+          type: [string, "null"]
+          description: The id of its newest run that isn't deleted, archived or not; null when it has none, and in the ?deleted list.
         deletedAt:
           $ref: "#/components/schemas/Timestamp"
           description: Only in the ?deleted list, when it was deleted.

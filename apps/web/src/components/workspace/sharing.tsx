@@ -126,7 +126,7 @@ export function ShareButton() {
         onClick={() => setOpen(true)}
         className="flex h-7 items-center gap-1 rounded px-2 text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
       >
-        <Share2 className="size-3.5" /> {ui("share")}
+        <Share2 className="size-3.5" /> <span className="max-sm:sr-only">{ui("share")}</span>
       </button>
       {open && <ShareDialog node={node} name={name} onClose={() => setOpen(false)} />}
     </>
@@ -207,7 +207,7 @@ function ShareDialog({ node, name, onClose }: { node: NodeId; name: string; onCl
         className="max-h-[calc(88vh-1rem)] w-full max-w-md overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--background)] p-4 text-sm shadow-xl outline-none"
       >
         <header className="mb-1 flex items-center justify-between">
-          <h2 className="truncate font-semibold">{ui("share")} {name}</h2>
+          <h2 className="truncate font-semibold">{ui("shareItem", { name })}</h2>
           <button
             type="button"
             aria-label={ui("close")}

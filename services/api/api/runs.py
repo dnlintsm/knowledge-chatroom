@@ -6,9 +6,8 @@ wrote stays readable while the working files change. A finished Run can't
 change (a trigger refuses it); a correction is a new Run. One Run per
 Experiment runs at a time.
 
-For one release the Experiment's state, results and provenance mirror its
-latest live Run's, so the routes that predate Runs keep answering as before
-(`mirror`). Each function runs on the connection it is given, inside the
+The Experiment's state, results and provenance mirror its latest live Run's
+(`mirror`), which is what lists of Experiments show. Each function runs on the connection it is given, inside the
 transaction Session opens for its principal.
 """
 
@@ -274,7 +273,7 @@ async def add_finished(
 ) -> str:
     """
     A Run that starts and ends at once: an Experiment marked done or failed
-    through the routes that predate Runs, with none running, or results
+    through a PATCH or an upload, with none running, or results
     recorded by hand before its first Run. Its record is taken now.
     """
     cur = await conn.execute(
@@ -332,8 +331,7 @@ async def add_inputs(
 async def mirror(conn: AsyncConnection, experiment_id: str) -> None:
     """
     Sets the Experiment's state, results and provenance to its latest live
-    Run's, or to an Experiment that hasn't run when it has none. For one
-    release: the routes that predate Runs read them there.
+    Run's, or to an Experiment that hasn't run when it has none.
     """
     await conn.execute(
         """

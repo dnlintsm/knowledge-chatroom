@@ -18,7 +18,7 @@ test("preview screenshots are named <area>/<name>, each once (docs/testing.md)",
     return !(SHOT_AREAS as readonly string[]).includes(area) || rest.length > 0
       || !/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(screen ?? "")
       // Variants come last, in one order.
-      || /-(dark|phone|zh-tw)-/.test(screen.replace(/(-dark)?(-phone)?(-zh-tw)?$/, "-"));
+      || /-(dark|phone|zh-tw|ja)-/.test(screen.replace(/(-dark)?(-phone)?(-zh-tw)?(-ja)?$/, "-"));
   });
   expect(odd).toEqual([]);
   expect(names.filter((name, i) => names.indexOf(name) !== i)).toEqual([]);

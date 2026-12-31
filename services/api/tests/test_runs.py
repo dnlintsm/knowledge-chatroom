@@ -264,26 +264,33 @@ async def test_archive_delete_and_restore_one_run(either):
 
 
 @needs_services
-async def test_the_routes_before_runs_act_on_the_latest(either):
+async def test_a_new_experiment_starts_with_run_1(either):
     api = either
     made = await api.post("/experiments/runs", headers=ALICE, json={"nodeId": None, "title": "Old"})
     assert made.status_code == 201, made.text
     exp = made.json()["id"]
     (only,) = await runs_of(api, exp)
     assert only["state"] == "running" and only["provenance"]["startedBy"]["name"] == "Alice"
-    done = await api.post(f"/experiments/{exp}/finish", headers=ALICE, json={"results": {"a": 1}})
-    assert done.status_code == 200
+    assert made.json()["latestRun"] == only["id"]
+    await finish(api, only["id"], {"a": 1})
     (only,) = await runs_of(api, exp)
     assert (only["state"], only["results"], only["fileCount"]) == ("done", {"a": 1}, 1)
 
-    # A rerun the old way names the Run it reran.
+    # A rerun of an experiment names the Run it reran.
     again = await api.post("/experiments/runs", headers=ALICE, json={"rerunOf": exp})
     assert again.status_code == 201, again.text
     (rerun,) = await runs_of(api, again.json()["id"])
     assert rerun["provenance"]["rerunOf"] == {"id": exp, "run": only["id"]}
 
+    # The routes from before Runs are gone; each Run has its own.
+    gone = f"/experiments/{exp}"
+    old = await api.post(f"{gone}/finish", headers=ALICE, json={"results": {"a": 1}})
+    assert old.status_code == 405
+    assert (await api.get(f"{gone}/reads", headers=ALICE)).status_code == 404
+
     # An experiment marked done through PATCH gets a finished Run.
     plain = await experiment(api, title="Plain")
+    assert plain["latestRun"] is None
     assert await runs_of(api, plain["id"]) == []
     marked = await api.patch(f"/experiments/{plain['id']}", headers=ALICE, json={"state": "done"})
     assert marked.status_code == 200, marked.text
@@ -296,7 +303,7 @@ async def test_a_late_retry_of_a_finish_doesnt_end_the_next_run(either):
     api = either
     bob = await user_id(api, "Bob")
     await view_everything(api, bob)
-    # A run started the old way, by Alice; Bob works on it with her.
+    # A run Alice started; Bob works on it with her.
     made = await api.post(
         "/experiments/runs", headers=ALICE, json={"nodeId": None, "title": "Etch"}
     )
@@ -305,42 +312,31 @@ async def test_a_late_retry_of_a_finish_doesnt_end_the_next_run(either):
     added = await api.put(f"/experiments/{exp}/collaborators/{bob}", headers=ALICE)
     assert added.status_code == 200, added.text
     (run1,) = await runs_of(api, exp)
-    finishing = {"results": {"rate": 410}}
-    first = await api.post(f"/experiments/{exp}/finish", headers=ALICE, json=finishing)
+    finishing = {"results": {"rate": 410}, "state": "done"}
+    first = await api.patch(f"/experiments/{exp}", headers=ALICE, json=finishing)
     assert first.status_code == 200, first.text
 
     # Alice's client never saw that answer; Bob starts Run 2, then her retry arrives.
     run2 = await start(api, exp, headers=BOB)
-    retry = await api.post(f"/experiments/{exp}/finish", headers=ALICE, json=finishing)
+    retry = await api.patch(f"/experiments/{exp}", headers=ALICE, json=finishing)
     assert retry.status_code == 200, retry.text
     now = {r["number"]: r for r in await runs_of(api, exp)}
     assert now[2]["state"] == "running" and now[2]["results"] == {}
     assert now[1]["results"] == {"rate": 410}
 
     # Another finish naming no run doesn't end Bob's either; naming it does.
-    other = await api.post(
-        f"/experiments/{exp}/finish", headers=ALICE, json={"results": {"rate": 455}}
-    )
-    assert other.status_code == 409 and other.json()["running"] == 2
+    other = {"results": {"rate": 455}, "state": "done"}
+    refused = await api.patch(f"/experiments/{exp}", headers=ALICE, json=other)
+    assert refused.status_code == 409 and refused.json()["running"] == 2
     patched = await api.patch(f"/experiments/{exp}", headers=ALICE, json={"state": "done"})
     assert patched.status_code == 409
     assert (await api.get(f"/runs/{run2['id']}", headers=ALICE)).json()["state"] == "running"
-    named = await api.post(
-        f"/experiments/{exp}/finish",
-        headers=ALICE,
-        json={"results": {"rate": 455}, "run": run2["id"]},
-    )
-    assert named.status_code == 200, named.text
+    await finish(api, run2["id"], {"rate": 455})
     assert (await api.get(f"/runs/{run2['id']}", headers=ALICE)).json()["results"] == {"rate": 455}
     # Run 1 named again: the same finish is a retry, a different one is refused.
-    same = await api.post(
-        f"/experiments/{exp}/finish", headers=ALICE, json={**finishing, "run": run1["id"]}
-    )
-    assert same.status_code == 200
+    await finish(api, run1["id"], {"rate": 410})
     changed = await api.post(
-        f"/experiments/{exp}/finish",
-        headers=ALICE,
-        json={"results": {"rate": 1}, "run": run1["id"]},
+        f"/runs/{run1['id']}/finish", headers=ALICE, json={"results": {"rate": 1}}
     )
     assert changed.status_code == 400
 
@@ -356,14 +352,14 @@ async def test_a_retry_isnt_hidden_by_a_collaborators_later_run(either):
     exp = made.json()["id"]
     added = await api.put(f"/experiments/{exp}/collaborators/{bob}", headers=ALICE)
     assert added.status_code == 200, added.text
-    finishing = {"results": {"rate": 410}}
-    first = await api.post(f"/experiments/{exp}/finish", headers=ALICE, json=finishing)
+    finishing = {"results": {"rate": 410}, "state": "done"}
+    first = await api.patch(f"/experiments/{exp}", headers=ALICE, json=finishing)
     assert first.status_code == 200, first.text
     # Bob runs and finishes Run 2, then Alice starts Run 3; her Run 1 finish is retried late.
     run2 = await start(api, exp, headers=BOB)
     await finish(api, run2["id"], {"rate": 455}, headers=BOB)
     run3 = await start(api, exp)
-    retry = await api.post(f"/experiments/{exp}/finish", headers=ALICE, json=finishing)
+    retry = await api.patch(f"/experiments/{exp}", headers=ALICE, json=finishing)
     assert retry.status_code == 200, retry.text
     now = await api.get(f"/runs/{run3['id']}", headers=ALICE)
     assert now.json()["state"] == "running" and now.json()["results"] == {}
@@ -451,8 +447,6 @@ async def test_the_rules_reads_belong_to_their_run(either):
     first = await api.get(f"/runs/{one['id']}/reads", headers=ALICE)
     second = await api.get(f"/runs/{two['id']}/reads", headers=ALICE)
     assert len(read(first)) == 1 and len(read(second)) == 1 and read(first) != read(second)
-    # The route before Runs answers for the latest.
-    assert read(await api.get(f"/experiments/{exp}/reads", headers=ALICE)) == read(second)
 
 
 # Moving today's records over: the database just before 029_runs.sql.

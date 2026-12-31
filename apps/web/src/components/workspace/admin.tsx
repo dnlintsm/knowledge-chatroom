@@ -62,7 +62,7 @@ export function AdminButton() {
         onClick={() => setOpen(true)}
         className="flex h-7 items-center gap-1 rounded px-2 text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
       >
-        <UserCog className="size-3.5" /> {ui("admin")}
+        <UserCog className="size-3.5" /> <span className="max-sm:sr-only">{ui("admin")}</span>
       </button>
       {open && <AdminDialog onClose={() => setOpen(false)} />}
     </>

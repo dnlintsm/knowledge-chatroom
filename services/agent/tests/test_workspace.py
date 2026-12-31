@@ -76,6 +76,7 @@ class FakeStorage:
             ]
             run = {
                 "id": "r1",
+                "latestRun": "run-1",
                 "title": body.get("title", "x (rerun)"),
                 "state": "running",
                 "fileCount": 2,
@@ -104,12 +105,6 @@ class FakeStorage:
                     "results": body["results"],
                     "fileCount": 3,
                 },
-            )
-        if path.endswith("/finish"):
-            body = json.loads(request.content)
-            return httpx.Response(
-                200,
-                json={"id": path.split("/")[2], "state": body["state"], "results": body["results"]},
             )
         return httpx.Response(500, json={"error": f"unexpected {request.method} {path}"})
 
@@ -143,7 +138,6 @@ def test_the_tools_have_the_typescript_agents_names(api):
             "create_experiment",
             "start_run",
             "finish_run",
-            "set_experiment_results",
             "update_experiment",
             "propose_experiment",
             "list_comments",
@@ -307,6 +301,7 @@ def test_create_experiment_starts_a_run_with_its_provenance(api):
     assert json.loads(out) == {
         "ok": True,
         "id": "r1",
+        "run": "run-1",
         "title": "Try 40 W",
         "state": "running",
         "files": 2,
@@ -328,10 +323,12 @@ def test_a_rerun_keeps_the_old_runs_place_unless_told(api):
     assert call(api, "create_experiment") == ("A new run needs a title (or rerunOf).", True)
 
 
-def test_set_experiment_results_finishes_the_run(api):
-    out, failed = call(api, "set_experiment_results", id="r1", results={"yield_pct": 92.5})
+def test_the_run_of_a_new_experiment_finishes_by_its_id(api):
+    out, _ = call(api, "create_experiment", title="Try 40 W")
+    run = json.loads(out)["run"]
+    out, failed = call(api, "finish_run", run=run, results={"yield_pct": 92.5})
     assert not failed and json.loads(out)["state"] == "done"
-    assert api.requests[-1].url.path == "/experiments/r1/finish"
+    assert api.requests[-1].url.path == "/runs/run-1/finish"
 
 
 def test_start_run_and_finish_run_run_an_experiment_again(api):

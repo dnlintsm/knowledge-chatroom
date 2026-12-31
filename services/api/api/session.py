@@ -1164,26 +1164,19 @@ class Session:
         )
 
     async def finish_run(
-        self, experiment_id: str, results: dict[str, Any], state: str, run: str | None = None
-    ) -> dict[str, Any]:
+        self, experiment_id: str, results: dict[str, Any], state: str, run: str
+    ) -> None:
         """
-        Records a run's results and how it ended (done or failed), and refreshes
-        the record in its report.md (creating the report if it has none). The
-        Run it ends is `run`, or without one the running Run you started
-        (experiments.finish_target). A finished run stays as it ended: the
-        same call again changes nothing, and a different one is refused. Its
-        maintainer and collaborators can.
+        Records the results of the Experiment's Run `run` and how it ended (done
+        or failed), and refreshes the record in its report.md (creating the
+        report if it has none). A finished run stays as it ended: the same call
+        again changes nothing, and a different one is refused. Its maintainer
+        and collaborators can.
         """
         current = await self.experiment(experiment_id)
         self._need_worker(current)
         if current["status"] == "archived":
             raise ForbiddenError(ARCHIVED)
-        if run is None and current["state"] in ("done", "failed"):
-            if current["state"] == state and same_json(current["results"], results):
-                return current
-            raise ExperimentError(
-                f"This run already finished ({current['state']}); start a new run to try again"
-            )
         audit = self._audit(
             "experiment.update", {"experiment": experiment_id, "fields": ["results", "state"]}
         )
@@ -1201,15 +1194,7 @@ class Session:
                 run=run,
                 execution=execution,
             )
-        finished = await self.experiment(experiment_id)
-        await self._refresh_report(finished, create=True)
-        return finished
-
-    async def run_reads(self, experiment_id: str) -> list[dict[str, Any]]:
-        """What agents read of the run's recorded files while it ran; for whoever can see it."""
-        await self.experiment(experiment_id)
-        async with self.scoped() as conn:
-            return await experiments.reads(conn, self.ws, experiment_id)
+        await self._refresh_report(await self.experiment(experiment_id), create=True)
 
     # Runs (docs/experiment-runs.md): whoever sees an Experiment sees its Runs;
     # its maintainer and collaborators start, finish, archive, delete and

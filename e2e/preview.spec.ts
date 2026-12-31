@@ -59,11 +59,11 @@ async function expectCopyBesideBubble(page: Page) {
   await expect(answerTools).toHaveCSS("opacity", "1");
 }
 
-async function switchLanguage(page: Page, locale: "en" | "zh-TW") {
+async function switchLanguage(page: Page, locale: "en" | "zh-TW" | "ja") {
   await page.getByTestId("settings-button").click();
   const dialog = page.getByTestId("settings-dialog");
-  await dialog.getByRole("button", { name: /^(Appearance|外觀)$/ }).click();
-  await dialog.getByRole("combobox", { name: /^(Language|語言)$/ }).selectOption(locale);
+  await dialog.getByRole("button", { name: /^(Appearance|外觀|外観)$/ }).click();
+  await dialog.getByRole("combobox", { name: /^(Language|語言|言語)$/ }).selectOption(locale);
   await expect(page.locator("html")).toHaveAttribute("lang", locale);
   await page.keyboard.press("Escape");
 }
@@ -271,6 +271,22 @@ test("change language without replacing the workspace or its drafts", async ({ p
   await shot(page, "plugins/plugin-list-zh-tw");
   await panel.getByRole("searchbox").fill("no-such-plugin");
   await expect(panel.getByRole("status")).toHaveText("找不到相符的外掛程式或技能。");
+
+  // From one translation straight to the other, with no reload in between.
+  await page.getByTestId("settings-button").click();
+  await dialog.getByRole("button", { name: "外觀" }).click();
+  await dialog.getByRole("combobox", { name: "語言" }).selectOption("ja");
+  await expect(page.locator("html")).toHaveAttribute("lang", "ja");
+  await expect(dialog.getByRole("combobox", { name: "言語" })).toHaveValue("ja");
+  await shot(page, "settings/language-ja");
+  await page.keyboard.press("Escape");
+  await expect(panel.getByRole("status")).toHaveText("一致するプラグインやスキルはありません。");
+  await panel.getByRole("searchbox").fill("");
+  await shot(page, "plugins/plugin-list-ja");
+  expect(navigations).toEqual([]);
+  const japanese = await page.reload();
+  expect(await japanese?.text()).toContain('<html lang="ja"');
+  await switchLanguage(page, "zh-TW");
 
   const response = await page.reload();
   expect(await response?.text()).toContain('<html lang="zh-TW"');
@@ -2340,6 +2356,14 @@ test("chat language follows Settings without replacing the thread or changing a 
   await page.getByRole("button", { name: "對話紀錄" }).click();
   await expect(page.getByRole("listbox", { name: "你的對話" })).toBeVisible();
   await page.getByRole("button", { name: "對話紀錄" }).click();
+  await switchLanguage(page, "ja");
+  await expect(summary).toContainText("4 ステップ");
+  await expect(page.getByTestId("agent-steps")).toContainText("notes/reading-list.md を読み取りました");
+  await expect(composer).toHaveValue("保留 draft {A}");
+  await shot(page, "chat/chat-ja");
+  await page.getByRole("button", { name: "チャット履歴" }).click();
+  await expect(page.getByRole("listbox", { name: "あなたのチャット" })).toBeVisible();
+  await page.getByRole("button", { name: "チャット履歴" }).click();
   await switchLanguage(page, "en");
   await expect(summary).toContainText("4 steps");
   await expect(composer).toHaveValue("保留 draft {A}");

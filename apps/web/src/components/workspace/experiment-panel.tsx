@@ -716,10 +716,10 @@ function RulesEvidence({ experiment, onView }: { experiment: Experiment; onView:
   const place = experimentPlace(experiment.id);
   const now = ws.serverHash(RULES_FILE);
   const [found, setFound] = useState<{ versions: FileVersion[] | null; record: RulesRecord } | null>(null);
-  const { id, state, updatedAt, provenance } = experiment;
+  const { latestRun, state, updatedAt, provenance } = experiment;
   useEffect(() => {
     let live = true;
-    void Promise.all([listVersions(RULES_FILE, place), listRunReads(id)])
+    void Promise.all([listVersions(RULES_FILE, place), latestRun ? listRunReads(latestRun) : null])
       .then(([versions, reads]) => {
         if (live) setFound({ versions, record: rulesRecord(versions, reads ?? [], provenance ?? {}) });
       })
@@ -728,7 +728,7 @@ function RulesEvidence({ experiment, onView }: { experiment: Experiment; onView:
       live = false;
     };
     // Again when the run changes (it finished) or its Rules do.
-  }, [id, place, state, updatedAt, provenance, now]);
+  }, [latestRun, place, state, updatedAt, provenance, now]);
   if (!found) return <span className="text-[var(--muted-foreground)]">…</span>;
   const { versions, record } = found;
   const people = new Map<string, string | null>([

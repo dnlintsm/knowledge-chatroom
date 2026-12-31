@@ -156,7 +156,7 @@ The Python mode runs `services/agent` with Claude Code pointed at
 `e2e/mock-anthropic.mjs`, a stand-in for the Messages API that streams scripted turns
 (a reply, a `writeWorkspaceFile` call, a TL;DR for `/tldr`), so the whole path from the
 browser through the AG-UI adapter and the engine runs without a key. The mock agent
-server hands that run its skills (`GET /skills/run`) and writes the follow-up chips.
+server hands that run its skills (`GET /plugins/run`) and writes the follow-up chips.
 `PLAYWRIGHT_CHROMIUM_PATH` selects an already installed Chromium.
 
 CI builds first and serves that build. Locally the runner starts development
@@ -184,7 +184,7 @@ that area's section. A screenshot the pull request adds is also shown at the top
 - The name says what the screen shows (`skills/hub-update`), in lowercase words joined by
   hyphens, without a number. Related screens start with the same word, so they are listed
   together (`chat/steps-running`, `chat/steps-open`).
-- A variant of a screen ends with `-dark`, `-phone` or `-zh-tw`, in that order:
+- A variant of a screen ends with `-dark`, `-phone`, `-zh-tw` or `-ja`, in that order:
   `chat-sharing/shared-copy-phone-zh-tw`.
 - Each name is used once. `tests/unit/preview-shots.spec.ts` checks these rules.
 

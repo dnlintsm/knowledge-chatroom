@@ -12,12 +12,15 @@ import {
   moveLegacyState,
   persistHideRules,
   persistHideTechnicalFiles,
+  persistWorkspace,
   readHideRules,
   readHideTechnicalFiles,
+  restoreWorkspace,
   scopedKey,
   scopedStorage,
   type SavedStateScope,
 } from "../../apps/web/src/components/workspace/local-persistence";
+import type { PersistedWorkspace } from "../../apps/web/src/components/workspace/workspace-state";
 import { handleChatRoute } from "../../apps/web/src/lib/chat-routes";
 import { ChatRunner } from "../../apps/web/src/lib/chat-runner";
 import { AgentChatStore, AutoChatStore, MemoryChatStore } from "../../apps/web/src/lib/chat-store";
@@ -94,6 +97,22 @@ test.describe("saved browser state", () => {
     expect(scopedStorage(storage, ben).getItem(SERVER_SEEDED_KEY)).toBeNull();
     expect(readHideTechnicalFiles(scopedStorage(storage, ben))).toBe(false);
     expect(readHideRules(scopedStorage(storage, ben))).toEqual(DEFAULT_HIDE_RULES);
+  });
+
+  test("takes over the notes kept in the browser until storage was turned on", () => {
+    const storage = new FakeStorage();
+    const notes: PersistedWorkspace = {
+      files: [{ path: "notes/mine.md", content: "# Mine\n", kind: "note", mime: "text/markdown", updatedAt: 1, author: "user" }],
+      tabs: ["notes/mine.md"],
+      active: "notes/mine.md",
+    };
+    // Without server storage there are no workspaces, so the notes are kept under the plain key.
+    persistWorkspace(scopedStorage(storage, null), notes, "local", null);
+
+    // Storage on: the page opens the default workspace, and has them to upload.
+    moveLegacyState(storage, ana);
+    expect(restoreWorkspace(scopedStorage(storage, ana))?.files).toEqual(notes.files);
+    expect(scopedStorage(storage, ana).getItem(SERVER_SEEDED_KEY)).toBeNull();
   });
 
   test("hide-technical-files setting is opt-in and scoped per user and workspace", () => {
