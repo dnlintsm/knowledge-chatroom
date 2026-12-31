@@ -927,3 +927,26 @@ test("a turn's later run that fails is the one named, not the run it continues",
   expect(tracker.turnStatuses().get("u1")).toBe("failed");
   expect(tracker.runOf("u1")).toBe("r2");
 });
+
+for (const replayed of [false, true]) {
+  test(`a reopened chat's reply that breaks off names the live run, ${replayed ? "after a replayed turn" : "with nothing before it"}`, () => {
+    const thread = "t-reconnect";
+    const [u1, u2] = [user("u1"), user("u2")];
+    const tracker = new TurnErrors();
+    const started = (runId: string, message: Message) =>
+      ({ type: "RUN_STARTED", threadId: thread, runId, input: { threadId: thread, runId, messages: [message] } }) as const;
+    // Connecting has an id of its own, which no server logs.
+    tracker.onRunInitialized([], thread, thread, "connection");
+    if (replayed) {
+      tracker.recordEvent(started("saved", u1), [], thread);
+      tracker.recordEvent({ type: "RUN_FINISHED", threadId: thread, runId: "saved", outcome: { type: "success" } }, [u1], thread);
+    }
+    const shown = replayed ? [u1, u2] : [u2];
+    tracker.recordEvent(started("live", u2), shown, thread);
+    tracker.recordEvent({ type: "TEXT_MESSAGE_START", messageId: "a2", role: "assistant" }, shown, thread);
+    tracker.recordEvent({ type: "TEXT_MESSAGE_CONTENT", messageId: "a2", delta: "It is" }, shown, thread);
+    tracker.recordFailure(new Error("network error"), [...shown, assistant("a2", "It is")], thread, thread);
+    expect(tracker.turnStatuses().get("u2")).toBe("failed");
+    expect(tracker.runOf("u2")).toBe("live");
+  });
+}

@@ -111,7 +111,7 @@ export class TurnErrors {
   private statuses = new Map<string, TurnStatus>();
   private failed = new Set<string>();
   private activeTurn: string | null = null;
-  /** The id the browser gave the run it is starting. */
+  /** The run under way: the id the browser gave it, then the one it started with. */
   private activeRun: string | null = null;
   private runOpen = false;
   private orphanError = false;
@@ -207,6 +207,9 @@ export class TurnErrors {
 
       this.runOpen = true;
       this.activeTurn = turnUserId;
+      // A reopened chat streams a run under way that this browser didn't start:
+      // the id it knew until now is the connection's, or none after a replay.
+      if (typeof event.runId === "string") this.activeRun = event.runId;
       if (turnUserId) this.transportFailed.delete(turnUserId);
       this.tracker.observe(observed);
       this.sync();

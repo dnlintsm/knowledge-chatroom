@@ -566,6 +566,8 @@ async def test_what_a_report_may_hold(database):
             {"details": {**DETAILS, "run": "not a run's id"}},
             {"details": {**DETAILS, "run": "r" * 101}},
             {"details": {**DETAILS, "error": 7}},
+            {"details": {**DETAILS, "error": False}},
+            {"details": {**DETAILS, "error": {}}},
             {"details": {**DETAILS, "error": "x" * 401}},
             {"chat": "What is the dose?"},
             {"chat": {"question": "What is the dose?"}},

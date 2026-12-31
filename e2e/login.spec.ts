@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { Browser, Page } from "@playwright/test";
+import type { Browser, Page, Route } from "@playwright/test";
 import { test, expect, homeWorkspace, inWorkspace } from "./fixtures";
 import { expectStoredNote } from "./storage-assertions";
 import { showPlaces } from "./places";
@@ -1784,6 +1784,26 @@ test("a failed reply and a crash are reported from where they happened, and thei
   await shot(bob, "reports/mine");
   await mine.getByRole("button", { name: "Back" }).click();
   await expect(form.getByLabel("What happened?")).toHaveValue("Something else");
+
+  // An answer that is cut short says so, and the ones before it stay.
+  const cut = (route: Route) => route.fulfill({ contentType: "application/json", body: '{"reports": [' });
+  await bob.route("**/api/reports", cut);
+  await form.getByRole("button", { name: "My reports" }).click();
+  await expect(mine.getByRole("alert")).toContainText("Couldn't load the reports.");
+  await mine.getByRole("button", { name: "Back" }).click();
+  await bob.unroute("**/api/reports");
+  await bob.route("**/api/reports", async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, json: { ...(await answer.json()), next: "1" } });
+  });
+  await bob.route("**/api/reports?before=1", cut);
+  await form.getByRole("button", { name: "My reports" }).click();
+  await mine.getByRole("button", { name: "Show more" }).click();
+  await expect(mine.getByRole("alert")).toContainText("Couldn't load the reports.");
+  await expect(mine.getByRole("button", { name: "Show more" })).toBeEnabled();
+  await expect(own).toBeVisible();
+  await mine.getByRole("button", { name: "Back" }).click();
+  await bob.unrouteAll();
 
   // An answer the page can't draw takes the whole page down. The page that takes its place can report it.
   await bob.route("**/api/reports", (route) => route.fulfill({ json: { reports: [{ id: "r", message: null }], next: null, retentionDays: 90 } }));

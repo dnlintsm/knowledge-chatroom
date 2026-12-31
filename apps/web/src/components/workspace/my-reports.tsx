@@ -13,10 +13,10 @@ import { ReportContents, useDetailRows } from "./report-contents";
 
 // Not apiFetch: for an ended session that leaves for the sign-in page, and the form beside this may hold unsent text.
 const read = (before: string | null): Promise<ReportPage | null> =>
-  workspaceFetch(`/api/reports${before ? `?before=${encodeURIComponent(before)}` : ""}`, { cache: "no-store" }).then(
-    async (res) => (res.ok ? ((await res.json()) as ReportPage) : null),
-    () => null,
-  );
+  workspaceFetch(`/api/reports${before ? `?before=${encodeURIComponent(before)}` : ""}`, { cache: "no-store" })
+    .then(async (res) => (res.ok ? ((await res.json()) as ReportPage) : null))
+    // No answer, or one cut short.
+    .catch(() => null);
 
 /** The reports this person sent, newest first, each with what became of it. */
 export function MyReports() {

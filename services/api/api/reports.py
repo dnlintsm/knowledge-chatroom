@@ -142,7 +142,9 @@ def _details(value: Any) -> dict[str, str] | None:
     run = value.get("run")
     if run is not None and not (isinstance(run, str) and RUN_ID.fullmatch(run)):
         raise ReportError(400, "details.run must be a run's id or null")
-    error = _text(value.get("error") or "", MAX_DETAIL, "details.error")
+    error = value.get("error")
+    if error is not None:
+        error = _text(error, MAX_DETAIL, "details.error")
     return {
         "screen": value["screen"],
         "place": value["place"],
