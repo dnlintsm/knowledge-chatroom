@@ -1545,6 +1545,7 @@
     "leaveAction": "離開",
     "parameters": "參數",
     "noneRecorded": "未記錄。",
+    "addRow": "新增{singular}",
     "rowName": "{singular}名稱",
     "namePlaceholder": "名稱",
     "value": "{value}的值",

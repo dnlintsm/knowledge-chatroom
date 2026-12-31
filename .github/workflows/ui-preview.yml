@@ -430,8 +430,8 @@ jobs:
                 .map((name) => ({ area, name, id: `${area}/${name}` })));
             const sentence = (words) => words.charAt(0).toUpperCase() + words.slice(1).replace(/-/g, " ");
             const title = (name) => {
-              const [, screen, variants] = name.match(/^(.+?)((?:-(?:dark|phone|zh-tw))*)$/);
-              const shown = ["dark", "phone", "zh-tw"].filter((v) => variants.includes(`-${v}`)).map((v) => v.replace("tw", "TW"));
+              const [, screen, variants] = name.match(/^(.+?)((?:-(?:dark|phone|zh-tw|ja))*)$/);
+              const shown = ["dark", "phone", "zh-tw", "ja"].filter((v) => variants.includes(`-${v}`)).map((v) => v.replace("tw", "TW"));
               return sentence(screen) + (shown.length ? ` (${shown.join(", ")})` : "");
             };
             // A phone's screen is narrow: at a desktop screen's width it would fill the page.

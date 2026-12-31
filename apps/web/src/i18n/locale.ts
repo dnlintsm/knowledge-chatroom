@@ -1,5 +1,5 @@
 export const LOCALE_COOKIE = "knowledge-chatroom.locale";
-export const languages = { en: "English", "zh-TW": "繁體中文" } as const;
+export const languages = { en: "English", "zh-TW": "繁體中文", ja: "日本語" } as const;
 export type Locale = keyof typeof languages;
 
 export function isLocale(value: string | undefined): value is Locale {

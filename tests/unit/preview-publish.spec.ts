@@ -106,7 +106,7 @@ const ran = {
 };
 
 test("the comment groups screens by area, with the ones the PR adds on top", async () => {
-  for (const name of ["chat/steps-open", "chat/steps-running", "chat-sharing/shared-copy-phone-zh-tw", "skills/hub-phone", "skills/hub"]) write(`work/preview/screenshots/${name}.png`);
+  for (const name of ["chat/steps-open", "chat/steps-running", "chat-sharing/shared-copy-phone-zh-tw", "settings/language-ja", "skills/hub-phone", "skills/hub"]) write(`work/preview/screenshots/${name}.png`);
   write('work/preview/screenshots/skills/x" onerror="y.png');
   write("work/preview/walkthrough.gif");
   const files = [
@@ -118,7 +118,8 @@ test("the comment groups screens by area, with the ones the PR adds on top", asy
   const [fresh, all] = body.split("### New in this PR")[1].split("### All screens");
   expect(fresh).toContain("**Chat sharing: Shared copy (phone, zh-TW)**");
   expect(fresh.match(/<img /g)).toHaveLength(1);
-  expect([...all.matchAll(/<summary>(.+?)<\/summary>/g)].map((m) => m[1])).toEqual(["<b>Chat</b> (2)", "<b>Chat sharing</b> (1)", "<b>Skills</b> (2)"]);
+  expect([...all.matchAll(/<summary>(.+?)<\/summary>/g)].map((m) => m[1])).toEqual(["<b>Chat</b> (2)", "<b>Chat sharing</b> (1)", "<b>Settings</b> (1)", "<b>Skills</b> (2)"]);
+  expect(all).toContain('alt="Language (ja)"');
   // A screen comes before its variants, and a phone's is drawn narrower.
   expect([...all.matchAll(/skills\/([\w-]+)\.png" width="(\d+)"/g)].map((m) => [m[1], m[2]])).toEqual([["hub", "400"], ["hub-phone", "200"]]);
   expect(all).toContain('<img src="https://img.example/pr-1/aaaaaaa/screenshots/chat/steps-open.png" width="400" alt="Steps open">');
