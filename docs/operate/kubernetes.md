@@ -1,6 +1,6 @@
 # Kubernetes
 
-The Helm chart in [`infra/helm/knowledge-chatroom`](../infra/helm/knowledge-chatroom)
+The Helm chart in [`infra/helm/knowledge-chatroom`](../../infra/helm/knowledge-chatroom)
 deploys the same three processes as the compose demo. Read [Deployment](deployment.md)
 first. It explains what each process needs, and the chart follows it.
 
@@ -173,7 +173,7 @@ web:
 `mcpServers` sets `MCP_SERVERS` from a YAML object, on `api` and on `agent`: the 0.4.0 agent
 reads its chat runs' servers from its own `MCP_SERVERS`, and later ones get them from `api`
 and ignore the copy. The agent's copy leaves out servers with
-[`tokenExchange`](mcp-servers.md#tokens-the-chatroom-gets-from-keycloak), and the chart refuses
+[`tokenExchange`](../integrate/mcp-servers.md#tokens-the-chatroom-gets-from-keycloak), and the chart refuses
 one with an `api` image older than 0.6.0. A `${VAR}` named in a server's
 headers must be set on both `api` and `agent`, for example through `extraEnv` from a Secret.
 
@@ -331,7 +331,7 @@ With login on:
 ## Checking the chart
 
 CI lints and renders the chart with each value set in its `ci/` folder
-([CI](ci.md)). Locally, with Helm:
+([CI](../develop/ci.md)). Locally, with Helm:
 
 ```bash
 helm lint --strict infra/helm/knowledge-chatroom -f infra/helm/knowledge-chatroom/ci/oidc-split-accounts-values.yaml

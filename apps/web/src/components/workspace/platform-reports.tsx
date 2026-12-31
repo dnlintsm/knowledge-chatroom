@@ -26,7 +26,7 @@ import { ReportContents, useDetailRows } from "./report-contents";
 const field = "rounded-md border border-[var(--input)] bg-[var(--background)] px-2 text-sm outline-none focus:border-[var(--ring)]";
 
 /**
- * What people reported from inside the app (docs/reports.md), newest first,
+ * What people reported from inside the app (docs/operate/reports.md), newest first,
  * with what the admins keep about each: its status, the version it was fixed
  * in and a note of their own.
  */

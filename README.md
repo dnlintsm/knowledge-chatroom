@@ -109,7 +109,7 @@ PostgreSQL and S3 below.
 
 Open <http://localhost:3000>. Without server storage, files stay in your browser. Runs,
 the knowledge tree, sharing and memory need it: `docker compose up -d` starts
-PostgreSQL and the object store, and [Development](docs/development.md) covers the
+PostgreSQL and the object store, and [Development](docs/develop/setup.md) covers the
 `.env` values for storage and the optional login.
 
 ### Upgrading
@@ -124,21 +124,14 @@ pnpm env:upgrade            # applies it, after backing up .env
 
 ## Documentation
 
-Start with the guide that matches what you want to do:
+[docs/README.md](docs/README.md) lists every page. The ones to start with:
 
-| Guide | What it covers |
+| If you want to | Read |
 | --- | --- |
-| [Development](docs/development.md) | Local setup, environment variables, models, outside MCP servers, storage, and login |
-| [Architecture](docs/architecture.md) | Runs, skills, actions/rules, file APIs, experiments, search, and access |
-| [Testing](docs/testing.md) | Fast checks, disposable integration services, E2E modes, and CI |
-| [Deployment](docs/deployment.md) | Production build, private agent routing, authentication, HTTPS, and storage |
-| [Kubernetes](docs/kubernetes.md) | The Helm chart: images, secrets, migrations Job, Ingress, and the agent's volumes |
-| [Settings](docs/settings.md) | Every environment variable each process reads, with its default |
-| [Remote agent backend](docs/remote-agent.md) | Using an agent from a separate backend (`AGENT_URL`): what it receives and must do |
-| [CI merge gates](docs/ci.md) | The checks required before a PR merges, and preview limits |
-| [UI design system](docs/design/SYSTEM.md) | Theme tokens, shared `components/ui/` primitives, layout/dialog conventions, and UI state checklist |
-| [Reports](docs/reports.md) | "Report a problem" inside the app: what is sent, who reads it, and how long it is kept |
-| [Workspaces (design)](docs/workspaces.md) | The design behind workspaces, shipped in 0.3.0: membership roles, the operation matrix, and isolation |
+| Run it for other people | [Deployment](docs/operate/deployment.md), [Kubernetes](docs/operate/kubernetes.md) and [Settings](docs/operate/settings.md) |
+| Change the code | [Development setup](docs/develop/setup.md), [Testing](docs/develop/testing.md) and [Architecture](docs/architecture/overview.md) |
+| Connect your own tools or agent | [MCP servers](docs/integrate/mcp-servers.md) and [Remote agent backend](docs/integrate/remote-agent.md) |
+| Know the rules behind a feature | [The specs](docs/README.md#specs), such as [Workspaces](docs/specs/workspaces.md) |
 
 Two examples show how to bring outside tools in as MCP servers:
 [Python agent](examples/python-agent/README.md) (an existing agent's tools and prompt) and

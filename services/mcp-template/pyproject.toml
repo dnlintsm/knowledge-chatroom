@@ -1,7 +1,7 @@
 [project]
 name = "mcp-template"
 version = "0.1.0"
-description = "A starting point for a first-party MCP server (rules: docs/mcp-servers.md)"
+description = "A starting point for a first-party MCP server (rules: docs/integrate/mcp-servers.md)"
 requires-python = ">=3.14"
 dependencies = [
     "knowledge-chatroom[callers]",

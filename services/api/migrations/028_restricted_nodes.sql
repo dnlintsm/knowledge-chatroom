@@ -1,4 +1,4 @@
--- Restricted Knowledge nodes (docs/restricted-knowledge.md). A restricted node
+-- Restricted Knowledge nodes (docs/specs/restricted-knowledge.md). A restricted node
 -- stops inheritance from above: grants on its ancestors and on the workspace
 -- root no longer reach it or anything below it. Grants on it and below it
 -- work as before. The nearest restricted node at or above a node is its

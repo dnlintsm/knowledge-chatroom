@@ -1,6 +1,6 @@
 """Undoing an experiment's delete (027_experiment_restore.sql).
 
-Needs TEST_DATABASE_URL and S3_ENDPOINT, as test_files.py. docs/run-evidence.md,
+Needs TEST_DATABASE_URL and S3_ENDPOINT, as test_files.py. docs/specs/run-evidence.md,
 "Recovering a deleted Experiment", says what these routes promise.
 """
 

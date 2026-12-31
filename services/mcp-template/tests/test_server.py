@@ -1,4 +1,4 @@
-"""The template's rules, each as a test a server copied from it keeps (docs/mcp-servers.md)."""
+"""The template's rules, each as a test a server copied from it keeps (docs/integrate/mcp-servers.md)."""
 
 from __future__ import annotations
 

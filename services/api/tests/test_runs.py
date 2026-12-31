@@ -1,4 +1,4 @@
-"""Runs of an Experiment (029_runs.sql, docs/experiment-runs.md).
+"""Runs of an Experiment (029_runs.sql, docs/specs/experiment-runs.md).
 
 Needs TEST_DATABASE_URL and S3_ENDPOINT, as test_files.py; the migration test
 needs only the database.

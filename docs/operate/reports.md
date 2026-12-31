@@ -4,7 +4,7 @@ Anyone signed in can report a problem or send an idea with the button above Sett
 icon rail, with the **Report** link on a chat reply that failed, broke off or came back
 empty, or on the page that shows when the app itself stops working. Reports stay in this
 deployment: they are stored by the API server, only its
-[platform admins](workspaces.md#platform-admins) read them, and the app sends them nowhere
+[platform admins](../specs/workspaces.md#platform-admins) read them, and the app sends them nowhere
 else. It needs server storage; without it the button isn't there.
 
 ## What a report holds
@@ -48,7 +48,7 @@ something private, so read it before posting it anywhere public.
 A report about a chat reply names its run. Search the logs for that ID:
 
 - the web server's line for the run, `[chat] run {"run":"<id>",...}`, says how it ended and
-  the error's code ([Architecture](architecture.md));
+  the error's code ([Architecture](../architecture/overview.md));
 - the chat agent starts each line it logs during a run with `[run <id>]`, up to
   `the run ended with an error`.
 

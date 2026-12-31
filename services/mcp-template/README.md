@@ -1,7 +1,7 @@
 # MCP server template
 
 A starting point for a first-party MCP server. It follows the rules in
-[docs/mcp-servers.md](../../docs/mcp-servers.md), and `tests/test_server.py` has a test
+[docs/integrate/mcp-servers.md](../../docs/integrate/mcp-servers.md), and `tests/test_server.py` has a test
 for each. Copy the folder, rename it, and replace the tools and their tests. The
 registration steps are at the end of that page.
 
@@ -25,4 +25,4 @@ To connect it, add it to the API server's `MCP_SERVERS`:
                              "forwardIdentity": true, "storageAccess": true}}}
 ```
 
-Its settings are in [docs/settings.md](../../docs/settings.md#mcp-template).
+Its settings are in [docs/operate/settings.md](../../docs/operate/settings.md#mcp-template).

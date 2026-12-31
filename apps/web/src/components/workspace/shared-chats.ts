@@ -6,7 +6,7 @@ import { apiFetch } from "./server-files";
 
 /**
  * Shared chats: read-only copies of a chat its owner gives to people and
- * groups in the workspace (docs/workspaces.md, "Sharing a chat"). The API's
+ * groups in the workspace (docs/specs/workspaces.md, "Sharing a chat"). The API's
  * /chats/{id}/share and /shared-chats routes, and which copy the page's URL
  * names.
  */

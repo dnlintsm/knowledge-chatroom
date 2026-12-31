@@ -1,12 +1,12 @@
 # Contributing
 
-Set up a working copy with [Development](docs/development.md). This page is what to do
+Set up a working copy with [Development](docs/develop/setup.md). This page is what to do
 before you open a pull request, and where things live.
 
 ## Before opening a pull request
 
 Run the checks for what you changed. CI runs the same ones
-([CI merge gates](docs/ci.md)).
+([CI merge gates](docs/develop/ci.md)).
 
 **Web app, contracts, scripts**
 
@@ -45,7 +45,7 @@ Each Python project has its own suite; run pytest in the folder of the one you c
 
 Without `TEST_DATABASE_URL` and `S3_ENDPOINT`, `services/api`'s storage tests are skipped. A change
 to storage, access, memory or skills needs them, plus `pnpm test:conformance` and the
-storage and login E2E runs. [Testing](docs/testing.md) has the disposable services and the
+storage and login E2E runs. [Testing](docs/develop/testing.md) has the disposable services and the
 exact commands.
 
 **The API contract** (`packages/contracts/openapi/storage.yaml`)
@@ -72,10 +72,12 @@ cd packages/knowledge && uv run --locked datamodel-codegen
 - **A test for the change.** A bug fix comes with the test that failed before it.
 - **UI changes** add a `shot()` step to `e2e/preview.spec.ts` (or the storage specs), so the
   preview comment on the pull request shows the change
-  ([how to name one](docs/testing.md#preview-screenshots)).
+  ([how to name one](docs/develop/testing.md#preview-screenshots)).
 - **Docs in the same pull request**: the guide under `docs/` that describes the behaviour.
-  A setting gets a row in [docs/settings.md](docs/settings.md), which `pnpm check:web`
+  A setting gets a row in [docs/operate/settings.md](docs/operate/settings.md), which `pnpm check:web`
   compares with the code, and an entry in `.env.example` when people are meant to set it.
+  A new page gets a row in [docs/README.md](docs/README.md). `node scripts/docs-links.mjs` finds
+  links and mentions that name a page or a section that isn't there.
   The changelog is written at release time.
 - **The reason for a design choice** goes where people will look for it: the discussion on the
   issue, and one or two lines in the guide under `docs/` when someone changing the code
@@ -99,7 +101,7 @@ Security problems are reported privately: see [SECURITY.md](SECURITY.md).
 | `services/agent` | The chat agent in Python, served to the app through `AGENT_URL` |
 | `services/papers-mcp` | Paper search (OpenAlex + arXiv) as an MCP server for Claude |
 | `services/lab-tools` | The Python agent sample's tools as an MCP server |
-| `services/mcp-template` | The template for a new MCP server; its rules are in [docs/mcp-servers.md](docs/mcp-servers.md) |
+| `services/mcp-template` | The template for a new MCP server; its rules are in [docs/integrate/mcp-servers.md](docs/integrate/mcp-servers.md) |
 | `packages/contracts` | `@knowledge-chatroom/contracts`: contracts the UI shares with the backend (files, identity tokens, text edits, and the storage API's OpenAPI spec in `openapi/storage.yaml`) and the API conformance suite |
 | `packages/knowledge` | `knowledge_chatroom`: identity, storage and memory clients shared by the Python services |
 | `examples/python-agent` | Guide: bringing a Python agent in (its prompt as a skill, its tools as `services/lab-tools`) |

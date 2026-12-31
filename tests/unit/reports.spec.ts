@@ -4,7 +4,7 @@ import type { Message } from "@ag-ui/client";
 
 import { crashDetail, drawnSize, githubDraft, reportDetails, sendProblem, toBase64, turnChat } from "../../apps/web/src/lib/reports";
 
-/** What a report from inside the app carries, and the GitHub draft made from one (docs/reports.md). */
+/** What a report from inside the app carries, and the GitHub draft made from one (docs/operate/reports.md). */
 
 test("the details name the kind of screen and place, nothing a person named", () => {
   const at = { view: "runs", place: "experiment" as const, language: "en", browser: "Browser/1".padEnd(900, "x") };

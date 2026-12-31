@@ -20,7 +20,7 @@ import {
   type PlatformAnnouncement,
 } from "../../apps/web/src/lib/announcements";
 
-/** The banner's choice of what to show, and the admin's form (docs/workspaces.md, "Announcements"). */
+/** The banner's choice of what to show, and the admin's form (docs/specs/workspaces.md, "Announcements"). */
 
 const NOW = Date.parse("2027-01-04T10:00:00.000Z");
 const HOUR = 3_600_000;

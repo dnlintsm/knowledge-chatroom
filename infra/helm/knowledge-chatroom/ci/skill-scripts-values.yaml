@@ -1,5 +1,5 @@
 # Skills' scripts on, with the pod settings their sandbox needs
-# (docs/kubernetes.md#skill-scripts).
+# (docs/operate/kubernetes.md#skill-scripts).
 auth:
   mode: local
 secrets:

@@ -1,5 +1,5 @@
-# Values for the knowledge-chatroom chart. docs/kubernetes.md walks through them;
-# docs/settings.md lists every setting each process reads.
+# Values for the knowledge-chatroom chart. docs/operate/kubernetes.md walks through them;
+# docs/operate/settings.md lists every setting each process reads.
 #
 # Three workloads: `web` (the Next.js UI, the only public one), `api` (storage, access,
 # skills, memory, search) and `agent` (the chat agent). A Job applies the database
@@ -11,7 +11,7 @@ fullnameOverride: ""
 
 # --- Images --------------------------------------------------------------------
 # Built from this repository's Dockerfiles and pushed to your registry
-# (docs/kubernetes.md#images). Each service's image is <registry>/<repository>:<tag>.
+# (docs/operate/kubernetes.md#images). Each service's image is <registry>/<repository>:<tag>.
 image:
   registry: ""
   # Defaults to the chart's appVersion.
@@ -47,7 +47,7 @@ secrets:
   existingSecret: ""
   # The chart can't see inside a Secret it doesn't write: after changing one, change
   # this too, and web, api and agent restart with the new values. Rotating AUTH_SECRET
-  # also takes a new auth.publicKey in the same upgrade (docs/kubernetes.md).
+  # also takes a new auth.publicKey in the same upgrade (docs/operate/kubernetes.md).
   revision: ""
   # Otherwise the chart creates a Secret from these. Leave a key empty to leave it out.
   values:
@@ -57,7 +57,7 @@ secrets:
     # needs it, when a server in mcpServers has tokenExchange.
     OIDC_CLIENT_SECRET: ""
     # api, only when a server in mcpServers has tokenExchange: what the sign-ins' refresh
-    # tokens are encrypted with (docs/mcp-servers.md). Not AUTH_SECRET.
+    # tokens are encrypted with (docs/integrate/mcp-servers.md). Not AUTH_SECRET.
     REFRESH_TOKEN_KEYS: ""
     # api. Required unless postgresql.enabled. The account for data (DML) is enough
     # when `migrationSecret` below has the schema owner's.
@@ -72,7 +72,7 @@ secrets:
     EMBEDDING_API_KEY: ""
 
 # The schema owner's (DDL) connection string, for a database whose admins keep schema
-# and data accounts apart (docs/deployment.md#separate-schema-and-data-accounts).
+# and data accounts apart (docs/operate/deployment.md#separate-schema-and-data-accounts).
 # Only the migration Job is given it, never the api pods. Leave both empty to migrate
 # with DATABASE_URL.
 migrationSecret:
@@ -83,7 +83,7 @@ migrationSecret:
   MIGRATION_DATABASE_URL: ""
 
 # --- Settings several processes share ------------------------------------------
-# Each is given to every process that reads it (docs/deployment.md, "settings that must agree").
+# Each is given to every process that reads it (docs/operate/deployment.md, "settings that must agree").
 shared:
   # web and agent.
   assistantName: ""
@@ -91,7 +91,7 @@ shared:
   anthropicBaseUrl: ""
   claudeModel: ""
   # api and agent: `on` lets skills' scripts run. The agent's pod then needs the
-  # settings in docs/kubernetes.md#skill-scripts, or runs with scripts fail.
+  # settings in docs/operate/kubernetes.md#skill-scripts, or runs with scripts fail.
   skillScripts: ""
   # web and api: lifetime of storage tokens for outside tools, in seconds.
   storageTokenSeconds: ""
@@ -111,7 +111,7 @@ s3:
   bucket: knowledge
   forcePathStyle: true
   # The store's address as browsers reach it, for signed download links. Leave it empty
-  # to keep the store private: files then stream through the app (docs/deployment.md#https).
+  # to keep the store private: files then stream through the app (docs/operate/deployment.md#https).
   publicUrl: ""
 
 # Search by meaning, for api and the migration Job (they must agree: the Job sets up the
@@ -138,7 +138,7 @@ mcpServers: {}
 
 # --- Workloads -----------------------------------------------------------------
 # Each takes `env` (plain settings by name, merged over the chart's own: see
-# docs/settings.md), `extraEnv` (full EnvVar entries, e.g. valueFrom), `envFrom`, and
+# docs/operate/settings.md), `extraEnv` (full EnvVar entries, e.g. valueFrom), `envFrom`, and
 # the usual pod settings.
 
 web:
@@ -255,7 +255,7 @@ agent:
   extraVolumes: []
   extraVolumeMounts: []
   # false gives the pod a user namespace of its own, which skill scripts need
-  # (docs/kubernetes.md#skill-scripts). Empty leaves it to the cluster.
+  # (docs/operate/kubernetes.md#skill-scripts). Empty leaves it to the cluster.
   hostUsers: null
   podSecurityContext:
     runAsNonRoot: true
@@ -303,7 +303,7 @@ ingress:
   enabled: true
   className: ""
   host: knowledge.example.com
-  # With ingress-nginx, add (see docs/kubernetes.md#ingress):
+  # With ingress-nginx, add (see docs/operate/kubernetes.md#ingress):
   #   nginx.ingress.kubernetes.io/proxy-buffering: "off"      # the /api/files?watch stream
   #   nginx.ingress.kubernetes.io/proxy-body-size: "64m"      # above MAX_UPLOAD_BYTES
   #   nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"  # long chat runs

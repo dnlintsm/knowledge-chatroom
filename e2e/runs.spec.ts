@@ -823,7 +823,7 @@ test("Claude runs actions and switches runs through the workbench", async ({ pag
   await expect(page).toHaveURL(new RegExp(`experiment_id=${other.id}$`));
 });
 
-test("each chat run in a run tells the agent which run (docs/remote-agent.md)", async ({ page, request }) => {
+test("each chat run in a run tells the agent which run (docs/integrate/remote-agent.md)", async ({ page, request }) => {
   const run = await makeRun(request, "Etch props", { "report.md": "# Props report\n", "data/effects.csv": "a,b\n" });
   await gotoRun(page, run, "Props report");
   await showFiles(page);

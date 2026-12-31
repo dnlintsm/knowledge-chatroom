@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CommentMarkdown } from "../../apps/web/src/components/workspace/comment-markdown";
 
-/** Comments render as untrusted content (docs/discussion.md, decision 1). */
+/** Comments render as untrusted content (docs/specs/discussion.md, decision 1). */
 
 const render = (text: string) => renderToStaticMarkup(<CommentMarkdown text={text} />);
 

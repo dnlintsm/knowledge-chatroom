@@ -1,6 +1,6 @@
 /**
  * Workspace isolation tests, for the design in
- * docs/workspaces.md. Like storage.test.ts, this file only speaks HTTP, so it
+ * docs/specs/workspaces.md. Like storage.test.ts, this file only speaks HTTP, so it
  * checks any backend that serves the storage API.
  *
  * Two kinds of tests:
@@ -23,7 +23,7 @@
  *
  * Not covered here, because they need direct database access: the backfill of
  * memberships from existing grants and the one-time authenticated bootstrap
- * (docs/workspaces.md, "Backfill"). Those tests go with the migration in
+ * (docs/specs/workspaces.md, "Backfill"). Those tests go with the migration in
  * step 4, in services/api/tests.
  */
 import assert from "node:assert/strict";
@@ -919,7 +919,7 @@ describe("workspaces: platform admins (#472)", { skip: !enabled && "STORAGE_URL 
   });
 });
 
-// Pipelines (docs/pipeline-identities.md): keys that act for their owner,
+// Pipelines (docs/specs/pipeline-identities.md): keys that act for their owner,
 // narrowed to places and operations, sent the way the web app forwards them.
 // The backend must serve pipelines (PIPELINES=on). A request already accepted
 // when its key is revoked needs a request held open in the middle, so that is

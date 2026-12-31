@@ -1,4 +1,4 @@
-# Development
+# Development setup
 
 Use Node 26 LTS from `.nvmrc` and install the pinned package manager with
 `npm install --global pnpm@12.18.0` (Node 26 has no bundled Corepack).
@@ -56,7 +56,7 @@ shown in [Testing](testing.md).
 A run is an experiment with a report (`report.md`), so runs need server storage.
 `RULES_API_URL` configures the server-side rules provider; when
 unset, the built-in mock answers and the file says its rules are a sample. Actions, and what may happen to the generated rules file,
-follow the user's role in the run. See [Architecture](architecture.md).
+follow the user's role in the run. See [Architecture](../architecture/overview.md).
 
 With pgvector, semantic search downloads a local embedding model on first use
 and caches it under `EMBEDDING_CACHE_DIR` or `~/.cache/knowledge-chatroom/models`.
@@ -89,12 +89,12 @@ run's report, search similar experiments with server storage). After each reply
 the agent's `POST /suggest` makes one small-model call for follow-ups:
 `SUGGESTIONS_MODEL` (default `claude-haiku-5-5`, or `CLAUDE_MODEL` when that is
 not a Claude model). `CHAT_SUGGESTIONS=static` on the UI keeps the first-round chips
-and makes no extra calls. See [Chat suggestions](architecture.md#chat-suggestions).
+and makes no extra calls. See [Chat suggestions](../architecture/overview.md#chat-suggestions).
 
 Each answer's thinking and tool calls fold into one "Worked for 14s · 5 steps" line above it.
 The steps button in the chat header switches a user to Detailed (every step open, with its
 arguments and result); `CHAT_STEPS=detailed` on the UI makes that the default. See
-[Agent steps in the chat](architecture.md#agent-steps-in-the-chat).
+[Agent steps in the chat](../architecture/overview.md#agent-steps-in-the-chat).
 
 ## Skills
 
@@ -105,20 +105,20 @@ Slash commands run only enabled skills; used skills appear beneath the answer.
 `AGENT_PY_WORKDIR` sets the chat agent's per-user working directory; with server
 storage it also holds a read-only copy of the user's files that Claude searches with
 Read/Glob/Grep (`AGENT_WORKDIR=off` turns it off; see
-[Working folder](architecture.md#working-folder)).
+[Working folder](../architecture/overview.md#working-folder)).
 Skills are instructions; embedded shell commands are not executed. With
 `SKILL_SCRIPTS=on` (for both api-py and agent-py, which `pnpm dev` gives the same `.env`) the
 chat agent runs skills' scripts in the SDK's sandbox, which needs bubblewrap and socat
 (`apt-get install bubblewrap socat`; macOS has its own) on the agent host. With both
 installed, `services/agent/tests/test_sandbox.py` runs real scripts in it; see
-[Skill scripts](architecture.md#skill-scripts). `HUB_ADMINS`
+[Skill scripts](../architecture/overview.md#skill-scripts). `HUB_ADMINS`
 (emails or login subjects, comma-separated) names who may verify hub skills and
 dismiss reports; without login the built-in user is an admin. See
-[Architecture](architecture.md#skills) for the behavior and limits.
+[Architecture](../architecture/overview.md#skills) for the behavior and limits.
 
 ## Outside MCP servers
 
-For a shared gateway, see the [LiteLLM template and publishing guide](../examples/litellm-mcp/README.md).
+For a shared gateway, see the [LiteLLM template and publishing guide](../../examples/litellm-mcp/README.md).
 
 `MCP_SERVERS`, set on the API server, connects the agent's chat runs (through
 `GET /plugins/run`) to MCP servers beside its own tools, for example
@@ -160,7 +160,7 @@ doesn't apply to it, and presigned links skip every check.
 
 `tokenExchange` is for a server that takes the login provider's access tokens. Chat runs and
 the menu's buttons send it one for the signed-in user, or don't call it
-([MCP servers](mcp-servers.md#tokens-the-chatroom-gets-from-keycloak)).
+([MCP servers](../integrate/mcp-servers.md#tokens-the-chatroom-gets-from-keycloak)).
 
 A `ui` block puts a server under **Plugins** in the chat's "+" menu (#151):
 
@@ -187,7 +187,7 @@ signed-in user, as the paper cards' Save button does:
 The call reaches the server with the same `X-Knowledge-User` and `X-Knowledge-Storage`
 headers a chat run sends, so the server sees the same person either way. A call that takes
 longer than `TOOLS_CALL_TIMEOUT_MS` (default 120000) fails. `ui` needs an http or sse
-server. [services/papers-mcp](../services/papers-mcp/README.md) is the paper search server
+server. [services/papers-mcp](../../services/papers-mcp/README.md) is the paper search server
 for it; `docker compose --profile papers` runs it next to the demo.
 
 `memoryAccess` gives a server the user's memory in the chat that calls it (#93):
@@ -199,18 +199,18 @@ It reads like Claude in that chat; every change waits in the user's Memory inbox
 or goes to a shared note's editors, and shows under the reply while the run goes.
 Incognito chats and memory turned off get no token, and each call checks again.
 
-[examples/python-agent](../examples/python-agent/README.md) is a complete sample:
+[examples/python-agent](../../examples/python-agent/README.md) is a complete sample:
 a Python agent's prompt moved into a skill and its tools into an MCP server, with
 the forwarded user checked and tests. Start there when bringing a Python agent in.
 Its server is `services/lab-tools`. New Python services go in `services/<name>` as members
 of the repository's uv workspace, and use `knowledge_chatroom` (`packages/knowledge`) for
 the forwarded user, workspace files and memory instead of copying that code.
-[services/papers-mcp](../services/papers-mcp/README.md) is another one: paper
+[services/papers-mcp](../../services/papers-mcp/README.md) is another one: paper
 search, with workspace writes through `storageAccess`.
 
-To write a new server, copy [services/mcp-template](../services/mcp-template/README.md):
+To write a new server, copy [services/mcp-template](../../services/mcp-template/README.md):
 it checks the forwarded user, pages its results and names what each write replaces.
-[MCP servers](mcp-servers.md) has the rules every server meets, and when a tool belongs
+[MCP servers](../integrate/mcp-servers.md) has the rules every server meets, and when a tool belongs
 in a server of this repository rather than a vendor's.
 
 ## Remote agent backend
@@ -221,13 +221,13 @@ set `AGENT_URL` to its base URL, and every chat run goes to
 skills and the follow-up chips at `LOCAL_AGENT_URL` (default `http://localhost:8000`,
 which `pnpm dev` starts), and turns its own chat off. Each run tells the backend who the user is and
 where they are in `forwardedProps.knowledge_chatroom`. What the backend receives and
-must do is in [Remote agent backend](remote-agent.md).
+must do is in [Remote agent backend](../integrate/remote-agent.md).
 
 This repo's own Python backend, `services/agent`, runs beside the others with
 `pnpm dev:python` (it needs [uv](https://docs.astral.sh/uv/)): the UI, api-py and
 the Python agent on `http://127.0.0.1:9300`, with `AGENT_URL` pointing there. With login
 on, give it api-py's public key from `GET /identity/public-key` as
-`KNOWLEDGE_PUBLIC_KEY` in `.env`. See its [README](../services/agent/README.md).
+`KNOWLEDGE_PUBLIC_KEY` in `.env`. See its [README](../../services/agent/README.md).
 
 `AGENT_URL` used to be the address of this repo's agent server. If your `.env` still
 has `AGENT_URL=http://localhost:8000`, remove it, or rename it to `LOCAL_AGENT_URL`.
@@ -247,10 +247,10 @@ subjects (`<issuer>|<subject>`) always work in those lists. The first person to
 sign in owns the default workspace. Without login (`AUTH_MODE=local`, or neither
 `AUTH_MODE` nor `AUTH_SECRET` under `pnpm dev`), one built-in user owns it. The Python
 services need the mode spelled out: `pnpm dev` passes `AUTH_MODE=local` for them when
-`.env` sets no login, and started any other way they refuse to start without it. The [Deployment guide](deployment.md) covers the private agent boundary.
+`.env` sets no login, and started any other way they refuse to start without it. The [Deployment guide](../operate/deployment.md) covers the private agent boundary.
 
 Chat history needs nothing extra: each user's chats are kept by the API server, in
-Postgres with `DATABASE_URL` and in memory without it ([Architecture](architecture.md#chat-history)).
+Postgres with `DATABASE_URL` and in memory without it ([Architecture](../architecture/overview.md#chat-history)).
 `CPK_INTELLIGENCE_API_KEY` is optional and keeps threads in CopilotKit Intelligence
 instead. Its browser gate is resolved at build time, so rebuild after changing it for a
 production run.
@@ -294,7 +294,7 @@ it from the list in the same PR.
 
 ## Dependency updates
 
-[Dependabot](../.github/dependabot.yml) opens pull requests on Mondays: one with the minor
+[Dependabot](../../.github/dependabot.yml) opens pull requests on Mondays: one with the minor
 and patch updates of the pnpm workspace, one with those of the uv workspace, one for GitHub
 Actions, one for the compose images, and a separate one for each major version. It waits
 until a release is a week old. Security updates don't wait; an administrator switches those

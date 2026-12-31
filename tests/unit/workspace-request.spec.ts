@@ -12,7 +12,7 @@ import {
 
 /**
  * The one request helper the browser sends every /api call through
- * (docs/workspaces.md): it names the page's workspace, and a switch
+ * (docs/specs/workspaces.md): it names the page's workspace, and a switch
  * cancels what was still pending for the old one.
  */
 

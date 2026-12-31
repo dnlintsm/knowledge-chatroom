@@ -1,6 +1,6 @@
 /**
  * What every chat run tells the agent about the user and where they are, as
- * AG-UI `forwardedProps.knowledge_chatroom` (docs/remote-agent.md is the
+ * AG-UI `forwardedProps.knowledge_chatroom` (docs/integrate/remote-agent.md is the
  * contract for backends). The browser fills in the place
  * (src/components/workspace/use-chatroom-props.ts); the Next.js server sets
  * `user` from the signed-in session (src/agent.ts), replacing whatever the

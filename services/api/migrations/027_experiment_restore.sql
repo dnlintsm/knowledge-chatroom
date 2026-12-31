@@ -1,4 +1,4 @@
--- Recovering a deleted experiment (docs/run-evidence.md, "Recovering a deleted
+-- Recovering a deleted experiment (docs/specs/run-evidence.md, "Recovering a deleted
 -- Experiment"). A delete stays a soft delete; this makes it undoable.
 --
 -- Row-level security hides a deleted experiment from everyone

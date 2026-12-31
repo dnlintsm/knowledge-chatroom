@@ -10,7 +10,7 @@ This server is the demo source. For real use, put your own paper search behind
 the same five tools (below) and point `MCP_SERVERS` at it instead: the chat's
 paper cards and buttons only depend on the tool names and result shapes. A
 Python chat backend (`AGENT_URL`) connects to the same server as `papers`; see
-docs/remote-agent.md, step 8.
+docs/integrate/remote-agent.md, step 8.
 
 ## Run it
 
@@ -31,7 +31,7 @@ docs/remote-agent.md, step 8.
 
    Claude sees the tools as `mcp__papers__<tool>`. The `ui` block puts **Search papers**
    in the chat's "+" menu, and lets the paper cards' Save button call `save_paper`
-   (docs/development.md, "Outside MCP servers"). If you already have servers in
+   (docs/develop/setup.md, "Outside MCP servers"). If you already have servers in
    `MCP_SERVERS`, add `papers` next to them.
 
 3. In the chat, pick "+" → **Search papers** (a "Papers" chip appears), then ask:
@@ -90,7 +90,7 @@ updates its note, which keeps the earlier version in the file's history.
 
 ## Login and the forwarded user
 
-As in [`../python-agent`](../python-agent/README.md#login-and-the-forwarded-user):
+As in [the Python agent example](../../examples/python-agent/README.md#login-and-the-forwarded-user):
 with login on, the agent sends each run's user as an `X-Knowledge-User` token
 signed for `mcp:papers`, and `require_user()` refuses calls without one. With
 `"storageAccess": true` it also sends an `X-Knowledge-Storage` token, which
@@ -99,7 +99,7 @@ the user can. Both checks come from `knowledge_chatroom` (`packages/knowledge`),
 every Python service in `services/` shares.
 
 The server can take Keycloak access tokens too (`MCP_CALLER_TOKENS`):
-[docs/mcp-servers.md](../../docs/mcp-servers.md#keycloak-access-tokens).
+[docs/integrate/mcp-servers.md](../../docs/integrate/mcp-servers.md#keycloak-access-tokens).
 
 ## Tests
 

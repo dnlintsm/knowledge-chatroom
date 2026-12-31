@@ -1,5 +1,5 @@
 /**
- * Which agent the chat talks to (docs/remote-agent.md):
+ * Which agent the chat talks to (docs/integrate/remote-agent.md):
  *
  * - AGENT_URL set: a backend's agent at `${AGENT_URL}/agent/report`. The API
  *   server's `/suggest` still writes the follow-up chips, since that needs only

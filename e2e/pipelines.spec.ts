@@ -3,7 +3,7 @@ import { test, expect } from "./fixtures";
 import { shot } from "./shot";
 
 /**
- * Pipelines (docs/pipeline-identities.md, "Screens"): made from the workspace
+ * Pipelines (docs/specs/pipeline-identities.md, "Screens"): made from the workspace
  * switcher, used from a script with their key, shown on the Runs they start,
  * and revoked. Storage mode, with api-py serving pipelines (PIPELINES=on).
  */

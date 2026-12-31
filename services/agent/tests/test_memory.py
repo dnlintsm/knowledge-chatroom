@@ -413,7 +413,7 @@ def test_the_review_state_survives_a_restart(tmp_path):
 
 
 def test_replicas_sharing_the_folder_agree_on_review(tmp_path):
-    """Two agents on the same volume, one turn at a time (docs/deployment.md)."""
+    """Two agents on the same volume, one turn at a time (docs/operate/deployment.md)."""
     a, b = SessionStore(tmp_path), SessionStore(tmp_path)
     for store in (a, b):
         store.place("t1", "folder", tmp_path)

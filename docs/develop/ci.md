@@ -10,7 +10,7 @@ The [`main rule`](https://github.com/dnlintsm/knowledge-chatroom/settings/rules/
 requires three checks from **GitHub Actions** (app ID `15368`), with branches up to date
 before merging:
 
-- `checks` (Quality: lint, typechecks and service-free units)
+- `checks` (Quality: lint, typechecks, service-free units, and links to docs pages)
 - `python` (Quality: Python lint, types, model check and tests on Python 3.14, with
   api's database tests on real PostgreSQL and S3 when the change can affect storage)
 - `preview` (UI preview: production build plus browser, storage, login and Python agent E2E)
@@ -43,7 +43,7 @@ reports.
 
 ## Which suites run for a change
 
-[`scripts/ci-changes.mjs`](../scripts/ci-changes.mjs) maps the PR's changed paths
+[`scripts/ci-changes.mjs`](../../scripts/ci-changes.mjs) maps the PR's changed paths
 (the merge commit against its base, renames counted on both sides) to the suites
 they can affect ([issue #192](https://github.com/dnlintsm/knowledge-chatroom/issues/192)):
 
@@ -57,11 +57,15 @@ they can affect ([issue #192](https://github.com/dnlintsm/knowledge-chatroom/iss
 | `packages/knowledge/**`, `pyproject.toml`, `uv.lock`, `.python-version` | | ✓ | | ✓ | ✓ |
 | Anything else | ✓ | ✓ | ✓ | ✓ | ✓ |
 
+The `docs links` job runs for every change, docs-only ones included
+([`scripts/docs-links.mjs`](../../scripts/docs-links.mjs)): a page that moves can break a
+mention in the code, and the other way round.
+
 The Helm chart has its own workflow, `helm.yml` (not a required check): it runs
 `helm lint --strict` and `helm template` with each value set in the chart's `ci/`
 folder, checks the output with kubeconform, makes sure settings that could not work
 are refused, and that the schema owner's login and `AUTH_SECRET` stay out of the pods
-that must not hold them. See [Kubernetes](kubernetes.md).
+that must not hold them. See [Kubernetes](../operate/kubernetes.md).
 
 Pushes to `main`, manual runs and a diff that can't be computed run everything. A
 new directory runs everything until it gets a narrower rule; add one in
@@ -131,7 +135,7 @@ of pull request start no review: one from a fork, which gets no secrets and is s
 one that conflicts with its base, which has no merge commit to run; and the reviewer's
 own. Start the task by hand for the first two. The script it runs is not the pull
 request's: the one file it checks out is the base branch's
-[`scripts/review-due.mjs`](../scripts/review-due.mjs), which decides whether a review is
+[`scripts/review-due.mjs`](../../scripts/review-due.mjs), which decides whether a review is
 due (cases in `tests/unit/review-due.spec.ts`). It waits a minute, reads the pull
 request's current state, and starts the task only when the pull request is open, not a
 draft, not the reviewer's own, and either the reviewer is requested now or their last

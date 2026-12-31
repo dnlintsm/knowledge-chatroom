@@ -343,7 +343,7 @@ export const deleteServerExperiment = (id: string) =>
   experimentRequest("DELETE", `/${encodeURIComponent(id)}`).then(() => undefined);
 
 /**
- * A deleted experiment you may restore (docs/run-evidence.md, "Recovering a
+ * A deleted experiment you may restore (docs/specs/run-evidence.md, "Recovering a
  * deleted Experiment"): an Experiment with when and by whom it was deleted,
  * and whether it can come back (not when its node was deleted too).
  */
@@ -364,7 +364,7 @@ export const restoreServerExperiment = (id: string) =>
   experimentRequest("POST", `/${encodeURIComponent(id)}/restore`);
 
 /**
- * A change to who works on an experiment (docs/workspaces.md, "Experiment
+ * A change to who works on an experiment (docs/specs/workspaces.md, "Experiment
  * handover"): hand it over to another member, keeping you on as a
  * collaborator or not, or add or remove a collaborator (your own id: stop
  * collaborating).

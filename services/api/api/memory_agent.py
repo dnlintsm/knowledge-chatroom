@@ -1,6 +1,6 @@
 """Claude's memory tools for a chat run (/memory/agent).
 
-The chat agent (services/agent, or another remote backend: docs/remote-agent.md)
+The chat agent (services/agent, or another remote backend: docs/integrate/remote-agent.md)
 uses the user's memory through this API: with an
 X-Knowledge-Memory token `via` "remote", which only the app signs, it gets the
 memory section of its prompt and the memory_* and chats_* tools.

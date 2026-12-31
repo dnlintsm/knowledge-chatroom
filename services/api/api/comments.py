@@ -1,4 +1,4 @@
-"""Discussion on Experiments (docs/discussion.md).
+"""Discussion on Experiments (docs/specs/discussion.md).
 
 Comments on an Experiment (031_comments.sql), each optionally naming one of
 its Runs, in threads one level deep. They are kept apart from Run evidence:

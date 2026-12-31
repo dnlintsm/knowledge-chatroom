@@ -4,7 +4,7 @@ The chat's tool cards and the system prompt know these tools by name. Each call
 goes to the storage API on LOCAL_AGENT_URL with the run's X-Knowledge-Storage
 token, which acts as Claude for the signed-in user: only what they can reach,
 writes in a knowledge node (and to skills) as proposals, no renaming, deleting
-or sharing (docs/remote-agent.md). Without login there is no token and the API
+or sharing (docs/integrate/remote-agent.md). Without login there is no token and the API
 answers as the local user. Each call also names the run's workspace
 with the X-Knowledge-Workspace header the app sent with the run, so a chat in
 one workspace never works on another's files, with or without login.
@@ -121,7 +121,7 @@ class Storage:
     """The storage API for one run: its base URL, the run's token and its workspace.
 
     With `workspace` None, calls name only the workspace the token carries; the
-    API server refuses a call that names none (docs/workspaces.md).
+    API server refuses a call that names none (docs/specs/workspaces.md).
     """
 
     base_url: str

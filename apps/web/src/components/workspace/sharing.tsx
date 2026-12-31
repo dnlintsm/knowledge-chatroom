@@ -35,7 +35,7 @@ export type Group = Schema["Group"];
 type Grant = Schema["Grant"];
 
 /**
- * Content access as the UI names it (docs/workspaces.md, Terms): verb
+ * Content access as the UI names it (docs/specs/workspaces.md, Terms): verb
  * phrases, so it doesn't read like the Owner / Admin / Member workspace roles.
  */
 export const ROLES: { role: Role; label: string }[] = [

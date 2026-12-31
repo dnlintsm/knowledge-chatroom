@@ -3,7 +3,7 @@
  * a path decides what kind of item it is, which the left rail groups by.
  *
  * Files use optional agent-backed storage, with a browser-local fallback
- * (see store.tsx and docs/architecture.md).
+ * (see store.tsx and docs/architecture/overview.md).
  */
 
 import { extension, isTextFile as isTextContent, mimeForPath } from "@knowledge-chatroom/contracts/files";

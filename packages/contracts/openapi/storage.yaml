@@ -27,7 +27,7 @@ info:
       requests answer 403 with the reason.
       Storage tokens only reach the storage routes: the skills, hub, tools, memory and
       follow-up routes take `X-Knowledge-User` alone (or nothing without login).
-    - A pipeline (docs/pipeline-identities.md, with PIPELINES=on) sends its key as
+    - A pipeline (docs/specs/pipeline-identities.md, with PIPELINES=on) sends its key as
       `X-Knowledge-Pipeline` (the app forwards `Authorization: Bearer kcp_...`). It acts for
       its owner, narrowed to its places and operations, with the same limits as a storage
       token, except that it uploads when it has the `upload` operation. Only /files, /nodes,
@@ -39,7 +39,7 @@ info:
       answers 401 with the message and a `reason`; a key sent with a signed identity
       answers 400.
 
-    Which workspace (issue #226, docs/workspaces.md): every storage, memory and skills
+    Which workspace (issue #226, docs/specs/workspaces.md): every storage, memory and skills
     request runs in one workspace, named by its id in any of
     - the `X-Knowledge-Workspace` header (the app's requests),
     - the `workspace` query parameter (EventSource and plain links, which can't set headers),
@@ -460,7 +460,7 @@ paths:
         Everyone who can open the node, with their role and every source of it: a grant here,
         on an ancestor or on the root, directly or through a group. Sources above a restricted
         node don't count. Needs Full access on the node, or an Owner or Admin who sees it in
-        the tree (docs/restricted-knowledge.md). Storage tokens can't ask (403).
+        the tree (docs/specs/restricted-knowledge.md). Storage tokens can't ask (403).
       responses:
         "200":
           description: The people, strongest source first.
@@ -922,7 +922,7 @@ paths:
       summary: Hand an experiment over to another member
       description: |
         Its maintainer can, and an Owner or Admin of the workspace once it isn't a draft
-        (docs/workspaces.md, "Experiment handover"). The new maintainer must be a member
+        (docs/specs/workspaces.md, "Experiment handover"). The new maintainer must be a member
         who can view its node (400 otherwise). The previous maintainer stays on as a
         collaborator unless keepAsCollaborator is false, but only while they are still a
         member. Its author never changes. Storage tokens can't (403).
@@ -1064,7 +1064,7 @@ paths:
       description: >-
         Its threads, newest activity first, each with its replies oldest first, what the asking
         user may do with each comment, and the conclusions proposed from it. For whoever can see
-        the experiment (docs/discussion.md); a deleted or removed comment keeps its place with no
+        the experiment (docs/specs/discussion.md); a deleted or removed comment keeps its place with no
         text. Storage tokens read it too; pipelines can't (403).
       responses:
         "200":
@@ -3738,7 +3738,7 @@ paths:
       summary: The Ed25519 key that verifies identity and storage tokens
       description: |
         Outside services (MCP servers, a remote agent backend) verify `X-Knowledge-User` and
-        `X-Knowledge-Storage` tokens with this key instead of AUTH_SECRET (docs/remote-agent.md).
+        `X-Knowledge-Storage` tokens with this key instead of AUTH_SECRET (docs/integrate/remote-agent.md).
       security: [{}]
       responses:
         "200":
@@ -6739,7 +6739,7 @@ components:
         restricted:
           type: boolean
           description: >-
-            Grants above it don't reach it (docs/restricted-knowledge.md). Owners and Admins
+            Grants above it don't reach it (docs/specs/restricted-knowledge.md). Owners and Admins
             see restricted nodes they can't open, with role null and no files.
 
     AccessSource:
@@ -7151,7 +7151,7 @@ components:
       type: object
       description: >-
         Who started a Run, what it ran as and what authorized it, written by the server when
-        it starts (docs/pipeline-identities.md, decision 11), and who finished it.
+        it starts (docs/specs/pipeline-identities.md, decision 11), and who finished it.
       required: [initiatedBy, ranAs, authorizedBy]
       properties:
         initiatedBy: { $ref: "#/components/schemas/Collaborator" }
@@ -7418,7 +7418,7 @@ components:
       required:
         [id, experimentId, runId, runNumber, threadId, author, body, createdAt, editedAt, deleted,
          removedBy, removedAt, resolvedAt, resolvedBy]
-      description: A comment on an experiment (docs/discussion.md). Not part of any run's record.
+      description: A comment on an experiment (docs/specs/discussion.md). Not part of any run's record.
       properties:
         id: { type: string }
         experimentId: { type: string }

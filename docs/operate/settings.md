@@ -43,10 +43,10 @@ The Next.js UI (`apps/web`, with `packages/contracts`).
 | `OIDC_CLIENT_ID` | required | The app's client id at the OpenID Connect provider; with `AUTH_MODE=oidc` the app refuses to start without it. |
 | `OIDC_CLIENT_SECRET` | unset | The client secret for the provider; unset, the app signs in as a public client protected by PKCE only. |
 | `OIDC_ISSUER` | required | The OpenID Connect provider's URL; with `AUTH_MODE=oidc` the app refuses to start without it, and it must be https except on localhost. |
-| `OIDC_OFFLINE_ACCESS` | unset | Only `true` also asks the provider for `offline_access`, so that servers with [`tokenExchange`](mcp-servers.md#tokens-the-chatroom-gets-from-keycloak) keep working after the provider's own session ends. The provider may refuse the sign-in of a user who isn't allowed it. |
+| `OIDC_OFFLINE_ACCESS` | unset | Only `true` also asks the provider for `offline_access`, so that servers with [`tokenExchange`](../integrate/mcp-servers.md#tokens-the-chatroom-gets-from-keycloak) keep working after the provider's own session ends. The provider may refuse the sign-in of a user who isn't allowed it. |
 | `RULES_API_URL` | unset | Rules API the server calls for Generate Rules (`GET <url>?run=<title>&experiment=<id>`); unset, the built-in mock answers, and the file says its rules are a sample. |
 | `STORAGE_TOKEN_SECONDS` | `3600` | Lifetime of the storage and memory tokens signed for a remote backend: whole seconds from 60 to 86400, else signing fails. api-py must have the same value. |
-| `UI_DEFAULT_LOCALE` | `en` | Default interface language, `en`, `zh-TW` or `ja`. Invalid values fall back to English. A browser choice in Settings → Appearance takes priority across workspaces. [Translation coverage](i18n.md). |
+| `UI_DEFAULT_LOCALE` | `en` | Default interface language, `en`, `zh-TW` or `ja`. Invalid values fall back to English. A browser choice in Settings → Appearance takes priority across workspaces. [Translation coverage](../develop/i18n.md). |
 
 Next.js sets `NODE_ENV` and `NEXT_RUNTIME` itself. In a production build (`NODE_ENV=production`)
 missing login settings stop startup and `AUTH_ALLOW_HTTP` is ignored. `next.config.ts` also
@@ -78,7 +78,7 @@ Storage, access, skills, memory and search (`services/api`).
 | `EMBEDDING_MODEL` | `Xenova/multilingual-e5-small` | Model for search by meaning; `off` leaves search to words only. |
 | `HUB_ADMINS` | unset | Emails or login subjects, split by commas or spaces, who moderate the skill hub and verify memory packs. |
 | `MAX_UPLOAD_BYTES` | `52428800` | Largest file one upload may add, in bytes; a value that is not a positive number stops startup. |
-| `MCP_SERVERS` | unset | Outside MCP servers as JSON or a path to a JSON file; unset serves an empty tools menu. Chat runs get their servers from here too (`GET /plugins/run`), so agent-py needs no copy. An entry with [`tokenExchange`](mcp-servers.md#tokens-the-chatroom-gets-from-keycloak) needs login, `DATABASE_URL`, the `OIDC_*` settings and `REFRESH_TOKEN_KEYS`, or startup is refused. |
+| `MCP_SERVERS` | unset | Outside MCP servers as JSON or a path to a JSON file; unset serves an empty tools menu. Chat runs get their servers from here too (`GET /plugins/run`), so agent-py needs no copy. An entry with [`tokenExchange`](../integrate/mcp-servers.md#tokens-the-chatroom-gets-from-keycloak) needs login, `DATABASE_URL`, the `OIDC_*` settings and `REFRESH_TOKEN_KEYS`, or startup is refused. |
 | `MEMORY` | unset | Turns on each user's memory routes when `on`, `1`, `true` or `yes` (any case); anything else is off. |
 | `MEMORY_IDLE_MINUTES` | `10` | Minutes a chat must be quiet before the learner reads it; an invalid or negative value falls back to 10. |
 | `MEMORY_LEARN` | unset | Learning from quiet chats runs with memory on unless this is `off`, `0`, `false` or `no` (any case). |
@@ -92,9 +92,9 @@ Storage, access, skills, memory and search (`services/api`).
 | `PIPELINE_KEY_MAX_DAYS` | `365` | The longest a pipeline key may last, in whole days from 1 to 3650; anything else stops startup. |
 | `PIPELINES` | unset | `on` lets Members make pipelines (`/pipelines`) and lets their keys reach the storage routes; anything else answers 404 there and refuses keys. |
 | `SIMILARITY_PROVIDER` | unset | Process rankings are disabled by default. Use `mock` for samples or a trusted Python module for [private rankings](similarity.md). |
-| `PLATFORM_ADMINS` | unset | Emails or login subjects, split by commas or spaces, who are [platform admins](workspaces.md#platform-admins): they see every workspace, may add an Owner, publish [announcements](workspaces.md#announcements), and add and remove other platform admins at `/platform/admins`. Unset names nobody; admins added there before keep the role. |
+| `PLATFORM_ADMINS` | unset | Emails or login subjects, split by commas or spaces, who are [platform admins](../specs/workspaces.md#platform-admins): they see every workspace, may add an Owner, publish [announcements](../specs/workspaces.md#announcements), and add and remove other platform admins at `/platform/admins`. Unset names nobody; admins added there before keep the role. |
 | `RECOVERY_IDLE_DAYS` | `90` | Days since last sign-in within which a member counts as holding Full access; must be a whole number of at least 1. |
-| `REFRESH_TOKEN_KEYS` | unset | Keys the sign-ins' refresh tokens are encrypted with in the database, at least 32 characters each, split by commas or spaces: the first encrypts, all decrypt ([changing the key](mcp-servers.md#tokens-the-chatroom-gets-from-keycloak)). Required when a server in `MCP_SERVERS` has `tokenExchange`; must not hold `AUTH_SECRET`. |
+| `REFRESH_TOKEN_KEYS` | unset | Keys the sign-ins' refresh tokens are encrypted with in the database, at least 32 characters each, split by commas or spaces: the first encrypts, all decrypt ([changing the key](../integrate/mcp-servers.md#tokens-the-chatroom-gets-from-keycloak)). Required when a server in `MCP_SERVERS` has `tokenExchange`; must not hold `AUTH_SECRET`. |
 | `REPORT_RETENTION_DAYS` | `90` | Days a [report](reports.md) keeps its screenshots and chat text after it is fixed or closed; a whole number from 1 to 36500. |
 | `ROW_SECURITY` | `optional` | `required` refuses to serve storage unless Postgres row-level security is enforced; `optional` only logs it; other values stop startup. |
 | `ROW_SECURITY_ROLE` | `knowledge_user` | The restricted role each signed-in user's queries switch to. Another role is one the database's admins manage: nothing is granted to it, row-level security is required, and storage isn't served while the role lacks a privilege the server needs. Must be a lower-case role name; also read by `python -m api.migrate`. |
@@ -154,7 +154,7 @@ Paper search as an MCP server (`services/papers-mcp`).
 | `AUTH_SECRET` | unset | Only its presence is read: with no `AUTH_MODE` and no key it counts as login on, so every call is refused. |
 | `KNOWLEDGE_PUBLIC_KEY` | unset | api-py's public key (its `GET /identity/public-key`) that checks the chatroom's tokens; set with login, refused with `AUTH_MODE=local`. Without it only a call with an access token alone is accepted (`MCP_CALLER_TOKENS`). |
 | `KNOWLEDGE_STORAGE_URL` | `http://127.0.0.1:8000` | Base URL of api-py, whose storage API `save_paper` writes through. |
-| `MCP_CALLER_TOKENS` | `chatroom` | Whose tokens prove a caller: `chatroom` (the forwarded user), `oidc` (an access token from `OIDC_ISSUER`) or `either`; any other value stops startup. See [Keycloak access tokens](mcp-servers.md#keycloak-access-tokens). |
+| `MCP_CALLER_TOKENS` | `chatroom` | Whose tokens prove a caller: `chatroom` (the forwarded user), `oidc` (an access token from `OIDC_ISSUER`) or `either`; any other value stops startup. See [Keycloak access tokens](../integrate/mcp-servers.md#keycloak-access-tokens). |
 | `OIDC_ASSUME_EMAIL_VERIFIED` | unset | Only `true` makes the server trust an access token's email when it has no `email_verified` claim; same value as the web app. |
 | `OIDC_AUDIENCE` | unset | This server's own client id at the provider, which an access token's `aud` must hold; startup is refused without it when `MCP_CALLER_TOKENS` is `oidc` or `either`. |
 | `OIDC_ISSUER` | unset | The provider's URL, exactly as in the web app; startup is refused without it when `MCP_CALLER_TOKENS` is `oidc` or `either`, and it must be https except on localhost. |
@@ -184,7 +184,7 @@ The sample MCP server (`services/lab-tools`).
 | `LAB_TOOLS_HOST` | `127.0.0.1` | Address the server listens on. |
 | `LAB_TOOLS_NAME` | `lab` | The server's name; must match its name in `MCP_SERVERS`, since forwarded users are signed for it. |
 | `LAB_TOOLS_PORT` | `9100` | Port the server listens on. |
-| `MCP_CALLER_TOKENS` | `chatroom` | Whose tokens prove a caller: `chatroom` (the forwarded user), `oidc` (an access token from `OIDC_ISSUER`) or `either`; any other value stops startup. See [Keycloak access tokens](mcp-servers.md#keycloak-access-tokens). |
+| `MCP_CALLER_TOKENS` | `chatroom` | Whose tokens prove a caller: `chatroom` (the forwarded user), `oidc` (an access token from `OIDC_ISSUER`) or `either`; any other value stops startup. See [Keycloak access tokens](../integrate/mcp-servers.md#keycloak-access-tokens). |
 | `OIDC_ASSUME_EMAIL_VERIFIED` | unset | Only `true` makes the server trust an access token's email when it has no `email_verified` claim; same value as the web app. |
 | `OIDC_AUDIENCE` | unset | This server's own client id at the provider, which an access token's `aud` must hold; startup is refused without it when `MCP_CALLER_TOKENS` is `oidc` or `either`. |
 | `OIDC_ISSUER` | unset | The provider's URL, exactly as in the web app; startup is refused without it when `MCP_CALLER_TOKENS` is `oidc` or `either`, and it must be https except on localhost. |
@@ -203,7 +203,7 @@ The MCP server template (`services/mcp-template`); a server copied from it renam
 | `AUTH_SECRET` | unset | Only its presence is read: with no `AUTH_MODE` and no key it counts as login on, so every call is refused. |
 | `KNOWLEDGE_PUBLIC_KEY` | unset | api-py's public key (its `GET /identity/public-key`) that checks the chatroom's tokens; set with login, refused with `AUTH_MODE=local`. Without it only a call with an access token alone is accepted (`MCP_CALLER_TOKENS`). |
 | `KNOWLEDGE_STORAGE_URL` | `http://127.0.0.1:8000` | Base URL of api-py, whose storage API `read_lines` and `write_text` go through. |
-| `MCP_CALLER_TOKENS` | `chatroom` | Whose tokens prove a caller: `chatroom` (the forwarded user), `oidc` (an access token from `OIDC_ISSUER`) or `either`; any other value stops startup. See [Keycloak access tokens](mcp-servers.md#keycloak-access-tokens). |
+| `MCP_CALLER_TOKENS` | `chatroom` | Whose tokens prove a caller: `chatroom` (the forwarded user), `oidc` (an access token from `OIDC_ISSUER`) or `either`; any other value stops startup. See [Keycloak access tokens](../integrate/mcp-servers.md#keycloak-access-tokens). |
 | `MCP_TEMPLATE_HOST` | `127.0.0.1` | Address the server listens on. |
 | `MCP_TEMPLATE_NAME` | `template` | The server's name; must match its name in `MCP_SERVERS`, since forwarded users are signed for it. |
 | `MCP_TEMPLATE_PORT` | `9600` | Port the server listens on. |

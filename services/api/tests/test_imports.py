@@ -1,4 +1,4 @@
-"""Import folder as Experiment (docs/experiment-runs.md).
+"""Import folder as Experiment (docs/specs/experiment-runs.md).
 
 Needs TEST_DATABASE_URL and S3_ENDPOINT, as test_files.py.
 """

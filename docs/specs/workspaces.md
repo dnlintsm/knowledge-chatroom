@@ -165,7 +165,7 @@ Admin membership. Everyone who passes today's check keeps passing (see Backfill)
 | Your own chats and memory | Membership only | Same, minus the membership check |
 | Share a copy of your own chat with members and groups | Membership only | - |
 | Read a shared copy of a chat | Being its owner, or someone it is shared with (directly or through a group) | - |
-| Read and add comments on an Experiment and its Runs; reopen a thread | The Experiment visible to you, while it isn't archived (reading stays open) | n/a (docs/discussion.md) |
+| Read and add comments on an Experiment and its Runs; reopen a thread | The Experiment visible to you, while it isn't archived (reading stays open) | n/a (docs/specs/discussion.md) |
 | Edit or delete a comment | Its author, while the Experiment isn't archived | n/a |
 | Remove someone else's comment (audited with its text) | Its maintainer; an Owner or Admin on one that isn't a draft | n/a |
 | Resolve a thread | Its author, the maintainer or a collaborator | n/a |
@@ -706,7 +706,7 @@ is a platform admin (also "deployment admin" in this document) in either of two 
 | Can | Named on the server | Added on the page |
 | --- | --- | --- |
 | See the workspace inventory, add an Owner to a workspace | ✓ | ✓ |
-| Read, handle and delete [reports](reports.md) | ✓ | ✓ |
+| Read, handle and delete [reports](../operate/reports.md) | ✓ | ✓ |
 | See who the platform admins are, and changes to them | ✓ | ✓ |
 | Publish, edit and end [announcements](#announcements) | ✓ | ✓ |
 | Add or remove platform admins | ✓ | ✗ |
@@ -788,7 +788,7 @@ The first section of `/platform`, for platform admins.
 - Both are audited in that workspace's log, with the deployment admin as the actor:
   `platform.owner`, and `grant.set` with `recovery: true` for the grant. The workspace's
   Owners and Admins see both.
-- Being a deployment admin gives nothing else but the [reports](reports.md) people send
+- Being a deployment admin gives nothing else but the [reports](../operate/reports.md) people send
   them: no membership, no content, no audit log.
 
 ### Audit

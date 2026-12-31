@@ -1,5 +1,5 @@
 """
-Import folder as Experiment (docs/experiment-runs.md): a folder already in
+Import folder as Experiment (docs/specs/experiment-runs.md): a folder already in
 the workspace becomes an Experiment without its bytes being sent again. The
 Experiment's files share the folder's stored bytes and start a history of
 their own, so the folder stays as it was unless it is moved.

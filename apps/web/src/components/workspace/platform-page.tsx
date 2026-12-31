@@ -28,7 +28,7 @@ const ApiContext = createContext<PlatformApi>(platformFetch);
 export const usePlatformApi = () => useContext(ApiContext);
 
 /**
- * The page for whoever runs the deployment (docs/workspaces.md, "Platform
+ * The page for whoever runs the deployment (docs/specs/workspaces.md, "Platform
  * admins"): its sections, one address each. Only platform admins see them. The
  * page asks again when the tab is looked at. A refused request takes the section
  * and what it loaded off the page at once, until an answer says they still are one.

@@ -5,7 +5,7 @@ description = "The chatroom's chat agent in Python, served to the app through AG
 requires-python = ">=3.14"
 dependencies = [
     "knowledge-chatroom",
-    # The AG-UI adapter for the Claude Agent SDK (docs/remote-agent.md).
+    # The AG-UI adapter for the Claude Agent SDK (docs/integrate/remote-agent.md).
     "ag-ui-claude-sdk==0.3.1",
     "claude-agent-sdk>=0.2.195,<0.3",
     "fastapi>=0.115",

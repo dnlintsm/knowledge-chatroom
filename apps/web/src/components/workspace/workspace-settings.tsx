@@ -15,7 +15,7 @@ import { access } from "./sharing";
 import { useWorkspace } from "./store";
 
 /**
- * The current workspace's settings, in the Admin panel (docs/workspaces.md,
+ * The current workspace's settings, in the Admin panel (docs/specs/workspaces.md,
  * "Renaming and archiving a workspace"): Owners and Admins rename it; Owners archive it, never the default workspace, after
  * typing its name. Archiving takes everyone out of it, so the page then goes
  * to the user's default workspace.
@@ -147,7 +147,7 @@ export function WorkspaceSettingsSection({
 }
 
 /**
- * Leaving the current workspace (docs/workspaces.md, "Removing a member, or
+ * Leaving the current workspace (docs/specs/workspaces.md, "Removing a member, or
  * leaving"): says what happens first, and tells its last Owner to make someone
  * else Owner instead. The page then goes to the user's default workspace.
  */

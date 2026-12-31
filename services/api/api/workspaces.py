@@ -1,4 +1,4 @@
-"""Workspaces and their members (docs/workspaces.md).
+"""Workspaces and their members (docs/specs/workspaces.md).
 
     GET    /workspaces[?archived=true]       {workspaces: [{id, slug, name, role, status}],
                                              canCreate}: yours, and whether you may
@@ -281,7 +281,7 @@ class Workspaces:
         self, workspace_id: str, by: str, by_role: str, user_id: str, role: str
     ) -> str:
         """
-        Gives a member another role (docs/workspaces.md, "Changing a role"):
+        Gives a member another role (docs/specs/workspaces.md, "Changing a role"):
         Owners any role to anyone, Admins a Member to Admin and themselves to
         Member. Never the last Owner's. Changes no grant. Returns the new role.
         """
@@ -321,7 +321,7 @@ class Workspaces:
     ) -> dict[str, int]:
         """
         Removes a member, or lets one leave (`user_id` == `by`), in one
-        transaction (docs/workspaces.md, "Removing a member, or leaving"): the
+        transaction (docs/specs/workspaces.md, "Removing a member, or leaving"): the
         membership, their direct grants and their memberships of the
         workspace's groups go, and a departure keeps the default workspace from
         adding them back at sign-in. Their own data stays. Never the last Owner.
@@ -682,7 +682,7 @@ async def resolve(
     request: Request, workspaces: Workspaces, user_id: str, bound: str | None
 ) -> tuple[str, str]:
     """
-    The workspace this request runs in and the user's role there (docs/workspaces.md,
+    The workspace this request runs in and the user's role there (docs/specs/workspaces.md,
     "How a request finds its workspace"), membership checked: the header, the
     query parameter and a token's `ws` claim (`bound`) must agree. A request
     that names no workspace is refused (400), and so is a token minted without
@@ -888,7 +888,7 @@ async def _member(
     """
     /workspaces/<id>/members/<user>[/removal|/sessions]: change a role, remove
     someone or leave, preview a removal, and sign someone out everywhere
-    (docs/workspaces.md, "Administration and handover").
+    (docs/specs/workspaces.md, "Administration and handover").
     """
     target, *more = rest
     target = target.lower()

@@ -8,7 +8,7 @@ and point the chatroom at it, asking only for the tokens its tools use:
 
     MCP_SERVERS={"mcpServers":{"template":{"url":"http://127.0.0.1:9600/mcp","forwardIdentity":true,"storageAccess":true}}}
 
-Claude sees the tools as mcp__template__<tool>. docs/mcp-servers.md has the rules this
+Claude sees the tools as mcp__template__<tool>. docs/integrate/mcp-servers.md has the rules this
 file follows; each tool shows one of them:
 
 - whoami: every call proves who it is for, with a token signed for this server only.

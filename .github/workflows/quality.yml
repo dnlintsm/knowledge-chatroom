@@ -31,6 +31,16 @@ jobs:
         id: affected
         run: node scripts/ci-changes.mjs
 
+  # Every change, code or docs: either can leave a link or a mention pointing at nothing.
+  docs:
+    name: docs links
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Links to docs pages, and mentions of them, name pages that exist
+        run: node scripts/docs-links.mjs
+
   node:
     name: node checks
     needs: changes
@@ -95,7 +105,7 @@ jobs:
       - name: Python models match the OpenAPI spec
         working-directory: packages/knowledge
         run: uv run --locked datamodel-codegen --check
-      # A setting added or removed in a Python service is in docs/settings.md. The node
+      # A setting added or removed in a Python service is in docs/operate/settings.md. The node
       # checks run the same comparison, but not for a change to Python files alone.
       - name: The settings reference matches the code
         run: node scripts/settings-check.mjs
@@ -109,7 +119,7 @@ jobs:
           docker compose up -d --wait postgres s3
           docker compose exec -T postgres createdb -U knowledge knowledge_test
       # What Claude Code's sandbox runs skills' scripts with (services/agent/tests/test_sandbox.py).
-      # The host settings are the ones docs/deployment.md#skill-scripts asks for on Ubuntu.
+      # The host settings are the ones docs/operate/deployment.md#skill-scripts asks for on Ubuntu.
       - name: Install the script sandbox's tools
         run: |
           sudo apt-get update
@@ -149,16 +159,20 @@ jobs:
   # its suite passed, or was skipped because the change cannot affect it.
   checks:
     if: ${{ always() }}
-    needs: [changes, node]
+    needs: [changes, node, docs]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require the Node checks
+      - name: Require the Node checks and the docs links
         env:
+          DOCS: ${{ needs.docs.result }}
           CHANGES: ${{ needs.changes.result }}
           WANTED: ${{ needs.changes.outputs.node }}
           RESULT: ${{ needs.node.result }}
         run: |
+          if [ "$DOCS" != success ]; then
+            echo "::error::A link to a docs page, or a mention of one, names nothing (docs links: $DOCS)."; exit 1
+          fi
           if [ "$CHANGES" != success ]; then
             echo "::error::Could not decide which suites to run (changes: $CHANGES)."; exit 1
           fi

@@ -13,7 +13,7 @@ import { CHATROOM_PROPS, LOCAL_USER, withChatroomUser, type ChatroomUser } from 
  *
  * A remote backend's chat agent also gets an X-Knowledge-Memory token for the
  * run's chat (and knowledge node), to use the user's memory there through the
- * API server's /memory/agent (docs/remote-agent.md).
+ * API server's /memory/agent (docs/integrate/remote-agent.md).
  */
 class ChatroomAgent extends HttpAgent {
   protected override requestInit(input: RunAgentInput): RequestInit {

@@ -44,7 +44,7 @@ function CommentLink({ href, className, children, node: _node, ...props }: Compo
 
 const COMPONENTS = { a: CommentLink };
 
-/** A comment's Markdown, rendered as untrusted content (docs/discussion.md, decision 1). */
+/** A comment's Markdown, rendered as untrusted content (docs/specs/discussion.md, decision 1). */
 export function CommentMarkdown({ text }: { text: string }) {
   return (
     <div data-testid="comment-body" className="comment-markdown min-w-0 break-words text-[13px] leading-5 [&_p]:my-1 [&_pre]:my-1 [&_ul]:my-1 [&_ol]:my-1">

@@ -1,5 +1,5 @@
 # Skills' scripts in the demo: laid over docker-compose.yml, it turns SKILL_SCRIPTS on
-# and gives the agent's container what their sandbox needs (docs/deployment.md#skill-scripts).
+# and gives the agent's container what their sandbox needs (docs/operate/deployment.md#skill-scripts).
 #
 #   docker compose -f docker-compose.yml -f docker-compose.scripts.yml --profile demo up --build
 #

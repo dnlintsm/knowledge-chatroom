@@ -1,4 +1,4 @@
-"""Pipelines (docs/pipeline-identities.md): named, revocable identities for work that runs on its own.
+"""Pipelines (docs/specs/pipeline-identities.md): named, revocable identities for work that runs on its own.
 
     GET    /pipelines[?all]                  {pipelines: [Pipeline]}: yours; with ?all, every
                                              pipeline in the workspace (Owners and Admins)

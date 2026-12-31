@@ -1,7 +1,7 @@
 """The routes that need no storage: the public key, MCP tokens and the chat's suggestions.
 
 - `GET /identity/public-key`: the Ed25519 key outside services verify identity
-  and storage tokens with (docs/remote-agent.md).
+  and storage tokens with (docs/integrate/remote-agent.md).
 - `POST /identity/mcp-tokens`: a remote backend's tokens for its MCP servers
   (mcp_tokens.py, and token_exchange.py for the login provider's).
 - `POST /suggest`: the chat's follow-up chips (suggest.py).

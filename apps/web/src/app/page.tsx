@@ -8,7 +8,7 @@ import { homeWorkspacePath } from "@/lib/workspaces";
 export const dynamic = "force-dynamic";
 
 /**
- * A URL without a workspace goes to one of the user's (docs/workspaces.md,
+ * A URL without a workspace goes to one of the user's (docs/specs/workspaces.md,
  * decision 5): the default workspace when they belong to it, otherwise their
  * first one, keeping its query, so links made before workspaces (e.g.
  * `/?experiment=<id>`) still open. A link to an Experiment goes to the

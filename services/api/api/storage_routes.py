@@ -87,7 +87,7 @@
     POST   /proposals/<id>/accept|reject|withdraw
 
     GET    /experiments/<id>/comments  {threads}: its discussion, with what you may
-                                    do with each comment (docs/discussion.md)
+                                    do with each comment (docs/specs/discussion.md)
     POST   /experiments/<id>/comments  {body, runId?, threadId?} -> a comment or a
                                     reply (201); not while it is archived
     PATCH  /comments/<id>           {body}: its author edits it, keeping the old text
@@ -296,7 +296,7 @@ def agent_refusal(request: Request) -> str | None:
         return "Claude doesn't manage access"
     if method in ("GET", "HEAD"):
         return "Claude doesn't manage access" if section == "access" and sub != "" else None
-    # Claude reads discussion and proposes conclusions; it doesn't take part (docs/discussion.md).
+    # Claude reads discussion and proposes conclusions; it doesn't take part (docs/specs/discussion.md).
     if section == "comments":
         return (
             None
@@ -356,7 +356,7 @@ def agent_refusal(request: Request) -> str | None:
     return "Claude can't do that with a storage token"
 
 
-# What each operation lets a pipeline do, for its refusals (docs/pipeline-identities.md, decision 3).
+# What each operation lets a pipeline do, for its refusals (docs/specs/pipeline-identities.md, decision 3).
 OPERATION_VERBS = {
     "read": "read here",
     "write": "write files or propose changes",
@@ -1903,7 +1903,7 @@ async def watch(session: Session) -> Response:
                     logger.warning("[storage] a watch stream missed changes; closing it")
                     return
                 try:
-                    # Membership first: once it's gone, so is the stream (docs/workspaces.md).
+                    # Membership first: once it's gone, so is the stream (docs/specs/workspaces.md).
                     if not await session.still_member():
                         return
                     visible = await session.can_see(event)

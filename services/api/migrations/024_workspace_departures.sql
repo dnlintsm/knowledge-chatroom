@@ -1,4 +1,4 @@
--- Workspace administration (issue #255, docs/workspaces.md, "Administration and
+-- Workspace administration (issue #255, docs/specs/workspaces.md, "Administration and
 -- handover"). Removing a member, or leaving, records a departure. Until the
 -- compatibility cut-off every signed-in user becomes a member of the default
 -- workspace at sign-in (023_workspace_members.sql); a departure keeps that

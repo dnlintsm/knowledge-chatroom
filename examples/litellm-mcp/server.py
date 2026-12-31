@@ -3,7 +3,7 @@
 It knows no chatroom user: every chat reaches it with the same gateway key, so it serves
 only data everyone may read. It listens on loopback, the only place the gateway on the same
 host calls it from; a deployed server accepts calls only from the gateway. The rules it
-follows are in docs/mcp-servers.md.
+follows are in docs/integrate/mcp-servers.md.
 """
 
 from typing import Annotated

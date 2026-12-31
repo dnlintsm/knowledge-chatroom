@@ -121,7 +121,7 @@ services:
         condition: service_healthy
 
   # --- The chat on the Python agent (services/agent) ---
-  # With the demo, and the app's chat pointed at it (docs/remote-agent.md):
+  # With the demo, and the app's chat pointed at it (docs/integrate/remote-agent.md):
   #   AGENT_URL=http://agent-py:9300 docker compose --profile demo --profile python-agent up --build
   # It reaches storage, skills, memory and its runs' MCP servers (the api
   # service's MCP_SERVERS) through the api service above, with the same model
@@ -148,7 +148,7 @@ services:
       KNOWLEDGE_PUBLIC_KEY: ""
     volumes:
       # What makes Claude remember a chat after a restart: each chat's link to its
-      # Claude Code session, and the sessions' transcripts (docs/deployment.md).
+      # Claude Code session, and the sessions' transcripts (docs/operate/deployment.md).
       - agent-workdir:/var/lib/agent-py
       - agent-home:/home/agent/.claude
     depends_on:

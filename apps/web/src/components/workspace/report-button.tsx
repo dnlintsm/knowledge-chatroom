@@ -11,7 +11,7 @@ import { setReportPlace, useReportPlace } from "./report-place";
 import { useWorkspace } from "./store";
 
 /**
- * "Report a problem" on the icon rail (docs/reports.md), and the form it
+ * "Report a problem" on the icon rail (docs/operate/reports.md), and the form it
  * opens. Reports go to the platform admins of this deployment, so it needs the
  * server; it isn't there when files are kept in the browser only.
  */

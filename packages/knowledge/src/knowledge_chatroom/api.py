@@ -489,7 +489,7 @@ class KnowledgeNode(BaseModel):
     updatedAt: Timestamp
     restricted: bool
     """
-    Grants above it don't reach it (docs/restricted-knowledge.md). Owners and Admins see restricted nodes they can't open, with role null and no files.
+    Grants above it don't reach it (docs/specs/restricted-knowledge.md). Owners and Admins see restricted nodes they can't open, with role null and no files.
     """
 
 
@@ -819,7 +819,7 @@ class CommentPerson(BaseModel):
 
 class Comment(BaseModel):
     """
-    A comment on an experiment (docs/discussion.md). Not part of any run's record.
+    A comment on an experiment (docs/specs/discussion.md). Not part of any run's record.
     """
 
     id: str
@@ -3506,7 +3506,7 @@ class FinishedBy(BaseModel):
 
 class RunExecution(BaseModel):
     """
-    Who started a Run, what it ran as and what authorized it, written by the server when it starts (docs/pipeline-identities.md, decision 11), and who finished it.
+    Who started a Run, what it ran as and what authorized it, written by the server when it starts (docs/specs/pipeline-identities.md, decision 11), and who finished it.
     """
 
     initiatedBy: Collaborator

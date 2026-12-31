@@ -15,7 +15,7 @@ for application commit `76814f3327848ca7c8f742a68ef3ce929f1bd5ee` (PR #34), capt
 on 2026-10-12. The original PNGs also appear in the immutable
 [preview commit](https://github.com/dnlintsm/knowledge-chatroom/tree/da1f473f4bb49f689dedafa748c74be14a944d23/pr-34/76814f3327848ca7c8f742a68ef3ce929f1bd5ee/screenshots).
 
-To refresh after a UI change, follow [Testing](../testing.md) to run the storage E2E
+To refresh after a UI change, follow [Testing](../develop/testing.md) to run the storage E2E
 suite (`npm run test:e2e:storage`) against disposable services. Runs need server
 storage, so all three captures now come from it, in `preview/screenshots/`:
 `02-run.png` (`e2e/runs.spec.ts`), `19-experiment-compare.png` and `21-review.png`
