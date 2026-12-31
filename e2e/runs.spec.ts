@@ -5,6 +5,7 @@ import { test, expect } from "./fixtures";
 import { createHash } from "node:crypto";
 import postgres from "postgres";
 import { showPlaces } from "./places";
+import { shot } from "./shot";
 
 /** Shows a sidebar view; clicking it while it is already shown would fold the sidebar away. */
 async function showView(page: Page, name: "Files" | "Experiments") {
@@ -17,15 +18,8 @@ const showFiles = (page: Page) => showView(page, "Files");
 /**
  * Runs are experiments with a report, shown as experiments.
  * They need server storage,
- * so this runs with it (pnpm test:e2e:storage). Screenshots continue the
- * numbering of preview.spec.ts.
+ * so this runs with it (pnpm test:e2e:storage).
  */
-const SCREENSHOT_DIR = "preview/screenshots";
-
-async function shot(page: Page, name: string) {
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/${name}.png` });
-}
 
 const reply = { timeout: 90_000 };
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -82,7 +76,7 @@ test("runs: runs open from the Runs view and links", async ({ page, request }) =
   const list = page.getByTestId("run-list");
   await expect(list).toContainText("etch-2026-10-01");
   await expect(list).toContainText("litho-2026-10-03");
-  await shot(page, "01-runs");
+  await shot(page, "runs/run-list");
 
   // Picking a run moves into it and opens its report.
   await list.getByRole("button").filter({ hasText: "etch-2026-10-01" }).click();
@@ -100,13 +94,13 @@ test("runs: runs open from the Runs view and links", async ({ page, request }) =
   await expect(page.locator('[role="treeitem"][title="effects.csv"]')).toBeVisible();
   await expect(page.getByTestId("actions")).toBeVisible();
   await expect(page.getByTestId("copilot-suggestion").filter({ hasText: "Analyze the report" })).toBeVisible();
-  await shot(page, "02-run");
+  await shot(page, "runs/run-details");
 
   // Home: the workspace root's Runs view lists every run.
   await page.getByRole("link", { name: "Knowledge Chatroom" }).click();
   await expect(page).toHaveURL(/\/w\/default$/);
   await expect(list).toContainText("etch-2026-10-01");
-  await shot(page, "19-home-link");
+  await shot(page, "workspace/home-link");
   await list.getByRole("button").filter({ hasText: "litho-2026-10-03" }).click();
   await expect(page.getByTestId("file-preview")).toContainText("xDOE report: CD vs. dose and focus");
 
@@ -122,7 +116,7 @@ test("runs: runs open from the Runs view and links", async ({ page, request }) =
   await page.getByRole("button", { name: "Compare experiments" }).click();
   const table = page.getByTestId("runs-panel").getByRole("table");
   await expect(table.locator("tbody tr")).toHaveCount(2);
-  await shot(page, "02b-compare-runs");
+  await shot(page, "runs/compare");
 });
 
 test("the experiment list keeps its scope when an experiment opens (#186)", async ({ page, request }) => {
@@ -228,7 +222,7 @@ test("runs: a new run at the root starts empty and tracks its state", async ({ p
   await panel.getByRole("form", { name: "New run" }).getByRole("button", { name: "Start run" }).click();
   await expect(page.getByTestId("run-list").locator('[data-state="running"]')).toBeVisible();
   await expect(panel.getByTestId("run")).toHaveAttribute("data-state", "running");
-  await shot(page, "02c-run-state");
+  await shot(page, "runs/run-state");
 });
 
 test("an experiment runs more than once: two runs, compared, and one archived", async ({ page, request }) => {
@@ -274,7 +268,7 @@ test("an experiment runs more than once: two runs, compared, and one archived", 
   await expect(view.getByTestId("run-file").filter({ hasText: "data/out.csv" })).toContainText("differs from the working copy");
   await view.getByRole("button", { name: "data/out.csv" }).click();
   await expect(view.getByTestId("run-file-view")).toContainText("410");
-  await shot(page, "02f-runs");
+  await shot(page, "runs/experiment-runs");
 
   // Compare: one row per run, grouped by experiment.
   await showView(page, "Experiments");
@@ -285,7 +279,7 @@ test("an experiment runs more than once: two runs, compared, and one archived", 
   await expect(sweep).toHaveCount(2);
   await expect(sweep.filter({ hasText: "hotter" })).toContainText("455");
   await expect(sweep.filter({ hasText: "hotter" })).toContainText("400");
-  await shot(page, "02g-compare-by-run");
+  await shot(page, "runs/compare-in-experiment");
 
   // Archive Run 1: it leaves Compare unless archived runs are shown, and stays readable.
   await page.getByRole("navigation", { name: "Location" }).getByRole("button", { name: "Chamber sweep", exact: true }).click();
@@ -334,7 +328,7 @@ test("a folder in Files becomes an Experiment, from a preview of what it will ho
   await dialog.getByRole("textbox", { name: "Hypothesis" }).fill("Hotter RF etches faster");
   await dialog.getByRole("radio", { name: /^Move/ }).check();
   await dialog.getByRole("checkbox", { name: /EXPERIMENT\.md/ }).check();
-  await shot(page, "02i-import-folder");
+  await shot(page, "runs/import-folder");
   await dialog.getByRole("button", { name: "Move into an Experiment" }).click();
 
   // You are in the new Experiment, with the folder's files and its planned parameters.
@@ -452,7 +446,7 @@ test("a run Claude started shows where it came from", async ({ page, request }) 
   await expect(page.getByTestId("run-input")).toHaveAttribute("data-drift", "same");
   // Nothing recorded a read of its Rules, so the row claims none.
   await expect(provenance.getByTestId("run-rules")).toContainText("Not read during the run");
-  await shot(page, "02d-run-provenance");
+  await shot(page, "runs/provenance");
   await inputs.getByRole("button", { name: "inputs/wafers.csv" }).click();
   await expect(page.getByTestId("file-preview")).toContainText("dose");
 
@@ -495,7 +489,7 @@ test("an edited input says it differs from the record, and the recorded content 
   await expect(view).toContainText("inputs/wafers.csv as recorded");
   await expect(view).toContainText("1,30");
   await expect(view).not.toContainText("1,45");
-  await shot(page, "02f-run-input-drift");
+  await shot(page, "runs/input-changed");
   await view.getByRole("button", { name: "Close" }).click();
   await expect(view).toHaveCount(0);
 
@@ -521,7 +515,7 @@ test("a deleted experiment comes back with Undo, and later from Recently deleted
   await expect(notice).toBeVisible();
   await expect(page).not.toHaveURL(/experiment_id=/);
   expect((await report()).status()).toBe(404);
-  await shot(page, "02g-run-deleted-undo");
+  await shot(page, "runs/deleted-undo");
   await notice.getByRole("button", { name: "Undo" }).click();
   await expect(notice).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`experiment_id=${run.id}$`));
@@ -538,7 +532,7 @@ test("a deleted experiment comes back with Undo, and later from Recently deleted
   await recent.getByRole("button", { name: /Recently deleted/ }).click();
   const row = recent.getByTestId("deleted-experiment").filter({ hasText: run.title });
   await expect(row).toContainText("in the workspace · deleted by you · 1 file");
-  await shot(page, "02h-recently-deleted");
+  await shot(page, "runs/recently-deleted");
   await row.getByRole("button", { name: `Restore ${run.title}` }).click();
   await expect(page.getByTestId("run-list")).toContainText(run.title);
   await expect(row).toHaveCount(0);
@@ -569,7 +563,7 @@ test("an open notice and its Undo button follow a language switch", async ({ pag
   await expect(notices).toHaveCount(1);
   await expect(notices).toContainText(`已刪除 ${run.title}`);
   await expect(notices.getByRole("button", { name: "關閉" })).toBeVisible();
-  await shot(page, "02j-notice-zh-TW");
+  await shot(page, "runs/deleted-undo-zh-tw");
   await notices.getByRole("button", { name: "復原" }).click();
   await expect(notices).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`experiment_id=${run.id}$`));
@@ -612,7 +606,7 @@ test("files can be uploaded into an existing run and added as its inputs", async
   await expect(panel.getByRole("status")).toContainText("added it as inputs under inputs/");
   const inputs = page.getByRole("list", { name: "Inputs" });
   await expect(inputs).toContainText("from uploads/lot-7.csv");
-  await shot(page, "02e-run-add-files");
+  await shot(page, "runs/add-files");
 
   // Both land in the run: the upload, and its read-only input copy.
   await showFiles(page);
@@ -686,7 +680,7 @@ test("the Actions block folds away and hides outside places with actions", async
   await send(page, "Hello there");
   await expect(page.getByTestId("copilot-assistant-message").first()).toBeVisible(reply);
   await expect(page.getByTestId("copilot-suggestion").first()).toBeVisible(reply);
-  await shot(page, "09-actions");
+  await shot(page, "runs/actions");
 
   // The block folds away and stays folded.
   await actions.getByRole("button", { name: "Actions" }).click();
@@ -728,7 +722,7 @@ test("Generate Rules writes the run's rules once and opens them; its author can 
   // An ordinary file of the run: its author may rename or delete it.
   await expect(row.getByRole("button", { name: /Rename/ })).toHaveCount(1);
   await expect(row.getByRole("button", { name: /Delete/ })).toHaveCount(1);
-  await shot(page, "10-generated-rules");
+  await shot(page, "runs/generated-rules");
   expect(apiCalls).toHaveLength(1);
   const asked = new URL(apiCalls[0]).searchParams;
   expect([asked.get("run"), asked.get("experiment")]).toEqual(["etch-2026-10-01", run.id]);
@@ -818,7 +812,7 @@ test("Claude runs actions and switches runs through the workbench", async ({ pag
   await send(page, "Please generate the rules for this run");
   await expect(page.getByTestId("file-preview")).toContainText("General rules: etch-2026-10-01", reply);
   await expect(page.getByText("Generated the run's general rules")).toBeVisible(reply);
-  await shot(page, "11-claude-runs-action");
+  await shot(page, "runs/claude-runs-action");
 
   await send(page, `Now open the run ${other.id}`);
   await expect(page.getByRole("navigation", { name: "Location" })).toContainText("litho-2026-10-03", reply);
