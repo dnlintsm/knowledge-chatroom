@@ -26,8 +26,7 @@ With `AGENT_URL` set:
   reach the backend only if it asks for them: `GET ${LOCAL_AGENT_URL}/plugins/run?thread=<id>`
   with the run's `X-Knowledge-Storage` token returns the skills that run gets, with their
   files (and its MCP servers, step 8), and `POST /skills/used` adds a use to the history, as
-  `services/agent` does (`agent/skills.py`). `GET /skills/run` still answers with the skills
-  alone, for one more release. Otherwise a message such as `/tldr RF power` arrives as plain text.
+  `services/agent` does (`agent/skills.py`). Otherwise a message such as `/tldr RF power` arrives as plain text.
 - **Memory** (`MEMORY=on` on the API server): the Memory view works the same, and the
   backend gets the user's memory in the chat only if it asks for it with the run's
   `X-Knowledge-Memory` token (below), as `services/agent` does (`agent/memory.py`).
@@ -146,7 +145,7 @@ v2.<base64url JSON {sub, email, name, sid, exp}>.<base64url Ed25519 signature of
 
 Sent with `X-Knowledge-User` when login is on, for the storage API at `LOCAL_AGENT_URL`
 (`/files`, `/nodes`, `/experiments`, `/search`, `/proposals`) and the run's skills
-(`/plugins/run`, `/skills/run`, `/skills/used`; the other `/skills`, `/plugins` and `/hub`
+(`/plugins/run`, `/skills/used`; the other `/skills`, `/plugins` and `/hub`
 routes refuse it). Pass it on
 unchanged. It is
 the same token format with `aud` `storage` and `via` `remote`, valid for
@@ -233,7 +232,8 @@ An outside MCP server's memory token (`memoryAccess`, `via` `mcp:<name>`) gets o
    - **Writes in an experiment or at the root** change the file directly.
    - **Experiments**: inside one, write only there, never to its node.
    - **Runs**: start one with `POST /experiments/runs` (its inputs, and what you know about
-     it as `provenance`: chat, model, skill) and finish it with `POST /experiments/{id}/finish`,
+     it as `provenance`: chat, model, skill) and finish it with `POST /runs/{id}/finish`, where
+     `id` is the `latestRun` of the answer,
      so its report.md front matter records where it came from.
 
    `services/agent/agent/workspace.py` is this repo's version, to copy from.

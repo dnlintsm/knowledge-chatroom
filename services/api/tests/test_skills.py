@@ -282,7 +282,7 @@ async def test_skills_modes_runs_and_zips(skills_api):
         (await api.put("/skills/nope", headers=ALICE, json={"mode": "off"}), refusal(404, "No skill named nope")),
         (await api.get("/skills", headers={}), refusal(401, "Sign in first")),
         (await api.get("/skills", headers=storage_token("kc|alice")), refusal(401, "Sign in first")),
-        (await api.put("/skills/run", headers=storage_token("kc|alice"), json={"mode": "off"}), refusal(401, "Sign in first")),
+        (await api.put("/skills/used", headers=storage_token("kc|alice"), json={"mode": "off"}), refusal(401, "Sign in first")),
         (await api.get("/skills/a/b/c", headers=ALICE), refusal(404, "Not found")),
         (await api.get("/skills/%E0%A4%A", headers=ALICE), refusal(400, "Invalid skill name")),
         (await api.post("/skills/tidy", headers=ALICE), refusal(405, "Method not allowed")),
@@ -306,14 +306,17 @@ async def test_skills_modes_runs_and_zips(skills_api):
     await api.put(
         "/skills/tidy", headers=ALICE, json={"mode": "manual", "scope": "chat", "thread": "run-1"}
     )
-    run = (await api.get("/skills/run?thread=run-1", headers=storage_token("kc|alice"))).json()[
-        "skills"
-    ]
+    run = (
+        await api.get("/plugins/run?thread=run-1", headers=storage_token("kc|alice", "remote"))
+    ).json()["skills"]
     mine = next(s for s in run if s["name"] == "tidy")
     assert (mine["mode"], mine["source"], mine["needsExecution"]) == ("manual", "workspace", False)
     assert base64.b64decode(mine["files"][0]["content"]) == md("tidy")
     assert "tidy" not in {
-        s["name"] for s in (await api.get("/skills/run?thread=t1", headers=ALICE)).json()["skills"]
+        s["name"]
+        for s in (
+            await api.get("/plugins/run?thread=t1", headers=storage_token("kc|alice", "remote"))
+        ).json()["skills"]
     }
     used = await api.post(
         "/skills/used/",
@@ -440,9 +443,9 @@ async def test_skill_detail_and_draft_trials(skills_api, database):
     assert pinned.json()["trial"] == {"active": True, "stale": False, "scriptsStripped": True}
 
     # In bob-t1, Bob's run gets the draft with scripts stripped and needsExecution=False.
-    run_bob = (await api.get("/skills/run?thread=bob-t1", headers=storage_token("kc|bob"))).json()[
-        "skills"
-    ]
+    run_bob = (
+        await api.get("/plugins/run?thread=bob-t1", headers=storage_token("kc|bob", "remote"))
+    ).json()["skills"]
     draft_skill = next(s for s in run_bob if s["name"] == "etch-check")
     assert draft_skill["source"] == "draft"
     assert draft_skill["mode"] == "manual"
@@ -451,11 +454,11 @@ async def test_skill_detail_and_draft_trials(skills_api, database):
 
     # Another thread and another user do not see Bob's trial.
     run_other_thread = (
-        await api.get("/skills/run?thread=bob-t2", headers=storage_token("kc|bob"))
+        await api.get("/plugins/run?thread=bob-t2", headers=storage_token("kc|bob", "remote"))
     ).json()["skills"]
     assert not any(s["name"] == "etch-check" for s in run_other_thread)
     run_alice = (
-        await api.get("/skills/run?thread=bob-t1", headers=storage_token("kc|alice"))
+        await api.get("/plugins/run?thread=bob-t1", headers=storage_token("kc|alice", "remote"))
     ).json()["skills"]
     assert not any(s["name"] == "etch-check" for s in run_alice)
 
@@ -474,7 +477,7 @@ async def test_skill_detail_and_draft_trials(skills_api, database):
     assert stale["trial"]["active"] is True
     assert stale["trial"]["stale"] is True
     run_still_pinned = (
-        await api.get("/skills/run?thread=bob-t1", headers=storage_token("kc|bob"))
+        await api.get("/plugins/run?thread=bob-t1", headers=storage_token("kc|bob", "remote"))
     ).json()["skills"]
     pinned_md = base64.b64decode(
         next(s for s in run_still_pinned if s["name"] == "etch-check")["files"][0]["content"]
@@ -486,7 +489,7 @@ async def test_skill_detail_and_draft_trials(skills_api, database):
     assert cleared.status_code == 200
     assert cleared.json() == {"name": "etch-check", "active": False}
     run_after = (
-        await api.get("/skills/run?thread=bob-t1", headers=storage_token("kc|bob"))
+        await api.get("/plugins/run?thread=bob-t1", headers=storage_token("kc|bob", "remote"))
     ).json()["skills"]
     assert not any(s["name"] == "etch-check" for s in run_after)
 

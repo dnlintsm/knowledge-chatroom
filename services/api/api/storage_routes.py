@@ -62,12 +62,11 @@
     POST   /runs/<id>/rerun         {experiment?: <its experiment>|null} -> the new Run (201)
     GET    /runs/<id>/reads         {reads}: the Rules versions its agents read
     GET    /runs/<id>/files         {files, taken}; /runs/<id>/files/<path> a recorded file
-    Deprecated for a release, acting on the latest Run:
     POST   /experiments/runs        {nodeId?, title?, hypothesis?, params?, inputs?,
-                                    rerunOf?, provenance?} -> a new run (201) with a report.md
-    POST   /experiments/<id>/finish {results, state?: done|failed, run?} -> the finished run
-    POST   /experiments/<id>/inputs {inputs: [{path, node?, experiment?, as?}]}
-    GET    /experiments/<id>/reads  {reads}: the Rules versions its agents read while it ran
+                                    rerunOf?, provenance?} -> a new Experiment with Run 1
+                                    running (201) and a report.md
+    POST   /experiments/<id>/inputs {inputs: [{path, node?, experiment?, as?}]}: files linked
+                                    in as inputs, of its running Run when it has one
     PUT    /experiments/<id>/maintainer {userId, keepAsCollaborator?} -> {experiment|null}
     PUT    /experiments/<id>/collaborators/<user>  add one -> {experiment}
     DELETE /experiments/<id>/collaborators/<user>  remove one (or yourself) -> {experiment|null}
@@ -332,7 +331,7 @@ def agent_refusal(request: Request) -> str | None:
             return None
         if method == "PATCH" and sub != "" and "/" not in sub:
             return None
-        if method == "POST" and re.fullmatch(r"[^/]+/(inputs|finish|runs)", sub):
+        if method == "POST" and re.fullmatch(r"[^/]+/(inputs|runs)", sub):
             return None
         if re.fullmatch(r"[^/]+/(maintainer|collaborators/[^/]+)", sub):
             return "Claude doesn't hand experiments over or choose who works on them"
@@ -1288,7 +1287,7 @@ def run_request(body: dict[str, Any]) -> dict[str, Any] | None:
         inputs = run_inputs(body["inputs"])
         if inputs is None:
             return None
-    # A run starts running, as a draft; finish it with /finish, share it in the app.
+    # A run starts running, as a draft; finish it with /runs/<id>/finish, share it in the app.
     if any(key in rest for key in ("results", "status", "state")):
         return None
     if "params" in rest and not isinstance(rest["params"], dict):
@@ -1464,25 +1463,6 @@ async def handle_experiments(request: Request, session: Session) -> Response:
             )
         return error(405, "Method not allowed")
 
-    finish_of = re.fullmatch(r"([^/]+)/finish", experiment_id)
-    if finish_of:
-        if method != "POST":
-            return error(405, "Method not allowed")
-        body = await read_json(request)
-        results = body.get("results") if body else None
-        state = body.get("state") if body else None
-        state = "done" if state is None else state
-        run = body.get("run") if body else None
-        if (
-            not isinstance(results, dict)
-            or state not in ("done", "failed")
-            or not (run is None or (isinstance(run, str) and is_uuid(run)))
-        ):
-            return error(400, "Expected {results: object, state?: done|failed, run?: run id}")
-        return json_response(
-            200, await session.finish_run(finish_of.group(1), results, state, run=run)
-        )
-
     runs_of = re.fullmatch(r"([^/]+)/runs", experiment_id)
     if runs_of:
         if method == "GET":
@@ -1498,12 +1478,6 @@ async def handle_experiments(request: Request, session: Session) -> Response:
         if start is None:
             return error(400, NEW_RUN_EXPECTED)
         return json_response(201, await session.start_run_in(runs_of.group(1), **start))
-
-    reads_of = re.fullmatch(r"([^/]+)/reads", experiment_id)
-    if reads_of:
-        if method != "GET":
-            return error(405, "Method not allowed")
-        return json_response(200, {"reads": await session.run_reads(reads_of.group(1))})
 
     restore_of = re.fullmatch(r"([^/]+)/restore", experiment_id)
     if restore_of:

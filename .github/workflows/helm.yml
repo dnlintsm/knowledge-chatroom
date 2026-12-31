@@ -81,9 +81,10 @@ jobs:
           helm template ci "$CHART" "${split[@]}" --set image.tag=0.5.0 > /dev/null
           helm template ci "$CHART" "${split[@]}" --set image.tag=main-674089d > /dev/null
           exchange=(-f "$CHART/ci/token-exchange-values.yaml")
-          refuses "tokenExchange in mcpServers needs api after 0.5.0, not 0.5.0" "${exchange[@]}" --set image.tag=0.5.0
-          refuses "tokenExchange in mcpServers needs api after 0.5.0, not v0.4.1" "${exchange[@]}" --set api.image.tag=v0.4.1
-          helm template ci "$CHART" "${exchange[@]}" --set image.tag=0.5.1 > /dev/null
+          refuses "tokenExchange in mcpServers needs api 0.6.0 or later, not 0.5.0" "${exchange[@]}" --set image.tag=0.5.0
+          refuses "tokenExchange in mcpServers needs api 0.6.0 or later, not v0.4.1" "${exchange[@]}" --set api.image.tag=v0.4.1
+          helm template ci "$CHART" "${exchange[@]}" > /dev/null
+          helm template ci "$CHART" "${exchange[@]}" --set image.tag=main-674089d > /dev/null
           refuses "api.serviceAccount.name must differ" --set auth.mode=local \
             --set secrets.values.DATABASE_URL=postgres://x --set serviceAccount.name=kc --set api.serviceAccount.name=kc
           refuses "migrationSecret is only used by the migration Job" --set auth.mode=local \

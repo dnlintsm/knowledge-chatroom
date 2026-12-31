@@ -41,7 +41,7 @@ export interface SavedStateScope {
   user: string;
   /** The workspace's id. */
   workspace: string;
-  /** The default workspace, which takes over the state saved before workspaces. */
+  /** The default workspace, which takes over the state saved without a workspace. */
   isDefault: boolean;
 }
 
@@ -63,8 +63,10 @@ export function scopedStorage(storage: BrowserStorage, s: SavedStateScope | null
 }
 
 /**
- * Moves what this browser saved before workspaces into the default workspace,
- * for the first user who opens it here (docs/workspaces.md, decision 5).
+ * Moves what this browser saved without a workspace into the default workspace,
+ * for the first user who opens it here (docs/workspaces.md, decision 5): state
+ * from before workspaces, and the notes of an app that ran without server
+ * storage until now, which the first visit then uploads (store.tsx).
  * Moved, not copied, so it happens once; state already saved there wins.
  */
 export function moveLegacyState(storage: BrowserStorage, s: SavedStateScope) {

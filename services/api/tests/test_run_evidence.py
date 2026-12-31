@@ -39,7 +39,7 @@ async def versions(api, path: str, place: str, headers=ALICE) -> list[dict]:
 
 
 async def run_reads(api, run: str, headers=ALICE) -> list[dict]:
-    answer = await api.get(f"/experiments/{run}/reads", headers=headers)
+    answer = await api.get(f"/runs/{run}/reads", headers=headers)
     assert answer.status_code == 200, answer.text
     return answer.json()["reads"]
 
@@ -138,12 +138,12 @@ async def test_an_agent_reading_the_rules_is_recorded_once_per_version(api):
 
     # A person looking at the Rules isn't the run reading them.
     assert (await api.get(rules, headers=ALICE)).content == b"R1"
-    assert await run_reads(api, run["id"]) == []
+    assert await run_reads(api, run["latestRun"]) == []
 
     assert (await api.get(rules, headers=claude)).content == b"R1"
     assert (await api.get(rules, headers=claude)).status_code == 200
     assert (await api.get(rules, headers=tool)).status_code == 200
-    [first] = await run_reads(api, run["id"])
+    [first] = await run_reads(api, run["latestRun"])
     [v1] = await versions(api, RULES_PATH, f"experiment={run['id']}")
     assert {k: first[k] for k in ("path", "version", "sha256", "via")} == {
         "path": RULES_PATH, "version": v1["id"], "sha256": v1["sha256"], "via": "remote",
@@ -155,7 +155,7 @@ async def test_an_agent_reading_the_rules_is_recorded_once_per_version(api):
     await api.get(f"/files/notes.md?experiment={run['id']}", headers=claude)
     await api.put(rules, headers=ALICE, content=b"R2")
     await api.get(rules, headers=tool)
-    reads = await run_reads(api, run["id"])
+    reads = await run_reads(api, run["latestRun"])
     v2, _ = await versions(api, RULES_PATH, f"experiment={run['id']}")
     assert [(r["version"], r["via"]) for r in reads] == [
         (v1["id"], "remote"),
@@ -163,10 +163,10 @@ async def test_an_agent_reading_the_rules_is_recorded_once_per_version(api):
     ]
     # Reading a named past version records that version, once.
     await api.get(f"{rules}&version={v1['id']}", headers=tool)
-    assert len(await run_reads(api, run["id"])) == 2
+    assert len(await run_reads(api, run["latestRun"])) == 2
 
     finished = await api.post(
-        f"/experiments/{run['id']}/finish", headers=claude, json={"results": {"ok": 1}}
+        f"/runs/{run['latestRun']}/finish", headers=claude, json={"results": {"ok": 1}}
     )
     assert finished.status_code == 200, finished.text
     p = finished.json()["provenance"]
@@ -181,7 +181,7 @@ async def test_an_agent_reading_the_rules_is_recorded_once_per_version(api):
     # After it finished, a read changes nothing.
     await api.put(rules, headers=ALICE, content=b"R3")
     await api.get(rules, headers=claude)
-    assert len(await run_reads(api, run["id"])) == 2
+    assert len(await run_reads(api, run["latestRun"])) == 2
 
 
 @needs_services
@@ -203,13 +203,13 @@ async def test_reads_need_someone_who_works_on_the_run(api):
     )
     # Bob's Claude can read the shared run's Rules, but that isn't the run reading them.
     assert (await api.get(rules, headers=storage_token("kc|bob", via="remote"))).content == b"R1"
-    assert await run_reads(api, run["id"]) == []
-    assert await run_reads(api, run["id"], headers=BOB) == []
+    assert await run_reads(api, run["latestRun"]) == []
+    assert await run_reads(api, run["latestRun"], headers=BOB) == []
 
     # Nobody who can't see the run sees what it read.
     draft = await start(api)
-    assert (await api.get(f"/experiments/{draft['id']}/reads", headers=BOB)).status_code == 404
-    assert (await api.post(f"/experiments/{draft['id']}/reads", headers=ALICE)).status_code == 405
+    assert (await api.get(f"/runs/{draft['latestRun']}/reads", headers=BOB)).status_code == 404
+    assert (await api.post(f"/runs/{draft['latestRun']}/reads", headers=ALICE)).status_code == 405
 
 
 @needs_services
@@ -222,7 +222,7 @@ async def test_a_finish_without_rules_says_so(api):
     await api.get(rules, headers=claude)
     assert (await api.delete(rules, headers=ALICE)).status_code == 200
     finished = await api.post(
-        f"/experiments/{run['id']}/finish", headers=claude, json={"results": {}}
+        f"/runs/{run['latestRun']}/finish", headers=claude, json={"results": {}}
     )
     p = finished.json()["provenance"]
     assert p["files"] == {RULES_PATH: None}
@@ -231,7 +231,7 @@ async def test_a_finish_without_rules_says_so(api):
     # A run with no Rules at all says nothing about them in its report.
     plain = await start(api, headers=claude)
     done = await api.post(
-        f"/experiments/{plain['id']}/finish", headers=claude, json={"results": {}}
+        f"/runs/{plain['latestRun']}/finish", headers=claude, json={"results": {}}
     )
     assert done.json()["provenance"]["files"] == {RULES_PATH: None}
     report = (await api.get(f"/files/report.md?experiment={plain['id']}", headers=ALICE)).text
@@ -293,7 +293,7 @@ async def test_a_read_during_a_finish_waits_for_it(api, database):
         answer = await reading
     # The agent still gets the file; the ended run doesn't gain a read its record lacks.
     assert answer.content == b"R1"
-    assert await run_reads(api, run["id"]) == []
+    assert await run_reads(api, run["latestRun"]) == []
 
 
 @needs_services

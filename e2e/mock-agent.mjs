@@ -390,10 +390,6 @@ async function handleSkills(req, res, url) {
     const thread = url.searchParams.get("thread");
     return json({ skills: SKILLS.map((s) => skillInfo(s, thread)), canSetDefaults: true });
   }
-  // GET /skills/run, from before GET /plugins/run.
-  if (req.method === "GET" && name === "run" && !action) {
-    return json({ skills: runSkills(url.searchParams.get("thread")) });
-  }
   if (req.method === "POST" && name === "used" && !action) {
     for await (const chunk of req) void chunk;
     return json({ ok: true });
