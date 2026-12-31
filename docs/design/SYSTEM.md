@@ -69,7 +69,7 @@ instead of hand-rolling raw `<button>`, `<input>`, or popover markup:
 | `Badge`, `badgeVariants` | `badge.tsx` | Compact pill labels for status, source, or role (`default`, `secondary`, `outline`). |
 | `Chip`, `chipVariants` | `chip.tsx` | Read-only context tags (`context`), inline labels (`label`), or clickable prompt suggestions (`suggestion`, using `chipVariants` on `<button>`). |
 | `SegmentedControl`, `SegmentedControlItem` | `segmented-control.tsx` | Switching between views of one surface (`role="group"` with required `aria-label`). |
-| `PopoverMenu`, `PopoverMenuItem`, `closePopoverMenu` | `popover-menu.tsx` | Short action menus built on `<details>` with built-in Escape close and focus return. |
+| `PopoverMenu`, `PopoverMenuItem`, `closePopoverMenu` | `popover-menu.tsx` | Short action menus anchored above their trigger, built on `<details>` with outside-click, focus-leave, and Escape close (with focus return). |
 | `ModalDialog` | `modal-dialog.tsx` | Native modal `<dialog>` (`showModal()`) with inert background, Tab focus trap, Escape/backdrop close, and focus return. |
 | `Input` | `input.tsx` | Standard single-line text and search inputs. |
 | `Checkbox` | `checkbox.tsx` | Accessible boolean selection (Radix primitive). |
