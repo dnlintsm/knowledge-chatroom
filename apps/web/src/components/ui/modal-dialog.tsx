@@ -9,7 +9,8 @@ const FOCUSABLE =
 
 /** Tab and Shift+Tab wrap inside the modal instead of leaving for the workspace behind it. */
 function keepFocusInside(event: KeyboardEvent<HTMLDialogElement>) {
-  if (event.key !== "Tab") return;
+  // A dialog opened from this one is inside it, and wraps its own.
+  if (event.key !== "Tab" || (event.target as Element).closest("dialog") !== event.currentTarget) return;
   const items = [...event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
   if (!items.length) return;
   const first = items[0];
@@ -40,6 +41,9 @@ export interface ModalDialogProps {
  * focus inside, intercepts Escape so React stays in sync, returns focus on
  * unmount, and keeps `p-0` on `<dialog>` so inner padding never counts as a
  * backdrop click. Put surface padding on a single wrapper inside `children`.
+ * It opens on its first control, or on the one marked `data-autofocus` (a field
+ * cannot take focus itself before the dialog is open). One can open from inside
+ * another: Escape closes only the one in front.
  */
 export function ModalDialog({
   onClose,
@@ -54,19 +58,43 @@ export function ModalDialog({
     const previous = document.activeElement as HTMLElement | null;
     const dialog = box.current;
     if (dialog && !dialog.open) dialog.showModal();
+    dialog?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
     return () => {
       dialog?.close();
       previous?.focus?.();
     };
   }, []);
 
+  // Escape is answered here instead of by the browser, which lets a page refuse to close a dialog
+  // only so many times and then closes it anyway. On the document, because focus is on no control
+  // once the focused one is disabled.
+  useEffect(() => {
+    const escape = (event: globalThis.KeyboardEvent) => {
+      const dialog = box.current;
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !dialog) return;
+      const inside = (event.target as Element | null)?.closest?.("dialog");
+      if (inside ? inside !== dialog : dialog.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      if (dismissible) onClose();
+    };
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  }, [dismissible, onClose]);
+
   return (
     <dialog
       ref={box}
       {...aria}
       onCancel={(event) => {
+        // React hands on a cancel from inside: a dialog opened from this one, or a file picker.
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         if (dismissible) onClose();
+      }}
+      onClose={(event) => {
+        // The browser closed it (a phone's back gesture can, as Escape could), but it is still wanted.
+        const dialog = event.currentTarget;
+        if (event.target === dialog && dialog.isConnected && !dialog.open) dialog.showModal();
       }}
       onKeyDown={keepFocusInside}
       onMouseDown={(event) => {

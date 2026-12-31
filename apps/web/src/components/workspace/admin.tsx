@@ -1,11 +1,13 @@
 "use client";
 
 import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
-import { useFormatter, useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pencil, Plus, Trash2, UserCog, X } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { History, KeyRound, Network, Pencil, Plus, Settings, Trash2, UserCog, Users, X, type LucideIcon } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { ModalDialog } from "@/components/ui/modal-dialog";
 import { cn } from "@/lib/utils";
-import { useAssistantName } from "./assistant-name";
+import { AdminActivity } from "./admin-activity";
 import type { Role } from "./server-files";
 import { access, ROLES, type Group } from "./sharing";
 import { personLabel } from "./fallback-labels";
@@ -14,9 +16,9 @@ import { AddMember } from "./add-member";
 import { MemberRoleMenu, RemoveMember, SignOutMember, type MemberTarget } from "./members";
 import { useCurrentWorkspace } from "./current-workspace";
 import { apiFetch } from "./server-files";
-import { pipelineActivity, type Pipeline } from "@/lib/pipelines";
-import { discussionActivity } from "./discussion";
-import { MEMBER_ROLE_LABEL } from "@/lib/workspace-choice";
+import { PipelinesSection, usePipelinesServed } from "./pipelines";
+import { WorkspaceSettingsSection } from "./workspace-settings";
+import { adminSections, managesWorkspace, personMatches, type AdminSection } from "@/lib/workspace-admin";
 import type { WorkspaceInfo } from "@/lib/workspace-request";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
 
@@ -24,27 +26,27 @@ import type { components } from "@knowledge-chatroom/contracts/generated/storage
 type Schema = components["schemas"];
 
 /**
- * Admin panel: the people and their access to the whole workspace, the
- * org tree of groups and its members, and recent access changes. With
- * workspaces it is for the workspace's Owners and Admins, who
- * also add members here; without them, for the owners of the workspace root.
- * Everything goes through the server's /access and /workspaces APIs, which
- * check the caller; this only hides the button from everyone else.
+ * Admin panel: the one place to manage a workspace. The people and their
+ * access to all of it, the org tree of groups and its members, its pipelines,
+ * what changed, and its settings. With workspaces it is for the workspace's
+ * Owners and Admins, who also add members here; without them, for the owners
+ * of the workspace root. Everything goes through the server's /access,
+ * /workspaces and /pipelines APIs, which check the caller; this only hides
+ * the way in from everyone else.
  */
 
 /** A member as /access/people lists them: with their login subject, roles and groups. */
 type PersonRow = Schema["Person"];
 
-type AuditEntry = Schema["AuditEntry"];
-
-type Tab = "people" | "groups" | "activity";
+const SECTION_ICONS: Record<AdminSection, LucideIcon> = {
+  people: Users,
+  groups: Network,
+  pipelines: KeyRound,
+  activity: History,
+  settings: Settings,
+};
 
 const RANK: Record<Role, number> = { viewer: 1, editor: 2, owner: 3 };
-
-/** Whether someone in `workspace` with `rootRole` there can open the admin panel. */
-export function managesWorkspace(workspace: WorkspaceInfo | null, rootRole: Role | null): boolean {
-  return workspace ? workspace.role === "owner" || workspace.role === "admin" : rootRole === "owner";
-}
 
 /** Opens the admin panel; only the workspace's Owners and Admins (with login on) see it. */
 export function AdminButton() {
@@ -67,38 +69,47 @@ export function AdminButton() {
   );
 }
 
-export function AdminDialog({ onClose }: { onClose: () => void }) {
+export function AdminDialog({
+  initial = "people",
+  onClose,
+}: {
+  /** The section it opens on. */
+  initial?: AdminSection;
+  onClose: () => void;
+}) {
   const ui = useTranslations("access");
   const workspace = useCurrentWorkspace();
-  const { rootRole: currentRootRole, refresh: refreshContent } = useWorkspace();
-  const [tab, setTab] = useState<Tab>("people");
+  const { account, rootRole: currentRootRole, refresh: refreshContent } = useWorkspace();
+  const pipelinesServed = usePipelinesServed(workspace?.id);
+  const sections = adminSections(workspace, {
+    rootRole: currentRootRole,
+    login: account.login,
+    // Opened on them, they are served, also before this asks again.
+    pipelines: pipelinesServed || initial === "pipelines",
+  });
+  const [section, setSection] = useState<AdminSection>(initial);
+  const shown = sections.includes(section) ? section : sections[0];
+  const managesPeople = sections.includes("people");
   const [memberRoles, setMemberRoles] = useState<Map<string, WorkspaceInfo["role"]>>(new Map());
   const [people, setPeople] = useState<PersonRow[] | null>(null);
   const [groups, setGroups] = useState<Group[]>([]);
-  const [entries, setEntries] = useState<AuditEntry[] | null>(null);
-  const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   const [me, setMe] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const dialog = useRef<HTMLDivElement>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  // A change to a pipeline or the workspace itself is being made: the panel stays open, on the same
+  // section, for its result. A new key is in that answer and nowhere else.
+  const [busy, setBusy] = useState(false);
+  // Pipelines stay as they were left when another section shows: a new key is shown only once.
+  const [pipelinesOpened, setPipelinesOpened] = useState(initial === "pipelines");
 
   const load = useCallback(async () => {
-    const [p, g, a, who] = await Promise.all([
+    const [p, g, who] = await Promise.all([
       access<{ people: PersonRow[] }>("/people"),
       access<{ groups: Group[] }>("/groups"),
-      access<{ entries: AuditEntry[] }>(
-        `/audit?limit=200&kind=group&kind=grant&kind=comment&kind=chat${workspace ? "&kind=member&kind=workspace&kind=platform&kind=pipeline" : ""}`,
-      ),
       access<{ me: { id: string } | null }>(""),
     ]);
     setPeople(p.people);
     setGroups(g.groups);
-    setEntries(a.entries);
-    // Pipelines' names, for entries that name one; none when the server doesn't serve them.
-    if (workspace) {
-      const listed = await apiFetch("/api/pipelines?all", { cache: "no-store" });
-      const body = listed.ok ? ((await listed.json().catch(() => ({}))) as { pipelines?: Pipeline[] }) : {};
-      setPipelines(body.pipelines ?? []);
-    }
     setMe(who.me?.id ?? null);
     if (workspace) {
       const res = await apiFetch(`/api/workspaces/${encodeURIComponent(workspace.id)}/members`);
@@ -108,11 +119,11 @@ export function AdminDialog({ onClose }: { onClose: () => void }) {
   }, [workspace]);
 
   useEffect(() => {
-    load().catch((err) => setError(err instanceof Error ? err.message : String(err)));
-    dialog.current?.focus();
-  }, [load]);
+    if (managesPeople) load().catch((err) => setError(err instanceof Error ? err.message : String(err)));
+  }, [load, managesPeople]);
 
   const run = async (action: () => Promise<unknown>) => {
+    setNotice(null);
     try {
       await action();
       // A change can change your own access (your role, or a group's).
@@ -133,82 +144,113 @@ export function AdminDialog({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const tabs: { id: Tab; label: string }[] = [
-    { id: "people", label: people ? ui("people", { count: people.length }) : ui("peopleTable") },
-    { id: "groups", label: ui("groups", { count: groups.length }) },
-    { id: "activity", label: ui("activity") },
-  ];
+  const open = (next: AdminSection) => {
+    setSection(next);
+    setError(null);
+    setNotice(null);
+    if (next === "pipelines") setPipelinesOpened(true);
+  };
+  const close = () => !busy && onClose();
+  const label = (id: AdminSection) =>
+    id === "people"
+      ? people
+        ? ui("people", { count: people.length })
+        : ui("peopleTable")
+      : id === "groups"
+        ? ui("groups", { count: groups.length })
+        : ui(id === "pipelines" ? "pipelinesSection" : id === "settings" ? "settingsSection" : "activity");
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 p-4 pt-[8vh]"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    <ModalDialog
+      aria-label={ui("admin")}
+      data-testid="admin-dialog"
+      onClose={close}
+      className="mt-[8vh] h-[min(680px,84vh)] w-[calc(100%-2rem)] max-w-5xl text-sm"
     >
-      <div
-        ref={dialog}
-        role="dialog"
-        aria-modal="true"
-        aria-label={ui("admin")}
-        tabIndex={-1}
-        onKeyDown={(e) => e.key === "Escape" && onClose()}
-        className="flex max-h-[84vh] w-full max-w-3xl flex-col rounded-lg border border-[var(--border)] bg-[var(--background)] text-sm shadow-xl outline-none"
-      >
-        <header className="flex items-center justify-between border-b border-[var(--border)] px-4 pt-3">
-          <div role="tablist" aria-label={ui("adminSections")} className="flex gap-1">
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={tab === t.id}
-                onClick={() => setTab(t.id)}
-                className={cn(
-                  "-mb-px border-b-2 px-3 pb-2 cursor-pointer",
-                  tab === t.id
-                    ? "border-[var(--primary)] font-medium text-[var(--foreground)]"
-                    : "border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
-                )}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
+      <div className="flex h-full flex-col">
+        <header className="flex shrink-0 items-center gap-2 border-b border-[var(--border)] px-4 py-2.5">
+          <h2 className="shrink-0 text-sm font-semibold">{ui("admin")}</h2>
+          {workspace && <span className="min-w-0 truncate text-[var(--muted-foreground)]">{workspace.name}</span>}
           <button
             type="button"
             aria-label={ui("close")}
-            onClick={onClose}
-            className="mb-2 flex size-6 items-center justify-center rounded text-[var(--muted-foreground)] hover:bg-[var(--secondary)] cursor-pointer"
+            onClick={close}
+            className="ml-auto flex size-6 shrink-0 items-center justify-center rounded text-[var(--muted-foreground)] hover:bg-[var(--secondary)] cursor-pointer"
           >
             <X className="size-4" />
           </button>
         </header>
-        <div role="tabpanel" aria-label={tabs.find((t) => t.id === tab)!.label} className="min-h-0 flex-1 overflow-auto p-4">
-          {tab === "people" && (
-            <>
-              {workspace && <AddMember workspace={workspace} onAdded={() => load().catch(() => {})} />}
-              <PeopleTab
-                people={people}
-                groups={groups}
-                me={me}
-                run={run}
-                memberRoles={workspace ? memberRoles : null}
-                workspace={workspace}
-                reload={() => load().catch((err) => setError(err instanceof Error ? err.message : String(err)))}
-                onError={setError}
-                onClose={onClose}
-              />
-            </>
-          )}
-          {tab === "groups" && <GroupsTab people={people ?? []} groups={groups} run={run} />}
-          {tab === "activity" && <ActivityTab entries={entries} people={people ?? []} groups={groups} pipelines={pipelines} />}
+        <div className="flex min-h-0 flex-1 max-sm:flex-col">
+          <nav
+            aria-label={ui("adminSections")}
+            className="flex shrink-0 gap-0.5 border-[var(--border)] p-2 sm:w-44 sm:flex-col sm:border-r max-sm:overflow-x-auto max-sm:border-b"
+          >
+            {sections.map((id) => {
+              const Icon = SECTION_ICONS[id];
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-current={shown === id ? "page" : undefined}
+                  disabled={busy}
+                  onClick={() => open(id)}
+                  className={cn(
+                    "flex shrink-0 cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-start text-[13px] disabled:cursor-wait",
+                    shown === id
+                      ? "bg-[var(--secondary)] font-medium text-[var(--foreground)]"
+                      : "text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]",
+                  )}
+                >
+                  <Icon aria-hidden="true" className="size-4 shrink-0" />
+                  {label(id)}
+                </button>
+              );
+            })}
+          </nav>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {shown && (
+              <section aria-label={label(shown)} className="min-h-0 flex-1 overflow-auto p-4">
+                {shown === "people" && (
+                  <>
+                    {workspace && <AddMember workspace={workspace} onAdded={() => load().catch(() => {})} />}
+                    <PeopleTab
+                      people={people}
+                      groups={groups}
+                      me={me}
+                      run={run}
+                      memberRoles={workspace ? memberRoles : null}
+                      workspace={workspace}
+                      reload={() => load().catch((err) => setError(err instanceof Error ? err.message : String(err)))}
+                      onError={setError}
+                      onNotice={setNotice}
+                      onClose={onClose}
+                    />
+                  </>
+                )}
+                {shown === "groups" && <GroupsTab people={people ?? []} groups={groups} run={run} />}
+                {workspace && pipelinesOpened && (
+                  <div hidden={shown !== "pipelines"}>
+                    <PipelinesSection workspace={workspace} shown={shown === "pipelines"} onBusy={setBusy} />
+                  </div>
+                )}
+                {shown === "activity" && <AdminActivity workspace={workspace} people={people ?? []} groups={groups} />}
+                {shown === "settings" && workspace && <WorkspaceSettingsSection workspace={workspace} onBusy={setBusy} />}
+              </section>
+            )}
+            {notice && (
+              <p role="status" className="border-t border-[var(--border)] px-4 py-2 text-xs">
+                {notice}
+              </p>
+            )}
+            {error && (
+              <p role="alert" className="border-t border-[var(--border)] px-4 py-2 text-xs text-red-500">
+                {error}
+              </p>
+            )}
+          </div>
         </div>
-        {error && (
-          <p role="alert" className="border-t border-[var(--border)] px-4 py-2 text-xs text-red-500">
-            {error}
-          </p>
-        )}
       </div>
-    </div>
+    </ModalDialog>
   );
 }
 
@@ -223,6 +265,7 @@ function PeopleTab({
   workspace,
   reload,
   onError,
+  onNotice,
   onClose,
 }: {
   people: PersonRow[] | null;
@@ -234,11 +277,14 @@ function PeopleTab({
   workspace: WorkspaceInfo | null;
   reload: () => Promise<void>;
   onError: (message: string | null) => void;
+  /** Says what was done, in the panel: the app's own notices are behind it. */
+  onNotice: (message: string | null) => void;
   /** Closes the Admin panel. */
   onClose: () => void;
 }) {
   const fmt = useWorkspaceFormat();
   const ui = useTranslations("access");
+  const [query, setQuery] = useState("");
   if (!people) return <p className="text-[var(--muted-foreground)]">{ui("loading")}</p>;
   // Your own role, as the server lists it now (the page's may be older).
   const viewer = me ? memberRoles?.get(me) : undefined;
@@ -247,6 +293,7 @@ function PeopleTab({
     return role ? { id: p.id, label: personLabel(ui, p), role, fullAccess: p.effectiveRole === "owner" } : null;
   };
   const groupName = (id: string) => groups.find((g) => g.id === id)?.name ?? ui("unknownGroup");
+  const found = people.filter((p) => personMatches(p, p.groupIds.map(groupName), query));
   const setRole = (p: PersonRow, role: Role | "") => {
     if (
       p.id === me &&
@@ -275,7 +322,27 @@ function PeopleTab({
           ? ui("theWorkspaceSMembersItsOwners")
           : ui("everyoneWhoHasSignedInA")}
       </p>
-      <table aria-label={ui("peopleTable")} className="w-full text-left">
+      <div className="mb-2 flex items-center gap-3">
+        <Input
+          type="search"
+          aria-label={ui("searchPeople")}
+          placeholder={ui("searchPeopleHint")}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            // Escape clears the search first, then closes the panel.
+            if (e.key !== "Escape" || !query) return;
+            e.preventDefault();
+            setQuery("");
+          }}
+          className="h-8 max-w-xs"
+        />
+        <span role="status" className="text-xs text-[var(--muted-foreground)]">
+          {query.trim() && ui("peopleFound", { shown: found.length, total: people.length })}
+        </span>
+      </div>
+      {found.length === 0 && <p className="text-[var(--muted-foreground)]">{ui("nobodyMatches")}</p>}
+      <table hidden={found.length === 0} aria-label={ui("peopleTable")} className="w-full text-left">
         <thead className="text-xs text-[var(--muted-foreground)]">
           <tr>
             <th className="py-1 font-normal">{ui("person")}</th>
@@ -289,7 +356,7 @@ function PeopleTab({
           </tr>
         </thead>
         <tbody className="divide-y divide-[var(--border)]">
-          {people.map((p) => {
+          {found.map((p) => {
             const label = personLabel(ui, p);
             const member = target(p);
             const viaGroup =
@@ -364,7 +431,7 @@ function PeopleTab({
                   <td className="py-2">
                     {workspace && viewer && me && member && (
                       <div className="flex justify-end">
-                        <SignOutMember workspace={workspace} viewer={viewer} me={me} target={member} onDone={reload} />
+                        <SignOutMember workspace={workspace} viewer={viewer} me={me} target={member} onDone={reload} onNotice={onNotice} />
                         <RemoveMember
                           workspace={workspace}
                           viewer={viewer}
@@ -495,7 +562,8 @@ function GroupsTab({ people, groups, run }: { people: PersonRow[]; groups: Group
                       onChange={(e) => setRenaming({ id: group.id, name: e.target.value })}
                       onKeyDown={(e) => {
                         if (e.key === "Escape") {
-                          e.stopPropagation();
+                          // Only the rename, not the panel.
+                          e.preventDefault();
                           setRenaming(null);
                         }
                       }}
@@ -568,112 +636,6 @@ function GroupsTab({ people, groups, run }: { people: PersonRow[]; groups: Group
         })}
       </ul>
     </>
-  );
-}
-
-function ActivityTab({
-  entries,
-  people,
-  groups,
-  pipelines,
-}: {
-  entries: AuditEntry[] | null;
-  people: PersonRow[];
-  groups: Group[];
-  pipelines: Pipeline[];
-}) {
-  const fmt = useWorkspaceFormat();
-  const ui = useTranslations("access");
-  const format = useFormatter();
-  const { nodes, experiments } = useWorkspace();
-  const assistantName = useAssistantName();
-  if (!entries) return <p className="text-[var(--muted-foreground)]">{ui("loading")}</p>;
-  if (entries.length === 0) return <p className="text-[var(--muted-foreground)]">{ui("noActivityYet")}</p>;
-
-  const person = (id: unknown) => {
-    const p = people.find((x) => x.id === id);
-    return p ? personLabel(ui, p) : ui("aFormerMember");
-  };
-  const memberRole = (role: unknown) =>
-    typeof role === "string" && role in MEMBER_ROLE_LABEL ? ui(role as WorkspaceInfo["role"]) : String(role);
-  const group = (id: unknown) => groups.find((g) => g.id === id)?.name ?? ui("aGroup");
-  const ids = (value: unknown) => (Array.isArray(value) ? value : []);
-  const principal = (t: Record<string, unknown>) =>
-    t.principalType === "group" ? ui("theGroup", { value: group(t.principalId) }) : person(t.principalId);
-  const pipeline = (id: unknown) => pipelines.find((x) => x.id === id)?.name;
-  const experiment = (id: unknown) => experiments.find((x) => x.id === id)?.title;
-  const place = (node: unknown) =>
-    node ? (nodes.find((n) => n.id === node)?.name ?? ui("aKnowledgeNode")) : ui("theWorkspace");
-
-  const describe = (e: AuditEntry) => {
-    const t = e.target;
-    switch (e.action) {
-      case "group.create":
-        return ui("createdTheGroup", { value: String(t.name) });
-      case "group.rename":
-        return ui("renamedAGroupTo", { value: String(t.name) });
-      case "group.delete":
-        return ui("deletedAGroup");
-      case "group.add_member":
-        return ui("groupAdded", { person: person(t.user), group: group(t.group) });
-      case "group.remove_member":
-        return ui("groupRemoved", { person: person(t.user), group: group(t.group) });
-      case "grant.set":
-        return ui("gaveAccessTo", { principal: principal(t), role: String(t.role), place: place(t.node) });
-      case "grant.revoke":
-        return ui("removedSAccessTo", { value: principal(t), value1: place(t.node) });
-      case "member.add":
-        return ui("memberAdded", { person: person(t.user), role: memberRole(t.role) });
-      case "member.role":
-        return ui("memberChanged", { person: person(t.user), role: memberRole(t.role), previous: memberRole(t.previous) });
-      case "member.remove":
-        return ui("removedFromTheWorkspace", { value: person(t.user) });
-      case "member.sign_out":
-        return ui("signedOutPerson", { person: person(t.user) });
-      case "chat.share":
-        return ui("sharedAChat", { names: format.list([...ids(t.users).map(person), ...ids(t.groups).map(group)]) });
-      case "chat.unshare":
-        return ui("stoppedSharingAChat");
-      case "member.leave":
-        return ui("leftTheWorkspace");
-      case "workspace.create":
-        return ui("createdTheWorkspace", { value: String(t.name) });
-      case "workspace.rename":
-        return ui("renamedTheWorkspaceFromTo", { value: String(t.previous), value1: String(t.name) });
-      case "workspace.archive":
-        return ui("archivedTheWorkspace");
-      case "workspace.restore":
-        return ui("restoredTheWorkspace");
-      case "platform.owner":
-        return ui("madeOwner", { value: person(t.user) });
-      default:
-        return pipelineActivity(ui, e.action, t, pipeline, person) ?? discussionActivity(ui, e.action, t, experiment, person) ?? e.action;
-    }
-  };
-
-  return (
-    <ul aria-label={ui("activity")} className="divide-y divide-[var(--border)]">
-      {entries.map((e) => (
-        <li key={e.id} className="flex items-baseline gap-3 py-1.5">
-          <span className="w-24 shrink-0 text-xs text-[var(--muted-foreground)]" title={e.at}>
-            {fmt.since(e.at)}
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="font-medium">
-              {e.action === "platform.owner" || e.target.recovery === true ? ui("aDeploymentAdmin") : person(e.actorId)}
-            </span>
-            {e.actorType === "agent" && <span className="text-[var(--muted-foreground)]"> {ui("via", { source: assistantName })}</span>}
-            {e.actorType === "pipeline" && (
-              <span className="text-[var(--muted-foreground)]">
-                {" "}
-                {ui("via", { source: pipeline(e.target.pipeline) ? ui("thePipeline", { value: pipeline(e.target.pipeline)! }) : ui("aPipeline") })}
-              </span>
-            )}{" "}
-            {describe(e)}
-          </span>
-        </li>
-      ))}
-    </ul>
   );
 }
 
