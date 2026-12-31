@@ -137,6 +137,8 @@ names and roles of who has access, never its content.
 | List every workspace in the deployment; add an Owner to one | [Platform admins](#platform-admins) only, never content, #255 | | | |
 | Read what people reported from inside the app | Platform admins only, and each person their own, #471 | | | |
 | Add or remove a platform admin | Platform admins the server names (`PLATFORM_ADMINS`) only, #472 | | | |
+| Publish, edit or end an [announcement](#announcements) | Platform admins only, #476 | | | |
+| Read the current announcements, close one for yourself | Anyone signed in, a member of a workspace or not; never Claude or a pipeline | | | |
 
 Today the people, group and audit operations need a root `owner` grant
 (`services/api/api/session.py`, the `need(None, "owner")` calls). They move to Owner or
@@ -213,6 +215,9 @@ grants.
   - So a Member who loses a grant or a group keeps the stream, but stops getting that
     subtree's events, paths and Experiment details, while events they can still see keep
     coming. A draft's events still go only to its author.
+  - A few events are about people, not a workspace: [announcements](#announcements) go to
+    everyone's streams, or to one person's, in whichever workspace each is open. Streams opened
+    by Claude or a pipeline never get them.
 - **Signed download links** stay valid until they expire (`DOWNLOAD_LINK_SECONDS`, 300 s
   today). Revoking access doesn't recall a link already handed out.
 
@@ -701,6 +706,7 @@ is a platform admin (also "deployment admin" in this document) in either of two 
 | See the workspace inventory, add an Owner to a workspace | ✓ | ✓ |
 | Read, handle and delete [reports](reports.md) | ✓ | ✓ |
 | See who the platform admins are, and changes to them | ✓ | ✓ |
+| Publish, edit and end [announcements](#announcements) | ✓ | ✓ |
 | Add or remove platform admins | ✓ | ✗ |
 
 In local mode the local user is one, and there is nobody to add. Nobody is one by default.
@@ -720,9 +726,37 @@ In local mode the local user is one, and there is nobody to add. Nobody is one b
 - **While a change runs.** Adding an Owner checks the role again in its own transaction and
   holds the admin's `platform_admins` row until it ends, so a removal waits for it, or comes
   first and the change is refused.
-- `GET /platform/activity` lists who added and removed whom, newest first
-  (`platform_log`, written in the same transaction). A workspace's audit log doesn't have it,
+- `GET /platform/activity` lists who added and removed whom, and who published, edited and
+  ended which announcement with its text at the time, newest first (`platform_log`, written in the same transaction). A workspace's audit log doesn't have it,
   as it belongs to no workspace.
+
+### Announcements
+
+Short messages from the platform admins to everyone who can sign in, such as when the app will
+be down. They belong to no workspace. Admins write them at `/platform/announcements`; everyone
+sees the current ones in a banner above the title bar, in every workspace.
+
+- **What one says.** *Info*, or *Maintenance* with a start and an end; one line of plain text (at
+  most 300 characters), shown as typed; an optional `https` link; and when it stops showing by
+  itself (`showUntil`, required). Times are shown in the reader's own time zone.
+- **Who sees what.** `GET /announcements` answers anyone signed in with the current ones,
+  maintenance first and then the newest, and whether they closed each. It doesn't say who wrote
+  them: only platform admins see who the platform admins are. Storage tokens and pipeline keys are
+  refused, so Claude neither reads nor writes them.
+- **Closing one** (`POST /announcements/{id}/dismiss` `{round}`) closes it for that person on all
+  their devices, and in their other open tabs. An edit leaves it closed unless the admin ticks
+  **Show again to people who closed it**, which starts a new `round`. The stored round only goes
+  up, so a late or repeated request for an older one changes nothing.
+- **Changing one** (`PATCH /platform/announcements/{id}`) names the `revision` the admin saw: 409
+  with `changed` if someone changed it since. One that ended or passed its time can't be changed;
+  it stays in the list under **Past**. Each change checks the role again in its own transaction,
+  as adding an Owner does, and is recorded in the activity.
+- **Live.** A change is heard on every open change stream (`GET /files?watch`), and closing one on
+  that person's own, whichever workspace each is of. The event says only that announcements
+  changed, and the app asks for them again. An open page hides one itself when its time is up.
+- **When the server is down** a page that is already open keeps its banner; a new one can't load
+  it. So an announcement can only warn beforehand.
+- **Without login** everyone is the one local user: closing one closes it for all.
 
 ### Workspace inventory
 

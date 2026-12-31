@@ -74,7 +74,12 @@ export interface CommentEvent {
   node: string | null;
 }
 
-export type WorkspaceEvent = FileEvent | NodeEvent | ExperimentEvent | RunEvent | ProposalEvent | CommentEvent;
+/** Announcements changed, or the user closed one elsewhere: they are asked for again. */
+export interface AnnouncementEvent {
+  op: "announcement";
+}
+
+export type WorkspaceEvent = FileEvent | NodeEvent | ExperimentEvent | RunEvent | ProposalEvent | CommentEvent | AnnouncementEvent;
 
 export class StorageContractError extends TypeError {}
 
@@ -128,6 +133,8 @@ export function parseWorkspaceEvent(value: unknown): WorkspaceEvent {
   } else if (item.op === "comment") {
     if (text(item.id) && text(item.experiment) && (item.node === null || text(item.node)) && text(item.change) &&
         ["create", "update", "delete"].includes(item.change)) return item as unknown as CommentEvent;
+  } else if (item.op === "announcement") {
+    return item as unknown as AnnouncementEvent;
   }
   if (item.op === "proposal" && text(item.id) && (item.node === null || text(item.node)) &&
       canonicalPath(item.path) && author(item.author) && text(item.authorId) && text(item.change) &&

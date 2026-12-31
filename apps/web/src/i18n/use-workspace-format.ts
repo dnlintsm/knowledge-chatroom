@@ -13,6 +13,16 @@ export function useWorkspaceFormat() {
   return {
     date: (iso: string) => format.dateTime(new Date(iso), { dateStyle: "medium" }),
     when: (iso?: string | number | null) => iso ? format.dateTime(new Date(iso), { dateStyle: "medium", timeStyle: "short" }) : "",
+    /** From one moment to another, with the reader's time zone named. */
+    range: (from: string, to: string) =>
+      format.dateTimeRange(new Date(from), new Date(to), {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZoneName: "short",
+      }),
     since: (iso: string | null) => ago(iso, relative, t("justNow")),
     number: format.number,
   };

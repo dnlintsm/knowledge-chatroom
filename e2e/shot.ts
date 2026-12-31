@@ -7,6 +7,7 @@ import type { Page } from "@playwright/test";
 export const SHOT_AREAS = [
   "access",
   "admin",
+  "announcements",
   "chat",
   "chat-sharing",
   "files",

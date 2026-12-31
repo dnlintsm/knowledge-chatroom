@@ -21,7 +21,7 @@ from psycopg_pool import AsyncConnectionPool
 from .access import AccessService
 from .blobs import BlobStore, S3Settings
 from .db import APP_ROLE
-from .events import EventHub
+from .events import EVERYONE, EventHub
 from .search import SearchService
 from .semantic import SemanticIndex
 
@@ -122,6 +122,19 @@ class Storage:
             {**event, "workspaceId": self.workspace_id}, separators=(",", ":"), ensure_ascii=False
         )
         await conn.execute("SELECT pg_notify(%s, %s)", (EVENTS_CHANNEL, payload))
+
+
+async def notify_people(
+    conn: AsyncConnection, event: dict[str, Any], user_id: str | None = None
+) -> None:
+    """
+    Tells one person's open apps about something, whichever workspace each is
+    in, or everyone's without `user_id`, when `conn`'s transaction commits.
+    """
+    payload = json.dumps(
+        {**event, "people": user_id or EVERYONE}, separators=(",", ":"), ensure_ascii=False
+    )
+    await conn.execute("SELECT pg_notify(%s, %s)", (EVENTS_CHANNEL, payload))
 
 
 def _pairs() -> list[tuple[str, str]]:

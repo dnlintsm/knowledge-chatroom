@@ -1898,7 +1898,14 @@ async def watch(session: Session) -> Response:
         with contextlib.suppress(asyncio.QueueFull):
             queue.put_nowait(_WAKE)
 
-    unsubscribe = await session.storage.require_events().subscribe(session.ws, deliver, lost)
+    principal = session.principal
+    unsubscribe = await session.storage.require_events().subscribe(
+        session.ws,
+        deliver,
+        lost,
+        # What concerns the person goes to their own app, not to Claude or a pipeline.
+        user_id=None if principal.via else principal.user_id,
+    )
 
     async def stream():
         loop = asyncio.get_running_loop()

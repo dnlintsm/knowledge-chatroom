@@ -109,7 +109,10 @@ statements is a vulnerability; a consequence of one is not.
   Owners' emails, and can make anyone but themselves an Owner with Full access. So two of them
   could make each other Owners. Those the server names (`PLATFORM_ADMINS`) add and remove
   others on `/platform/admins`; the ones added there can't, so the role doesn't spread by
-  itself. Each such change is logged for platform admins. They read no workspace content, with
+  itself. Any of them can publish an announcement, which everyone who signs in sees above the
+  app: plain text and at most one `https` link, so a wrong one misleads people but runs
+  nothing. Who published it is shown only to platform admins. Each such change is logged for
+  platform admins. They read no workspace content, with
   one exception: what people send them with [Report a problem](docs/reports.md), including
   its screenshots, which may show anything that was on the sender's screen, and the question
   and answer of a failed chat reply when the sender ticks them. A report names the reply's run,

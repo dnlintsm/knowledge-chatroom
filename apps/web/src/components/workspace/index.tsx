@@ -23,6 +23,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { ActionsProvider } from "./actions";
 import { AdminButton } from "./admin";
+import { AnnouncementBanner } from "./announcement-banner";
 import { useWorkspaceAgent } from "./agent-bridge";
 import { StepsModeProvider } from "./agent-steps-view";
 import { HideFilesProvider } from "./hide-rules-settings";
@@ -90,6 +91,7 @@ function WorkspaceLayout() {
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-[var(--background)] text-[var(--foreground)]">
+      <AnnouncementBanner className={INSPECTOR_SHOWN ? "pr-24" : "pr-2"} />
       <TitleBar />
       <div className="flex min-h-0 flex-1">
         <div

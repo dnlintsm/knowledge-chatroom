@@ -64,6 +64,7 @@ test("event contracts cover scoped writes, node/experiment/run changes and propo
     { op: "proposal", change: "accepted", id: "p", node: "n", path: info.path, author: "user", authorId: "u" },
     { op: "comment", change: "create", id: "c", experiment: "x", node: "n" },
     { op: "comment", change: "delete", id: "c", experiment: "x", node: null },
+    { op: "announcement" },
   ]) expect(parseWorkspaceEvent(event)).toEqual(event);
   for (const event of [null, { op: "unknown" }, { op: "write", node: null, path: "../secret" }, { op: "proposal", change: "accepted", id: "p" },
     { op: "run", change: "finish", id: "r", node: "n" }, { op: "run", change: "rename", id: "r", experiment: "x", node: null },
