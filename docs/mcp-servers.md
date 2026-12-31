@@ -211,7 +211,7 @@ address with a credential for that one server in that one run. The relay:
   default), also when a token would still be good. A call under way may finish.
 - closes a stream that only waits for news (a `GET`, or `subscriptions/listen`) when the token
   on it ends, also when the server hasn't answered yet. Claude Code opens it again, with a new
-  token; a `subscriptions/listen` only if the server had confirmed it.
+  token.
 
 **From the "+" menu** one token serves the whole call: the connection, then the tool. If it ends
 before the tool is called, the tool isn't called and the person is told to try again. A call
