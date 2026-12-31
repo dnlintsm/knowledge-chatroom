@@ -3965,6 +3965,42 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
+    patch:
+      tags: [skills]
+      operationId: renameSkill
+      summary: Rename a saved workspace skill under skills/ (editors)
+      description: >
+        Moves the skill's folder, updates `name:` in SKILL.md keeping file history,
+        and carries over modes at all three levels. Refused when open proposals exist
+        under the old or new folder, or when the skill belongs to a plugin.
+      security: [{}, {user: []}]
+      parameters:
+        - name: thread
+          in: query
+          schema: { type: string }
+          description: Optional chat thread ID so the returned SkillInfo includes that chat's mode.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, description: New skill name (lowercase letters, digits, hyphens). }
+      responses:
+        "200":
+          description: The renamed skill as you now see it.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SkillInfo" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
     delete:
       tags: [skills]
       operationId: deleteSkill

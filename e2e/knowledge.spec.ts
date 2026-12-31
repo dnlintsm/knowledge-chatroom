@@ -456,6 +456,23 @@ test("Skill Studio saves blank skills under their chosen names and keeps both li
     );
     expect(listed).toContain(first);
     expect(listed).toContain(second);
+
+    // Rename the second skill via Skill Studio's Rename dialog.
+    const renamed = `cd-renamed-${stamp}`;
+    const renamedPath = `/api/files/skills/${renamed}/SKILL.md`;
+    try {
+      const studio = page.getByTestId("skill-studio");
+      await studio.getByTestId("skill-rename-button").click();
+      const dialog = page.getByTestId("skill-rename-dialog");
+      await expect(dialog).toContainText(`/${second} will stop working`);
+      await dialog.getByTestId("skill-rename-input").fill(renamed);
+      await dialog.getByTestId("skill-rename-confirm").click();
+      await expect(studio.getByRole("heading", { name: `/${renamed}`, exact: true })).toBeVisible();
+      expect((await request.get(secondPath)).status()).toBe(404);
+      expect(await (await request.get(renamedPath)).text()).toContain(`name: ${renamed}`);
+    } finally {
+      await request.delete(renamedPath).catch(() => {});
+    }
   } finally {
     await request.delete(firstPath).catch(() => {});
     await request.delete(secondPath).catch(() => {});

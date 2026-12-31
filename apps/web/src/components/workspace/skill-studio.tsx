@@ -22,6 +22,7 @@ import {
   FileText,
   FlaskConical,
   MessageSquarePlus,
+  Pencil,
   Play,
   Plus,
   Puzzle,
@@ -37,6 +38,7 @@ import {
 } from "lucide-react";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { defaultRehypePlugins, defaultRemarkPlugins, Streamdown } from "streamdown";
+import { ModalDialog } from "@/components/ui/modal-dialog";
 import type { Messages } from "@/i18n/messages";
 import { cn } from "@/lib/utils";
 import { workspaceUrl } from "@/lib/workspace-request";
@@ -423,6 +425,9 @@ export function SkillStudio({ skillName }: { skillName: string }) {
   // Action feedback
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameInput, setRenameInput] = useState("");
+  const [renameError, setRenameError] = useState<string | null>(null);
 
   const knownSkillInfo = detail?.skill ?? skillsCtx.skills.find((s) => s.name === skillName) ?? null;
   const activeSkillPrefix = useMemo(() => {
@@ -1034,6 +1039,78 @@ export function SkillStudio({ skillName }: { skillName: string }) {
     }
   };
 
+  const isSavedWorkspaceSkill =
+    !isNew &&
+    activeSkillPrefix.startsWith("skills/") &&
+    (ws.storageMode === "local" ? localFiles.length > 0 : source === "workspace");
+  const canRename = isSavedWorkspaceSkill && (ws.storageMode === "local" || skillsCtx.canSetDefaults);
+  const renameDisabled = busy || isDirty || skillProposals.length > 0;
+
+  const openRenameDialog = () => {
+    setRenameInput(skillName);
+    setRenameError(null);
+    setRenameOpen(true);
+  };
+
+  const renameSkill = async () => {
+    if (!skillName || !canRename || renameDisabled) return;
+    const targetName = slugifySkillName(renameInput);
+    if (!isValidSkillName(targetName)) {
+      setRenameError(t("invalidName"));
+      return;
+    }
+    const targetPrefix = skillPrefix(targetName);
+    if (ws.storageMode === "local") {
+      const sameFolder = activeSkillPrefix === targetPrefix;
+      if (
+        (targetName === skillName && sameFolder) ||
+        (!sameFolder && ws.files.some((f) => f.path.startsWith(targetPrefix)))
+      ) {
+        setRenameError(t("nameTaken", { name: targetName }));
+        return;
+      }
+      const oldFiles = ws.files.filter((f) => f.path.startsWith(activeSkillPrefix));
+      for (const f of oldFiles) {
+        const rel = f.path.slice(activeSkillPrefix.length);
+        const content = rel === "SKILL.md" ? withSkillName(f.content, targetName) : f.content;
+        ws.write(`${targetPrefix}${rel}`, content);
+      }
+      if (!sameFolder) {
+        for (const f of oldFiles) {
+          ws.remove(f.path);
+        }
+      }
+      setRenameOpen(false);
+      ws.close(skillTab(skillName));
+      ws.open(skillTab(targetName));
+      return;
+    }
+
+    setBusy(true);
+    setRenameError(null);
+    try {
+      const q = threadId ? `?thread=${encodeURIComponent(threadId)}` : "";
+      const res = await apiFetch(`/api/skills/${encodeURIComponent(skillName)}${q}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: targetName }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setRenameError(body.error || t("renameFailed"));
+        return;
+      }
+      setRenameOpen(false);
+      await Promise.all([ws.refresh(), skillsCtx.reload()]);
+      ws.close(skillTab(skillName));
+      ws.open(skillTab(targetName));
+    } catch {
+      setRenameError(t("renameFailed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const addSupportingFile = () => {
     const clean = newFilePath.trim().replace(/^\/+/, "");
     if (!clean || clean.includes("..") || clean === "SKILL.md") return;
@@ -1217,7 +1294,28 @@ export function SkillStudio({ skillName }: { skillName: string }) {
               />
             </div>
           ) : (
-            <h2 className="truncate font-mono text-sm font-semibold">/{skillName}</h2>
+            <>
+              <h2 className="truncate font-mono text-sm font-semibold">/{skillName}</h2>
+              {canRename && (
+                <button
+                  type="button"
+                  data-testid="skill-rename-button"
+                  disabled={renameDisabled}
+                  title={
+                    isDirty
+                      ? t("renameSaveFirst")
+                      : skillProposals.length > 0
+                        ? t("renamePending")
+                        : t("renameHint")
+                  }
+                  onClick={openRenameDialog}
+                  className="inline-flex h-6 items-center gap-1 rounded border border-[var(--border)] bg-[var(--background)] px-2 text-[11px] font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Pencil className="size-3" />
+                  {t("rename")}
+                </button>
+              )}
+            </>
           )}
           <span className="shrink-0 rounded bg-[var(--secondary)] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
             {source === "builtin"
@@ -1868,6 +1966,97 @@ export function SkillStudio({ skillName }: { skillName: string }) {
           )}
         </div>
       </div>
+
+      {renameOpen && (
+        <ModalDialog
+          onClose={() => {
+            if (!busy) setRenameOpen(false);
+          }}
+          dismissible={!busy}
+          aria-labelledby="skill-rename-title"
+          data-testid="skill-rename-dialog"
+          className="w-full max-w-md"
+        >
+          <form
+            className="flex flex-col gap-4 p-5 text-sm"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void renameSkill();
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 id="skill-rename-title" className="text-base font-semibold">
+                {t("renameTitle")}
+              </h3>
+              <button
+                type="button"
+                aria-label={t("cancel")}
+                disabled={busy}
+                onClick={() => setRenameOpen(false)}
+                className="rounded p-1 text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer disabled:opacity-50"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="skill-rename-input" className="text-xs font-medium">
+                {t("renameLabel")}
+              </label>
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-xs text-[var(--muted-foreground)]">/</span>
+                <input
+                  id="skill-rename-input"
+                  type="text"
+                  data-testid="skill-rename-input"
+                  value={renameInput}
+                  onChange={(e) => {
+                    setRenameInput(e.target.value);
+                    setRenameError(null);
+                  }}
+                  onBlur={() => setRenameInput((v) => slugifySkillName(v) || v)}
+                  placeholder={t("nameHint")}
+                  disabled={busy}
+                  autoFocus
+                  className="min-w-0 flex-1 rounded border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 font-mono text-sm focus:border-[var(--ring)] focus:outline-none disabled:opacity-50"
+                />
+              </div>
+              <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
+                {t("renameNote", { name: skillName })}
+              </p>
+            </div>
+
+            {renameError && (
+              <p
+                role="alert"
+                data-testid="skill-rename-error"
+                className="rounded border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-300"
+              >
+                {renameError}
+              </p>
+            )}
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setRenameOpen(false)}
+                className="rounded-md border border-[var(--border)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--secondary)] cursor-pointer disabled:opacity-50"
+              >
+                {t("cancel")}
+              </button>
+              <button
+                type="submit"
+                data-testid="skill-rename-confirm"
+                disabled={busy}
+                className="rounded-md bg-[var(--primary)] px-3 py-1.5 text-xs font-medium text-[var(--primary-foreground)] hover:opacity-90 cursor-pointer disabled:opacity-50"
+              >
+                {busy ? t("renaming") : t("rename")}
+              </button>
+            </div>
+          </form>
+        </ModalDialog>
+      )}
     </div>
   );
 }

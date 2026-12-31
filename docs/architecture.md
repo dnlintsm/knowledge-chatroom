@@ -85,7 +85,9 @@ flags, diffs and raw `SKILL.md` beside the chat, and syncing unsaved edits to Cl
 and `SKILL.md` previews show single line breaks. Other Markdown files keep normal paragraph
 wrapping. Before an editor approves a proposed skill, its author can pin their own draft
 snapshot for one chat (`PUT|DELETE /api/skills/<name>/try`, `034_skill_draft_trials.sql`) to
-test `/name` in that chat only; non-editor drafts never run scripts.
+test `/name` in that chat only; non-editor drafts never run scripts. Editors can rename a saved
+workspace skill under `skills/` (`PATCH /api/skills/<name>`), moving its folder with file history,
+updating `SKILL.md`'s front matter `name:`, and carrying over modes at all three levels.
 
 Typing `/` in the chat lists the skills you can run; the line under the
 input says which skills are on and which ones the current turn used. By default skills are

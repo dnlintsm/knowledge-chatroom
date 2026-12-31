@@ -5,6 +5,8 @@
                                 includes that chat's
     PUT    /skills/<name>       {mode, scope?, thread?} -> that skill as you now see
                                 it; scope user (default), workspace (editors) or chat
+    PATCH  /skills/<name>       {name} -> renames that workspace skill under skills/
+                                (editors), moving its folder, updating SKILL.md and modes
     DELETE /skills/<name>       deletes that workspace skill's folder (editors)
     GET    /skills/<name>/export  the skill as a .zip
     GET    /skills/run          {skills}: what a run gets (?thread=), files in base64;
@@ -521,6 +523,11 @@ async def route_skills(
                 thread if isinstance(thread, str) else None,
             ),
         )
+    if method == "PATCH" and name and not action:
+        given = await read_json(request)
+        if given is None:
+            return send(400, {"error": "Invalid JSON body"})
+        return send(200, await hub.rename_skill(user_id, name, given.get("name"), _thread(request)))
     if method == "DELETE" and name and not action:
         return send(200, await hub.delete_skill(user_id, name))
     return send(405, {"error": "Method not allowed"})
