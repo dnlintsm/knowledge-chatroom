@@ -1659,7 +1659,7 @@ test("an announcement reaches everyone at once, and closing it holds until it is
   await edit.getByLabel("Ends").fill(`${day}T21:00`);
   await expect(edit.getByLabel("Show again to people who closed it")).toBeChecked();
   await expect(edit.getByLabel("Show until")).toHaveValue(`${day}T21:00`);
-  // Someone else saves first: the form shows theirs, and keeps what was typed to copy.
+  // Someone else saves first: the form shows theirs, and the whole draft can be taken back.
   const listed = (await (await api(alice).get("/api/platform/announcements")).json()) as {
     announcements: { id: string; kind: string; revision: number }[];
   };
@@ -1676,8 +1676,16 @@ test("an announcement reaches everyone at once, and closing it holds until it is
   await edit.getByRole("button", { name: "Save" }).click();
   await expect(edit.getByRole("alert")).toContainText("Someone changed this announcement while you were editing");
   await expect(edit.getByLabel("Text", { exact: true })).toHaveValue("The app will be down for two hours");
+  await expect(edit.getByLabel("Ends")).not.toHaveValue(`${day}T21:00`);
+  await expect(edit.getByRole("group", { name: "Your version" })).toContainText(/9:00.*Show again/);
   await expect(banner(bob)).toHaveCount(0);
-  await edit.getByLabel("Show again to people who closed it").check();
+  await shot(alice, "announcements/edit-conflict");
+  await edit.getByRole("button", { name: "Use my version" }).click();
+  await expect(edit.getByRole("group", { name: "Your version" })).toHaveCount(0);
+  await expect(edit.getByLabel("Ends")).toHaveValue(`${day}T21:00`);
+  await expect(edit.getByLabel("Show until")).toHaveValue(`${day}T21:00`);
+  await expect(edit.getByLabel("Show again to people who closed it")).toBeChecked();
+  await edit.getByLabel("Text", { exact: true }).fill("The app will be down for two hours");
   await edit.getByRole("button", { name: "Save" }).click();
   await expect(edit).toHaveCount(0);
   await expect(banner(bob)).toContainText("The app will be down for two hours");
@@ -1686,6 +1694,16 @@ test("an announcement reaches everyone at once, and closing it holds until it is
   // Ending one takes it from every page, and keeps it under Past.
   await current.getByRole("button", { name: /^End “The app will be down/ }).click();
   const end = alice.getByRole("dialog", { name: "End this announcement?" });
+  await expect(end).toContainText(/6:00.*9:00/);
+  // Someone else moves only its times first: the new ones show before it can be ended.
+  const moved = { startsAt: `${day}T13:15:00Z`, endsAt: `${day}T14:45:00Z`, showUntil: `${day}T14:45:00Z` };
+  const now = (await (await api(alice).get("/api/platform/announcements")).json()) as typeof listed;
+  const { revision } = now.announcements.find((a) => a.id === down.id)!;
+  expect((await api(alice).patch(path, { data: { ...theirs, ...moved, revision } })).status()).toBe(200);
+  await end.getByRole("button", { name: "End", exact: true }).click();
+  await expect(end.getByRole("alert")).toContainText("Someone changed this announcement");
+  await expect(end).toContainText(/:15.*:45/);
+  await shot(alice, "announcements/end-conflict");
   await end.getByRole("button", { name: "End", exact: true }).click();
   await expect(end).toHaveCount(0);
   await expect(banner(bob)).toHaveCount(0);
@@ -1707,6 +1725,71 @@ test("an announcement reaches everyone at once, and closing it holds until it is
 
   await alice.context().close();
   await bob.context().close();
+});
+
+test("an announcement that couldn't be closed comes back, and new maintenance shows first", async ({ browser }) => {
+  const alice = await signIn(browser, "Alice Admin");
+  const banner = alice.getByTestId("announcement");
+  const endAll = async () => {
+    const listed = (await (await api(alice).get("/api/platform/announcements")).json()) as {
+      announcements: { id: string; revision: number; current: boolean }[];
+    };
+    for (const { id, revision } of listed.announcements.filter((a) => a.current)) {
+      const data = { revision, end: true };
+      expect((await api(alice).patch(`/api/platform/announcements/${id}`, { data })).status()).toBe(200);
+    }
+  };
+  const publish = async (data: object) =>
+    expect((await api(alice).post("/api/platform/announcements", { data })).status()).toBe(201);
+  const from = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+
+  // What an earlier try left.
+  await endAll();
+  await expect(banner).toHaveCount(0);
+  await publish({ kind: "info", text: "The older news", showUntil: from(24) });
+  await publish({ kind: "info", text: "The newer news", showUntil: from(24) });
+  await expect(banner).toContainText("1 of 2");
+  await expect(banner).toContainText("The newer news");
+
+  // The server is away: the close is tried once more, then the banner is back to close again.
+  let sent = 0;
+  await alice.route("**/api/announcements/*/dismiss", (route) => {
+    sent++;
+    return route.fulfill({ status: 503, json: { error: "Not now" } });
+  });
+  const close = banner.getByRole("button", { name: "Close announcement" });
+  await close.click();
+  await expect(banner).toContainText("The older news");
+  await expect(banner).toContainText("1 of 2", { timeout: 15_000 });
+  await expect(banner).toContainText("The newer news");
+  expect(sent).toBe(2);
+
+  // Away only for the first try: it stays closed, here and after a reload.
+  await alice.unroute("**/api/announcements/*/dismiss");
+  await alice.route("**/api/announcements/*/dismiss", (route) => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  const retried = alice.waitForResponse((res) => res.url().endsWith("/dismiss") && res.ok());
+  await close.click();
+  await retried;
+  await expect(banner).toContainText("The older news");
+
+  // Maintenance published after closing one shows at once, not behind the one that was left.
+  const down = { startsAt: from(2), endsAt: from(3), showUntil: from(3) };
+  await publish({ kind: "maintenance", text: "Down for an hour", ...down });
+  await expect(banner).toContainText("1 of 2");
+  await expect(banner).toContainText("Down for an hour");
+  await alice.reload();
+  await expect(banner).toContainText("1 of 2");
+  await expect(banner).not.toContainText("The newer news");
+
+  // Also when the reader had stepped to another.
+  await banner.getByRole("button", { name: "Next announcement" }).click();
+  await expect(banner).toContainText("The older news");
+  await publish({ kind: "maintenance", text: "Down sooner", ...down, startsAt: from(1) });
+  await expect(banner).toContainText("1 of 3");
+  await expect(banner).toContainText("Down sooner");
+
+  await endAll();
+  await alice.context().close();
 });
 
 test("someone reports a problem from inside the app, and a platform admin handles it", async ({ browser }) => {

@@ -21,14 +21,18 @@ import { useWorkspace } from "./store";
 
 // The longest a timer can wait; a later end is waited for in steps.
 const MAX_WAIT = 2 ** 31 - 1;
+// How long after a close that didn't reach the server it is tried again.
+const RETRY_CLOSE_MS = 5_000;
 
 /**
  * The announcements to show this person now, and how to close one. Asked for
  * when the workspace opens, when an event says they changed, when the event
- * stream connects and when the tab is looked at. A failed request changes
- * nothing and says nothing: the app works without them.
+ * stream connects and when the tab is looked at. A failed request says nothing:
+ * the app works without them. A close that failed is sent once more, with the
+ * next request or a little later; if that fails too, the banner comes back, so
+ * the reader can close it again.
  */
-function useAnnouncements(): { shown: Announcement[]; close: (a: Announcement) => void } {
+function useAnnouncements(): { shown: Announcement[]; close: (a: Announcement) => Promise<void> } {
   const { storageMode } = useWorkspace();
   const onServer = storageMode === "server";
   // `ahead` is how far the server's clock is ahead of this browser's.
@@ -36,26 +40,52 @@ function useAnnouncements(): { shown: Announcement[]; close: (a: Announcement) =
   const [closedHere, setClosedHere] = useState<ReadonlySet<string>>(new Set());
   const [now, setNow] = useState(() => Date.now());
   const asked = useRef(0);
+  // Closes that failed once and are still to be tried again.
+  const unsent = useRef<Announcement[]>([]);
+  const retry = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  const ask = useCallback(async (path: string, init?: RequestInit) => {
+  /** Asks for the list, or closes one, which answers with it too; whether the server did it. */
+  const ask = useCallback(async (path: string, init?: RequestInit): Promise<boolean> => {
     const mine = ++asked.current;
     try {
       const res = await apiFetch(`/api/announcements${path}`, { cache: "no-store", ...init });
-      if (!res.ok) return;
+      if (!res.ok) return false;
       const answer = (await res.json()) as AnnouncementList;
       // A later request makes this answer out of date.
-      if (mine !== asked.current) return;
+      if (mine !== asked.current) return true;
       setList({ all: answer.announcements, ahead: Date.parse(answer.now) - Date.now() });
       setNow(Date.now());
+      return true;
     } catch {
-      // The next event, or looking at the tab, asks again.
+      return false; // The next event, or looking at the tab, asks again.
     }
   }, []);
+
+  const send = useCallback(
+    (a: Announcement) =>
+      ask(`/${encodeURIComponent(a.id)}/dismiss`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ round: a.round }),
+      }),
+    [ask],
+  );
+
+  const refresh = useCallback(async () => {
+    clearTimeout(retry.current);
+    const again = unsent.current;
+    unsent.current = [];
+    for (const a of again) {
+      if (await send(a)) continue;
+      setClosedHere((before) => new Set([...before].filter((key) => key !== roundKey(a))));
+    }
+    await ask("");
+  }, [ask, send]);
 
   useEffect(() => {
     if (!onServer) return;
     const requests = asked;
-    const again = () => void ask("");
+    const again = () => void refresh();
     const looked = () => document.visibilityState === "visible" && again();
     again();
     const unsubscribe = onAnnouncementsChanged(again);
@@ -63,11 +93,12 @@ function useAnnouncements(): { shown: Announcement[]; close: (a: Announcement) =
     document.addEventListener("visibilitychange", looked);
     return () => {
       requests.current++;
+      clearTimeout(retry.current);
       unsubscribe();
       window.removeEventListener("focus", looked);
       document.removeEventListener("visibilitychange", looked);
     };
-  }, [onServer, ask]);
+  }, [onServer, refresh]);
 
   const { all, ahead } = list;
   const end = nextEnd(all, now + ahead);
@@ -77,13 +108,12 @@ function useAnnouncements(): { shown: Announcement[]; close: (a: Announcement) =
     return () => clearTimeout(timer);
   }, [end, ahead, now]);
 
-  const close = (a: Announcement) => {
+  const close = async (a: Announcement) => {
     setClosedHere((before) => new Set(before).add(roundKey(a)));
-    void ask(`/${encodeURIComponent(a.id)}/dismiss`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ round: a.round }),
-    });
+    if (await send(a)) return;
+    unsent.current.push(a);
+    clearTimeout(retry.current);
+    retry.current = setTimeout(() => void refresh(), RETRY_CLOSE_MS);
   };
   return { shown: toShow(all, now + ahead, closedHere), close };
 }
@@ -96,11 +126,13 @@ function useAnnouncements(): { shown: Announcement[]; close: (a: Announcement) =
 export function AnnouncementBanner({ className }: { className?: string }) {
   const t = useTranslations("announcements");
   const { shown, close } = useAnnouncements();
-  // The one stepped to; the first until then.
-  const [at, setAt] = useState<string | null>(null);
-  const index = Math.max(0, shown.findIndex((a) => a.id === at));
+  // The one stepped to, and which was first then: when another comes first, such as
+  // maintenance published since, that one shows.
+  const [at, setAt] = useState<{ id: string; first: string } | null>(null);
+  const first = shown.length ? roundKey(shown[0]) : null;
+  const index = Math.max(0, at?.first === first ? shown.findIndex((a) => a.id === at?.id) : 0);
   const current = shown[index];
-  const step = (by: number) => setAt(shown[(index + by + shown.length) % shown.length].id);
+  const step = (by: number) => setAt({ id: shown[(index + by + shown.length) % shown.length].id, first: first! });
 
   return (
     // Always there, so a screen reader hears one that appears later, when it has nothing else to say.
@@ -122,8 +154,8 @@ export function AnnouncementBanner({ className }: { className?: string }) {
             aria-label={t("close")}
             title={t("close")}
             onClick={() => {
-              setAt((shown[index + 1] ?? shown[index - 1])?.id ?? null);
-              close(current);
+              setAt(null);
+              void close(current);
             }}
           >
             <X />

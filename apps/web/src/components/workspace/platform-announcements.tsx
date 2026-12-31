@@ -19,6 +19,7 @@ import {
   movesMaintenance,
   newForm,
   preview,
+  type AnnouncementContent,
   type AnnouncementForm,
   type PlatformAnnouncement,
 } from "@/lib/announcements";
@@ -125,6 +126,37 @@ export function PlatformAnnouncements() {
   );
 }
 
+/** All that an announcement says, and until when it shows; `children` follow on that line. */
+function Facts({
+  of: a,
+  children,
+}: {
+  of: Pick<PlatformAnnouncement, "kind" | "text" | "link" | "startsAt" | "endsAt" | "showUntil"> &
+    Partial<Pick<PlatformAnnouncement, "current" | "endedAt">>;
+  children?: ReactNode;
+}) {
+  const t = useTranslations("announcements");
+  const fmt = useWorkspaceFormat();
+  return (
+    <>
+      <p className="wrap-anywhere">
+        <Badge variant={a.kind === "maintenance" ? "default" : "outline"} className="mr-2">
+          {t(a.kind)}
+        </Badge>
+        {a.text}
+      </p>
+      <p className="mt-1 text-xs text-[var(--muted-foreground)]">
+        {a.startsAt && a.endsAt && <>{fmt.range(a.startsAt, a.endsAt)} · </>}
+        {a.endedAt
+          ? t("endedAt", { time: fmt.when(a.endedAt) })
+          : t(a.current === false ? "ranUntil" : "until", { time: fmt.when(a.showUntil) })}
+        {children}
+      </p>
+      {a.link && <p className="mt-1 text-xs break-all text-[var(--muted-foreground)]">{a.link}</p>}
+    </>
+  );
+}
+
 function AnnouncementItem({
   announcement: a,
   onEdit,
@@ -137,27 +169,15 @@ function AnnouncementItem({
   const t = useTranslations("announcements");
   const p = useTranslations("platform");
   const fmt = useWorkspaceFormat();
-  const shows = a.endedAt
-    ? t("endedAt", { time: fmt.when(a.endedAt) })
-    : t(a.current ? "until" : "ranUntil", { time: fmt.when(a.showUntil) });
   return (
     <li className="flex items-start gap-3 p-3 text-sm max-sm:flex-col">
       <div className="min-w-0 flex-1">
-        <p className="wrap-anywhere">
-          <Badge variant={a.kind === "maintenance" ? "default" : "outline"} className="mr-2">
-            {t(a.kind)}
-          </Badge>
-          {a.text}
-        </p>
-        <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-          {a.startsAt && a.endsAt && <>{fmt.range(a.startsAt, a.endsAt)} · </>}
-          {shows}
+        <Facts of={a}>
           {" · "}
           {a.createdBy
             ? t("by", { name: a.createdBy.name ?? p("unnamed"), time: fmt.when(a.createdAt) })
             : t("byNobody", { time: fmt.when(a.createdAt) })}
-        </p>
-        {a.link && <p className="mt-1 text-xs break-all text-[var(--muted-foreground)]">{a.link}</p>}
+        </Facts>
       </div>
       {a.current && (
         <div className="flex shrink-0 gap-2">
@@ -190,7 +210,10 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
-/** Writes a new one, or edits `was`. An edit someone else got ahead of shows theirs, with what was typed. */
+/**
+ * Writes a new one, or edits `was`. When someone else changed it first, the form
+ * shows theirs, and the whole draft stays beside it to compare and take back.
+ */
 function AnnouncementDialog({
   was: opened,
   refresh,
@@ -212,8 +235,13 @@ function AnnouncementDialog({
   // Shown once the admin tried to send it, then kept up to date.
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // What was typed when someone else's change replaced it.
-  const [replaced, setReplaced] = useState<string | null>(null);
+  // The draft that someone else's change replaced in the form.
+  const [draft, setDraft] = useState<{
+    form: AnnouncementForm;
+    content: AnnouncementContent;
+    again: boolean | null;
+    showAgain: boolean;
+  } | null>(null);
 
   const change = (part: Partial<AnnouncementForm>) => setForm(changeForm(form, part, Date.now()));
   const showAgain = again ?? movesMaintenance(form, was);
@@ -236,7 +264,7 @@ function AnnouncementDialog({
       const newer = (await refresh())?.find((a) => a.id === was.id);
       if (newer && !newer.current) setError(t("endedMeanwhile"));
       else if (newer) {
-        setReplaced(form.text);
+        setDraft({ form, content, again, showAgain });
         setWas(newer);
         setForm(formOf(newer));
         setAgain(null);
@@ -276,10 +304,31 @@ function AnnouncementDialog({
         </Button>
       }
     >
-      {replaced !== null && (
-        <p role="alert" className="mb-3 rounded-md border border-[var(--border)] bg-[var(--secondary)] p-2 text-xs wrap-anywhere">
-          {t("changed", { text: replaced })}
-        </p>
+      {draft && (
+        <div className="mb-3 rounded-md border border-[var(--border)] bg-[var(--secondary)] p-3">
+          <p role="alert" className="mb-2 text-xs">
+            {t("changed")}
+          </p>
+          <div role="group" aria-label={t("yourDraft")}>
+            <p className="mb-1 text-xs font-medium">{t("yourDraft")}</p>
+            <Facts of={{ ...draft.content, ...preview(draft.form) }}>{draft.showAgain && <> · {t("showAgain")}</>}</Facts>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="mt-2"
+            disabled={busy}
+            onClick={() => {
+              setForm(draft.form);
+              // Off and never touched, it still turns on by itself when the draft moves their times.
+              setAgain(draft.again ?? (draft.showAgain || null));
+              setDraft(null);
+            }}
+          >
+            {t("useDraft")}
+          </Button>
+        </div>
       )}
       <SegmentedControl aria-label={t("kind")} className="mb-3">
         {(["info", "maintenance"] as const).map((kind) => (
@@ -385,7 +434,10 @@ function EndDialog({
         </Button>
       }
     >
-      <p className="mb-3 rounded-md border border-[var(--border)] p-3 wrap-anywhere">{a.text}</p>
+      {/* All of it: someone may have changed only the times since the list was read. */}
+      <div className="mb-3 rounded-md border border-[var(--border)] p-3">
+        <Facts of={a} />
+      </div>
       <p className="mb-4 text-[var(--muted-foreground)]">{t("endHint")}</p>
     </AdminDialogBox>
   );

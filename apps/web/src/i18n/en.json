@@ -680,15 +680,17 @@
     "endsFirst": "The maintenance must end after it starts.",
     "needsUntil": "Set until when to show it.",
     "untilPast": "Show until must be in the future.",
-    "changed": "Someone changed this announcement while you were editing. This is what it says now. You wrote: “{text}”",
+    "changed": "Someone changed this announcement while you were editing. The form shows what it says now.",
     "endedMeanwhile": "This announcement has ended, so it can't be changed. Publish a new one instead.",
-    "changedBeforeEnd": "Someone changed this announcement. Look at it again before you end it.",
+    "changedBeforeEnd": "Someone changed this announcement. What it says now is shown above. Check it before you end it.",
     "published": "Published. Everyone sees it now.",
     "saved": "Saved.",
     "endedNow": "Ended. Nobody sees it any more.",
     "endTitle": "End this announcement?",
     "endHint": "It goes from everyone's app right away and stays here under Past. It can't be started again.",
-    "ending": "Ending…"
+    "ending": "Ending…",
+    "yourDraft": "Your version",
+    "useDraft": "Use my version"
   },
   "reports": {
     "title": "Report a problem",
