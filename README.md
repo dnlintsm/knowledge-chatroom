@@ -137,6 +137,7 @@ Start with the guide that matches what you want to do:
 | [Remote agent backend](docs/remote-agent.md) | Using an agent from a separate backend (`AGENT_URL`): what it receives and must do |
 | [CI merge gates](docs/ci.md) | The checks required before a PR merges, and preview limits |
 | [UI design system](docs/design/SYSTEM.md) | Theme tokens, shared `components/ui/` primitives, layout/dialog conventions, and UI state checklist |
+| [Help pages](docs/help.md) | The user manual inside the app at `/help`: who can open it, its languages, and how to write a page |
 | [Reports](docs/reports.md) | "Report a problem" inside the app: what is sent, who reads it, and how long it is kept |
 | [Workspaces (design)](docs/workspaces.md) | The design behind workspaces, shipped in 0.3.0: membership roles, the operation matrix, and isolation |
 

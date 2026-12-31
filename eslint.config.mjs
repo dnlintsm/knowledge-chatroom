@@ -18,6 +18,8 @@ export default tseslint.config(
       "apps/web/src/app/w/*/{page,no-workspace}.tsx",
       "apps/web/src/components/{tool-rendering,generative-ui/charts/bar-chart,generative-ui/charts/pie-chart}.tsx",
       "apps/web/src/app/home.tsx",
+      "apps/web/src/app/help/**/*.tsx",
+      "apps/web/src/components/help/*.tsx",
     ],
     rules: {
       "no-restricted-syntax": ["error", {

@@ -167,7 +167,9 @@ export default defineConfig({
     {
       // CI builds first and serves the production build; locally, dev mode.
       command: process.env.CI ? `pnpm -C apps/web exec next start -p ${UI_PORT}` : `pnpm -C apps/web dev --port ${UI_PORT}`,
-      url: baseURL,
+      // With login, `/` would look the provider up, and the app keeps what it found:
+      // login.spec.ts starts with the provider down.
+      url: withLogin ? `${baseURL}/help` : baseURL,
       reuseExistingServer: false,
       timeout: 180_000,
     },

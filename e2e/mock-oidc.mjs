@@ -20,6 +20,7 @@ const USERS = {
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const jwk = { ...publicKey.export({ format: "jwk" }), kid: "test", alg: "RS256", use: "sig" };
 const codes = new Map();
+let down = false;
 
 const b64 = (data) => Buffer.from(data).toString("base64url");
 function idToken(claims) {
@@ -44,6 +45,13 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", ISSUER);
 
   if (url.pathname === "/health") return json(res, 200, { ok: true });
+
+  // Off, it answers nothing a sign-in needs, as an unreachable provider: POST /test/down, then /test/up.
+  if (req.method === "POST" && ["/test/down", "/test/up"].includes(url.pathname)) {
+    down = url.pathname === "/test/down";
+    return json(res, 200, { down });
+  }
+  if (down) return json(res, 503, { error: "down" });
 
   if (url.pathname === "/.well-known/openid-configuration") {
     return json(res, 200, {

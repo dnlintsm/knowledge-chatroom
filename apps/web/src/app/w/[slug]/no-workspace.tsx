@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { LogOut } from "lucide-react";
 
 import { CreateWorkspaceForm } from "@/components/workspace/create-workspace";
+import { NO_WORKSPACE_HELP } from "@/help/pages";
 import { workspacePath } from "@/lib/workspace-choice";
 
 /**
@@ -14,6 +15,7 @@ import { workspacePath } from "@/lib/workspace-choice";
  */
 export function NoWorkspaceYet({ email, login, canCreate }: { email: string | null; login: boolean; canCreate: boolean }) {
   const t = useTranslations("entry");
+  const help = useTranslations("help");
   const invitation = t.rich(canCreate ? "join" : "limited", {
     hasEmail: email ? "yes" : "no",
     email: email ?? "",
@@ -32,6 +34,9 @@ export function NoWorkspaceYet({ email, login, canCreate }: { email: string | nu
             <CreateWorkspaceForm onCreated={(w) => window.location.assign(workspacePath(w.slug))} />
           </div>
         )}
+        <a href={NO_WORKSPACE_HELP} className="mt-4 block text-xs text-[var(--muted-foreground)] underline underline-offset-2 hover:text-[var(--foreground)]">
+          {help("noWorkspace")}
+        </a>
         {login && (
           <form method="post" action="/api/auth/logout" className="mt-4">
             <button

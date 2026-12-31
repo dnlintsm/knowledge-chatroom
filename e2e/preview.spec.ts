@@ -68,6 +68,52 @@ async function switchLanguage(page: Page, locale: "en" | "zh-TW") {
   await page.keyboard.press("Escape");
 }
 
+test("help opens beside the workspace, in a language of its own", async ({ page, context }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("help-button")).toBeVisible();
+  await switchLanguage(page, "zh-TW");
+  const opened = context.waitForEvent("page");
+  await page.getByTestId("help-button").click();
+  const help = await opened;
+  // It starts in the interface's language, with its button names.
+  await expect(help.getByRole("heading", { level: 1, name: "你想做什麼？" })).toBeVisible();
+  await expect(help.getByTestId("help-language-note")).toHaveCount(0);
+  await help.getByRole("link", { name: /^遇到問題時/ }).click();
+  await help.getByRole("link", { name: "被要求重新登入" }).first().click();
+  await expect(help).toHaveURL(/\/help\/troubleshooting#expired-session$/);
+  await shot(help, "help/troubleshooting-zh-tw");
+
+  // Another language keeps the section, and names buttons as the screen does.
+  await help.getByRole("link", { name: "English" }).click();
+  await expect(help).toHaveURL(/\/help\/troubleshooting\?lang=en#expired-session$/);
+  await expect(help.getByRole("heading", { name: "I was sent back to sign in" })).toBeInViewport();
+  await expect(help.getByTestId("help-language-note")).toHaveText("Button names are in 繁體中文, as on your screen.");
+  await expect(help.getByRole("article")).toContainText("Choose 回報問題, above 設定 at the left edge.");
+
+  // It goes along to the next page, by the list and by a link in the text.
+  await help.getByRole("article").getByRole("link", { name: "About two people editing a file" }).click();
+  await expect(help).toHaveURL(/\/help\/work-on-files\?lang=en#same-file$/);
+  await help.getByRole("link", { name: "Your first 10 minutes" }).first().click();
+  await expect(help.getByRole("heading", { level: 1, name: "Your first 10 minutes" })).toBeVisible();
+  await expect(help.getByTestId("help-page")).toHaveAttribute("lang", "en");
+  await shot(help, "help/first-10-minutes");
+  // Scrolled into a section the address doesn't name, the switch still keeps the place.
+  await help.getByRole("heading", { name: "Words used in this app" }).evaluate((h) => h.scrollIntoView());
+  await help.getByRole("link", { name: "繁體中文" }).click();
+  await expect(help).toHaveURL(/\/help\/first-10-minutes\?lang=zh-TW#words$/);
+
+  await help.setViewportSize({ width: 390, height: 844 });
+  await help.goto("/help/work-on-files");
+  await shot(help, "help/work-on-files-phone-zh-tw");
+  await help.goto("/help/no-such-page");
+  await expect(help.getByRole("link", { name: "查看所有說明頁面" })).toBeVisible();
+
+  // The interface kept its language through all of it.
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
+  await expect(page.getByTestId("help-button")).toHaveAttribute("title", "使用說明");
+});
+
 async function send(page: Page, text: string) {
   await page.getByTestId("copilot-chat-textarea").fill(text);
   await page.getByTestId("copilot-send-button").click();
