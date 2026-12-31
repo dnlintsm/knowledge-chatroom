@@ -1725,7 +1725,7 @@ test("a failed reply and a crash are reported from where they happened, and thei
   await form.getByRole("checkbox", { name: "Include my question and this answer" }).click();
   await expect(form.getByTestId("report-chat")).toContainText("What is the dose for lot 7?");
   await expect(form.getByTestId("report-chat")).toContainText("This answer stops before it is");
-  await shot(bob, "37-report-reply");
+  await shot(bob, "reports/form-chat-reply");
   const sending = bob.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/reports"));
   await form.getByRole("button", { name: "Send" }).click();
   const sent = (await sending).postDataJSON();
@@ -1757,7 +1757,7 @@ test("a failed reply and a crash are reported from where they happened, and thei
   await report.getByRole("button", { name: /The answer stopped halfway/ }).click();
   await expect(report).toContainText("What is the dose for lot 7?");
   await expect(report).toContainText(sent.details.run);
-  await shot(alice, "37b-platform-report-reply");
+  await shot(alice, "reports/platform-chat-reply");
   await report.getByRole("button", { name: "Copy as GitHub issue" }).click();
   const draft = alice.getByRole("dialog", { name: "Copy as GitHub issue" });
   const body = await draft.getByLabel("Description", { exact: true }).inputValue();
@@ -1781,7 +1781,7 @@ test("a failed reply and a crash are reported from where they happened, and thei
   await own.getByRole("button", { name: /The answer stopped halfway/ }).click();
   await expect(own).toContainText("What is the dose for lot 7?");
   await expect(mine).not.toContainText("gateway");
-  await shot(bob, "37c-my-reports");
+  await shot(bob, "reports/mine");
   await mine.getByRole("button", { name: "Back" }).click();
   await expect(form.getByLabel("What happened?")).toHaveValue("Something else");
 
@@ -1791,7 +1791,7 @@ test("a failed reply and a crash are reported from where they happened, and thei
   const crash = bob.getByTestId("crash-page");
   await expect(crash).toContainText("Something went wrong");
   await bob.unroute("**/api/reports");
-  await shot(bob, "37d-crash-page");
+  await shot(bob, "reports/crash-page");
   await crash.getByRole("button", { name: "Report a problem" }).click();
   // It says where he was and where in the code it broke, not what the error said.
   await expect(form.getByTestId("report-details")).toContainText("Files · in the workspace's own files");
@@ -1816,7 +1816,7 @@ test("a failed reply and a crash are reported from where they happened, and thei
   await phone.getByRole("button", { name: /The answer stopped halfway/ }).click();
   await expect(phone).toContainText("已於 0.6.0 修正");
   expect(await bob.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await shot(bob, "37e-my-reports-phone");
+  await shot(bob, "reports/mine-dark-phone-zh-tw");
 
   await alice.context().close();
   await bob.context().close();
