@@ -174,14 +174,31 @@ class BlobStore:
         return await asyncio.to_thread(run)
 
     async def delete_object(self, key: str) -> None:
-        """Deletes the object; fine when it isn't there."""
+        """
+        Deletes the object, every version of it; fine when it isn't there.
+
+        A bucket that keeps versions answers with a marker it put on top, and
+        still has the bytes. Then each version goes by its id, the markers too.
+        Only such a bucket is asked for its versions, as not every
+        S3-compatible store, or every account's policy, allows that.
+        """
 
         def run() -> None:
             try:
-                self._client.delete_object(Bucket=self.bucket, Key=key)
+                answer = self._client.delete_object(Bucket=self.bucket, Key=key)
             except Exception as err:
-                if not is_not_found(err):
-                    raise
+                if is_not_found(err):
+                    return
+                raise
+            if not (answer.get("DeleteMarker") or answer.get("VersionId")):
+                return
+            pages = self._client.get_paginator("list_object_versions")
+            for page in pages.paginate(Bucket=self.bucket, Prefix=key):
+                for version in (*page.get("Versions", ()), *page.get("DeleteMarkers", ())):
+                    if version["Key"] == key:
+                        self._client.delete_object(
+                            Bucket=self.bucket, Key=key, VersionId=version["VersionId"]
+                        )
 
         await asyncio.to_thread(run)
 

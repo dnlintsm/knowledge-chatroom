@@ -1621,13 +1621,21 @@ test("someone reports a problem from inside the app, and a platform admin handle
   const seen = problem.getByRole("img", { name: "Screenshot 1" });
   await expect.poll(() => seen.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1440);
 
-  // She says it is fixed, and in which version. One fewer is new.
+  // She looks at the new ones only, and says this is fixed, and in which version. One fewer is new.
+  await alice.getByRole("button", { name: "New", exact: true }).click();
+  await problem.getByRole("button", { name: /The export button does nothing/ }).click();
   await problem.getByLabel("Status").selectOption("fixed");
   await problem.getByLabel("Fixed in version").fill("0.6.0");
   await problem.getByLabel("Note, for platform admins only").fill("Same cause as the toolbar one.");
   await problem.getByRole("button", { name: "Save" }).click();
-  await expect(problem).toContainText("Fixed in 0.6.0");
+  // It isn't new any more, so it leaves this list, and is in All.
+  await expect(alice.getByTestId("platform-reports").getByRole("status")).toContainText("That report is now under Fixed.");
+  await expect(problem).toHaveCount(0);
+  await expect(reports.locator("> li")).toHaveCount(1);
   await expect(link).toContainText("1");
+  await alice.getByRole("button", { name: "All", exact: true }).click();
+  await expect(problem).toContainText("Fixed in 0.6.0");
+  await problem.getByRole("button", { name: /The export button does nothing/ }).click();
   await shot(alice, "36b-platform-reports");
 
   // The draft for a GitHub issue leaves out who sent it and her note.
@@ -1665,9 +1673,23 @@ test("someone reports a problem from inside the app, and a platform admin handle
   expect(await alice.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await shot(alice, "36d-platform-reports-phone");
 
+  // Changed elsewhere since she opened it, it isn't deleted.
+  await row.getByRole("button", { name: "刪除", exact: true }).click();
+  const confirm = alice.getByRole("dialog", { name: "要刪除此回報嗎？" });
+  const note = "Look at this one again";
+  const noted = await alice.request.patch(`/api/platform/reports/${own.reports[1].id}`, { data: { revision: 2, note } });
+  expect(noted.status()).toBe(200);
+  await confirm.getByRole("button", { name: "刪除", exact: true }).click();
+  await expect(confirm.getByRole("alert")).toContainText("因此未刪除");
+  await expect(confirm.getByRole("button", { name: "刪除", exact: true })).toBeDisabled();
+  expect((await bob.request.get(screenshot)).status()).toBe(200);
+  await alice.reload();
+  await row.getByRole("button", { name: /export button/ }).click();
+  await expect(row.getByRole("textbox", { name: "備註（僅平台管理員可見）" })).toHaveValue(note);
+
   // Deleted, it is gone for Bob too, with its screenshot.
   await row.getByRole("button", { name: "刪除", exact: true }).click();
-  await alice.getByRole("dialog", { name: "要刪除此回報嗎？" }).getByRole("button", { name: "刪除", exact: true }).click();
+  await confirm.getByRole("button", { name: "刪除", exact: true }).click();
   await expect(row).toHaveCount(0);
   expect((await bob.request.get(screenshot)).status()).toBe(404);
 

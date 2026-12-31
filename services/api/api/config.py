@@ -219,8 +219,8 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         hub_admins=env.get("HUB_ADMINS"),
         workspace_creators=env.get("WORKSPACE_CREATORS"),
         platform_admins=env.get("PLATFORM_ADMINS"),
-        recovery_idle_days=_days(env, "RECOVERY_IDLE_DAYS", 90),
-        report_retention_days=_days(env, "REPORT_RETENTION_DAYS", 90),
+        recovery_idle_days=_recovery_idle_days(env),
+        report_retention_days=_report_retention_days(env),
         skill_scripts=env.get("SKILL_SCRIPTS") == "on",
         builtin_plugins_dir=Path(env.get("BUILTIN_PLUGINS_DIR") or DEFAULT_BUILTIN_PLUGINS_DIR),
         builtin_skills_dir=Path(legacy) if (legacy := env.get("BUILTIN_SKILLS_DIR")) else None,
@@ -298,11 +298,22 @@ def max_upload_bytes(env: Mapping[str, str]) -> int:
     return int(match.group(1))
 
 
-def _days(env: Mapping[str, str], name: str, default: int) -> int:
-    """A setting that is a whole number of days from 1 to 36500, else startup is refused."""
-    value = (env.get(name) or "").strip()
+def _recovery_idle_days(env: Mapping[str, str]) -> int:
+    value = (env.get("RECOVERY_IDLE_DAYS") or "").strip()
     if not value:
-        return default
+        return 90
+    if not value.isdigit() or int(value) < 1:
+        raise ConfigError(f"RECOVERY_IDLE_DAYS must be a whole number of days, not {value!r}")
+    return int(value)
+
+
+def _report_retention_days(env: Mapping[str, str]) -> int:
+    """REPORT_RETENTION_DAYS: a whole number of days from 1 to 36500, else startup is refused."""
+    value = (env.get("REPORT_RETENTION_DAYS") or "").strip()
+    if not value:
+        return 90
     if not (value.isascii() and value.isdigit()) or not 1 <= int(value) <= 36500:
-        raise ConfigError(f"{name} must be a whole number of days, not {value!r}")
+        raise ConfigError(
+            f"REPORT_RETENTION_DAYS must be a whole number of days from 1 to 36500, not {value!r}"
+        )
     return int(value)

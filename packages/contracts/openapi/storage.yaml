@@ -3090,11 +3090,22 @@ paths:
       summary: Delete a report and its screenshots
       parameters:
         - $ref: "#/components/parameters/Id"
+        - name: If-Match
+          in: header
+          required: true
+          description: |
+            The report's `revision` as the admin saw it, quoted or bare. 400 without it; 412 when
+            someone changed the report since, and nothing is deleted then.
+          schema: { type: string }
       responses:
         "204": { description: Deleted. }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "412":
+          description: Someone changed it since.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 

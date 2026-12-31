@@ -8204,7 +8204,13 @@ export interface operations {
     deletePlatformReport: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /**
+                 * @description The report's `revision` as the admin saw it, quoted or bare. 400 without it; 412 when
+                 *     someone changed the report since, and nothing is deleted then.
+                 */
+                "If-Match": string;
+            };
             path: {
                 id: components["parameters"]["Id"];
             };
@@ -8219,9 +8225,19 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["SignIn"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description Someone changed it since. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             500: components["responses"]["StorageError"];
             503: components["responses"]["Starting"];
         };

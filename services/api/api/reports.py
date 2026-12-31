@@ -5,7 +5,7 @@
     GET    /reports/<id>/attachments/<attachment>    a screenshot, for its sender and the platform admins
     GET    /platform/reports?status=&kind=&before=&limit=  -> {reports: [PlatformReport], next}
     PATCH  /platform/reports/<id>                    {revision, status?, fixedVersion?, note?} -> {report}
-    DELETE /platform/reports/<id>                    -> 204
+    DELETE /platform/reports/<id>                    If-Match: "<revision>" -> 204
 
 People read their own reports, in that user's transaction (Session.scoped
 elsewhere, as_user here, as a report is in no workspace). The platform admins
@@ -177,11 +177,24 @@ def _whole(value: str | None, name: str) -> int | None:
 
 
 async def _forget(pool: AsyncConnectionPool, blobs: BlobStore, ids: list[str]) -> None:
-    """Deletes these screenshots' bytes, and takes each off the list once its are gone."""
+    """
+    Deletes these screenshots' bytes, and takes each off the list once its are
+    gone. One the store doesn't delete now is due again later, so it holds up
+    neither the rest nor the ones after them.
+    """
     for attachment in ids:
-        await blobs.delete_object(object_key(attachment))
+        try:
+            await blobs.delete_object(object_key(attachment))
+        except Exception as err:
+            logger.warning("[reports] can't delete screenshot %s yet: %s", attachment, err)
+            # Not over 10 minutes, or a report could still keep it (report_attachment_kept).
+            done = (
+                "UPDATE report_object_cleanup SET due = now() + interval '10 minutes' WHERE id = %s"
+            )
+        else:
+            done = "DELETE FROM report_object_cleanup WHERE id = %s"
         async with pool.connection() as conn:
-            await conn.execute("DELETE FROM report_object_cleanup WHERE id = %s", (attachment,))
+            await conn.execute(done, (attachment,))
 
 
 async def clean_up(pool: AsyncConnectionPool, blobs: BlobStore, retention_days: int) -> None:
@@ -530,19 +543,37 @@ async def change_report(
     return _platform_report(after)
 
 
-async def delete_report(storage: Storage, hold: Hold, report_id: str) -> None:
-    """Deletes a report and its screenshots. Bytes the store can't delete now go with the next clean-up."""
+def _revision_named(header: str | None) -> int:
+    """The one revision an If-Match header names, quoted or bare."""
+    named = re.fullmatch(r'("?)([0-9]{1,9})\1', js_trim(header or ""))
+    if named is None:
+        raise ReportError(400, "Name the revision to delete in If-Match")
+    return int(named[2])
+
+
+async def delete_report(storage: Storage, hold: Hold, report_id: str, revision: int) -> None:
+    """
+    Deletes a report and its screenshots, unless someone changed it since the
+    `revision` the admin saw (412). Bytes the store can't delete now go with a
+    later clean-up.
+    """
     if not is_uuid(report_id):
         raise ReportError(404, NOT_FOUND)
     async with storage.pool.connection() as conn, conn.transaction():
         await hold(conn)
         cur = await conn.execute(
+            "SELECT revision FROM reports WHERE id = %s FOR UPDATE", (report_id,)
+        )
+        now = await cur.fetchone()
+        if now is None:
+            raise ReportError(404, NOT_FOUND)
+        if now[0] != revision:
+            raise ReportError(412, CHANGED)
+        cur = await conn.execute(
             "SELECT id FROM report_attachments WHERE report_id = %s", (report_id,)
         )
         ids = [str(row[0]) for row in await cur.fetchall()]
-        cur = await conn.execute("DELETE FROM reports WHERE id = %s RETURNING id", (report_id,))
-        if not await cur.fetchone():
-            raise ReportError(404, NOT_FOUND)
+        await conn.execute("DELETE FROM reports WHERE id = %s", (report_id,))
     if ids:
         try:
             await _forget(storage.pool, storage.require_blobs(), ids)
@@ -587,7 +618,8 @@ async def platform_reports(
             raise ReportError(400, "Expected {revision, status?, fixedVersion?, note?}")
         return _send(200, {"report": await change_report(storage.pool, hold, parts[0], body)})
     if len(parts) == 1 and request.method == "DELETE":
-        await delete_report(storage, hold, parts[0])
+        revision = _revision_named(request.headers.get("if-match"))
+        await delete_report(storage, hold, parts[0], revision)
         return Response(status_code=204, headers={"Cache-Control": "no-store"})
     return _send(
         405 if len(parts) < 2 else 404,

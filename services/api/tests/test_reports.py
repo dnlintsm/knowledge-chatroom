@@ -7,7 +7,9 @@ What any client sees is in the conformance suite too
 from __future__ import annotations
 
 import base64
+import dataclasses
 import os
+import uuid
 
 import psycopg
 import pytest
@@ -43,8 +45,11 @@ def _client(database: str, **settings) -> Client:
     return Client(
         database,
         SECRET,
-        s3=S3Settings.from_env(os.environ),
-        **{"platform_admins": "test|admin", **settings},
+        **{
+            "s3": S3Settings.from_env(os.environ),
+            "platform_admins": "test|admin",
+            **settings,
+        },
     )
 
 
@@ -63,6 +68,11 @@ async def _sent(api, who, *images: bytes, **more) -> dict:
     answer = await api.post("/reports", headers=who, json=_body(*images, **more))
     assert answer.status_code == 201, answer.text
     return answer.json()["report"]
+
+
+async def _delete(api, report: str, revision: int = 1):
+    headers = {**ADMIN, "If-Match": f'"{revision}"'}
+    return await api.delete(f"/platform/reports/{report}", headers=headers)
 
 
 async def _sql(database: str, query, *params) -> list[tuple]:
@@ -204,13 +214,13 @@ async def test_deleting_a_report_deletes_its_screenshots(database):
         ids = [a["id"] for a in sent["attachments"]]
         assert [await _stored(app, i) for i in ids] == [True, True]
         assert await _sql(database, "SELECT * FROM report_object_cleanup") == []
-        gone = await api.delete(f"/platform/reports/{sent['id']}", headers=ADMIN)
+        gone = await _delete(api, sent["id"])
         assert gone.status_code == 204
         assert [await _stored(app, i) for i in ids] == [False, False]
         assert await _sql(database, "SELECT * FROM report_object_cleanup") == []
         address = f"/reports/{sent['id']}/attachments/{ids[0]}"
         assert (await api.get(address, headers=ALICE)).status_code == 404
-        again = await api.delete(f"/platform/reports/{sent['id']}", headers=ADMIN)
+        again = await _delete(api, sent["id"])
         assert again.status_code == 404
 
 
@@ -225,11 +235,98 @@ async def test_a_deletion_the_store_misses_is_tried_again(database, monkeypatch)
 
         with monkeypatch.context() as patched:
             patched.setattr(blobs, "delete_object", down)
-            gone = await api.delete(f"/platform/reports/{sent['id']}", headers=ADMIN)
+            gone = await _delete(api, sent["id"])
             assert gone.status_code == 204
         assert await _stored(app, attachment)
+        # Due again in a few minutes, so by the next hourly clean-up.
+        await _sql(database, "UPDATE report_object_cleanup SET due = due - interval '10 minutes'")
         await reports.clean_up(app.state.pool, blobs, 90)
         assert not await _stored(app, attachment)
+        assert await _sql(database, "SELECT * FROM report_object_cleanup") == []
+
+
+async def test_one_screenshot_the_store_keeps_doesnt_hold_up_the_others(database, monkeypatch):
+    async with _client(database) as (api, app):
+        sent = await _sent(api, ALICE, PNG, JPEG)
+        blobs = app.state.storage.blobs
+        stuck, other = [a["id"] for a in sent["attachments"]]
+        await _sql(database, "DELETE FROM reports")
+        await _sql(
+            database,
+            "UPDATE report_object_cleanup SET due = now() - interval '1 day' WHERE id = %s",
+            stuck,
+        )
+        delete, tried = blobs.delete_object, []
+
+        async def one_fails(key: str) -> None:
+            tried.append(key)
+            if key == reports.object_key(stuck):
+                raise OSError("Locked")
+            await delete(key)
+
+        # The oldest first, and only once in a pass, also when a pass is one at a time.
+        monkeypatch.setattr(reports, "CLEANUP_BATCH", 1)
+        monkeypatch.setattr(blobs, "delete_object", one_fails)
+        await reports.clean_up(app.state.pool, blobs, 90)
+        assert tried == [reports.object_key(stuck), reports.object_key(other)]
+        assert (await _stored(app, stuck), await _stored(app, other)) == (True, False)
+        # It is tried again later, and no report can keep it meanwhile.
+        [(left, later, soon)] = await _sql(
+            database,
+            "SELECT id::text, due > now(), due <= now() + interval '10 minutes' "
+            "FROM report_object_cleanup",
+        )
+        assert (left, later, soon) == (stuck, True, True)
+
+
+async def test_no_version_of_a_screenshot_stays_in_a_versioned_bucket(database, monkeypatch):
+    s3 = dataclasses.replace(S3Settings.from_env(os.environ), bucket=f"versions-{uuid.uuid4()}")
+    async with _client(database, s3=s3) as (api, app):
+
+        def versioning(status: str) -> None:
+            app.state.storage.blobs._client.put_bucket_versioning(
+                Bucket=s3.bucket, VersioningConfiguration={"Status": status}
+            )
+
+        def with_bytes() -> set[str]:
+            """The screenshots the store still has a version of; a deletion's marker has no bytes."""
+            answer = app.state.storage.blobs._client.list_object_versions(Bucket=s3.bucket)
+            return {v["Key"].removeprefix("reports/") for v in answer.get("Versions", [])}
+
+        # Sent before the bucket kept versions, while it did, and after it stopped.
+        sent = [await _sent(api, ALICE, PNG)]
+        versioning("Enabled")
+        sent += [await _sent(api, ALICE, PNG, JPEG), await _sent(api, ALICE, PNG)]
+        left = {a["id"] for report in sent for a in report["attachments"]}
+        assert with_bytes() == left and len(left) == 4
+        for report in sent[:2]:
+            assert (await _delete(api, report["id"])).status_code == 204
+            left -= {a["id"] for a in report["attachments"]}
+            assert with_bytes() == left
+        versioning("Suspended")
+        sent.append(await _sent(api, ALICE, WEBP))
+        for report in sent[2:]:
+            assert (await _delete(api, report["id"])).status_code == 204
+        assert with_bytes() == set()
+
+        # An upload that failed halfway is deleted at once, and what arrives after that by the clean-up.
+        versioning("Enabled")
+        blobs = app.state.storage.blobs
+        put, stored = blobs.put_object, []
+
+        async def second_fails(key: str, data: bytes, mime: str) -> None:
+            if stored:
+                raise OSError("The store is down")
+            await put(key, data, mime)
+            stored.append(key)
+
+        monkeypatch.setattr(blobs, "put_object", second_fails)
+        failed = await api.post("/reports", headers=ALICE, json=_body(PNG, JPEG))
+        assert failed.status_code == 500 and len(stored) == 1 and with_bytes() == set()
+        await put(stored[0], PNG, "image/png")
+        await _sql(database, "UPDATE report_object_cleanup SET due = now()")
+        await reports.clean_up(app.state.pool, blobs, 90)
+        assert with_bytes() == set()
         assert await _sql(database, "SELECT * FROM report_object_cleanup") == []
 
 
@@ -365,6 +462,24 @@ async def test_a_change_names_the_report_it_is_for_and_checks_the_admin_again(da
             await reports.change_report(
                 app.state.pool, hold, sent["id"], {"revision": 4, "note": "x"}
             )
+
+
+async def test_deleting_names_the_report_the_admin_saw(database):
+    async with _client(database) as (api, app):
+        sent = await _sent(api, ALICE, PNG)
+        path = f"/platform/reports/{sent['id']}"
+        noted = await api.patch(path, headers=ADMIN, json={"revision": 1, "note": "Look into it"})
+        assert noted.json()["report"]["revision"] == 2
+        assert (await _delete(api, sent["id"], 1)).status_code == 412
+        for named in ({}, {"If-Match": "*"}, {"If-Match": '"two"'}, {"If-Match": '"1", "2"'}):
+            refused = await api.delete(path, headers={**ADMIN, **named})
+            assert refused.status_code == 400, named
+        # What the other admin wrote is there, and so is the screenshot.
+        [kept] = (await api.get("/platform/reports", headers=ADMIN)).json()["reports"]
+        assert (kept["note"], kept["attachments"]) == ("Look into it", sent["attachments"])
+        image = f"/reports/{sent['id']}/attachments/{sent['attachments'][0]['id']}"
+        assert (await api.get(image, headers=ADMIN)).content == PNG
+        assert (await _delete(api, sent["id"], 2)).status_code == 204
 
 
 async def test_what_a_report_may_hold(database):

@@ -476,6 +476,9 @@ def test_the_settings():
     )
     assert settings.platform_admins == "a@x.org" and settings.recovery_idle_days == 14
     assert settings_from_env({"AUTH_MODE": "local"}).recovery_idle_days == 90
+    # No upper limit, unlike REPORT_RETENTION_DAYS.
+    longest = settings_from_env({"AUTH_MODE": "local", "RECOVERY_IDLE_DAYS": "36501"})
+    assert longest.recovery_idle_days == 36501
     for bad in ("0", "-3", "soon"):
         with pytest.raises(ConfigError):
             settings_from_env({"AUTH_MODE": "local", "RECOVERY_IDLE_DAYS": bad})

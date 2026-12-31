@@ -366,9 +366,12 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     assert.deepEqual([own.data.reports[0].status, own.data.reports[0].fixedVersion], ["fixed", "0.6.0"]);
     assert.ok(!own.text.includes(change.note));
     await call("GET", "/reports?before=soon", { headers: bob, expect: 400 });
-    await call("DELETE", one, { headers: bob, expect: 403 });
-    await call("DELETE", one, { headers: platform, expect: 204 });
-    await call("DELETE", one, { headers: platform, expect: 404 });
+    const changed = { "If-Match": `"${seen.revision + 1}"` };
+    await call("DELETE", one, { headers: { ...bob, ...changed }, expect: 403 });
+    await call("DELETE", one, { headers: platform, expect: 400 });
+    await call("DELETE", one, { headers: { ...platform, "If-Match": `"${seen.revision}"` }, expect: 412 });
+    await call("DELETE", one, { headers: { ...platform, ...changed }, expect: 204 });
+    await call("DELETE", one, { headers: { ...platform, ...changed }, expect: 404 });
     await call("PATCH", one, { headers: platform, json: change, expect: 404 });
     await call("GET", image, { headers: bob, expect: 404 });
   });

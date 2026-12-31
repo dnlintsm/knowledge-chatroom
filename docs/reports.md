@@ -35,7 +35,13 @@ something private, so read it before posting it anywhere public.
 A report stays until a platform admin deletes it. Its screenshots are deleted
 `REPORT_RETENTION_DAYS` (90 by default) after it was fixed or closed; opening it again before
 then keeps them. Deleting a report deletes them too. The API server does this once an hour
-(`keep_clean` in `services/api/api/reports.py`), so the bytes go within about an hour.
+(`keep_clean` in `services/api/api/reports.py`), so the bytes go within about an hour. One it
+can't delete is logged and tried again the next hour.
+
+In a bucket that keeps versions, it deletes every version of a screenshot. That needs
+`s3:ListBucketVersions` and `s3:DeleteObjectVersion` besides `s3:DeleteObject`. Copies the
+store makes elsewhere (replication, backups) and versions under an object lock are outside
+its reach.
 
 ## For developers
 
@@ -43,7 +49,7 @@ then keeps them. Deleting a report deletes them too. The API server does this on
   (row-level security); what platform admins read goes through the service, after
   `platform.py` has checked the role, and again inside the transaction of each change.
 - A change names the `revision` it was made from, and gets 409 when someone else changed the
-  report first.
+  report first. So does a deletion, in `If-Match`, with 412.
 - A screenshot's bytes are kept under a key of their own (`reports/<id>`), not by hash like
   files, which are shared and never deleted. `report_object_cleanup` lists bytes to delete: a
   row goes in before an upload, so bytes whose report was never saved are removed too.

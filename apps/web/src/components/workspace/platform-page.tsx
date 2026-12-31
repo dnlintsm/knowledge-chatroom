@@ -7,7 +7,7 @@ import { ArrowLeft } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { usePlatformStanding } from "@/hooks/use-platform-standing";
-import { platformFetch, type PlatformAnswer } from "@/lib/platform";
+import { platformFetch, type PlatformAnswer, type PlatformInit } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { workspacePath } from "@/lib/workspace-choice";
 import { DEFAULT_SLUG } from "@/lib/workspace-request";
@@ -19,7 +19,7 @@ const SECTIONS = [
   { id: "activity", href: "/platform/activity" },
 ] as const;
 
-type PlatformApi = <T>(path: string, init?: RequestInit) => Promise<PlatformAnswer<T>>;
+type PlatformApi = <T>(path: string, init?: PlatformInit) => Promise<PlatformAnswer<T>>;
 
 const ApiContext = createContext<PlatformApi>(platformFetch);
 

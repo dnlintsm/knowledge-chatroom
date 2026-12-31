@@ -706,7 +706,9 @@
     "deleting": "Deleting…",
     "deleteTitle": "Delete this report?",
     "deleteHint": "It goes for everyone, with its screenshots, and can't be brought back.",
-    "deleteFailed": "That wasn't deleted. Try again."
+    "deleteFailed": "That wasn't deleted. Try again.",
+    "deleteChanged": "Someone changed this report since you opened it, so it wasn't deleted. Reload the page to see what changed.",
+    "moved": "Saved. That report is now under {status}."
   },
   "chat": {
     "earlier": "Show earlier messages",

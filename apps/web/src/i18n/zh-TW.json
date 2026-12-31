@@ -706,7 +706,9 @@
     "deleting": "正在刪除…",
     "deleteTitle": "要刪除此回報嗎？",
     "deleteHint": "所有人都將看不到此回報及其螢幕截圖，且無法復原。",
-    "deleteFailed": "未能刪除。請再試一次。"
+    "deleteFailed": "未能刪除。請再試一次。",
+    "deleteChanged": "您開啟後已有人變更此回報，因此未刪除。請重新載入頁面以查看變更。",
+    "moved": "已儲存。該回報現在位於「{status}」。"
   },
   "chat": {
     "earlier": "顯示較早的訊息",

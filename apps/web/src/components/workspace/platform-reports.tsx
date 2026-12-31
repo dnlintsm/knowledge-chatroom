@@ -36,7 +36,9 @@ export function PlatformReports() {
   const api = usePlatformApi();
   const [status, setStatus] = useState<ReportStatus | null>(null);
   const [kind, setKind] = useState<ReportKind | null>(null);
-  const [page, setPage] = useState<PlatformReportPage | null>(null);
+  // With the status it was asked for, as a save may answer after the filter changed.
+  const [page, setPage] = useState<(PlatformReportPage & { of: ReportStatus | null }) | null>(null);
+  const [movedTo, setMovedTo] = useState<ReportStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -44,7 +46,7 @@ export function PlatformReports() {
     async (before: string | null) => {
       const query = new URLSearchParams({ ...(status && { status }), ...(kind && { kind }), ...(before && { before }) });
       const answer = await api<PlatformReportPage>(`/reports?${query}`);
-      return answer.status === 200 ? (answer.body as PlatformReportPage) : null;
+      return answer.status === 200 ? { ...(answer.body as PlatformReportPage), of: status } : null;
     },
     [api, status, kind],
   );
@@ -64,6 +66,7 @@ export function PlatformReports() {
   const show = (change: () => void) => {
     setPage(null);
     setError(null);
+    setMovedTo(null);
     change();
   };
   const more = async () => {
@@ -73,8 +76,21 @@ export function PlatformReports() {
     const next = await read(page.next);
     setBusy(false);
     // Still the list this page belongs to, unless the filter changed meanwhile.
-    if (next) setPage((now) => (now === page ? { reports: [...page.reports, ...next.reports], next: next.next } : now));
+    if (next) setPage((now) => (now === page ? { ...next, reports: [...page.reports, ...next.reports] } : now));
     else setError(t("loadFailed"));
+  };
+
+  const changed = (after: PlatformReport) => {
+    // One that no longer belongs in a filtered list leaves it.
+    const leaves = !!page?.of && page.of !== after.status;
+    setMovedTo(leaves ? after.status : null);
+    setPage(
+      (now) =>
+        now && {
+          ...now,
+          reports: now.reports.flatMap((r) => (r.id !== after.id ? r : now.of && now.of !== after.status ? [] : after)),
+        },
+    );
   };
 
   return (
@@ -97,7 +113,12 @@ export function PlatformReports() {
         </SegmentedControl>
       </div>
       {!page && !error && <p className="text-sm text-[var(--muted-foreground)]">{t("loading")}</p>}
-      {page?.reports.length === 0 && (
+      {movedTo && (
+        <p role="status" className="mb-3 text-sm">
+          {t("moved", { status: t(`status_${movedTo}`) })}
+        </p>
+      )}
+      {page?.reports.length === 0 && !page.next && (
         <p className="text-sm text-[var(--muted-foreground)]">{t(status || kind ? "noneMatch" : "none")}</p>
       )}
       {page && page.reports.length > 0 && (
@@ -106,9 +127,7 @@ export function PlatformReports() {
             <ReportRow
               key={report.id}
               report={report}
-              onChanged={(after) =>
-                setPage((now) => now && { ...now, reports: now.reports.map((r) => (r.id === after.id ? after : r)) })
-              }
+              onChanged={changed}
               onDeleted={() => setPage((now) => now && { ...now, reports: now.reports.filter((r) => r.id !== report.id) })}
             />
           ))}
@@ -374,31 +393,33 @@ function DeleteDialog({ report, onClose, onDeleted }: { report: PlatformReport; 
   const t = useTranslations("reports");
   const api = usePlatformApi();
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  // What the admin saw when they chose to delete it, though the list may be read again meanwhile.
+  const [revision] = useState(report.revision);
+  const [problem, setProblem] = useState<"deleteChanged" | "deleteFailed" | null>(null);
   const remove = async () => {
     setBusy(true);
-    setFailed(false);
-    const { status } = await api(`/reports/${report.id}`, { method: "DELETE" });
+    setProblem(null);
+    const { status } = await api(`/reports/${report.id}`, { method: "DELETE", headers: { "If-Match": `"${revision}"` } });
     // Someone else may have deleted it first.
     if (status === 204 || status === 404) return onDeleted();
     setBusy(false);
-    setFailed(true);
+    setProblem(status === 412 ? "deleteChanged" : "deleteFailed");
   };
   return (
     <ModalDialog aria-label={t("deleteTitle")} dismissible={!busy} onClose={onClose} className="mt-[12vh] w-[calc(100%-2rem)] max-w-md">
       <div className="p-4 text-sm">
         <h2 className="mb-2 font-semibold">{t("deleteTitle")}</h2>
         <p className="mb-4 text-[var(--muted-foreground)]">{t("deleteHint")}</p>
-        {failed && (
+        {problem && (
           <p role="alert" className="mb-3 text-xs">
-            {t("deleteFailed")}
+            {t(problem)}
           </p>
         )}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={busy}>
             {t("cancel")}
           </Button>
-          <Button type="button" variant="destructive" size="sm" onClick={() => void remove()} disabled={busy}>
+          <Button type="button" variant="destructive" size="sm" onClick={() => void remove()} disabled={busy || problem === "deleteChanged"}>
             {busy ? t("deleting") : t("delete")}
           </Button>
         </div>
