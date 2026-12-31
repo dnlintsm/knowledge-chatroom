@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { HelpArticle } from "../../apps/web/src/components/help/help-article";
-import { helpOutline, helpText } from "../../apps/web/src/help/markdown";
+import { helpOutline, helpText, shownLabel } from "../../apps/web/src/help/markdown";
 import {
   HELP_LANGUAGES,
   HELP_PAGES,
@@ -91,6 +91,12 @@ test("the manual follows the interface's language, a picked one wins, and one it
   expect(pickedLanguage("zh-TW")).toBe("zh-TW");
   for (const query of [undefined, "ja", "xx", "", ["en", "zh-TW"]]) expect(pickedLanguage(query)).toBeNull();
   expect(helpHref("troubleshooting", "en", "report")).toBe("/help/troubleshooting?lang=en#report");
+});
+
+test("a label is capitalized as on the screen, but not the assistant's configured name", () => {
+  expect(shownLabel("files", "iLab")).toBe("Files");
+  expect(shownLabel("iLab sees", "iLab")).toBe("iLab sees");
+  expect(shownLabel("lab assistant 可看到", "lab assistant")).toBe("lab assistant 可看到");
 });
 
 test("English prose keeps the button names of an interface language without a manual", () => {

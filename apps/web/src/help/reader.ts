@@ -4,7 +4,7 @@ import { languages } from "@/i18n/locale";
 import { loadMessages, type Messages } from "@/i18n/messages";
 import { assistantNameFrom } from "@/lib/assistant-name";
 import { HELP_CONTENT } from "./content";
-import { helpOutline, helpText, type HelpLabels } from "./markdown";
+import { helpOutline, helpText, shownLabel, type HelpLabels } from "./markdown";
 import { HELP_PAGES, helpLanguage, pickedLanguage, type HelpPageId } from "./pages";
 
 /**
@@ -32,9 +32,7 @@ export async function helpReader(query: string | string[] | undefined) {
       key: string,
       values: Record<string, string>,
     ) => string;
-    const text = t(name, { assistantName });
-    // Some buttons are lower case in the catalog and capitalized by their style.
-    return text.charAt(0).toUpperCase() + text.slice(1);
+    return shownLabel(t(name, { assistantName }), assistantName);
   }
 
   return {

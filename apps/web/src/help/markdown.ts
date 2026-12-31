@@ -28,6 +28,13 @@ export interface HelpOutline {
 /** Button names by catalog key, as the reader's screen shows them. */
 export type HelpLabels = Record<string, string>;
 
+/**
+ * A label as the screen shows it. Some are lower case in the catalog and
+ * capitalized by their style; the assistant's own name stays as configured.
+ */
+export const shownLabel = (text: string, assistantName: string) =>
+  text.startsWith(assistantName) ? text : text.charAt(0).toUpperCase() + text.slice(1);
+
 export function helpOutline(markdown: string): HelpOutline {
   const blocks = markdown.trim().split(/\n{2,}/);
   return {
