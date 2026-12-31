@@ -14,6 +14,7 @@ export const SHOT_AREAS = [
   "memory",
   "platform",
   "plugins",
+  "reports",
   "runs",
   "settings",
   "skills",

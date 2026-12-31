@@ -695,7 +695,7 @@ test("a platform admin the server names adds and removes others, who can't", asy
   const { version } = JSON.parse(readFileSync("apps/web/package.json", "utf8")) as { version: string };
   await expect(settings).toContainText(`Version ${version}`);
   await settings.getByRole("button", { name: "Platform", exact: true }).click();
-  await shot(alice, "35f-settings-version");
+  await shot(alice, "settings/version");
   await settings.getByRole("button", { name: "Open" }).click();
   await expect(alice).toHaveURL(/\/platform$/);
   const sections = alice.getByRole("navigation", { name: "Platform sections" });
@@ -1579,7 +1579,7 @@ test("someone reports a problem from inside the app, and a platform admin handle
   await bob.getByRole("button", { name: "Report a problem" }).click();
   await expect(form.getByLabel("What happened?")).toHaveValue(/I pressed it twice/);
   await expect(form.getByRole("img", { name: "Screenshot 1" })).toBeVisible();
-  await shot(bob, "36-report-form");
+  await shot(bob, "reports/form");
   await bob.route("**/api/reports", (route) => route.fulfill({ status: 503, json: { error: "Starting" } }));
   await form.getByRole("button", { name: "Send" }).click();
   await expect(form.getByRole("alert").filter({ hasText: "This couldn't be sent" })).toBeVisible();
@@ -1631,7 +1631,7 @@ test("someone reports a problem from inside the app, and a platform admin handle
   await alice.getByRole("button", { name: "All", exact: true }).click();
   await expect(problem).toContainText("Fixed in 0.6.0");
   await problem.getByRole("button", { name: /The export button does nothing/ }).click();
-  await shot(alice, "36b-platform-reports");
+  await shot(alice, "reports/platform-list");
 
   // The draft for a GitHub issue leaves out who sent it and her note.
   await problem.getByRole("button", { name: "Copy as GitHub issue" }).click();
@@ -1640,7 +1640,7 @@ test("someone reports a problem from inside the app, and a platform admin handle
   const body = await draft.getByLabel("Description", { exact: true }).inputValue();
   expect(body).toContain("I pressed it twice.");
   expect(body).not.toMatch(/bob|toolbar/i);
-  await shot(alice, "36c-report-github-draft");
+  await shot(alice, "reports/github-draft");
   await draft.getByRole("button", { name: "Close" }).click();
 
   // What Bob gets of his own report has its status, never the note.
@@ -1666,7 +1666,7 @@ test("someone reports a problem from inside the app, and a platform admin handle
   await row.getByRole("button", { name: /export button/ }).click();
   await expect(row).toContainText("已於 0.6.0 修正");
   expect(await alice.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await shot(alice, "36d-platform-reports-phone");
+  await shot(alice, "reports/platform-list-phone-zh-tw");
 
   // Changed elsewhere since she opened it, it isn't deleted.
   await row.getByRole("button", { name: "刪除", exact: true }).click();
@@ -1697,7 +1697,7 @@ test("someone reports a problem from inside the app, and a platform admin handle
   await form.getByLabel("What happened?").fill("The list is cut off on my phone.");
   await expect(form.getByRole("button", { name: "Send" })).toBeInViewport();
   expect(await bob.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await shot(bob, "36e-report-form-phone");
+  await shot(bob, "reports/form-phone");
 
   await alice.context().close();
   await bob.context().close();
