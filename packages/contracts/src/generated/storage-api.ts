@@ -1408,6 +1408,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/announcements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the platform admins are telling everyone now
+         * @description For anyone signed in, whatever workspaces they are in: the announcements that
+         *     neither ended nor passed their `showUntil`, maintenance first and then the newest,
+         *     and whether the user closed each. They don't say who wrote them. 403 for storage
+         *     tokens. An `AnnouncementEvent` on every open watch stream says when to ask again.
+         */
+        get: operations["listAnnouncements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/announcements/{id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close an announcement for yourself
+         * @description Names the round that was on screen. An older round than the current one changes
+         *     nothing, so a request that arrives late or twice can't close a newer one. Heard on
+         *     the user's own watch streams, in whichever workspace. 400 for a round that hasn't
+         *     been shown yet; 403 for storage tokens.
+         */
+        post: operations["dismissAnnouncement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/platform": {
         parameters: {
             query?: never;
@@ -1484,7 +1530,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Changes to who the platform admins are, newest first */
+        /** Changes to who the platform admins are and to announcements, newest first */
         get: operations["listPlatformActivity"];
         put?: never;
         post?: never;
@@ -1492,6 +1538,54 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/platform/announcements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every announcement, current and past
+         * @description The current ones first, then the past ones, each newest first; at most 100. 403 for
+         *     anyone who isn't a platform admin, and for storage tokens.
+         */
+        get: operations["listPlatformAnnouncements"];
+        put?: never;
+        /**
+         * Tell everyone who can sign in something
+         * @description Shows at once in every open app. Recorded in `GET /platform/activity`. 403 for
+         *     anyone who isn't a platform admin, and for storage tokens.
+         */
+        post: operations["publishAnnouncement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform/announcements/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit a current announcement, or end it
+         * @description `revision` is the one the admin saw. An edit sends everything the announcement says
+         *     and leaves it closed for whoever closed it, unless `showAgain` starts a new round.
+         *     `end: true` alone ends it at once. Recorded in `GET /platform/activity`.
+         */
+        patch: operations["changeAnnouncement"];
         trace?: never;
     };
     "/platform/workspaces": {
@@ -3076,11 +3170,99 @@ export interface components {
             id: string;
             at: components["schemas"]["Timestamp"];
             /** @enum {string} */
-            action: "admin.add" | "admin.remove";
+            action: "admin.add" | "admin.remove" | "announcement.publish" | "announcement.edit" | "announcement.end";
             /** @description Who did it; null once their account is gone. */
             actor: components["schemas"]["PlatformPerson"] | null;
-            /** @description Who was added or removed; null once their account is gone. */
+            /** @description Who was added or removed; null once their account is gone, and for announcements. */
             user: components["schemas"]["PlatformPerson"] | null;
+            /** @description The announcement and what it said then; null for changes to the admins. */
+            announcement: components["schemas"]["LoggedAnnouncement"] | null;
+        };
+        LoggedAnnouncement: {
+            id: string;
+            /** @description What it said when this was recorded. */
+            text: string;
+        };
+        /** @enum {string} */
+        AnnouncementKind: "info" | "maintenance";
+        /** @description What an admin writes. */
+        AnnouncementContent: {
+            kind: components["schemas"]["AnnouncementKind"];
+            /** @description Plain text on one line, at most 300 characters. */
+            text: string;
+            /** @description An https address to read more at, without a user name. */
+            link?: string | null;
+            /**
+             * Format: date-time
+             * @description When the maintenance starts, with its time zone; only for maintenance, which needs it.
+             */
+            startsAt?: string | null;
+            /**
+             * Format: date-time
+             * @description When the maintenance ends, after startsAt.
+             */
+            endsAt?: string | null;
+            /**
+             * Format: date-time
+             * @description When it stops showing by itself: a time to come.
+             */
+            showUntil: string;
+        };
+        /** @description An edit. */
+        AnnouncementEdit: components["schemas"]["AnnouncementContent"] & {
+            revision: number;
+            /**
+             * @description Show it again to the people who closed it.
+             * @default false
+             */
+            showAgain: boolean;
+        };
+        AnnouncementEnd: {
+            revision: number;
+            /** @constant */
+            end: true;
+        };
+        Announcement: {
+            id: string;
+            /** @description Goes up when an edit shows it again to the people who closed it. */
+            round: number;
+            kind: components["schemas"]["AnnouncementKind"];
+            /** @description Plain text; not Markdown or HTML. */
+            text: string;
+            link: string | null;
+            /** @description When the maintenance starts; null for info. */
+            startsAt: string | null;
+            endsAt: string | null;
+            showUntil: components["schemas"]["Timestamp"];
+            /** @description Whether the user closed this round. */
+            closed: boolean;
+        };
+        Announcements: {
+            announcements: components["schemas"]["Announcement"][];
+            /** @description The server's clock, to tell how long each still shows. */
+            now: components["schemas"]["Timestamp"];
+        };
+        PlatformAnnouncement: {
+            id: string;
+            round: number;
+            /** @description Goes up with every change; a change names the one it replaces. */
+            revision: number;
+            kind: components["schemas"]["AnnouncementKind"];
+            text: string;
+            link: string | null;
+            startsAt: string | null;
+            endsAt: string | null;
+            showUntil: components["schemas"]["Timestamp"];
+            /** @description Whether everyone sees it now. */
+            current: boolean;
+            /** @description When an admin ended it; null when it ends by itself. */
+            endedAt: string | null;
+            createdAt: components["schemas"]["Timestamp"];
+            /** @description Who published it; null once their account is gone. */
+            createdBy: {
+                id: string;
+                name: string | null;
+            } | null;
         };
         Error: {
             error: string;
@@ -3217,8 +3399,13 @@ export interface components {
             /** @description The experiment's node; null at the workspace root. */
             node: string | null;
         };
+        /** @description Announcements changed, or the user closed one in another tab or browser: ask `GET /announcements` again. Heard in every workspace; never by storage tokens or pipelines. */
+        AnnouncementEvent: {
+            /** @constant */
+            op: "announcement";
+        };
         /** @description One change on the /files?watch stream. */
-        WorkspaceEvent: components["schemas"]["FileEvent"] | components["schemas"]["NodeEvent"] | components["schemas"]["ExperimentEvent"] | components["schemas"]["RunEvent"] | components["schemas"]["ProposalEvent"] | components["schemas"]["CommentEvent"];
+        WorkspaceEvent: components["schemas"]["FileEvent"] | components["schemas"]["NodeEvent"] | components["schemas"]["ExperimentEvent"] | components["schemas"]["RunEvent"] | components["schemas"]["ProposalEvent"] | components["schemas"]["CommentEvent"] | components["schemas"]["AnnouncementEvent"];
         NodeType: {
             /** @description A level of the tree, such as tech (depth 1) or process (depth 4). */
             name: string;
@@ -7812,6 +7999,64 @@ export interface operations {
             503: components["responses"]["Starting"];
         };
     };
+    listAnnouncements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current ones. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Announcements"];
+                };
+            };
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    dismissAnnouncement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    round: number;
+                };
+            };
+        };
+        responses: {
+            /** @description The current ones after. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Announcements"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
     getPlatformStanding: {
         parameters: {
             query?: never;
@@ -7961,6 +8206,106 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["SignIn"];
             403: components["responses"]["Forbidden"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    listPlatformAnnouncements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The announcements. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        announcements: components["schemas"]["PlatformAnnouncement"][];
+                    };
+                };
+            };
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    publishAnnouncement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnouncementContent"];
+            };
+        };
+        responses: {
+            /** @description What was published. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        announcement: components["schemas"]["PlatformAnnouncement"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    changeAnnouncement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnouncementEdit"] | components["schemas"]["AnnouncementEnd"];
+            };
+        };
+        responses: {
+            /** @description The announcement after. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        announcement: components["schemas"]["PlatformAnnouncement"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Someone changed it since (`changed`), or it has ended. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             500: components["responses"]["StorageError"];
             503: components["responses"]["Starting"];
         };

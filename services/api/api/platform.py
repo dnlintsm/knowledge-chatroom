@@ -15,6 +15,7 @@ one gives nothing else: no membership, no content, no audit log.
     GET  /platform/workspaces               -> {workspaces: [PlatformWorkspace]}
     GET  /platform/users?email=             -> {user: {id, name, email}}: who to add
     POST /platform/workspaces/<id>/owners   {userId, fullAccess?} -> {workspace: PlatformWorkspace}
+    /platform/announcements                 -> what they tell everyone (announcements.py)
 
 The list has no content: no node names, files, Experiments, chats, or members
 beyond the Owners. Adding an Owner is for a workspace whose Owners can no
@@ -24,7 +25,7 @@ Both are audited in that workspace's log, with the deployment admin as the
 actor. Storage tokens can't use these routes.
 
 A request is checked when it arrives, and one that changes something again
-inside its transaction (`_hold`), which holds the caller's platform_admins row:
+inside its transaction (`hold`), which holds the caller's platform_admins row:
 removing them waits for the change, or comes first and the change is refused.
 """
 
@@ -41,6 +42,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from . import announcements
 from .access import Principal, is_uuid, iso
 from .access import parse_admins as parse_admins
 from .identity import identify
@@ -200,7 +202,7 @@ class Platform:
         async with self.pool.connection() as conn:
             return await self._standing(conn, user_id)
 
-    async def _hold(self, conn: AsyncConnection, admin: str) -> None:
+    async def hold(self, conn: AsyncConnection, admin: str) -> None:
         """
         Checks in a change's own transaction that its caller is still an admin,
         and keeps them one until it ends.
@@ -329,13 +331,14 @@ class Platform:
             raise PlatformError(409, ON_SERVER) if named else PlatformError(404, NOT_AN_ADMIN)
 
     async def activity(self, before: int | None, limit: int) -> dict[str, Any]:
-        """Changes to the admins, newest first; `next` is the `before` of the next page, if any."""
+        """Changes to the admins and to announcements, newest first; `next` is the `before` of the next page, if any."""
         async with self.pool.connection() as conn:
             cur = conn.cursor(row_factory=dict_row)
             await cur.execute(
                 """
                 SELECT l.id, l.at, l.action, a.id AS actor_id, a.name AS actor_name,
-                  a.email AS actor_email, u.id AS user_id, u.name AS user_name, u.email AS user_email
+                  a.email AS actor_email, u.id AS user_id, u.name AS user_name, u.email AS user_email,
+                  l.announcement_id, l.announcement_text
                 FROM platform_log l
                 LEFT JOIN users a ON a.id = l.actor_id LEFT JOIN users u ON u.id = l.user_id
                 WHERE %(before)s::bigint IS NULL OR l.id < %(before)s::bigint
@@ -352,6 +355,12 @@ class Platform:
                     "action": row["action"],
                     "actor": _person(row, "actor"),
                     "user": _person(row, "user"),
+                    # As it was then; an edit since shows as its own entry.
+                    "announcement": (
+                        {"id": str(row["announcement_id"]), "text": row["announcement_text"]}
+                        if row["announcement_id"]
+                        else None
+                    ),
                 }
                 for row in page
             ],
@@ -407,7 +416,7 @@ class Platform:
         if user_id == admin:
             raise PlatformError(400, NOT_YOURSELF)
         async with self.pool.connection() as conn, conn.transaction():
-            await self._hold(conn, admin)
+            await self.hold(conn, admin)
             # The lock role changes and removals take (workspaces.py, _lock).
             cur = await conn.execute(
                 "SELECT 1 FROM workspaces WHERE id = %s FOR UPDATE", (workspace_id,)
@@ -549,6 +558,8 @@ async def platform_route(request: Request) -> Response:
         return await _route(request, platform, principal)
     except PlatformError as err:
         return _send(err.status, {"error": str(err)})
+    except announcements.AnnouncementError as err:
+        return err.answer()
     except Exception:
         logger.exception("[platform] request failed")
         return _send(500, {"error": "Storage error"})
@@ -592,6 +603,10 @@ async def _route(request: Request, platform: Platform, principal: Principal) -> 
     if parts[0] == "admins" and len(parts) <= 2:
         return await _admins_route(
             request, platform, principal.user_id, parts[1] if len(parts) == 2 else None
+        )
+    if parts[0] == "announcements":
+        return await announcements.platform_announcements(
+            request, platform.pool, platform.hold, principal.user_id, parts[1:]
         )
     if parts == ["activity"]:
         if method != "GET":

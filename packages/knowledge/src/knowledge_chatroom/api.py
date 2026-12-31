@@ -117,6 +117,71 @@ class PlatformPerson(BaseModel):
     email: str | None
 
 
+class LoggedAnnouncement(BaseModel):
+    id: str
+    text: str
+    """
+    What it said when this was recorded.
+    """
+
+
+type AnnouncementKind = Literal["info", "maintenance"]
+
+
+class AnnouncementContent(BaseModel):
+    """
+    What an admin writes.
+    """
+
+    kind: AnnouncementKind
+    text: str
+    """
+    Plain text on one line, at most 300 characters.
+    """
+    link: str | None = None
+    """
+    An https address to read more at, without a user name.
+    """
+    startsAt: AwareDatetime | None = None
+    """
+    When the maintenance starts, with its time zone; only for maintenance, which needs it.
+    """
+    endsAt: AwareDatetime | None = None
+    """
+    When the maintenance ends, after startsAt.
+    """
+    showUntil: AwareDatetime
+    """
+    When it stops showing by itself: a time to come.
+    """
+
+
+class AnnouncementEdit(AnnouncementContent):
+    """
+    An edit.
+    """
+
+    revision: int
+    showAgain: bool | None = False
+    """
+    Show it again to the people who closed it.
+    """
+
+
+class AnnouncementEnd(BaseModel):
+    revision: int
+    end: Literal[True]
+
+
+class CreatedBy(BaseModel):
+    """
+    Who published it; null once their account is gone.
+    """
+
+    id: str
+    name: str | None
+
+
 class Error(BaseModel):
     error: str
     exists: Literal[True] | None = None
@@ -288,7 +353,15 @@ class CommentEvent(BaseModel):
     """
 
 
-type WorkspaceEvent = FileEvent | NodeEvent | ExperimentEvent | RunEvent | ProposalEvent | CommentEvent
+class AnnouncementEvent(BaseModel):
+    """
+    Announcements changed, or the user closed one in another tab or browser: ask `GET /announcements` again. Heard in every workspace; never by storage tokens or pipelines.
+    """
+
+    op: Literal["announcement"]
+
+
+type WorkspaceEvent = FileEvent | NodeEvent | ExperimentEvent | RunEvent | ProposalEvent | CommentEvent | AnnouncementEvent
 """
 One change on the /files?watch stream.
 """
@@ -2012,8 +2085,15 @@ class RevokePipelineKeyResponse(BaseModel):
     revoked: Literal[True]
 
 
+class DismissAnnouncementRequest(BaseModel):
+    round: Annotated[int, Field(ge=1)]
+
+
 class AddPlatformAdminRequest(BaseModel):
     userId: str
+
+
+type ChangeAnnouncementRequest = AnnouncementEdit | AnnouncementEnd
 
 
 class FindPlatformUserResponse(BaseModel):
@@ -2606,14 +2686,84 @@ class PlatformAdminAdded(BaseModel):
 class PlatformActivityEntry(BaseModel):
     id: str
     at: Timestamp
-    action: Literal["admin.add", "admin.remove"]
+    action: Literal[
+        "admin.add",
+        "admin.remove",
+        "announcement.publish",
+        "announcement.edit",
+        "announcement.end",
+    ]
     actor: PlatformPerson | None
     """
     Who did it; null once their account is gone.
     """
     user: PlatformPerson | None
     """
-    Who was added or removed; null once their account is gone.
+    Who was added or removed; null once their account is gone, and for announcements.
+    """
+    announcement: LoggedAnnouncement | None
+    """
+    The announcement and what it said then; null for changes to the admins.
+    """
+
+
+class Announcement(BaseModel):
+    id: str
+    round: int
+    """
+    Goes up when an edit shows it again to the people who closed it.
+    """
+    kind: AnnouncementKind
+    text: str
+    """
+    Plain text; not Markdown or HTML.
+    """
+    link: str | None
+    startsAt: str | None
+    """
+    When the maintenance starts; null for info.
+    """
+    endsAt: str | None
+    showUntil: Timestamp
+    closed: bool
+    """
+    Whether the user closed this round.
+    """
+
+
+class Announcements(BaseModel):
+    announcements: list[Announcement]
+    now: Timestamp
+    """
+    The server's clock, to tell how long each still shows.
+    """
+
+
+class PlatformAnnouncement(BaseModel):
+    id: str
+    round: int
+    revision: int
+    """
+    Goes up with every change; a change names the one it replaces.
+    """
+    kind: AnnouncementKind
+    text: str
+    link: str | None
+    startsAt: str | None
+    endsAt: str | None
+    showUntil: Timestamp
+    current: bool
+    """
+    Whether everyone sees it now.
+    """
+    endedAt: str | None
+    """
+    When an admin ended it; null when it ends by itself.
+    """
+    createdAt: Timestamp
+    createdBy: CreatedBy | None
+    """
+    Who published it; null once their account is gone.
     """
 
 
@@ -3043,6 +3193,18 @@ class ListPipelinesResponse(BaseModel):
 class CreatePipelineResponse(BaseModel):
     pipeline: Pipeline
     key: NewPipelineKey
+
+
+class ListPlatformAnnouncementsResponse(BaseModel):
+    announcements: list[PlatformAnnouncement]
+
+
+class PublishAnnouncementResponse(BaseModel):
+    announcement: PlatformAnnouncement
+
+
+class ChangeAnnouncementResponse(BaseModel):
+    announcement: PlatformAnnouncement
 
 
 class TradeMcpTokensResponse(BaseModel):

@@ -10,6 +10,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from . import (
+    announcements,
     login_sessions,
     memory_routes,
     pipelines,
@@ -28,10 +29,12 @@ from . import (
 # - /memory (memory_routes.py, with MEMORY=on)
 # - /identity/public-key, /identity/mcp-tokens and /suggest (server_routes.py; no storage needed)
 # - /identity/sessions and /identity/session (login_sessions.py)
-# - /workspaces (workspaces.py), /platform (platform.py) and /pipelines (pipelines.py)
+# - /workspaces (workspaces.py), /platform (platform.py), /announcements (announcements.py)
+#   and /pipelines (pipelines.py)
 ROUTERS: list[APIRouter] = [
     workspaces.router,
     platform.router,
+    announcements.router,
     pipelines.router,
     storage_routes.router,
     skills_routes.router,
@@ -56,6 +59,7 @@ STORAGE_PREFIXES = (
     "/plugins",
     "/workspaces",
     "/platform",
+    "/announcements",
     "/pipelines",
     "/comments",
 )
