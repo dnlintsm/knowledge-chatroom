@@ -77,7 +77,7 @@ export function UserMessage(props: CopilotChatUserMessageProps) {
     <>
       <CopilotChatUserMessage {...props} className={cn(userRow, props.className)}
         messageRenderer={{ className: userBubble }} toolbar={userToolbar} copyButton={messageCopy} />
-      {turnNotice && <TurnFailureNotice kind={turnNotice} />}
+      {turnNotice && <TurnFailureNotice kind={turnNotice} turn={props.message.id} />}
     </>
   );
 }
@@ -140,7 +140,7 @@ function ChatMessageWindow(props: CopilotChatMessageViewProps) {
         userMessage={UserMessage as typeof CopilotChatUserMessage}
         reasoningMessage={ReasoningStep as typeof CopilotChatReasoningMessage}
       />
-      {orphanNotice && <TurnFailureNotice kind={orphanNotice} />}
+      {orphanNotice && <TurnFailureNotice kind={orphanNotice} turn={null} />}
       {!running && !turnAnswer(props.messages ?? []) && <UnavailableServers />}
     </>
   );

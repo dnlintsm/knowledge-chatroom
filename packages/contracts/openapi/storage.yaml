@@ -6108,6 +6108,28 @@ components:
           enum: [workspace, node, experiment]
         browser: { type: string, maxLength: 400, description: The browser's user agent. }
         language: { type: string, maxLength: 400, description: The language the app is shown in. }
+        run:
+          type: [string, "null"]
+          pattern: "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$"
+          description: |
+            For a report about a chat reply, the id of the run that failed, to find it in the
+            servers' logs. It gives no way to open the chat.
+        error:
+          type: [string, "null"]
+          maxLength: 400
+          description: |
+            For a report from the crash page, the kind of error and where in the app's code it
+            happened, without its message, which may quote content.
+
+    ReportChat:
+      type: object
+      description: |
+        The question and the final answer of the chat turn a report is about, as its sender saw
+        them before sending. Nothing else of the chat: no step, tool result or working note.
+      required: [question, answer]
+      properties:
+        question: { type: string, maxLength: 20000 }
+        answer: { type: string, maxLength: 20000, description: "Empty when the turn ended without one." }
 
     NewReport:
       type: object
@@ -6120,6 +6142,11 @@ components:
           description: Null when the person took them out.
           oneOf:
             - $ref: "#/components/schemas/ReportDetails"
+            - type: "null"
+        chat:
+          description: Only when the person chose to include it.
+          oneOf:
+            - $ref: "#/components/schemas/ReportChat"
             - type: "null"
         screenshots:
           type: array
@@ -6143,7 +6170,7 @@ components:
     Report:
       type: object
       description: A report as its sender sees it.
-      required: [id, kind, message, details, status, fixedVersion, createdAt, attachments, screenshotsDeletedAt]
+      required: [id, kind, message, details, chat, status, fixedVersion, createdAt, attachments, cleanedAt]
       properties:
         id: { type: string }
         kind: { $ref: "#/components/schemas/ReportKind" }
@@ -6153,23 +6180,28 @@ components:
           oneOf:
             - $ref: "#/components/schemas/ReportDetails"
             - type: "null"
+        chat:
+          description: Null when the person didn't include it, and once it was deleted (`cleanedAt`).
+          oneOf:
+            - $ref: "#/components/schemas/ReportChat"
+            - type: "null"
         status: { $ref: "#/components/schemas/ReportStatus" }
         fixedVersion: { type: [string, "null"] }
         createdAt: { $ref: "#/components/schemas/Timestamp" }
         attachments:
           type: array
           items: { $ref: "#/components/schemas/ReportScreenshot" }
-        screenshotsDeletedAt:
-          description: When its screenshots were deleted, REPORT_RETENTION_DAYS after it was fixed or closed.
+        cleanedAt:
+          description: When its screenshots and chat text were deleted, REPORT_RETENTION_DAYS after it was fixed or closed.
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
 
     ReportPage:
       type: object
-      required: [reports, next, screenshotDays]
+      required: [reports, next, retentionDays]
       properties:
-        screenshotDays: { type: integer, description: "How many days a report keeps its screenshots once it is fixed or closed (REPORT_RETENTION_DAYS)." }
+        retentionDays: { type: integer, description: "How many days a report keeps its screenshots and chat text once it is fixed or closed (REPORT_RETENTION_DAYS)." }
         reports:
           type: array
           items: { $ref: "#/components/schemas/Report" }
@@ -6184,7 +6216,7 @@ components:
     PlatformReport:
       type: object
       description: A report as the platform admins see it.
-      required: [id, kind, message, details, status, fixedVersion, createdAt, attachments, screenshotsDeletedAt, from, workspace, note, revision, updatedAt]
+      required: [id, kind, message, details, chat, status, fixedVersion, createdAt, attachments, cleanedAt, from, workspace, note, revision, updatedAt]
       properties:
         id: { type: string }
         kind: { $ref: "#/components/schemas/ReportKind" }
@@ -6194,14 +6226,19 @@ components:
           oneOf:
             - $ref: "#/components/schemas/ReportDetails"
             - type: "null"
+        chat:
+          description: Null when the person didn't include it, and once it was deleted (`cleanedAt`).
+          oneOf:
+            - $ref: "#/components/schemas/ReportChat"
+            - type: "null"
         status: { $ref: "#/components/schemas/ReportStatus" }
         fixedVersion: { type: [string, "null"] }
         createdAt: { $ref: "#/components/schemas/Timestamp" }
         attachments:
           type: array
           items: { $ref: "#/components/schemas/ReportScreenshot" }
-        screenshotsDeletedAt:
-          description: When its screenshots were deleted, REPORT_RETENTION_DAYS after it was fixed or closed.
+        cleanedAt:
+          description: When its screenshots and chat text were deleted, REPORT_RETENTION_DAYS after it was fixed or closed.
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
