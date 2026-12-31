@@ -505,7 +505,8 @@ jobs:
 
   # Removes the images of every closed PR, not only this one: GitHub does not run
   # this workflow when a PR with merge conflicts closes, so the next PR to close
-  # takes those along. Their comments then say so instead of showing broken images.
+  # takes those along. The comments go first, so that a PR whose comment could not
+  # be updated keeps its folder, and the next cleanup finds it again.
   cleanup:
     if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
@@ -514,10 +515,45 @@ jobs:
       contents: write # remove images from the ui-previews branch
       pull-requests: write # update the closed PRs' preview comments
     steps:
-      - name: Remove closed PRs' images from ${{ env.PREVIEW_BRANCH }}
+      - name: Take closed PRs' images out of their comments
+        id: closed
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          retries: 3
+          script: |
+            const { owner, repo } = context.repo;
+            const { PREVIEW_BRANCH: ref, COMMENT_MARKER: marker } = process.env;
+            let entries;
+            try {
+              ({ data: entries } = await github.rest.repos.getContent({ owner, repo, path: "", ref }));
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              entries = []; // no previews yet
+            }
+            const done = [];
+            for (const number of entries.map((e) => e.name.match(/^pr-(\d+)$/)?.[1]).filter(Boolean).map(Number)) {
+              try {
+                const { data: pull } = await github.rest.pulls.get({ owner, repo, pull_number: number });
+                if (pull.state !== "closed") continue;
+                const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number, per_page: 100 });
+                const comment = comments.find((c) => c.body?.startsWith(marker));
+                // From the first image section to the artifact links, which stay.
+                const body = comment?.body.replace(/^### [\s\S]*?(?=^Full-size videos)/m,
+                  "_The images were removed when this pull request closed. The artifacts below keep them for 14 days after the run._\n\n");
+                if (body !== comment?.body) await github.rest.issues.updateComment({ owner, repo, comment_id: comment.id, body });
+                done.push(number);
+              } catch (error) {
+                core.warning(`PR #${number} keeps its images until the next cleanup: ${error.message}`);
+              }
+            }
+            core.setOutput("numbers", done.join(" "));
+
+      - name: Remove their images from ${{ env.PREVIEW_BRANCH }}
         id: remove
+        if: steps.closed.outputs.numbers != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          CLOSED: ${{ steps.closed.outputs.numbers }}
         run: |
           set -euo pipefail
           ref="refs/heads/$PREVIEW_BRANCH"
@@ -528,46 +564,19 @@ jobs:
           git init -q
           git remote add origin "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
           for attempt in 1 2 3 4 5; do
-            git fetch -q --depth 1 origin "$PREVIEW_BRANCH" || exit 0 # no previews yet
+            git fetch -q --depth 1 origin "$PREVIEW_BRANCH"
             old=$(git rev-parse FETCH_HEAD)
             git reset -q --hard "$old"
-            closed=()
-            for dir in pr-*/; do
-              [ -d "$dir" ] || continue
-              pr=${dir#pr-}; pr=${pr%/}
-              # A PR whose state cannot be read keeps its images until the next time.
-              state=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq .state) || continue
-              if [ "$state" = closed ]; then rm -rf "$dir"; closed+=("$pr"); fi
-            done
-            [ ${#closed[@]} -gt 0 ] || exit 0
+            for pr in $CLOSED; do rm -rf "pr-$pr"; done
             git add -A
             # No parent: this commit replaces the branch and its history. The lease
             # refuses that if another PR pushed since the fetch.
             new=$(git commit-tree "$(git write-tree)" -m "Previews of the open pull requests")
             if git push -q --force-with-lease="$ref:$old" origin "$new:$ref"; then
-              echo "Removed the images of: ${closed[*]}"
-              echo "closed=${closed[*]}" >> "$GITHUB_OUTPUT"
+              echo "Removed the images of: $CLOSED"
               exit 0
             fi
             sleep $((attempt * 2))
           done
           echo "::error::Could not push the clean-up to $PREVIEW_BRANCH."
           exit 1
-
-      - name: Take the removed images out of the PR comments
-        if: steps.remove.outputs.closed != ''
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          CLOSED: ${{ steps.remove.outputs.closed }}
-        with:
-          script: |
-            const { owner, repo } = context.repo;
-            for (const number of process.env.CLOSED.split(" ").map(Number)) {
-              const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number, per_page: 100 });
-              const comment = comments.find((c) => c.body?.startsWith(process.env.COMMENT_MARKER));
-              if (!comment) continue;
-              // From the first image section to the artifact links, which stay.
-              const body = comment.body.replace(/^### [\s\S]*?(?=^Full-size videos)/m,
-                "_The images were removed when this pull request closed. The artifacts below keep them for 14 days after the run._\n\n");
-              if (body !== comment.body) await github.rest.issues.updateComment({ owner, repo, comment_id: comment.id, body });
-            }

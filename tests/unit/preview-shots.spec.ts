@@ -2,9 +2,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
 import { SHOT_AREAS } from "../../e2e/shot";
 
-const names = readdirSync("e2e").filter((file) => file.endsWith(".spec.ts")).flatMap((file) =>
-  [...readFileSync(`e2e/${file}`, "utf8").matchAll(/\bshot\(\w+, "([^"]+)"/g)].map((match) => match[1]),
-);
+const specs = readdirSync("e2e").filter((file) => file.endsWith(".spec.ts")).map((file) => ({ file, text: readFileSync(`e2e/${file}`, "utf8") }));
+const names = specs.flatMap(({ text }) => [...text.matchAll(/\bshot\(\w+, "([^"]+)"/g)].map((match) => match[1]));
+
+test("every shot() call is written as the preview comment looks for it: shot(page, \"<area>/<name>\"), on one line", () => {
+  // ui-preview.yml finds "New in this PR" with the same pattern.
+  const odd = specs.flatMap(({ file, text }) => [...text.matchAll(/\bshot\((?!\w+, "[^"\n]+").*/g)].map((match) => `${file}: ${match[0]}`));
+  expect(odd).toEqual([]);
+});
 
 test("preview screenshots are named <area>/<name>, each once (docs/testing.md)", () => {
   expect(names.length).toBeGreaterThan(100);

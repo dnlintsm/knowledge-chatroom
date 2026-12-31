@@ -544,7 +544,7 @@ test("signing out ends the sign-in itself, everywhere when asked, and an Owner c
     await expect(page.getByRole("button", { name: "Account" })).toContainText("Bob Builder");
   }
   await phone.getByRole("button", { name: "Settings" }).click();
-  await shot(phone, "settings/sign-out-everywhere-phone");
+  await shot(phone, "settings/sign-out-everywhere");
   await phone.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Sign out everywhere" }).click();
   await expect(phone.getByText("You're signed out in every browser.")).toBeVisible();
   expect([await status(laptop), await status(phone)]).toEqual([401, 401]);
