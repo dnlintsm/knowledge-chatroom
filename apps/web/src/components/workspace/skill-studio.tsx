@@ -51,6 +51,7 @@ import {
   isValidSkillName,
   parseSkillSop,
   processSkillTemplates,
+  renameDraftFiles,
   serializeSkillSop,
   slugifySkillName,
   sopDraft,
@@ -1043,8 +1044,19 @@ export function SkillStudio({ skillName }: { skillName: string }) {
     !isNew &&
     activeSkillPrefix.startsWith("skills/") &&
     (ws.storageMode === "local" ? localFiles.length > 0 : source === "workspace");
-  const canRename = isSavedWorkspaceSkill && (ws.storageMode === "local" || skillsCtx.canSetDefaults);
-  const renameDisabled = busy || isDirty || skillProposals.length > 0;
+  const canRenameSaved =
+    isSavedWorkspaceSkill && (ws.storageMode === "local" || skillsCtx.canSetDefaults);
+  const isOwnUnapprovedDraft =
+    !isNew &&
+    ws.storageMode === "server" &&
+    source === "draft" &&
+    activeSkillPrefix.startsWith("skills/") &&
+    baseFilesMap.size === 0 &&
+    skillProposals.length > 0 &&
+    skillProposals.every((p) => p.mine);
+  const canRename = canRenameSaved || isOwnUnapprovedDraft;
+  const renameDisabled =
+    busy || isDirty || (isOwnUnapprovedDraft ? loading : skillProposals.length > 0);
 
   const openRenameDialog = () => {
     setRenameInput(skillName);
@@ -1083,6 +1095,92 @@ export function SkillStudio({ skillName }: { skillName: string }) {
       setRenameOpen(false);
       ws.close(skillTab(skillName));
       ws.open(skillTab(targetName));
+      return;
+    }
+
+    if (isOwnUnapprovedDraft) {
+      if (
+        targetName === skillName ||
+        skillsCtx.skills.some((s) => s.name === targetName) ||
+        ws.files.some((f) => f.path.startsWith(targetPrefix)) ||
+        ws.proposals.some((p) => p.node === null && p.path.startsWith(targetPrefix))
+      ) {
+        setRenameError(t("nameTaken", { name: targetName }));
+        return;
+      }
+      setBusy(true);
+      setRenameError(null);
+      try {
+        const files = skillProposals.map((p) => {
+          const relPath = p.path.slice(activeSkillPrefix.length);
+          return {
+            id: p.id,
+            relPath,
+            isText: isTextFile(p),
+            text: loadedProposals[relPath]?.content,
+          };
+        });
+        const outcome = await renameDraftFiles({
+          files,
+          targetName,
+          targetPrefix,
+          loadText: async (id) => (await proposalText(id)).content,
+          loadBinary: async (id) => {
+            const res = await apiFetch(`/api/proposals/${encodeURIComponent(id)}/content`, {
+              cache: "no-store",
+            });
+            if (!res.ok) throw new Error(t("renameFailed"));
+            return {
+              body: await res.arrayBuffer(),
+              contentType: res.headers.get("Content-Type") || "application/octet-stream",
+            };
+          },
+          proposeFile: async (path, body, contentType) => {
+            const url = `${fileUrl(path, null)}?propose&note=${encodeURIComponent(
+              `Rename draft from ${skillName} to ${targetName}`,
+            )}`;
+            const res = await apiFetch(url, {
+              method: "PUT",
+              headers: { "Content-Type": contentType },
+              body,
+            });
+            if (!res.ok) {
+              const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+              return { ok: false, error: errBody.error };
+            }
+            return { ok: true };
+          },
+          withdrawProposal: async (id) => {
+            await ws.decideProposal(id, "withdraw");
+          },
+          stopTrial:
+            detail?.trial?.active && threadId
+              ? async () => {
+                  await apiFetch(
+                    `/api/skills/${encodeURIComponent(skillName)}/try?thread=${encodeURIComponent(threadId)}`,
+                    { method: "DELETE" },
+                  ).catch(() => {});
+                }
+              : undefined,
+        });
+        if (!outcome.ok) {
+          if (outcome.proposed.length > 0) {
+            await ws.refresh().catch(() => {});
+            setRenameError(t("renameDraftPartial", { files: outcome.proposed.join(", ") }));
+          } else {
+            setRenameError(outcome.error || t("renameFailed"));
+          }
+          return;
+        }
+        setRenameOpen(false);
+        await Promise.all([ws.refresh(), skillsCtx.reload()]);
+        ws.close(skillTab(skillName));
+        ws.open(skillTab(targetName));
+      } catch {
+        setRenameError(t("renameFailed"));
+      } finally {
+        setBusy(false);
+      }
       return;
     }
 
@@ -1304,7 +1402,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                   title={
                     isDirty
                       ? t("renameSaveFirst")
-                      : skillProposals.length > 0
+                      : !isOwnUnapprovedDraft && skillProposals.length > 0
                         ? t("renamePending")
                         : t("renameHint")
                   }
@@ -2022,7 +2120,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                 />
               </div>
               <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
-                {t("renameNote", { name: skillName })}
+                {t(isOwnUnapprovedDraft ? "renameDraftNote" : "renameNote", { name: skillName })}
               </p>
             </div>
 

@@ -6,6 +6,7 @@ import {
   isValidSkillName,
   parseSkillSop,
   processSkillTemplates,
+  renameDraftFiles,
   serializeSkillSop,
   slugifySkillName,
   sopDraft,
@@ -191,4 +192,101 @@ test("withSkillName inserts missing name and handles single quotes, CRLF, and mi
   expect(withSkillName(emptyFrontmatter, "empty-fm")).toBe(
     "---\nname: empty-fm\n---\n\n# Empty FM\n",
   );
+});
+
+test("renameDraftFiles proposes every file under the new folder before withdrawing and stopping trial", async () => {
+  const events: string[] = [];
+  const proposedBodies: Record<string, string | ArrayBuffer> = {};
+  const bin = new Uint8Array([1, 2, 3]).buffer;
+
+  const outcome = await renameDraftFiles({
+    files: [
+      { id: "p1", relPath: "SKILL.md", isText: true, text: "---\nname: old-draft\ndescription: Draft\n---\n\n# Draft\n" },
+      { id: "p2", relPath: "reference/check.md", isText: true },
+      { id: "p3", relPath: "assets/chart.png", isText: false },
+    ],
+    targetName: "better-draft",
+    targetPrefix: "skills/better-draft/",
+    loadText: async (id) => {
+      events.push(`loadText:${id}`);
+      return "# Checklist\n";
+    },
+    loadBinary: async (id) => {
+      events.push(`loadBinary:${id}`);
+      return { body: bin, contentType: "image/png" };
+    },
+    proposeFile: async (path, body, contentType) => {
+      events.push(`propose:${path}:${contentType}`);
+      proposedBodies[path] = body;
+      return { ok: true };
+    },
+    withdrawProposal: async (id) => {
+      events.push(`withdraw:${id}`);
+    },
+    stopTrial: async () => {
+      events.push("stopTrial");
+    },
+  });
+
+  expect(outcome).toEqual({
+    ok: true,
+    proposed: [
+      "skills/better-draft/SKILL.md",
+      "skills/better-draft/reference/check.md",
+      "skills/better-draft/assets/chart.png",
+    ],
+  });
+  expect(proposedBodies["skills/better-draft/SKILL.md"]).toBe(
+    "---\nname: better-draft\ndescription: Draft\n---\n\n# Draft\n",
+  );
+  expect(proposedBodies["skills/better-draft/reference/check.md"]).toBe("# Checklist\n");
+  expect(proposedBodies["skills/better-draft/assets/chart.png"]).toBe(bin);
+  // All proposes finish before any withdraw or stopTrial runs.
+  expect(events).toEqual([
+    "propose:skills/better-draft/SKILL.md:text/markdown; charset=utf-8",
+    "loadText:p2",
+    "propose:skills/better-draft/reference/check.md:text/markdown; charset=utf-8",
+    "loadBinary:p3",
+    "propose:skills/better-draft/assets/chart.png:image/png",
+    "withdraw:p1",
+    "withdraw:p2",
+    "withdraw:p3",
+    "stopTrial",
+  ]);
+});
+
+test("renameDraftFiles keeps old draft and reports proposed files when step 1 fails partway", async () => {
+  const withdrawn: string[] = [];
+  let stopped = false;
+
+  const outcome = await renameDraftFiles({
+    files: [
+      { id: "p1", relPath: "SKILL.md", isText: true, text: "---\nname: old-draft\n---\n\n# Draft\n" },
+      { id: "p2", relPath: "reference/check.md", isText: true, text: "# Check\n" },
+    ],
+    targetName: "better-draft",
+    targetPrefix: "skills/better-draft/",
+    loadText: async () => "",
+    loadBinary: async () => ({ body: new ArrayBuffer(0), contentType: "application/octet-stream" }),
+    proposeFile: async (path) => {
+      if (path.endsWith("reference/check.md")) {
+        return { ok: false, error: "Storage unavailable" };
+      }
+      return { ok: true };
+    },
+    withdrawProposal: async (id) => {
+      withdrawn.push(id);
+    },
+    stopTrial: async () => {
+      stopped = true;
+    },
+  });
+
+  expect(outcome).toEqual({
+    ok: false,
+    proposed: ["skills/better-draft/SKILL.md"],
+    error: "Storage unavailable",
+  });
+  expect(withdrawn).toEqual([]);
+  expect(stopped).toBe(false);
 });
