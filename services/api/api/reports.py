@@ -1,7 +1,7 @@
 """Reports: problems and ideas people send from inside the app (migrations/047_reports.sql).
 
-    POST   /reports                                  {kind, message, workspaceId, details, screenshots} -> {report}
-    GET    /reports?before=&limit=                   -> {reports: [Report], next, screenshotDays}   the caller's own
+    POST   /reports                                  {kind, message, workspaceId, details, chat, screenshots} -> {report}
+    GET    /reports?before=&limit=                   -> {reports: [Report], next, retentionDays}   the caller's own
     GET    /reports/<id>/attachments/<attachment>    a screenshot, for its sender and the platform admins
     GET    /platform/reports?status=&kind=&before=&limit=  -> {reports: [PlatformReport], next}
     PATCH  /platform/reports/<id>                    {revision, status?, fixedVersion?, note?} -> {report}
@@ -18,6 +18,11 @@ asking: a signed link would keep working after someone lost access. Its bytes
 are its own, so they can be deleted (report_object_cleanup): when sending
 fails, when the report is deleted, and REPORT_RETENTION_DAYS after it was
 fixed or closed.
+
+A report about a chat reply can carry that turn's question and answer, when its
+sender ticked them (048_report_chats.sql). They are the sender's to give, so
+they are taken as sent; the chat itself is never read here. They go when the
+screenshots do.
 """
 
 from __future__ import annotations
@@ -65,11 +70,14 @@ MAX_NOTE = 5000
 # The details are the app's own; the longest is the browser's name for itself.
 MAX_DETAIL = 400
 MAX_VERSION = 50
+# A run's id, as the web server logs it (RunLog in the web app's chat-runner.ts).
+RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}")
+MAX_CHAT_TEXT = 20_000
 MAX_SCREENSHOTS = 3
 MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024
 MAX_SCREENSHOTS_BYTES = 10 * 1024 * 1024
-# Screenshots as base64, and the rest.
-MAX_BODY_BYTES = MAX_SCREENSHOTS_BYTES * 4 // 3 + 64 * 1024
+# Screenshots as base64, and the rest: its texts, at most three bytes a character.
+MAX_BODY_BYTES = MAX_SCREENSHOTS_BYTES * 4 // 3 + 256 * 1024
 MAX_PER_HOUR = 20
 PAGE = 50
 MAX_PAGE = 100
@@ -131,6 +139,10 @@ def _details(value: Any) -> dict[str, str] | None:
     for name, known in (("screen", SCREENS), ("place", PLACES)):
         if value.get(name) not in known:
             raise ReportError(400, f"details.{name} must be one of {', '.join(known)}")
+    run = value.get("run")
+    if run is not None and not (isinstance(run, str) and RUN_ID.fullmatch(run)):
+        raise ReportError(400, "details.run must be a run's id or null")
+    error = _text(value.get("error") or "", MAX_DETAIL, "details.error")
     return {
         "screen": value["screen"],
         "place": value["place"],
@@ -138,7 +150,23 @@ def _details(value: Any) -> dict[str, str] | None:
             name: _text(value.get(name), MAX_DETAIL, f"details.{name}")
             for name in ("version", "browser", "language")
         },
+        # Only the reports they apply to have these.
+        **({"run": run} if run else {}),
+        **({"error": error} if error else {}),
     }
+
+
+def _chat(value: Any) -> dict[str, str] | None:
+    """The question and answer the person chose to send; None when they didn't."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ReportError(400, "chat must be an object or null")
+    chat = {
+        name: _text(value.get(name), MAX_CHAT_TEXT, f"chat.{name}")
+        for name in ("question", "answer")
+    }
+    return chat if any(chat.values()) else None
 
 
 def _screenshots(value: Any) -> list[tuple[bytes, str]]:
@@ -199,22 +227,22 @@ async def _forget(pool: AsyncConnectionPool, blobs: BlobStore, ids: list[str]) -
 
 async def clean_up(pool: AsyncConnectionPool, blobs: BlobStore, retention_days: int) -> None:
     """
-    Takes the screenshots off reports that were fixed or closed `retention_days`
-    ago, then deletes the bytes of every screenshot nothing keeps.
+    Takes the screenshots and chat text off reports that were fixed or closed
+    `retention_days` ago, then deletes the bytes of every screenshot nothing keeps.
     """
     async with pool.connection() as conn:
         await conn.execute(
             """
             WITH old AS (
-              SELECT id FROM reports
-              WHERE closed_at < now() - make_interval(days => %s)
+              SELECT id FROM reports r
+              WHERE closed_at < now() - make_interval(days => %s) AND (chat IS NOT NULL
+                OR EXISTS (SELECT 1 FROM report_attachments a WHERE a.report_id = r.id))
               FOR UPDATE SKIP LOCKED
             ), gone AS (
               DELETE FROM report_attachments a USING old WHERE a.report_id = old.id
-              RETURNING a.report_id
             )
-            UPDATE reports SET cleaned_at = now(), revision = revision + 1
-            WHERE id IN (SELECT report_id FROM gone)""",
+            UPDATE reports SET chat = NULL, cleaned_at = now(), revision = revision + 1
+            WHERE id IN (SELECT id FROM old)""",
             (retention_days,),
         )
     while True:
@@ -235,7 +263,7 @@ async def keep_clean(pool: AsyncConnectionPool, blobs: BlobStore, retention_days
         try:
             await clean_up(pool, blobs, retention_days)
         except Exception as err:  # Next time, as the database or the store may be down.
-            logger.warning("[reports] can't delete old screenshots yet: %s", err)
+            logger.warning("[reports] can't delete old screenshots and chat text yet: %s", err)
         await asyncio.sleep(CLEANUP_SECONDS)
 
 
@@ -247,11 +275,11 @@ _ATTACHMENTS = """
                              ORDER BY a.position)
             FROM report_attachments a WHERE a.report_id = r.id), '[]'::jsonb) AS attachments"""
 _OWN = (
-    "SELECT r.id, r.seq, r.workspace_id, r.kind, r.message, r.details, r.status, r.fixed_version, "
+    "SELECT r.id, r.seq, r.workspace_id, r.kind, r.message, r.details, r.chat, r.status, r.fixed_version, "
     "r.created_at, r.cleaned_at," + _ATTACHMENTS + " FROM reports r"
 )
 _ALL = (
-    "SELECT r.id, r.seq, r.workspace_id, r.kind, r.message, r.details, r.status, r.fixed_version, "
+    "SELECT r.id, r.seq, r.workspace_id, r.kind, r.message, r.details, r.chat, r.status, r.fixed_version, "
     "r.created_at, r.cleaned_at, r.note, r.revision, r.updated_at, u.id AS from_id, "
     "u.name AS from_name, u.email AS from_email, w.name AS workspace_name,"
     + _ATTACHMENTS
@@ -267,11 +295,12 @@ def _report(row: dict[str, Any]) -> dict[str, Any]:
         "kind": row["kind"],
         "message": row["message"],
         "details": row["details"],
+        "chat": row["chat"],
         "status": row["status"],
         "fixedVersion": row["fixed_version"],
         "createdAt": iso(row["created_at"]),
         "attachments": row["attachments"],
-        "screenshotsDeletedAt": iso(row["cleaned_at"]),
+        "cleanedAt": iso(row["cleaned_at"]),
     }
 
 
@@ -366,7 +395,7 @@ async def send_report(storage: Storage, user_id: str, body: dict[str, Any]) -> d
         raise ReportError(400, "Say what happened")
     if workspace is not None and not (isinstance(workspace, str) and is_uuid(workspace)):
         raise ReportError(400, "workspaceId must be a workspace's id or null")
-    details = _details(body.get("details"))
+    details, chat = _details(body.get("details")), _chat(body.get("chat"))
     images = await asyncio.to_thread(_screenshots, body.get("screenshots"))
     ids = await _store(storage, images)
     try:
@@ -383,9 +412,16 @@ async def send_report(storage: Storage, user_id: str, body: dict[str, Any]) -> d
                     raise ReportError(400, "You aren't in that workspace")
             cur = await conn.execute(
                 """
-                INSERT INTO reports (user_id, workspace_id, kind, message, details)
-                VALUES (%s, %s, %s, %s, %s) RETURNING id""",
-                (user_id, workspace, kind, message, Jsonb(details) if details else None),
+                INSERT INTO reports (user_id, workspace_id, kind, message, details, chat)
+                VALUES (%s, %s, %s, %s, %s, %s) RETURNING id""",
+                (
+                    user_id,
+                    workspace,
+                    kind,
+                    message,
+                    Jsonb(details) if details else None,
+                    Jsonb(chat) if chat else None,
+                ),
             )
             row = await cur.fetchone()
             assert row is not None
@@ -633,7 +669,7 @@ async def _route(request: Request, user_id: str) -> Response:
     if not parts and request.method == "GET":
         page = await own_reports(storage, user_id, *_paging(request))
         days = request.app.state.settings.report_retention_days
-        return _send(200, {**page, "screenshotDays": days})
+        return _send(200, {**page, "retentionDays": days})
     if not parts and request.method == "POST":
         # Before the body is read: it can be megabytes.
         async with _scoped(storage, user_id) as conn:

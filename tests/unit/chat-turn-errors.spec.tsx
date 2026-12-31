@@ -880,3 +880,50 @@ test("Home disables CopilotKit legacy dev-console error banner so raw RUN_ERROR 
   expect(copilotKitTag).not.toBeNull();
   expect(copilotKitTag![0]).toContain("showDevConsole={false}");
 });
+
+test("a failed turn's run is the one that failed, and none is given in its place", () => {
+  const thread = "t-run-of";
+  const tracker = new TurnErrors();
+  const [u1, u2, u3, u4] = ["u1", "u2", "u3", "u4"].map((id) => user(id));
+  const started = (runId: string, message: Message) =>
+    ({ type: "RUN_STARTED", threadId: thread, runId, input: { threadId: thread, runId, messages: [message] } }) as const;
+
+  // It failed after it started: its events say which run it was.
+  tracker.onRunInitialized([u1], thread, thread, "r1");
+  tracker.recordEvent(started("r1", u1), [u1], thread);
+  tracker.recordEvent({ type: "RUN_ERROR", message: "Broken" }, [u1], thread);
+  // The server refused it before it started, and its error names no run.
+  tracker.onRunInitialized([u1, u2], thread, thread, "r2");
+  tracker.recordEvent({ type: "RUN_ERROR", message: "Chat history is unavailable" }, [u1, u2], thread);
+  // The request itself failed, which is told twice.
+  tracker.onRunInitialized([u1, u2, u3], thread, thread, "r3");
+  tracker.recordFailure(new Error("HTTP 503"), [u1, u2, u3], thread, thread);
+  tracker.recordFailure(new Error("HTTP 503"), [u1, u2, u3], thread, thread);
+  expect([...tracker.failedTurns()].sort()).toEqual(["u1", "u2", "u3"]);
+  expect(["u1", "u2", "u3"].map((id) => tracker.runOf(id))).toEqual(["r1", "r2", "r3"]);
+
+  // One whose run nothing names has none, whatever ran before it.
+  tracker.onRunInitialized([u1, u2, u3, u4], thread, thread);
+  tracker.recordFailure(new Error("HTTP 503"), [u1, u2, u3, u4], thread, thread);
+  expect(tracker.failedTurns().has("u4")).toBe(true);
+  expect(tracker.runOf("u4")).toBeNull();
+  expect(tracker.runOf("unknown")).toBeNull();
+  expect(tracker.runOf(null)).toBeNull();
+  tracker.reset();
+  expect(tracker.runOf("u3")).toBeNull();
+});
+
+test("a turn's later run that fails is the one named, not the run it continues", () => {
+  const thread = "t-run-continued";
+  const u1 = user("u1");
+  const tracker = new TurnErrors();
+  tracker.onRunInitialized([u1], thread, thread, "r1");
+  tracker.recordEvent({ type: "RUN_STARTED", threadId: thread, runId: "r1", input: { threadId: thread, runId: "r1", messages: [u1] } }, [u1], thread);
+  tracker.recordEvent({ type: "TOOL_CALL_START", toolCallId: "c1", toolCallName: "askUser" }, [u1], thread);
+  tracker.recordEvent({ type: "RUN_FINISHED", threadId: thread, runId: "r1", outcome: { type: "success" } }, [u1], thread);
+  expect(tracker.turnStatuses().get("u1")).toBe("awaiting");
+  tracker.onRunInitialized([u1], thread, thread, "r2");
+  tracker.recordFailure(new Error("HTTP 502"), [u1], thread, thread);
+  expect(tracker.turnStatuses().get("u1")).toBe("failed");
+  expect(tracker.runOf("u1")).toBe("r2");
+});

@@ -1577,7 +1577,7 @@ test("someone reports a problem from inside the app, and a platform admin handle
   // It says what goes with it, who reads it and for how long.
   await expect(form.getByTestId("report-details")).toContainText("Files · in the workspace's own files");
   await expect(form).toContainText("including admins added later");
-  await expect(form).toContainText("Screenshots are deleted 90 days after");
+  await expect(form).toContainText("Screenshots and chat text are deleted 90 days after");
 
   // Closing it by accident loses nothing, and neither does a failure to send.
   await form.getByRole("button", { name: "Cancel" }).click();
@@ -1703,6 +1703,125 @@ test("someone reports a problem from inside the app, and a platform admin handle
   await expect(form.getByRole("button", { name: "Send" })).toBeInViewport();
   expect(await bob.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await shot(bob, "36e-report-form-phone");
+
+  await alice.context().close();
+  await bob.context().close();
+});
+
+test("a failed reply and a crash are reported from where they happened, and their sender follows them", async ({ browser }) => {
+  const alice = await signIn(browser, "Alice Admin");
+  const bob = await signIn(browser, "Bob Builder");
+  const ask = async (text: string) => {
+    const box = bob.getByPlaceholder("Type a message...");
+    await box.fill(text);
+    await box.press("Enter");
+  };
+  const failed = bob.getByTestId("chat-turn-error");
+  const form = bob.getByRole("dialog", { name: "Report a problem" });
+
+  // A reply breaks off. Its notice has a Report link, which knows the run.
+  await ask("What is the dose for lot 7? [[mock-failure:interrupted]]");
+  await expect(failed).toContainText("Reply interrupted");
+  await failed.getByRole("button", { name: "Report", exact: true }).click();
+  await expect(form.getByTestId("report-details")).toContainText("Run ID");
+  // The chat's text isn't in it, until he ticks it and sees all of what goes.
+  await expect(form).not.toContainText("lot 7");
+  await form.getByLabel("What happened?").fill("The answer stopped halfway.");
+  await form.getByRole("checkbox", { name: "Include my question and this answer" }).click();
+  await expect(form.getByTestId("report-chat")).toContainText("What is the dose for lot 7?");
+  await expect(form.getByTestId("report-chat")).toContainText("This answer stops before it is");
+  await shot(bob, "37-report-reply");
+  const sending = bob.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/reports"));
+  await form.getByRole("button", { name: "Send" }).click();
+  const sent = (await sending).postDataJSON();
+  await expect(form.getByRole("status")).toContainText("Sent. Thank you");
+  // It is the run the agent was given.
+  const ran = await (await bob.request.get(`${process.env.LOCAL_AGENT_URL}/last-run`)).json();
+  expect(sent.details.run).toBe(ran.runId);
+  await form.getByRole("button", { name: "Close" }).last().click();
+
+  // A reply that comes back empty has the link too, and a question only.
+  await ask("And for lot 8? [[mock-failure:empty]]");
+  const empty = bob.getByTestId("chat-turn-status").filter({ hasText: "No response received." });
+  await empty.getByRole("button", { name: "Report", exact: true }).click();
+  await expect(form.getByRole("checkbox", { name: "Include my question (there is no final answer to include)" })).not.toBeChecked();
+  const run = await form.getByTestId("report-details").getByText("Run ID").locator("xpath=following-sibling::dd").innerText();
+  expect(run).not.toBe(sent.details.run);
+  await form.getByRole("button", { name: "Cancel" }).click();
+  // One he stopped himself has none.
+  await ask("And for lot 9? [[mock-failure:cancel]]");
+  await expect(bob.getByText("This answer stops before it is")).toHaveCount(2);
+  await bob.getByTestId("copilot-send-button").click();
+  const stopped = bob.locator('[data-status="stopped"]');
+  await expect(stopped).toBeVisible();
+  await expect(stopped.getByRole("button")).toHaveCount(0);
+
+  // Alice reads what he sent. Her draft for GitHub has neither the chat's text nor the run.
+  await alice.goto("/platform/reports");
+  const report = alice.getByRole("list", { name: "Reports", exact: true }).locator("> li").filter({ hasText: "The answer stopped halfway." });
+  await report.getByRole("button", { name: /The answer stopped halfway/ }).click();
+  await expect(report).toContainText("What is the dose for lot 7?");
+  await expect(report).toContainText(sent.details.run);
+  await shot(alice, "37b-platform-report-reply");
+  await report.getByRole("button", { name: "Copy as GitHub issue" }).click();
+  const draft = alice.getByRole("dialog", { name: "Copy as GitHub issue" });
+  const body = await draft.getByLabel("Description", { exact: true }).inputValue();
+  expect(body).toContain("The answer stopped halfway.");
+  expect(body).not.toContain("lot 7");
+  expect(body).not.toContain(sent.details.run);
+  await draft.getByRole("button", { name: "Close" }).click();
+  await report.getByLabel("Status").selectOption("fixed");
+  await report.getByLabel("Fixed in version").fill("0.6.0");
+  await report.getByLabel("Note, for platform admins only").fill("The gateway timed out.");
+  await report.getByRole("button", { name: "Save" }).click();
+  await expect(report).toContainText("Fixed in 0.6.0");
+
+  // Bob finds it under My reports, with what became of it and without her note. What he was writing is still there.
+  await bob.getByTestId("report-button").click();
+  await form.getByLabel("What happened?").fill("Something else");
+  await form.getByRole("button", { name: "My reports" }).click();
+  const mine = bob.getByRole("dialog", { name: "My reports" });
+  const own = mine.getByRole("listitem").filter({ hasText: "The answer stopped halfway." });
+  await expect(own).toContainText("Fixed in 0.6.0");
+  await own.getByRole("button", { name: /The answer stopped halfway/ }).click();
+  await expect(own).toContainText("What is the dose for lot 7?");
+  await expect(mine).not.toContainText("gateway");
+  await shot(bob, "37c-my-reports");
+  await mine.getByRole("button", { name: "Back" }).click();
+  await expect(form.getByLabel("What happened?")).toHaveValue("Something else");
+
+  // An answer the page can't draw takes the whole page down. The page that takes its place can report it.
+  await bob.route("**/api/reports", (route) => route.fulfill({ json: { reports: [{ id: "r", message: null }], next: null, retentionDays: 90 } }));
+  await form.getByRole("button", { name: "My reports" }).click();
+  const crash = bob.getByTestId("crash-page");
+  await expect(crash).toContainText("Something went wrong");
+  await bob.unroute("**/api/reports");
+  await shot(bob, "37d-crash-page");
+  await crash.getByRole("button", { name: "Report a problem" }).click();
+  // It says where he was and where in the code it broke, not what the error said.
+  await expect(form.getByTestId("report-details")).toContainText("Files · in the workspace's own files");
+  await expect(form.getByTestId("report-details")).toContainText(/TypeError at [\w.~-]+\.js:\d+:\d+/);
+  await expect(form.getByTestId("report-details")).not.toContainText("split");
+  await form.getByLabel("What happened?").fill("The page went away.");
+  await form.getByRole("button", { name: "Send" }).click();
+  await expect(form.getByRole("status")).toContainText("Sent. Thank you");
+  await form.getByRole("button", { name: "Close" }).last().click();
+  await crash.getByRole("button", { name: "Reload the page" }).click();
+  await expect(bob.getByRole("button", { name: "Account" })).toContainText("Bob Builder");
+
+  // On a phone, in Chinese and the dark theme, a report of his fits.
+  await bob.context().addCookies([{ name: "knowledge-chatroom.locale", value: "zh-TW", url: new URL("/", bob.url()).href }]);
+  await bob.emulateMedia({ colorScheme: "dark" });
+  await bob.setViewportSize({ width: 390, height: 844 });
+  await bob.reload();
+  await bob.getByRole("button", { name: "檔案", exact: true }).first().click();
+  await bob.getByTestId("report-button").click();
+  await bob.getByRole("dialog", { name: "回報問題" }).getByRole("button", { name: "我的回報" }).click();
+  const phone = bob.getByRole("dialog", { name: "我的回報" });
+  await phone.getByRole("button", { name: /The answer stopped halfway/ }).click();
+  await expect(phone).toContainText("已於 0.6.0 修正");
+  expect(await bob.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await shot(bob, "37e-my-reports-phone");
 
   await alice.context().close();
   await bob.context().close();
