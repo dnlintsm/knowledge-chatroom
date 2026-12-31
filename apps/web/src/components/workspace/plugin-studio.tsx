@@ -38,7 +38,7 @@ import { cn } from "@/lib/utils";
 import { workspaceUrl } from "@/lib/workspace-request";
 import { useAssistantName } from "./assistant-name";
 import { useCurrentWorkspace } from "./current-workspace";
-import { resolveMode } from "./plugin-groups";
+import { WORKSPACE_SKILLS, resolveMode } from "./plugin-groups";
 import { Diff } from "./review-panel";
 import {
   apiFetch,
@@ -46,6 +46,7 @@ import {
   fileUrl,
   listServerFiles,
   proposalText,
+  renameServerFile,
   type Proposal,
 } from "./server-files";
 import {
@@ -55,18 +56,19 @@ import {
   applySavedFileToDraft,
   captureDraftBaseShas,
   createStarterPluginFiles,
+  findCollidingWorkspaceSkill,
   isSingleSkillSimplePackage,
   manifestPathFor,
   mcpPathFor,
   parsePluginPackage,
   pickAvailablePluginName,
+  planStandaloneRetirement,
   rebaseDraftBaseShas,
   resolveExpectedSha,
   restoreSavedFilesOnRename,
   serializeMcpConfig,
   serializePluginManifest,
   syncStarterSkillOnPluginRename,
-  upgradedSkillFromProposals,
   validateMcpServers,
   type ManifestFormat,
   type McpServerDraft,
@@ -1148,9 +1150,20 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
       // plugin at plugins/<name>/.claude-plugin/plugin.json), since writing a root
       // plugin.json beside it would silently take over the existing plugin.
       if (isNew && !resumingPartialSave) {
+        const workspaceSkillNames = skillsCtx.skills
+          .filter((s) => s.source === "workspace")
+          .map((s) => s.name);
         if (ws.storageMode === "local") {
           if (ws.files.some((f) => f.path.startsWith(prefix))) {
             throw new FileExistsError(prefix);
+          }
+          const colliding = findCollidingWorkspaceSkill({
+            skillNames: pkg.skillNames,
+            rootPaths: ws.files.map((f) => f.path),
+            workspaceSkillNames,
+          });
+          if (colliding) {
+            throw new StudioError("skillNameTaken", undefined, { name: colliding });
           }
         } else {
           const [rootFiles, existingDetail] = await Promise.all([
@@ -1162,11 +1175,20 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
           if (rootFiles === "starting") {
             throw new StudioError("pluginSaveFailed");
           }
-          if (
-            (Array.isArray(rootFiles) && rootFiles.some((f) => f.path.startsWith(prefix))) ||
-            existingDetail.ok
-          ) {
+          const rootPaths = Array.isArray(rootFiles) ? rootFiles.map((f) => f.path) : [];
+          if (rootPaths.some((p) => p.startsWith(prefix)) || existingDetail.ok) {
             throw new FileExistsError(prefix);
+          }
+          const openProposalPaths = ws.proposals
+            .filter((p) => p.node === null)
+            .map((p) => p.path);
+          const colliding = findCollidingWorkspaceSkill({
+            skillNames: pkg.skillNames,
+            rootPaths: [...rootPaths, ...openProposalPaths],
+            workspaceSkillNames,
+          });
+          if (colliding) {
+            throw new StudioError("skillNameTaken", undefined, { name: colliding });
           }
         }
       }
@@ -1486,49 +1508,8 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
         await ws.decideProposal(p.id, decision, reviewed);
       }
 
-      // If this proposal upgraded a legacy standalone skill, retire the old
-      // skills/<name>/ folder once the plugin files are accepted so the plugin
-      // takes precedence in the skill catalog.
-      let retiredStandalone = false;
-      if (decision === "accept" && ws.storageMode === "server") {
-        const upgradedSkill = upgradedSkillFromProposals(targets);
-        if (upgradedSkill) {
-          const standalonePrefix = `skills/${upgradedSkill}/`;
-          try {
-            const latestRoot = await listServerFiles(null);
-            if (latestRoot === "starting" || !Array.isArray(latestRoot)) {
-              throw new Error();
-            }
-            const legacyFiles = latestRoot
-              .filter((f) => f.path.startsWith(standalonePrefix))
-              .sort(
-                (a, b) =>
-                  Number(a.path === `${standalonePrefix}SKILL.md`) -
-                  Number(b.path === `${standalonePrefix}SKILL.md`),
-              );
-            for (const legacy of legacyFiles) {
-              await deleteServerFile(legacy.path, null);
-              retiredStandalone = true;
-            }
-          } catch (err) {
-            clearDrafts();
-            await Promise.all([ws.refresh(), skillsCtx.reload(), loadDetail()]).catch(() => {});
-            throw new StudioError(
-              "upgradeRetireFailed",
-              err instanceof Error && err.message ? err.message : undefined,
-              { name: upgradedSkill },
-            );
-          }
-        }
-      }
-
       clearDrafts();
-      await Promise.all([
-        retiredStandalone ? ws.refresh() : Promise.resolve(),
-        skillsCtx.reload(),
-        loadDetail(),
-        loadActiveSkillDetail(),
-      ]);
+      await Promise.all([skillsCtx.reload(), loadDetail(), loadActiveSkillDetail()]);
       setNotice({
         kind: "ok",
         key: decision === "accept" ? "pluginAccept" : decision === "reject" ? "pluginReject" : "pluginWithdraw",
@@ -1537,6 +1518,62 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
     } catch (err) {
       setNotice(failure(err, "decisionFailed"));
       await loadDetail();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const shadowedStandaloneSkills = useMemo(() => {
+    if (
+      isNew ||
+      ws.storageMode !== "server" ||
+      !skillsCtx.canSetDefaults ||
+      pluginProposals.length > 0 ||
+      !folderPrefix ||
+      !isWorkspaceId
+    ) {
+      return [];
+    }
+    return pkg.skillNames.filter((name) =>
+      skillsCtx.skills.some((s) => s.name === name && s.plugin === WORKSPACE_SKILLS),
+    );
+  }, [
+    isNew,
+    ws.storageMode,
+    skillsCtx.canSetDefaults,
+    skillsCtx.skills,
+    pluginProposals.length,
+    folderPrefix,
+    isWorkspaceId,
+    pkg.skillNames,
+  ]);
+
+  const retireShadowedStandalone = async (skillName: string) => {
+    if (!folderPrefix || ws.storageMode !== "server") return;
+    const pluginSkillPrefix = `${folderPrefix}skills/${skillName}/`;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const latestRoot = await listServerFiles(null);
+      if (latestRoot === "starting" || !Array.isArray(latestRoot)) {
+        throw new StudioError("upgradeRetireFailed", undefined, { name: skillName });
+      }
+      const steps = planStandaloneRetirement(
+        latestRoot.map((f) => f.path),
+        skillName,
+        pluginSkillPrefix,
+      );
+      for (const step of steps) {
+        if (step.kind === "move" && step.to) {
+          await renameServerFile(step.from, step.to, null);
+        } else {
+          await deleteServerFile(step.from, null);
+        }
+      }
+      await Promise.all([ws.refresh(), skillsCtx.reload(), loadDetail()]);
+      setNotice({ kind: "ok", key: "standaloneRetired", values: { name: skillName } });
+    } catch (err) {
+      setNotice(failure(err, "upgradeRetireFailed"));
     } finally {
       setBusy(false);
     }
@@ -2168,6 +2205,32 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
               </Button>
             </>
           )}
+        </div>
+      )}
+
+      {shadowedStandaloneSkills.length > 0 && (
+        <div
+          data-testid="plugin-shadowed-skills-bar"
+          className="flex flex-col gap-1.5 border-b border-amber-500/30 bg-amber-500/5 px-5 py-2 text-label"
+        >
+          {shadowedStandaloneSkills.map((skillName) => (
+            <div key={skillName} className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[var(--foreground)]">
+                <AlertTriangle className="size-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
+                <span>{t("shadowedStandaloneNotice", { name: skillName })}</span>
+              </span>
+              <Button
+                variant="outline"
+                size="xs"
+                data-testid={`plugin-retire-standalone-${skillName}`}
+                disabled={busy}
+                onClick={() => void retireShadowedStandalone(skillName)}
+              >
+                <Trash2 className="size-3" />
+                {t("retireStandaloneAction", { name: skillName })}
+              </Button>
+            </div>
+          ))}
         </div>
       )}
 

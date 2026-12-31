@@ -482,7 +482,13 @@
     "upgradeSkippedBinary": "テキストファイルを plugins/{name}/ にアップグレードしました。{count, plural, other {# 個のバイナリファイル}}はスキップされました。",
     "saveBeforeUpgrade": "プラグインパッケージにアップグレードする前に、編集内容を保存してください。",
     "skillPendingApprovalHint": "このスキルは承認待ちのため、承認されるまでチャットで実行できません。",
-    "upgradeRetireFailed": "plugins/{name}/ は作成しましたが、旧版の skills/{name}/ を削除できませんでした。もう一度アップグレードをクリックして完了してください。"
+    "upgradeRetireFailed": "旧版の skills/{name}/ を削除できませんでした。再試行して plugins/{name}/ への切り替えを完了してください。",
+    "shadowedStandaloneNotice": "旧版の独立フォルダ skills/{name}/ が /{name} を上書きしています。skills/{name}/ を削除（未コピーのファイルはこのプラグインへ移動）するとプラグイン版が有効になります。",
+    "retireStandaloneAction": "skills/{name}/ を削除",
+    "standaloneRetired": "旧版の skills/{name}/ を削除しました。/{name} はこのプラグインから実行されます。",
+    "legacyUpgradeFinishHint": "プラグイン plugins/{name}/ は既に存在しますが、旧版の skills/{name}/ が /{name} を上書きしています。残りのファイルを移動して skills/{name}/ を削除すると切り替わります。",
+    "legacyUpgradeFinishAction": "アップグレードを完了して開く",
+    "skillNameTaken": "ワークスペースに同名のスキル /{name}（skills/{name}/）が既にあります。別の名前を選ぶか、既存のスキルをアップグレードしてください。"
   },
   "entry": {
     "denied": "このワークスペースは開けません",

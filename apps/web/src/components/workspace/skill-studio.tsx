@@ -39,6 +39,7 @@ import {
   fileUrl,
   listServerFiles,
   proposalText,
+  renameServerFile,
   type Proposal,
 } from "./server-files";
 import {
@@ -54,7 +55,9 @@ import {
 import { SkillSopEditor } from "./skill-sop-editor";
 import { resolveMode } from "./plugin-groups";
 import {
+  AGENT_PLUGIN_MANIFEST,
   buildUpgradePluginFiles,
+  planStandaloneRetirement,
   planUpgradeWrites,
   upgradeProposalNote,
 } from "./plugin-studio-model";
@@ -815,35 +818,41 @@ export function SkillStudio({ skillName }: { skillName: string }) {
       return;
     }
     const prefix = `plugins/${targetName}/`;
+    const targetPluginId = `workspace:${targetName}`;
+    const standalonePrefix = skillPrefix(skillName);
+    const pluginSkillPrefix = `${prefix}skills/${targetName}/`;
+    const direct =
+      ws.storageMode === "local" || (skillsCtx.canSetDefaults && skillProposals.length === 0);
+
     const skillFiles: Record<string, string> = {};
     let skippedBinary = 0;
-    for (const rel of allFilePaths) {
-      const f = baseFilesMap.get(rel);
-      if (f?.binary && !(rel in loadedProposals) && !(rel in drafts)) {
-        skippedBinary += 1;
-        continue;
+    if (!direct) {
+      for (const rel of allFilePaths) {
+        const f = baseFilesMap.get(rel);
+        if (f?.binary && !(rel in loadedProposals) && !(rel in drafts)) {
+          skippedBinary += 1;
+          continue;
+        }
+        skillFiles[rel] = currentContentFor(rel);
       }
-      skillFiles[rel] = currentContentFor(rel);
     }
     const outFiles = buildUpgradePluginFiles({
       name: targetName,
       description: sopDoc.description,
       version: "1.0.0",
-      skillFiles,
+      skillFiles: direct ? {} : skillFiles,
     });
     const { resuming, writes } = planUpgradeWrites(
       prefix,
       outFiles,
       draftRecord.upgradeSavedFiles ?? {},
     );
-    const targetPluginId = `workspace:${targetName}`;
-    const standalonePrefix = skillPrefix(skillName);
-    const recordTargetState = (proposed: boolean) => {
+    const recordTargetState = (proposed: boolean, binarySkippedCount: number) => {
       const openNotice: PluginDraftRecord["openNotice"] =
-        skippedBinary > 0
+        binarySkippedCount > 0
           ? {
               key: "upgradeSkippedBinary",
-              values: { name: targetName, count: skippedBinary },
+              values: { name: targetName, count: binarySkippedCount },
             }
           : {
               key: proposed ? "upgradedToPluginProposed" : "upgradedToPlugin",
@@ -863,8 +872,9 @@ export function SkillStudio({ skillName }: { skillName: string }) {
         if (!resuming && ws.files.some((f) => f.path.startsWith(prefix))) {
           throw new FileExistsError(prefix);
         }
-        for (const item of writes) {
-          ws.write(item.path, item.content);
+        const manifestContent = outFiles[AGENT_PLUGIN_MANIFEST];
+        if (manifestContent) {
+          ws.write(`${prefix}${AGENT_PLUGIN_MANIFEST}`, manifestContent);
         }
         const legacyFiles = ws.files
           .filter((f) => f.path.startsWith(standalonePrefix))
@@ -874,34 +884,34 @@ export function SkillStudio({ skillName }: { skillName: string }) {
               Number(b.path === `${standalonePrefix}SKILL.md`),
           );
         for (const legacy of legacyFiles) {
-          ws.remove(legacy.path);
+          const rel = legacy.path.slice(standalonePrefix.length);
+          await ws.rename(legacy.path, `${pluginSkillPrefix}${rel}`);
         }
         updateDraftRecord(currentDraftKey, (prev) => ({ ...prev, upgradeSavedFiles: undefined }));
-        recordTargetState(false);
+        recordTargetState(false, 0);
         ws.close(skillTab(skillName));
         workbench.editor.open(pluginStudioTab(targetPluginId));
         return;
       }
 
-      if (!resuming) {
-        const [rootFiles, existingDetail] = await Promise.all([
-          listServerFiles(null),
-          apiFetch(`/api/plugins/${encodeURIComponent(targetPluginId)}/detail`, {
-            cache: "no-store",
-          }),
-        ]);
-        if (rootFiles === "starting") {
-          throw new StudioError("upgradeFailed");
-        }
-        if (
-          (Array.isArray(rootFiles) && rootFiles.some((f) => f.path.startsWith(prefix))) ||
-          existingDetail.ok
-        ) {
-          throw new FileExistsError(prefix);
-        }
+      const [rootFiles, existingDetail] = await Promise.all([
+        listServerFiles(null),
+        !resuming
+          ? apiFetch(`/api/plugins/${encodeURIComponent(targetPluginId)}/detail`, {
+              cache: "no-store",
+            })
+          : Promise.resolve(null),
+      ]);
+      if (rootFiles === "starting" || !Array.isArray(rootFiles)) {
+        throw new StudioError("upgradeFailed");
+      }
+      if (
+        !resuming &&
+        (rootFiles.some((f) => f.path.startsWith(prefix)) || Boolean(existingDetail?.ok))
+      ) {
+        throw new FileExistsError(prefix);
       }
 
-      const direct = skillsCtx.canSetDefaults && skillProposals.length === 0;
       const note = upgradeProposalNote(skillName);
       for (const item of writes) {
         const contentType = item.rel.endsWith(".json")
@@ -972,43 +982,71 @@ export function SkillStudio({ skillName }: { skillName: string }) {
       }
 
       if (direct) {
-        // Retire the standalone skills/<name>/ folder after the plugin files exist
-        // so workspace_catalog loads the upgraded plugin skill instead of keeping
-        // the old standalone copy shadowing it. Delete SKILL.md last so a partial
-        // failure leaves the skill visible and retryable.
-        try {
-          const latestRoot = await listServerFiles(null);
-          if (latestRoot === "starting" || !Array.isArray(latestRoot)) {
-            throw new Error();
+        // Move every file under skills/<name>/ into plugins/<name>/skills/<name>/ via
+        // PATCH rename so binary files, >1 MB files, revision history, and any newer
+        // edits on the server are preserved intact. SKILL.md moves last so a partial
+        // failure keeps the skill listed and retryable.
+        const latestRoot = await listServerFiles(null);
+        if (latestRoot === "starting" || !Array.isArray(latestRoot)) {
+          throw new StudioError("upgradeFailed");
+        }
+        const steps = planStandaloneRetirement(
+          latestRoot.map((f) => f.path),
+          skillName,
+          pluginSkillPrefix,
+        );
+        for (const step of steps) {
+          if (step.kind === "move" && step.to) {
+            await renameServerFile(step.from, step.to, null);
+          } else {
+            await deleteServerFile(step.from, null);
           }
-          const legacyFiles = latestRoot
-            .filter((f) => f.path.startsWith(standalonePrefix))
-            .sort(
-              (a, b) =>
-                Number(a.path === `${standalonePrefix}SKILL.md`) -
-                Number(b.path === `${standalonePrefix}SKILL.md`),
-            );
-          for (const legacy of legacyFiles) {
-            await deleteServerFile(legacy.path, null);
-          }
-        } catch (err) {
-          throw new StudioError(
-            "upgradeRetireFailed",
-            err instanceof Error && err.message ? err.message : undefined,
-            { name: targetName },
-          );
         }
       }
 
       updateDraftRecord(currentDraftKey, (prev) => ({ ...prev, upgradeSavedFiles: undefined }));
       await Promise.all([ws.refresh(), skillsCtx.reload()]);
-      recordTargetState(!direct);
+      recordTargetState(!direct, direct ? 0 : skippedBinary);
       if (direct) {
         ws.close(skillTab(skillName));
       }
       workbench.editor.open(pluginStudioTab(targetPluginId));
     } catch (err) {
       setNotice(failure(err, "upgradeFailed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const retireLegacyToExistingPlugin = async () => {
+    const targetName = slugifySkillName(skillName);
+    if (!targetName || !isValidSkillName(targetName) || ws.storageMode !== "server") return;
+    const targetPluginId = `workspace:${targetName}`;
+    const pluginSkillPrefix = `plugins/${targetName}/skills/${targetName}/`;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const latestRoot = await listServerFiles(null);
+      if (latestRoot === "starting" || !Array.isArray(latestRoot)) {
+        throw new StudioError("upgradeRetireFailed", undefined, { name: targetName });
+      }
+      const steps = planStandaloneRetirement(
+        latestRoot.map((f) => f.path),
+        skillName,
+        pluginSkillPrefix,
+      );
+      for (const step of steps) {
+        if (step.kind === "move" && step.to) {
+          await renameServerFile(step.from, step.to, null);
+        } else {
+          await deleteServerFile(step.from, null);
+        }
+      }
+      await Promise.all([ws.refresh(), skillsCtx.reload()]);
+      ws.close(skillTab(skillName));
+      workbench.editor.open(pluginStudioTab(targetPluginId));
+    } catch (err) {
+      setNotice(failure(err, "upgradeRetireFailed"));
     } finally {
       setBusy(false);
     }
@@ -1353,28 +1391,52 @@ export function SkillStudio({ skillName }: { skillName: string }) {
         </div>
       </header>
 
-      {/* Legacy standalone skill upgrade bar */}
-      {!isNew && !parentWorkspacePlugin && isEditable && (
-        <div
-          data-testid="skill-upgrade-plugin-bar"
-          className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-surface-raised px-5 py-2 text-label"
-        >
-          <span className="min-w-0 flex-1 text-[var(--muted-foreground)]">
-            {t("legacyUpgradeHint", { name: skillName })}
-          </span>
-          <Button
-            variant="outline"
-            size="xs"
-            data-testid="skill-upgrade-plugin-button"
-            disabled={busy}
-            onClick={() => void upgradeToPlugin()}
-            className="shrink-0 bg-brand-tint text-brand-text border-transparent hover:opacity-90"
+      {/* Legacy standalone skill upgrade / finish-upgrade bar */}
+      {!isNew && !parentWorkspacePlugin && isEditable && (() => {
+        const hasInProgressUpgrade = Object.keys(draftRecord.upgradeSavedFiles ?? {}).length > 0;
+        const readyUpgradedPlugin =
+          !hasInProgressUpgrade &&
+          ws.storageMode === "server" &&
+          skillsCtx.canSetDefaults &&
+          skillsCtx.plugins.some((p) => p.id === `workspace:${skillName}`);
+        return (
+          <div
+            data-testid="skill-upgrade-plugin-bar"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-surface-raised px-5 py-2 text-label"
           >
-            <Puzzle className="size-3.5" />
-            {t("upgradeToPlugin")}
-          </Button>
-        </div>
-      )}
+            <span className="min-w-0 flex-1 text-[var(--muted-foreground)]">
+              {t(readyUpgradedPlugin ? "legacyUpgradeFinishHint" : "legacyUpgradeHint", {
+                name: skillName,
+              })}
+            </span>
+            {readyUpgradedPlugin ? (
+              <Button
+                variant="outline"
+                size="xs"
+                data-testid="skill-retire-legacy-button"
+                disabled={busy}
+                onClick={() => void retireLegacyToExistingPlugin()}
+                className="shrink-0 bg-brand-tint text-brand-text border-transparent hover:opacity-90"
+              >
+                <Puzzle className="size-3.5" />
+                {t("legacyUpgradeFinishAction")}
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                size="xs"
+                data-testid="skill-upgrade-plugin-button"
+                disabled={busy}
+                onClick={() => void upgradeToPlugin()}
+                className="shrink-0 bg-brand-tint text-brand-text border-transparent hover:opacity-90"
+              >
+                <Puzzle className="size-3.5" />
+                {t("upgradeToPlugin")}
+              </Button>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Banners: incoming AI update conflict, notices, pending approval bar, safety flags */}
       {incomingUpdate && (

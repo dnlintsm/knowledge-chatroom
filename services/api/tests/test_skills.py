@@ -510,7 +510,9 @@ def test_select_proposed_skill_items_supports_plugin_skills():
         },
     ]
     # Matches plugin-bundled proposals in deterministic collation order when no standalone exists.
-    prefix, chosen = SkillService._select_proposed_skill_items(listed, "wafer-check", mine_only=True)
+    prefix, chosen = SkillService._select_proposed_skill_items(
+        listed, "wafer-check", mine_only=True
+    )
     assert prefix == "plugins/wafer-kit/skills/wafer-check/"
     assert {rel: item["sha256"] for rel, item in chosen.items()} == {
         "SKILL.md": "p1",
@@ -588,7 +590,9 @@ async def test_plugin_skill_draft_trials(skills_api, database):
     }
 
     run_bob = (
-        await api.get("/plugins/run?thread=bob-plugin-t1", headers=storage_token("kc|bob", "remote"))
+        await api.get(
+            "/plugins/run?thread=bob-plugin-t1", headers=storage_token("kc|bob", "remote")
+        )
     ).json()["skills"]
     draft_skill = next(s for s in run_bob if s["name"] == "wafer-kit")
     assert draft_skill["source"] == "draft"

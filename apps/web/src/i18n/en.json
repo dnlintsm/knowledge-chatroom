@@ -482,7 +482,13 @@
     "upgradeSkippedBinary": "Upgraded text files to plugins/{name}/; {count, plural, one {# binary file was} other {# binary files were}} skipped.",
     "saveBeforeUpgrade": "Save your edits before upgrading to a plugin package.",
     "skillPendingApprovalHint": "This skill is waiting for approval before it can be run in chat.",
-    "upgradeRetireFailed": "Created plugins/{name}/, but couldn’t retire the old skills/{name}/ copy. Click Upgrade again to finish."
+    "upgradeRetireFailed": "Couldn’t finish retiring legacy skills/{name}/. Try again to complete switching to plugins/{name}/.",
+    "shadowedStandaloneNotice": "Legacy standalone skills/{name}/ is still shadowing /{name}. Remove skills/{name}/ (uncopied files will move into this plugin) to activate the plugin version.",
+    "retireStandaloneAction": "Remove skills/{name}/",
+    "standaloneRetired": "Removed legacy skills/{name}/; /{name} now runs from this plugin.",
+    "legacyUpgradeFinishHint": "Plugin plugins/{name}/ already exists, while legacy skills/{name}/ is still shadowing /{name}. Move remaining files and remove skills/{name}/ to activate it.",
+    "legacyUpgradeFinishAction": "Finish upgrade & open plugin",
+    "skillNameTaken": "A workspace skill named /{name} already exists (skills/{name}/). Choose another name or upgrade the existing skill."
   },
   "entry": {
     "denied": "You can't open this workspace",

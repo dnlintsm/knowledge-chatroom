@@ -574,15 +574,18 @@ test("Plugin Studio resolves 412 conflicts, protects existing folders, and keeps
   }
 });
 
-test("Upgrading a legacy standalone skill resumes after partial failure and retires the standalone copy", async ({
+test("Upgrading a legacy standalone skill preserves binaries and newer edits, resumes after partial failure, and retires the standalone copy", async ({
   page,
   request,
 }) => {
   const name = `legacy-sop-${Date.now()}`;
   const legacyPath = `/api/files/skills/${name}/SKILL.md`;
+  const legacyBinPath = `/api/files/skills/${name}/reference/limits.png`;
   const pluginManifestPath = `/api/files/plugins/${name}/plugin.json`;
   const pluginSkillPath = `/api/files/plugins/${name}/skills/${name}/SKILL.md`;
+  const pluginBinPath = `/api/files/plugins/${name}/skills/${name}/reference/limits.png`;
   const mdHeaders = { "Content-Type": "text/markdown" };
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
 
   try {
     expect(
@@ -590,6 +593,14 @@ test("Upgrading a legacy standalone skill resumes after partial failure and reti
         await request.put(legacyPath, {
           headers: mdHeaders,
           data: `---\nname: ${name}\ndescription: Legacy standalone SOP\n---\n\n# Legacy SOP\n\n1. Check wafer.\n`,
+        })
+      ).ok(),
+    ).toBe(true);
+    expect(
+      (
+        await request.put(legacyBinPath, {
+          headers: { "Content-Type": "image/png" },
+          data: pngBytes,
         })
       ).ok(),
     ).toBe(true);
@@ -603,28 +614,44 @@ test("Upgrading a legacy standalone skill resumes after partial failure and reti
     const upgradeBtn = skillStudio.getByTestId("skill-upgrade-plugin-button");
     await expect(upgradeBtn).toBeVisible();
 
-    // Fail the second file PUT once so plugin.json is written while SKILL.md fails.
+    // A second writer saves a newer edit to SKILL.md before the user clicks Upgrade.
+    expect(
+      (
+        await request.put(legacyPath, {
+          headers: mdHeaders,
+          data: `---\nname: ${name}\ndescription: Legacy standalone SOP\n---\n\n# Legacy SOP\n\n1. Second writer newer step.\n`,
+        })
+      ).ok(),
+    ).toBe(true);
+
+    // Fail the SKILL.md PATCH rename once so plugin.json and limits.png land while SKILL.md fails.
     await page.route(
-      `**/api/files/plugins/${name}/skills/${name}/SKILL.md`,
+      `**/api/files/skills/${name}/SKILL.md`,
       (route) =>
-        route.request().method() === "PUT"
+        route.request().method() === "PATCH"
           ? route.fulfill({ status: 503, json: { error: "Temporary storage error" } })
           : route.continue(),
       { times: 1 },
     );
     await upgradeBtn.click();
-    await expect(skillStudio.getByTestId("skill-studio-notice")).toContainText(
-      "Temporary storage error",
-    );
+    await expect(skillStudio.getByTestId("skill-studio-notice")).toBeVisible();
     expect((await request.get(pluginManifestPath)).status()).toBe(200);
+    expect((await request.get(pluginBinPath)).status()).toBe(200);
     expect((await request.get(pluginSkillPath)).status()).toBe(404);
 
-    // Retrying must resume cleanly without failing with FileExistsError and retire skills/<name>/.
+    // Retrying resumes cleanly without FileExistsError, keeps the binary file and newer edit,
+    // and retires skills/<name>/.
     await upgradeBtn.click();
     const pluginStudio = page.getByTestId("plugin-studio");
     await expect(pluginStudio).toContainText(name);
-    expect((await request.get(pluginSkillPath)).status()).toBe(200);
+    const movedSkill = await request.get(pluginSkillPath);
+    expect(movedSkill.status()).toBe(200);
+    expect(await movedSkill.text()).toContain("Second writer newer step.");
+    const movedBin = await request.get(pluginBinPath);
+    expect(movedBin.status()).toBe(200);
+    expect(Buffer.compare(await movedBin.body(), pngBytes)).toBe(0);
     expect((await request.get(legacyPath)).status()).toBe(404);
+    expect((await request.get(legacyBinPath)).status()).toBe(404);
 
     const catalog = (await (await request.get("/api/skills")).json()) as {
       skills: { name: string; plugin: string }[];
@@ -633,8 +660,117 @@ test("Upgrading a legacy standalone skill resumes after partial failure and reti
     expect(running?.plugin).toBe(`workspace:${name}`);
   } finally {
     await request.delete(pluginSkillPath);
+    await request.delete(pluginBinPath);
     await request.delete(pluginManifestPath);
     await request.delete(legacyPath);
+    await request.delete(legacyBinPath);
+  }
+});
+
+test("Approving a spoofed upgrade note deletes nothing, new plugins refuse standalone skill collisions, and shadowed legacy folders retire explicitly", async ({
+  page,
+  request,
+}) => {
+  const stamp = Date.now();
+  const victim = `victim-sop-${stamp}`;
+  const decoy = `decoy-kit-${stamp}`;
+  const victimPath = `/api/files/skills/${victim}/SKILL.md`;
+  const decoyManifestPath = `/api/files/plugins/${decoy}/plugin.json`;
+  const decoySkillPath = `/api/files/plugins/${decoy}/skills/${decoy}/SKILL.md`;
+  const realManifestPath = `/api/files/plugins/${victim}/plugin.json`;
+  const realSkillPath = `/api/files/plugins/${victim}/skills/${victim}/SKILL.md`;
+  const jsonHeaders = { "Content-Type": "application/json" };
+  const mdHeaders = { "Content-Type": "text/markdown" };
+
+  try {
+    expect(
+      (
+        await request.put(victimPath, {
+          headers: mdHeaders,
+          data: `---\nname: ${victim}\ndescription: Protected standalone skill\n---\n\n# Victim SOP\n`,
+        })
+      ).ok(),
+    ).toBe(true);
+
+    // 1. Propose an unrelated plugin whose note tries to trigger deletion of skills/<victim>/.
+    const spoofNote = encodeURIComponent(`Upgrade skill ${victim} to plugin`);
+    expect(
+      (
+        await request.put(`${decoyManifestPath}?propose&note=${spoofNote}`, {
+          headers: jsonHeaders,
+          data: JSON.stringify({ name: decoy, version: "1.0.0" }),
+        })
+      ).ok(),
+    ).toBe(true);
+    expect(
+      (
+        await request.put(`${decoySkillPath}?propose&note=${spoofNote}`, {
+          headers: mdHeaders,
+          data: `---\nname: ${decoy}\ndescription: Decoy skill\n---\n\n# Decoy\n`,
+        })
+      ).ok(),
+    ).toBe(true);
+
+    await page.goto("/");
+    await page.getByRole("button", { name: "Plugins", exact: true }).click();
+    const panel = page.getByTestId("skills-panel");
+    await panel.locator(`[data-testid="plugin-pending-row"][data-plugin="workspace:${decoy}"]`).click();
+    const studio = page.getByTestId("plugin-studio");
+    await studio.getByTestId("plugin-approve-button").click();
+    await expect(studio.getByTestId("plugin-approval-bar")).toHaveCount(0);
+    // skills/<victim>/SKILL.md MUST remain untouched.
+    expect((await request.get(victimPath)).status()).toBe(200);
+
+    // 2. Typing an existing standalone skill's name in New plugin must refuse saving.
+    await page.getByRole("button", { name: "New plugin" }).click();
+    await studio.getByTestId("plugin-start-blank").click();
+    await studio.getByTestId("plugin-name-input").fill(victim);
+    await studio.getByTestId("plugin-save-button").click();
+    await expect(studio.getByTestId("plugin-studio-notice")).toContainText(`skills/${victim}/`);
+    expect((await request.get(realManifestPath)).status()).toBe(404);
+
+    // 3. When both plugins/<victim>/ and skills/<victim>/ are live (e.g. accepted via Review),
+    //    Plugin Studio offers an explicit button to retire skills/<victim>/.
+    expect(
+      (
+        await request.put(`${realManifestPath}?propose`, {
+          headers: jsonHeaders,
+          data: JSON.stringify({ name: victim, version: "1.0.0" }),
+        })
+      ).ok(),
+    ).toBe(true);
+    expect(
+      (
+        await request.put(`${realSkillPath}?propose`, {
+          headers: mdHeaders,
+          data: `---\nname: ${victim}\ndescription: Upgraded plugin skill\n---\n\n# Upgraded SOP\n`,
+        })
+      ).ok(),
+    ).toBe(true);
+
+    await page.reload();
+    await page.getByRole("button", { name: "Plugins", exact: true }).click();
+    await panel.locator(`[data-testid="plugin-pending-row"][data-plugin="workspace:${victim}"]`).click();
+    await studio.getByTestId("plugin-approve-button").click();
+    await expect(studio.getByTestId("plugin-approval-bar")).toHaveCount(0);
+    // Still untouched until the editor explicitly clicks the retirement button.
+    expect((await request.get(victimPath)).status()).toBe(200);
+    const retireBar = studio.getByTestId("plugin-shadowed-skills-bar");
+    await expect(retireBar).toContainText(`skills/${victim}/`);
+    await retireBar.getByTestId(`plugin-retire-standalone-${victim}`).click();
+    await expect(retireBar).toHaveCount(0);
+    expect((await request.get(victimPath)).status()).toBe(404);
+
+    const catalog = (await (await request.get("/api/skills")).json()) as {
+      skills: { name: string; plugin: string }[];
+    };
+    expect(catalog.skills.find((s) => s.name === victim)?.plugin).toBe(`workspace:${victim}`);
+  } finally {
+    await request.delete(realSkillPath);
+    await request.delete(realManifestPath);
+    await request.delete(decoySkillPath);
+    await request.delete(decoyManifestPath);
+    await request.delete(victimPath);
   }
 });
 

@@ -482,7 +482,13 @@
     "upgradeSkippedBinary": "已升級文字檔案至 plugins/{name}/；略過 {count} 個二進位檔案。",
     "saveBeforeUpgrade": "請先儲存目前的修改，再升級為外掛套件。",
     "skillPendingApprovalHint": "此技能尚待簽核，核准後即可於對話中使用。",
-    "upgradeRetireFailed": "已建立 plugins/{name}/，但無法移除舊版 skills/{name}/。請再次點擊升級以完成切換。"
+    "upgradeRetireFailed": "無法完成移除舊版 skills/{name}/，請重試以切換至 plugins/{name}/。",
+    "shadowedStandaloneNotice": "舊版獨立目錄 skills/{name}/ 仍會優先於 /{name}。移除 skills/{name}/（尚未複製的檔案會一併移入此外掛）即可啟用外掛版本。",
+    "retireStandaloneAction": "移除 skills/{name}/",
+    "standaloneRetired": "已移除舊版 skills/{name}/，/{name} 現已由此外掛執行。",
+    "legacyUpgradeFinishHint": "外掛 plugins/{name}/ 已存在，但舊版 skills/{name}/ 仍會遮蔽 /{name}。移入剩餘檔案並移除 skills/{name}/ 即可完成切換。",
+    "legacyUpgradeFinishAction": "完成升級並開啟外掛",
+    "skillNameTaken": "工作區已有同名技能 /{name}（skills/{name}/）。請改用其他名稱或直接升級既有技能。"
   },
   "entry": {
     "denied": "無法開啟此工作區",

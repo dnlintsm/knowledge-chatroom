@@ -706,22 +706,73 @@ export function syncStarterSkillOnPluginRename(options: {
   };
 }
 
-const UPGRADE_NOTE_RE = /^Upgrade skill ([a-z0-9-]+) to plugin$/;
-
 export function upgradeProposalNote(skillName: string): string {
   return `Upgrade skill ${skillName} to plugin`;
 }
 
+export interface StandaloneRetireStep {
+  kind: "move" | "delete";
+  from: string;
+  to?: string;
+}
+
 /**
- * Extracts the standalone skill name when a plugin's pending proposals came
- * from the one-click standalone-skill upgrade flow.
+ * Plans how to retire a legacy standalone `skills/<skillName>/` folder once
+ * `pluginSkillPrefix` (`plugins/<plugin>/skills/<skillName>/`) exists:
+ * - Files present only in `skills/<skillName>/` (for example binaries or >1 MB
+ *   files omitted from a proposal) are moved into the plugin via rename so no
+ *   data is lost.
+ * - Files already present in the plugin are deleted from `skills/<skillName>/`.
+ * `SKILL.md` is always last so a partial failure keeps the legacy skill visible.
  */
-export function upgradedSkillFromProposals(
-  proposals: readonly { note?: string | null }[],
-): string | null {
-  for (const p of proposals) {
-    const match = p.note ? UPGRADE_NOTE_RE.exec(p.note.trim()) : null;
-    if (match) return match[1];
+export function planStandaloneRetirement(
+  rootPaths: readonly string[],
+  skillName: string,
+  pluginSkillPrefix: string,
+): StandaloneRetireStep[] {
+  const standalonePrefix = `skills/${skillName}/`;
+  const existingInPlugin = new Set<string>();
+  for (const path of rootPaths) {
+    if (path.startsWith(pluginSkillPrefix)) {
+      existingInPlugin.add(path.slice(pluginSkillPrefix.length));
+    }
+  }
+  const legacyPaths = rootPaths
+    .filter((p) => p.startsWith(standalonePrefix))
+    .sort(
+      (a, b) =>
+        Number(a === `${standalonePrefix}SKILL.md`) -
+        Number(b === `${standalonePrefix}SKILL.md`),
+    );
+  return legacyPaths.map((from) => {
+    const rel = from.slice(standalonePrefix.length);
+    if (!existingInPlugin.has(rel)) {
+      return { kind: "move", from, to: `${pluginSkillPrefix}${rel}` };
+    }
+    return { kind: "delete", from };
+  });
+}
+
+/**
+ * Returns the first bundled skill name that collides with an existing workspace
+ * standalone `skills/<name>/` folder (or another workspace skill of the same
+ * name), which would shadow the new plugin's skill in the catalog.
+ */
+export function findCollidingWorkspaceSkill(options: {
+  skillNames: readonly string[];
+  rootPaths: readonly string[];
+  workspaceSkillNames: Iterable<string>;
+}): string | null {
+  const taken = new Set<string>();
+  for (const name of options.workspaceSkillNames) {
+    if (name) taken.add(name);
+  }
+  for (const path of options.rootPaths) {
+    const match = /^skills\/([^/]+)\//.exec(path);
+    if (match) taken.add(match[1]);
+  }
+  for (const name of options.skillNames) {
+    if (taken.has(name)) return name;
   }
   return null;
 }

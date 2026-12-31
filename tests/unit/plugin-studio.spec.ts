@@ -11,9 +11,11 @@ import {
   buildUpgradePluginFiles,
   captureDraftBaseShas,
   createStarterPluginFiles,
+  findCollidingWorkspaceSkill,
   isSingleSkillSimplePackage,
   parsePluginPackage,
   pickAvailablePluginName,
+  planStandaloneRetirement,
   planUpgradeWrites,
   rebaseDraftBaseShas,
   resolveExpectedSha,
@@ -21,8 +23,6 @@ import {
   serializeMcpConfig,
   serializePluginManifest,
   syncStarterSkillOnPluginRename,
-  upgradeProposalNote,
-  upgradedSkillFromProposals,
   validateMcpServers,
   type McpServerDraft,
   type PluginSavedFile,
@@ -378,11 +378,58 @@ test.describe("plugin-studio-model", () => {
     expect(renamed?.drafts["skills/wafer-kit/SKILL.md"]).toContain("name: wafer-kit");
   });
 
-  test("upgradedSkillFromProposals extracts the legacy skill name only from upgrade proposals", () => {
+  test("planStandaloneRetirement moves uncopied files into the plugin and removes SKILL.md last", () => {
+    const steps = planStandaloneRetirement(
+      [
+        "skills/wafer-check/SKILL.md",
+        "skills/wafer-check/reference/limits.png",
+        "skills/wafer-check/reference/spec.md",
+        "plugins/wafer-check/plugin.json",
+        "plugins/wafer-check/skills/wafer-check/SKILL.md",
+      ],
+      "wafer-check",
+      "plugins/wafer-check/skills/wafer-check/",
+    );
+    expect(steps).toEqual([
+      {
+        kind: "move",
+        from: "skills/wafer-check/reference/limits.png",
+        to: "plugins/wafer-check/skills/wafer-check/reference/limits.png",
+      },
+      {
+        kind: "move",
+        from: "skills/wafer-check/reference/spec.md",
+        to: "plugins/wafer-check/skills/wafer-check/reference/spec.md",
+      },
+      {
+        kind: "delete",
+        from: "skills/wafer-check/SKILL.md",
+      },
+    ]);
+  });
+
+  test("findCollidingWorkspaceSkill detects standalone skills/ and workspace skill collisions", () => {
     expect(
-      upgradedSkillFromProposals([{ note: upgradeProposalNote("handover-note") }]),
-    ).toBe("handover-note");
-    expect(upgradedSkillFromProposals([{ note: "Update plugin handover-note" }])).toBeNull();
+      findCollidingWorkspaceSkill({
+        skillNames: ["etch-check"],
+        rootPaths: ["skills/etch-check/SKILL.md"],
+        workspaceSkillNames: [],
+      }),
+    ).toBe("etch-check");
+    expect(
+      findCollidingWorkspaceSkill({
+        skillNames: ["wafer-sop"],
+        rootPaths: ["plugins/kit/plugin.json"],
+        workspaceSkillNames: ["wafer-sop"],
+      }),
+    ).toBe("wafer-sop");
+    expect(
+      findCollidingWorkspaceSkill({
+        skillNames: ["fresh-sop"],
+        rootPaths: ["skills/other/SKILL.md"],
+        workspaceSkillNames: ["other"],
+      }),
+    ).toBeNull();
   });
 
   test("planUpgradeWrites resumes interrupted upgrades without rewriting unchanged files", () => {
