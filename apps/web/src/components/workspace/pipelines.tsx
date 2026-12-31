@@ -96,6 +96,17 @@ type Confirm =
   | { kind: "revokeKey"; pipeline: Pipeline; key: PipelineKey }
   | { kind: "handOver"; pipeline: Pipeline };
 
+/** A Member's own pipelines, from the switcher. Owners and Admins have them in the Admin panel. */
+export function PipelinesDialog({ workspace, onClose }: { workspace: WorkspaceInfo; onClose: () => void }) {
+  const ui = useTranslations("review");
+  const [busy, setBusy] = useState(false);
+  return (
+    <Dialog label={ui("pipelines")} wide onClose={() => !busy && onClose()}>
+      <PipelinesSection workspace={workspace} shown onBusy={setBusy} />
+    </Dialog>
+  );
+}
+
 /**
  * Pipelines (docs/pipeline-identities.md, "Screens"): named keys for work
  * that runs on its own, each acting for its owner with only the places and
@@ -103,7 +114,17 @@ type Confirm =
  * every one, revoke any, and hand one over. A key is shown once, when it is
  * made.
  */
-export function PipelinesDialog({ workspace, onClose }: { workspace: WorkspaceInfo; onClose: () => void }) {
+export function PipelinesSection({
+  workspace,
+  shown,
+  onBusy,
+}: {
+  workspace: WorkspaceInfo;
+  /** False while another section shows in front; they are listed again when it is back. */
+  shown: boolean;
+  /** Whether a change is being made, so the dialog around it stays open. */
+  onBusy: (busy: boolean) => void;
+}) {
   const ui = useTranslations("review");
   const manages = workspace.role === "owner" || workspace.role === "admin";
   const [everyone, setEveryone] = useState(false);
@@ -144,11 +165,12 @@ export function PipelinesDialog({ workspace, onClose }: { workspace: WorkspaceIn
   }, [everyone]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (shown) void load();
+  }, [load, shown]);
 
   const act = async (run: () => Promise<void>) => {
     setBusy(true);
+    onBusy(true);
     setError(null);
     try {
       await run();
@@ -158,6 +180,7 @@ export function PipelinesDialog({ workspace, onClose }: { workspace: WorkspaceIn
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
+      onBusy(false);
     }
   };
 
@@ -171,92 +194,90 @@ export function PipelinesDialog({ workspace, onClose }: { workspace: WorkspaceIn
     });
 
   return (
-    <Dialog label={ui("pipelines")} wide onClose={() => !busy && onClose()}>
-      <div ref={content} className="flex flex-col gap-3 text-sm">
-        {revealed ? (
-          <KeyReveal name={revealed.name} pipelineKey={revealed.key} onDone={() => setRevealed(null)} />
-        ) : creating ? (
-          <NewPipeline
-            onCancel={() => setCreating(false)}
-            onMade={async (made) => {
-              setCreating(false);
-              setRevealed({ name: made.pipeline.name, key: made.key });
-              await load();
-            }}
-          />
-        ) : (
-          <>
-            <div className="flex items-center gap-2">
-              <p className="min-w-0 flex-1 text-xs text-[var(--muted-foreground)]">
-                {ui("aPipelineLetsAScriptOr")}
-              </p>
-              <Button size="sm" onClick={() => setCreating(true)}>
-                <Plus className="size-3.5" /> {ui("newPipeline")}
-              </Button>
-            </div>
-            {manages && (
-              <SegmentedControl aria-label={ui("whosePipelines")}>
-                <SegmentedControlItem selected={!everyone} onClick={() => setEveryone(false)}>
-                  {ui("yours")}
-                </SegmentedControlItem>
-                <SegmentedControlItem selected={everyone} onClick={() => setEveryone(true)}>
-                  {ui("everyoneS")}
-                </SegmentedControlItem>
-              </SegmentedControl>
-            )}
-            {!pipelines && !error && <p className="text-[var(--muted-foreground)]">{ui("loading")}</p>}
-            {pipelines?.length === 0 && (
-              <p className="text-xs text-[var(--muted-foreground)]">
-                {everyone ? ui("nobodyInThisWorkspaceHasMade") : ui("youHavenTMadeAPipeline")}
-              </p>
-            )}
-            {pipelines && pipelines.length > 0 && (
-              <ul aria-label={ui("pipelines")} className="flex flex-col gap-2">
-                {pipelines.map((p) => (
-                  <PipelineCard
-                    key={p.id}
-                    pipeline={p}
-                    names={names}
-                    showOwner={everyone}
-                    may={pipelineActions(p, me, manages)}
-                    busy={busy}
-                    confirm={confirm?.pipeline.id === p.id ? confirm : null}
-                    onConfirm={setConfirm}
-                    onAddKey={() => void addKey(p)}
-                    onRevoke={() =>
-                      void act(async () => {
-                        await pipelinesApi(`/${encodeURIComponent(p.id)}`, { method: "DELETE" });
-                      })
-                    }
-                    onRevokeKey={(key) =>
-                      void act(async () => {
-                        await pipelinesApi(`/${encodeURIComponent(p.id)}/keys/${encodeURIComponent(key.id)}`, {
-                          method: "DELETE",
-                        });
-                      })
-                    }
-                    onHandOver={(userId) =>
-                      void act(async () => {
-                        await pipelinesApi(`/${encodeURIComponent(p.id)}/owner`, {
-                          method: "POST",
-                          body: JSON.stringify({ userId }),
-                        });
-                      })
-                    }
-                    workspace={workspace}
-                  />
-                ))}
-              </ul>
-            )}
-          </>
-        )}
-        {error && (
-          <p role="alert" className="text-xs text-red-500">
-            {error}
-          </p>
-        )}
-      </div>
-    </Dialog>
+    <div ref={content} className="flex flex-col gap-3 text-sm">
+      {revealed ? (
+        <KeyReveal name={revealed.name} pipelineKey={revealed.key} onDone={() => setRevealed(null)} />
+      ) : creating ? (
+        <NewPipeline
+          onCancel={() => setCreating(false)}
+          onMade={async (made) => {
+            setCreating(false);
+            setRevealed({ name: made.pipeline.name, key: made.key });
+            await load();
+          }}
+        />
+      ) : (
+        <>
+          <div className="flex items-center gap-2">
+            <p className="min-w-0 flex-1 text-xs text-[var(--muted-foreground)]">
+              {ui("aPipelineLetsAScriptOr")}
+            </p>
+            <Button size="sm" onClick={() => setCreating(true)}>
+              <Plus className="size-3.5" /> {ui("newPipeline")}
+            </Button>
+          </div>
+          {manages && (
+            <SegmentedControl aria-label={ui("whosePipelines")}>
+              <SegmentedControlItem selected={!everyone} onClick={() => setEveryone(false)}>
+                {ui("yours")}
+              </SegmentedControlItem>
+              <SegmentedControlItem selected={everyone} onClick={() => setEveryone(true)}>
+                {ui("everyoneS")}
+              </SegmentedControlItem>
+            </SegmentedControl>
+          )}
+          {!pipelines && !error && <p className="text-[var(--muted-foreground)]">{ui("loading")}</p>}
+          {pipelines?.length === 0 && (
+            <p className="text-xs text-[var(--muted-foreground)]">
+              {everyone ? ui("nobodyInThisWorkspaceHasMade") : ui("youHavenTMadeAPipeline")}
+            </p>
+          )}
+          {pipelines && pipelines.length > 0 && (
+            <ul aria-label={ui("pipelines")} className="flex flex-col gap-2">
+              {pipelines.map((p) => (
+                <PipelineCard
+                  key={p.id}
+                  pipeline={p}
+                  names={names}
+                  showOwner={everyone}
+                  may={pipelineActions(p, me, manages)}
+                  busy={busy}
+                  confirm={confirm?.pipeline.id === p.id ? confirm : null}
+                  onConfirm={setConfirm}
+                  onAddKey={() => void addKey(p)}
+                  onRevoke={() =>
+                    void act(async () => {
+                      await pipelinesApi(`/${encodeURIComponent(p.id)}`, { method: "DELETE" });
+                    })
+                  }
+                  onRevokeKey={(key) =>
+                    void act(async () => {
+                      await pipelinesApi(`/${encodeURIComponent(p.id)}/keys/${encodeURIComponent(key.id)}`, {
+                        method: "DELETE",
+                      });
+                    })
+                  }
+                  onHandOver={(userId) =>
+                    void act(async () => {
+                      await pipelinesApi(`/${encodeURIComponent(p.id)}/owner`, {
+                        method: "POST",
+                        body: JSON.stringify({ userId }),
+                      });
+                    })
+                  }
+                  workspace={workspace}
+                />
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+      {error && (
+        <p role="alert" className="text-xs text-red-500">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 

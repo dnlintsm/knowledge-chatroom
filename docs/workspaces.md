@@ -230,6 +230,10 @@ Owners and Admins read the log, so it follows the reader's access:
   reader isn't granted.
 - There is no exceptional access or takeover in this milestone. Seeing redacted names needs a
   grant, and the grant is audited.
+- `GET /access/audit` answers a page at a time, by kind (`kind`) and by who made the change
+  (`actor`). `next` is the `before` of the following page. A page starts after an entry, not at
+  a number of them, so entries added meanwhile repeat and skip nothing, and every page is
+  redacted the same way.
 
 ## How a request finds its workspace
 
@@ -761,10 +765,12 @@ Experiment's title shows only to readers who can see that Experiment.
 
 | Screen | Notes |
 | --- | --- |
-| People (Admin panel) | Each member's role is a menu with only the roles the viewer may set. Remove opens a confirmation from the removal preview: the grants and groups that go, and the shared Experiments they maintain, with a link to hand them over. |
+| Admin panel | One place to manage the workspace, for its Owners and Admins: People, Groups, Pipelines (when served), Activity and Settings. The title bar's Admin and Settings open it at People; the switcher's Workspace settings and Pipelines open their own section. A Member has no way in, and gets only their own pipelines from the switcher. Without login it has only Pipelines and Settings. |
+| People (Admin panel) | A search by name, email or group. Each member's role is a menu with only the roles the viewer may set. Remove opens a confirmation from the removal preview: the grants and groups that go, and the shared Experiments they maintain, with a link to hand them over. |
 | Transfer ownership | On another member: "Make Owner", then asks whether to stay as Admin or Member, and whether to give them Full access on the root if they lack it. |
 | Leave workspace | In the switcher's menu for the current workspace. Says what happens (your access goes; your drafts, chats and memory stay private and come back if you're added again). The last Owner is told to make someone else Owner first. |
-| Workspace settings | Rename (Owners and Admins). Archive (Owners, not the default workspace), confirmed by typing the workspace's name. |
+| Activity (Admin panel) | The [audit log](#audit-log-visibility)'s changes to members, access, groups, pipelines, shared chats, comments and the workspace, newest first, by kind and by who made them, 50 at a time. |
+| Workspace settings (Admin panel) | Rename (Owners and Admins). Archive (Owners, not the default workspace), confirmed by typing the workspace's name. |
 | Archived workspaces | A section of the switcher, for Owners, with Restore. |
 | Experiment header | "Maintained by Alice · started by Bob" when they differ, and the collaborators. The maintainer adds and removes collaborators from the workspace's members (the server refuses one who can't view the node, and says so), and hands over. "No longer a member" by a departed maintainer, with Hand over for Owners and Admins. |
 | Read-only reasons (`read-only.ts`) | "Only Alice and the collaborators can edit this experiment", and the archived reason names the maintainer. |

@@ -163,6 +163,70 @@ async def test_knowledge_tree_and_sharing(api, database):
     assert {e["action"] for e in only} == {"grant.set", "grant.revoke"}
 
 
+async def test_activity_pages_while_entries_arrive(api):
+    alice = (await api.get("/access", headers=ALICE)).json()["me"]["id"]
+    await join(api, ALICE, BOB)
+    bob = (await api.get("/access", headers=BOB)).json()["me"]["id"]
+    for i in range(7):
+        await api.post("/access/groups", headers=ALICE, json={"parentId": None, "name": f"G{i}"})
+    listed = (await api.get("/access/audit?limit=1000", headers=ALICE)).json()
+    assert listed["next"] is None
+    whole = [e["id"] for e in listed["entries"]]
+
+    # A new entry before each page: every earlier entry shows once, in order.
+    read, before = [], ""
+    for i in range(50):
+        page = (await api.get(f"/access/audit?limit=2{before}", headers=ALICE)).json()
+        assert len(page["entries"]) <= 2
+        read += [e["id"] for e in page["entries"]]
+        if page["next"] is None:
+            break
+        before = f"&before={page['next']}"
+        await api.post("/access/groups", headers=ALICE, json={"parentId": None, "name": f"New {i}"})
+    assert read == whole
+
+    # A filter holds on every page.
+    page = (await api.get("/access/audit?kind=member&kind=group&limit=3", headers=ALICE)).json()
+    rest = await api.get(
+        f"/access/audit?kind=member&kind=group&limit=1000&before={page['next']}", headers=ALICE
+    )
+    seen = page["entries"] + rest.json()["entries"]
+    assert {e["action"] for e in seen} == {"group.create", "member.add"}
+    assert len({e["id"] for e in seen}) == len(seen)
+
+    # Who did it, not whom it was done to.
+    by_alice = (await api.get(f"/access/audit?actor={alice}", headers=ALICE)).json()["entries"]
+    assert {e["actorId"] for e in by_alice} == {alice}
+    by_bob = (await api.get(f"/access/audit?actor={bob}", headers=ALICE)).json()
+    assert by_bob == {"entries": [], "next": None}
+
+    for wrong in ("before=x", "before=-1", "before=", f"before={'9' * 30}", "actor=x", "actor="):
+        assert (await api.get(f"/access/audit?{wrong}", headers=ALICE)).status_code == 400, wrong
+    assert (await api.get("/access/audit?limit=2", headers=BOB)).status_code == 403
+
+
+async def test_activity_pages_keep_entries_made_at_the_same_moment(api, database):
+    ws = (await api.get("/workspaces", headers=ALICE)).json()["workspaces"][0]["id"]
+    # One transaction's entries share a time; an entry can also be older than one numbered before it.
+    async with await psycopg.AsyncConnection.connect(database) as conn:
+        for minutes in (0, 0, 0, 0, 0, 5):
+            await conn.execute(
+                "INSERT INTO audit_log (workspace_id, actor_type, action, at)"
+                " VALUES (%s, 'user', 'paging.test', now() - make_interval(mins => %s))",
+                (ws, minutes),
+            )
+    whole = (await api.get("/access/audit?kind=paging", headers=ALICE)).json()["entries"]
+    read, before = [], ""
+    while True:
+        page = (await api.get(f"/access/audit?kind=paging&limit=2{before}", headers=ALICE)).json()
+        read += page["entries"]
+        if page["next"] is None:
+            break
+        before = f"&before={page['next']}"
+    assert len(whole) == 6
+    assert read == whole
+
+
 async def test_paths_methods_and_bodies(api):
     await api.get("/access", headers=ALICE)
     # A %2F is part of the id, not a separator, as the TypeScript server reads it.

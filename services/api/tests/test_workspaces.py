@@ -451,6 +451,14 @@ async def test_grants_and_groups_are_for_members(database):
         entries = (await api.get("/access/audit", headers=as_admin)).json()["entries"]
         created = next(e for e in entries if e["action"] == "node.create")
         assert created["target"] == {"node": node, "parent": None, "redacted": True}
+        # The same on a later page.
+        await api.patch(f"/access/groups/{group}", headers=here, json={"name": "Team"})
+        newer = (await api.get("/access/audit?limit=1", headers=as_admin)).json()
+        assert newer["entries"][0]["action"] == "group.rename"
+        later = f"/access/audit?limit=1&before={newer['next']}"
+        assert (await api.get(later, headers=as_admin)).json()["entries"] == [created]
+        # Another workspace's entry is no place to start from.
+        assert (await api.get(later, headers=alice)).json() == {"entries": [], "next": None}
         own = (await api.get("/access/audit", headers=here)).json()["entries"]
         assert next(e for e in own if e["action"] == "node.create")["target"]["name"] == "Secret"
         renamed = next(e for e in entries if e["action"] == "group.create")

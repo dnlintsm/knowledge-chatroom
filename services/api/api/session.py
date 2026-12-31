@@ -2562,14 +2562,20 @@ class Session:
             ),
         )
 
-    async def audit_log(self, limit: int, kinds: list[str]) -> list[dict[str, Any]]:
+    async def audit_log(
+        self,
+        limit: int,
+        kinds: list[str],
+        actor: str | None = None,
+        before: int | None = None,
+    ) -> tuple[list[dict[str, Any]], str | None]:
         """
-        Recent changes, for Owners and Admins. A target's name, path or title shows
+        A page of changes, for Owners and Admins, and the `before` of the next. A target's name, path or title shows
         only if the reader can see that target now (docs/workspaces.md, "Audit log
         visibility"): otherwise the entry keeps its ids and says `redacted`.
         """
         self.need_admin()
-        entries = await self.access.audit_log(limit, kinds)
+        entries, following = await self.access.audit_log(limit, kinds, actor, before)
         seen: dict[tuple[str, str | None], bool] = {}
 
         async def visible(target: dict[str, Any]) -> bool:
@@ -2608,7 +2614,7 @@ class Session:
                     **{k: v for k, v in target.items() if k not in _AUDIT_CONTENT},
                     "redacted": True,
                 }
-        return entries
+        return entries, following
 
 
 class FilesSession:

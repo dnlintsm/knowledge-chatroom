@@ -3560,11 +3560,24 @@ paths:
     get:
       tags: [access]
       operationId: getAuditLog
-      summary: Recent changes, newest first (workspace owners)
+      summary: Changes to the workspace, newest first, a page at a time (its Owners and Admins)
+      description: |
+        A target's name, path or title shows only to a reader who can see that target now;
+        otherwise the entry keeps its ids and says `redacted`. Entries added while someone
+        reads move nothing between their pages.
       parameters:
         - name: limit
           in: query
+          description: How many entries a page has, at most 1000.
           schema: { type: integer, default: 100 }
+        - name: before
+          in: query
+          description: The `next` of the page before, for the entries after it.
+          schema: { type: string, pattern: "^[0-9]{1,18}$" }
+        - name: actor
+          in: query
+          description: Keep only what this user did, or what Claude or a pipeline did for them.
+          schema: { type: string, format: uuid }
         - name: kind
           in: query
           description: Keep only these kinds of action, such as `group` or `grant` (repeatable).
@@ -3580,11 +3593,15 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [entries]
+                required: [entries, next]
                 properties:
                   entries:
                     type: array
                     items: { $ref: "#/components/schemas/AuditEntry" }
+                  next:
+                    type: [string, "null"]
+                    description: The `before` of the next page; null on the last.
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/StorageError" }

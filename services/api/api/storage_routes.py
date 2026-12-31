@@ -13,7 +13,9 @@
     GET    /access/grants?node=<id> grants on a node (no node = workspace)
     POST   /access/grants           {node|null, principalType, principalId, role}
     DELETE /access/grants/<id>
-    GET    /access/audit?limit=&kind=  recent changes, newest first
+    GET    /access/audit?limit=&kind=&actor=&before=  {entries, next}: changes, newest
+                                    first, a page at a time; next is the before of the
+                                    following page
 
     GET    /nodes                   {types, rootRole, nodes}
     POST   /nodes                   {parentId|null, name} -> the new node (201)
@@ -1022,9 +1024,16 @@ async def handle_access(request: Request, session: Session) -> Response:
     if section == "audit" and not ident and method == "GET":
         limit = parse_int(first_param(request, "limit") or "100")
         kinds = [k for k in request.query_params.getlist("kind") if k]
-        return json_response(
-            200, {"entries": await session.audit_log(100 if limit is None else limit, kinds)}
+        actor = first_param(request, "actor")
+        if actor is not None and not is_uuid(actor):
+            return error(400, "actor is a user's id")
+        before = first_param(request, "before")
+        if before is not None and not re.fullmatch(r"[0-9]{1,18}", before):
+            return error(400, "before is the next of the page before")
+        entries, following = await session.audit_log(
+            100 if limit is None else limit, kinds, actor, None if before is None else int(before)
         )
+        return json_response(200, {"entries": entries, "next": following})
 
     return not_found()
 

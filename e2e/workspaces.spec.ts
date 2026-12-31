@@ -166,7 +166,8 @@ test("an Owner renames, archives and restores a workspace from the switcher", as
   const other: { id: string; slug: string } = await (await request.post("/api/workspaces", { data: { name } })).json();
   const location = page.getByRole("navigation", { name: "Location" });
   const menu = page.getByRole("menu", { name: "Workspaces" });
-  const settings = page.getByRole("dialog", { name: "Workspace settings" });
+  // Without login the Admin panel has no people to manage: only pipelines and these settings.
+  const settings = page.getByRole("dialog", { name: "Admin" });
 
   await page.goto(`/w/${other.slug}`);
   await loaded(page);
@@ -174,6 +175,7 @@ test("an Owner renames, archives and restores a workspace from the switcher", as
   // Without login nobody else could take it over: no Leave.
   await expect(menu.getByRole("menuitem", { name: "Leave workspace" })).toHaveCount(0);
   await menu.getByRole("menuitem", { name: "Workspace settings" }).click();
+  await expect(settings.getByRole("navigation", { name: "Admin sections" }).getByRole("button")).toHaveText(["Pipelines", "Settings"]);
   await settings.getByLabel("Name", { exact: true }).fill(renamed);
   await settings.getByRole("button", { name: "Rename" }).click();
   await expect(settings.getByRole("status")).toContainText("Renamed");

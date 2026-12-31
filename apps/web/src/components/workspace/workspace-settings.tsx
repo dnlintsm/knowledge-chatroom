@@ -15,19 +15,30 @@ import { access } from "./sharing";
 import { useWorkspace } from "./store";
 
 /**
- * The current workspace's settings, from the switcher (* docs/workspaces.md, "Renaming and archiving a workspace"): Owners and
- * Admins rename it; Owners archive it, never the default workspace, after
+ * The current workspace's settings, in the Admin panel (docs/workspaces.md,
+ * "Renaming and archiving a workspace"): Owners and Admins rename it; Owners archive it, never the default workspace, after
  * typing its name. Archiving takes everyone out of it, so the page then goes
  * to the user's default workspace.
  */
-export function WorkspaceSettingsDialog({ workspace, onClose }: { workspace: WorkspaceInfo; onClose: () => void }) {
+export function WorkspaceSettingsSection({
+  workspace,
+  onBusy,
+}: {
+  workspace: WorkspaceInfo;
+  /** Whether a change is being made, so the panel around it stays open. */
+  onBusy: (busy: boolean) => void;
+}) {
   const ui = useTranslations("access");
   const show = useShowText();
   const rename = useRenameWorkspace();
   const may = settingsFor(workspace.role, workspace.slug === DEFAULT_SLUG);
   const [name, setName] = useState(workspace.name);
   const [typed, setTyped] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setWorking] = useState(false);
+  const setBusy = (now: boolean) => {
+    setWorking(now);
+    onBusy(now);
+  };
   const [notice, setNotice] = useState<{ ok: boolean; text: ShownText } | null>(null);
   const ids = useId();
   const path = `/${encodeURIComponent(workspace.id)}`;
@@ -70,70 +81,68 @@ export function WorkspaceSettingsDialog({ workspace, onClose }: { workspace: Wor
   };
 
   return (
-    <Dialog label={ui("workspaceSettings")} onClose={() => !busy && onClose()}>
-      <div className="text-sm">
-        {may.rename && (
-          <form onSubmit={save} aria-label={ui("renameTheWorkspace")} className="mb-4">
-            <label htmlFor={`${ids}-name`} className="mb-1 block text-xs font-medium">
-              {ui("name")}
-            </label>
-            <div className="flex gap-2">
-              <Input
-                id={`${ids}-name`}
-                value={name}
-                maxLength={200}
-                onChange={(e) => setName(e.target.value)}
-                className="h-8 flex-1"
-              />
-              <Button type="submit" size="sm" disabled={busy || !trimmed || trimmed === workspace.name}>
-                {ui("renameAction")}
-              </Button>
-            </div>
-          </form>
-        )}
-        {may.archive && (
-          <section aria-label={ui("archiveTheWorkspace")} className="rounded-md border border-[var(--border)] p-3">
-            <h3 className="mb-1 text-xs font-medium">{ui("archive")}</h3>
-            <p className="mb-2 text-xs text-[var(--muted-foreground)]">
-              {ui("everyoneLosesAccessUntilAnOwner")}
-            </p>
-            <label htmlFor={`${ids}-confirm`} className="mb-1 block text-xs">
-              {ui("type")} <span className="font-medium">{workspace.name}</span> {ui("toConfirm")}
-            </label>
-            <div className="flex gap-2">
-              <Input
-                id={`${ids}-confirm`}
-                value={typed}
-                onChange={(e) => setTyped(e.target.value)}
-                className="h-8 flex-1"
-              />
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                disabled={busy || !namesMatch(typed, workspace.name)}
-                onClick={() => void archive()}
-              >
-                {ui("archive")}
-              </Button>
-            </div>
-          </section>
-        )}
-        {!may.rename && !may.archive && (
-          <p className="text-[var(--muted-foreground)]">
-            {ui("onlyTheWorkspaceSOwnersAnd")}
+    <div className="max-w-md text-sm">
+      {may.rename && (
+        <form onSubmit={save} aria-label={ui("renameTheWorkspace")} className="mb-4">
+          <label htmlFor={`${ids}-name`} className="mb-1 block text-xs font-medium">
+            {ui("name")}
+          </label>
+          <div className="flex gap-2">
+            <Input
+              id={`${ids}-name`}
+              value={name}
+              maxLength={200}
+              onChange={(e) => setName(e.target.value)}
+              className="h-8 flex-1"
+            />
+            <Button type="submit" size="sm" disabled={busy || !trimmed || trimmed === workspace.name}>
+              {ui("renameAction")}
+            </Button>
+          </div>
+        </form>
+      )}
+      {may.archive && (
+        <section aria-label={ui("archiveTheWorkspace")} className="rounded-md border border-[var(--border)] p-3">
+          <h3 className="mb-1 text-xs font-medium">{ui("archive")}</h3>
+          <p className="mb-2 text-xs text-[var(--muted-foreground)]">
+            {ui("everyoneLosesAccessUntilAnOwner")}
           </p>
-        )}
-        {notice && (
-          <p
-            role={notice.ok ? "status" : "alert"}
-            className={notice.ok ? "mt-2 text-xs text-green-600" : "mt-2 text-xs text-red-500"}
-          >
-            {show(notice.text)}
-          </p>
-        )}
-      </div>
-    </Dialog>
+          <label htmlFor={`${ids}-confirm`} className="mb-1 block text-xs">
+            {ui("type")} <span className="font-medium">{workspace.name}</span> {ui("toConfirm")}
+          </label>
+          <div className="flex gap-2">
+            <Input
+              id={`${ids}-confirm`}
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              className="h-8 flex-1"
+            />
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={busy || !namesMatch(typed, workspace.name)}
+              onClick={() => void archive()}
+            >
+              {ui("archive")}
+            </Button>
+          </div>
+        </section>
+      )}
+      {!may.rename && !may.archive && (
+        <p className="text-[var(--muted-foreground)]">
+          {ui("onlyTheWorkspaceSOwnersAnd")}
+        </p>
+      )}
+      {notice && (
+        <p
+          role={notice.ok ? "status" : "alert"}
+          className={notice.ok ? "mt-2 text-xs text-green-600" : "mt-2 text-xs text-red-500"}
+        >
+          {show(notice.text)}
+        </p>
+      )}
+    </div>
   );
 }
 

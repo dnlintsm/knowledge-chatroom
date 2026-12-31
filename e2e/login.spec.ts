@@ -204,17 +204,17 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   await aliceSettings.getByTestId("settings-workspace").getByRole("button", { name: "Open" }).click();
   await expect(aliceSettings).toHaveCount(0);
   const admin = alice.getByRole("dialog", { name: "Admin" });
-  await expect(admin.getByRole("tab", { name: "People (2)" })).toBeVisible();
-  await admin.getByRole("button", { name: "Close" }).first().click();
+  await expect(admin.getByRole("button", { name: "People (2)" })).toBeVisible();
+  await admin.getByRole("button", { name: "Close" }).click();
   await expect(admin).toHaveCount(0);
   await alice.getByRole("button", { name: "Admin", exact: true }).click();
-  await expect(admin.getByRole("tab", { name: "People (2)" })).toBeVisible();
+  await expect(admin.getByRole("button", { name: "People (2)" })).toBeVisible();
   const peopleTable = admin.getByRole("table", { name: "People" });
   await expect(peopleTable).toContainText("Alice Admin");
   await expect(peopleTable).toContainText("(you)");
   await expect(admin.getByLabel("Access to the workspace for Bob Builder")).toHaveValue("");
 
-  await admin.getByRole("tab", { name: /^Groups/ }).click();
+  await admin.getByRole("button", { name: /^Groups/ }).click();
   await admin.getByLabel("New group name").fill("Fab");
   await admin.getByRole("button", { name: "Create group" }).click();
   await expect(admin.getByRole("list", { name: "Groups" })).toContainText("Fab");
@@ -227,13 +227,13 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   await expect(litho.getByRole("button", { name: "Remove Bob Builder from Litho team" })).toBeVisible();
   await shot(alice, "admin/groups");
 
-  await admin.getByRole("tab", { name: /^People/ }).click();
+  await admin.getByRole("button", { name: /^People/ }).click();
   await admin.getByLabel("Access to the workspace for Bob Builder").selectOption("editor");
   await expect(admin.getByLabel("Access to the workspace for Bob Builder")).toHaveValue("editor");
   await expect(peopleTable).toContainText("Litho team");
   await shot(alice, "admin/people");
 
-  await admin.getByRole("tab", { name: "Activity" }).click();
+  await admin.getByRole("button", { name: "Activity" }).click();
   const changes = admin.getByRole("list", { name: "Activity" });
   await expect(changes).toContainText("added Bob Builder to Litho team");
   await expect(changes).toContainText("gave Bob Builder edit access to the workspace");
@@ -376,7 +376,7 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   // An Admin doesn't change an Owner's role.
   await expect(admin.getByLabel("Role of Bob Builder")).toHaveCount(0);
   await expect(admin.getByLabel("Access to the workspace for Bob Builder")).toHaveValue("owner");
-  await admin.getByRole("tab", { name: "Activity" }).click();
+  await admin.getByRole("button", { name: "Activity" }).click();
   await expect(changes).toContainText("made Bob Builder Owner (was Admin)");
   await expect(changes).toContainText("made Alice Admin Admin (was Owner)");
   await admin.getByRole("button", { name: "Close" }).click();
@@ -534,7 +534,7 @@ test("signing out ends the sign-in itself, everywhere when asked, and an Owner c
   await expect(confirm).toHaveCount(0);
   await expect(alice.getByText(/Ended \d+ sign-ins of Bob Builder\./)).toBeVisible();
   expect([await status(laptop), await status(phone)]).toEqual([401, 401]);
-  await admin.getByRole("tab", { name: /^Activity/ }).click();
+  await admin.getByRole("button", { name: /^Activity/ }).click();
   await expect(admin).toContainText("signed Bob Builder out everywhere");
 
   // Bob signs in again in both, and then out of both himself.
@@ -798,6 +798,126 @@ test("a platform admin the server names adds and removes others, who can't", asy
   await bob.context().close();
 });
 
+test("the Admin panel is one place to manage a workspace, and a Member only gets their own pipelines", async ({ browser }) => {
+  const alice = await signIn(browser, "Alice Admin");
+  const bob = await signIn(browser, "Bob Builder");
+  const name = `Panel lab ${Date.now()}`;
+  const made = await api(alice).post("/api/workspaces", { data: { name } });
+  expect(made.status()).toBe(201);
+  const lab = (await made.json()) as { id: string; slug: string };
+  const inLab = inWorkspace(alice.request, lab.id);
+  const me = ((await (await inWorkspace(bob.request, home).get("/api/access")).json()) as { me: { id: string } }).me.id;
+  expect((await inLab.post(`/api/workspaces/${lab.id}/members`, { data: { userId: me, role: "member", access: "viewer" } })).status()).toBe(201);
+  for (const [page, title] of [[inLab, "Alice's import"], [inWorkspace(bob.request, lab.id), "Bob's import"]] as const) {
+    const pipeline = await page.post("/api/pipelines", { data: { name: title, places: null, operations: ["read"] } });
+    expect(pipeline.status()).toBe(201);
+  }
+  // More changes than Activity shows at once.
+  const groups: string[] = [];
+  for (let i = 1; i <= 52; i++) {
+    const group = await inLab.post("/api/access/groups", { data: { parentId: null, name: `Shift ${i}` } });
+    groups.push(((await group.json()) as { id: string }).id);
+  }
+  expect((await inLab.put(`/api/access/groups/${groups[6]}/members/${me}`)).ok()).toBe(true);
+
+  // Bob, a Member, has his own pipelines in the menu, and no way to the panel or to Alice's.
+  await bob.goto(`/w/${lab.slug}`);
+  await bob.getByRole("button", { name: "Switch workspace" }).click();
+  await expect(bob.getByRole("menuitem", { name: "Workspace settings" })).toHaveCount(0);
+  await bob.getByRole("menuitem", { name: "Pipelines" }).click();
+  const his = bob.getByRole("dialog", { name: "Pipelines" });
+  await expect(his.getByRole("listitem", { name: "Bob's import" })).toBeVisible();
+  await expect(his).not.toContainText("Alice's import");
+  await expect(his.getByRole("group", { name: "Whose pipelines" })).toHaveCount(0);
+  await his.getByRole("button", { name: "New key" }).click();
+  await expect(his.getByRole("region", { name: "The key for Bob's import" })).toContainText("You won't see this key again");
+  await expect(bob.getByRole("dialog", { name: "Admin" })).toHaveCount(0);
+
+  // Alice's menu opens the panel at the matching section.
+  await alice.goto(`/w/${lab.slug}`);
+  await alice.getByRole("button", { name: "Switch workspace" }).click();
+  await alice.getByRole("menuitem", { name: "Pipelines" }).click();
+  const admin = alice.getByRole("dialog", { name: "Admin" });
+  const sections = admin.getByRole("navigation", { name: "Admin sections" });
+  await expect(sections.getByRole("button", { name: "Pipelines" })).toHaveAttribute("aria-current", "page");
+  await admin.getByRole("button", { name: "Everyone's" }).click();
+  await expect(admin.getByRole("listitem", { name: "Bob's import" })).toBeVisible();
+  await shot(alice, "admin/pipelines");
+  // A key that shows only once is still there after a look at another section.
+  await admin.getByRole("listitem", { name: "Alice's import" }).getByRole("button", { name: "New key" }).click();
+  const secret = await admin.getByTestId("pipeline-secret").textContent();
+  await sections.getByRole("button", { name: "Settings" }).click();
+  await expect(admin.getByTestId("pipeline-secret")).toBeHidden();
+  await expect(admin.getByRole("form", { name: "Rename the workspace" })).toBeVisible();
+  await shot(alice, "admin/settings");
+  await sections.getByRole("button", { name: "Pipelines" }).click();
+  await expect(admin.getByTestId("pipeline-secret")).toHaveText(secret!);
+
+  // People are found by name, email or group.
+  await sections.getByRole("button", { name: /^People/ }).click();
+  const table = admin.getByRole("table", { name: "People" });
+  const search = admin.getByRole("searchbox", { name: "Search people" });
+  await search.fill("shift 7");
+  await expect(table.getByRole("row")).toHaveCount(2);
+  await expect(table).toContainText("Bob Builder");
+  await expect(admin).toContainText("1 of 2");
+  await shot(alice, "admin/people-search");
+  await search.fill("nobody here");
+  await expect(admin).toContainText("Nobody matches this search.");
+  await expect(table).toBeHidden();
+  // Escape clears the search, then closes only the dialog in front, then the panel.
+  await search.press("Escape");
+  await expect(search).toHaveValue("");
+  await expect(table.getByRole("row")).toHaveCount(3);
+  await admin.getByRole("button", { name: "Remove Bob Builder" }).click();
+  const removal = alice.getByRole("dialog", { name: "Remove Bob Builder?" });
+  await expect(removal).toContainText("What goes");
+  // Tab stays in the dialog in front.
+  for (let i = 0; i < 8; i++) {
+    await alice.keyboard.press("Tab");
+    expect(await alice.evaluate(() => document.activeElement?.closest("dialog")?.getAttribute("aria-label"))).toBe("Remove Bob Builder?");
+  }
+  await alice.keyboard.press("Escape");
+  await expect(removal).toHaveCount(0);
+  await expect(admin).toBeVisible();
+
+  // Activity comes a page at a time, by kind and by who did it.
+  await sections.getByRole("button", { name: "Activity" }).click();
+  const changes = admin.getByRole("list", { name: "Activity" }).getByRole("listitem");
+  await expect(changes).toHaveCount(50);
+  await expect(admin.getByText("created the group Shift 1", { exact: true })).toHaveCount(0);
+  // A change made meanwhile doesn't move the next page.
+  await inLab.post("/api/access/groups", { data: { parentId: null, name: "Late shift" } });
+  await admin.getByRole("button", { name: "Show more" }).click();
+  await expect(admin.getByRole("button", { name: "Show more" })).toHaveCount(0);
+  const texts = await changes.allTextContents();
+  for (let i = 1; i <= 52; i++) expect(texts.filter((t) => t.endsWith(`created the group Shift ${i}`)), `Shift ${i}`).toHaveLength(1);
+  await admin.getByRole("combobox", { name: "Kind of change" }).selectOption({ label: "Pipelines" });
+  await expect(changes).toHaveCount(4);
+  await admin.getByRole("combobox", { name: "Made by" }).selectOption({ label: "By Bob Builder" });
+  await expect(changes).toHaveCount(2);
+  await expect(changes.first()).toContainText("Bob Builder made a key for the pipeline Bob's import");
+  await shot(alice, "admin/activity-filtered");
+  await admin.getByRole("combobox", { name: "Kind of change" }).selectOption({ label: "Groups" });
+  await expect(admin).toContainText("No changes match these filters.");
+  await alice.keyboard.press("Escape");
+  await expect(admin).toHaveCount(0);
+
+  // On a phone, in Chinese and in the dark.
+  await alice.setViewportSize({ width: 390, height: 844 });
+  await alice.emulateMedia({ colorScheme: "dark" });
+  await alice.context().addCookies([{ name: "knowledge-chatroom.locale", value: "zh-TW", url: alice.url() }]);
+  await alice.reload();
+  await alice.getByRole("button", { name: "切換工作區" }).click();
+  await alice.getByRole("menuitem", { name: "工作區設定" }).click();
+  await alice.getByRole("navigation", { name: "管理選單" }).getByRole("button", { name: "活動紀錄" }).click();
+  await expect(alice.getByRole("button", { name: "顯示更多" })).toBeVisible();
+  await shot(alice, "admin/activity-dark-phone-zh-tw");
+
+  await alice.context().close();
+  await bob.context().close();
+});
+
 test("restricting a node: the preview, the lock, and who keeps it", async ({ browser }) => {
   const alice = await signIn(browser, "Alice Admin");
   const bob = await signIn(browser, "Bob Builder");
@@ -1039,7 +1159,7 @@ test("two people discuss a Run, resolve the thread, and its conclusion is accept
   // Activity says who resolved it.
   await alice.getByRole("button", { name: "Admin", exact: true }).click();
   const admin = alice.getByRole("dialog", { name: "Admin" });
-  await admin.getByRole("tab", { name: "Activity" }).click();
+  await admin.getByRole("button", { name: "Activity" }).click();
   await expect(admin.getByRole("list", { name: "Activity" })).toContainText("resolved a thread on Overnight sweep");
   await shot(alice, "runs/discussion-activity");
 
@@ -1341,7 +1461,7 @@ test("a chat is shared read-only with a person, updated, and stopped", async ({ 
   // The workspace's activity says who shared with whom, not what.
   await alice.getByRole("button", { name: "Admin", exact: true }).click();
   const admin = alice.getByRole("dialog", { name: "Admin" });
-  await admin.getByRole("tab", { name: "Activity" }).click();
+  await admin.getByRole("button", { name: "Activity" }).click();
   const activity = admin.getByRole("list", { name: "Activity" });
   await expect(activity).toContainText("shared a chat with Bob Builder");
   await expect(activity).toContainText("stopped sharing a chat");

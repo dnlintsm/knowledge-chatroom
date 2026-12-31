@@ -910,11 +910,11 @@ For local setup, see [Development](development.md).
   cookie and signs each request it forwards to the agent
   (`X-Knowledge-User`, valid for five minutes), so the agent port must stay private. The first
   person to sign in owns the workspace and shares nodes from the title bar's Share button
-  (people show up there once they have signed in). Workspace owners also get an **Admin**
-  panel next to Share (`apps/web/src/components/workspace/admin.tsx`): everyone who has signed in with
-  their last activity, their workspace role (set in place), the groups and their members, and
-  recent access changes from the audit log. There is no separate admin list: owning the
-  workspace is what makes someone an admin. Viewers get the files read only, and
+  (people show up there once they have signed in). A workspace's Owners and Admins also get an
+  **Admin** panel next to Share (`apps/web/src/components/workspace/admin.tsx`): its members with
+  their last activity and their access (set in place), the groups and their members, the
+  pipelines, the changes in the audit log by kind and by who made them, and the workspace's
+  name and archiving. Viewers get the files read only, and
   Claude's tools in a chat act as the person chatting.
 - **Pipelines** (`PIPELINES=on`): work that runs on its own (an import, a nightly
   analysis) gets a named pipeline with keys instead of a person's login

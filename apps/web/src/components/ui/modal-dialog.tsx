@@ -9,7 +9,8 @@ const FOCUSABLE =
 
 /** Tab and Shift+Tab wrap inside the modal instead of leaving for the workspace behind it. */
 function keepFocusInside(event: KeyboardEvent<HTMLDialogElement>) {
-  if (event.key !== "Tab") return;
+  // A dialog opened from this one is inside it, and wraps its own.
+  if (event.key !== "Tab" || (event.target as Element).closest("dialog") !== event.currentTarget) return;
   const items = [...event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
   if (!items.length) return;
   const first = items[0];
@@ -40,6 +41,9 @@ export interface ModalDialogProps {
  * focus inside, intercepts Escape so React stays in sync, returns focus on
  * unmount, and keeps `p-0` on `<dialog>` so inner padding never counts as a
  * backdrop click. Put surface padding on a single wrapper inside `children`.
+ * It opens on its first control, or on the one marked `data-autofocus` (a field
+ * cannot take focus itself before the dialog is open). One can open from inside
+ * another: Escape closes only the one in front.
  */
 export function ModalDialog({
   onClose,
@@ -54,6 +58,7 @@ export function ModalDialog({
     const previous = document.activeElement as HTMLElement | null;
     const dialog = box.current;
     if (dialog && !dialog.open) dialog.showModal();
+    dialog?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
     return () => {
       dialog?.close();
       previous?.focus?.();
@@ -65,6 +70,8 @@ export function ModalDialog({
       ref={box}
       {...aria}
       onCancel={(event) => {
+        // React hands on a cancel from inside: a dialog opened from this one, or a file picker.
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         if (dismissible) onClose();
       }}

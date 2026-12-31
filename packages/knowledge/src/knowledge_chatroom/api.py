@@ -2188,6 +2188,10 @@ class RevokeGrantResponse(BaseModel):
 
 class GetAuditLogResponse(BaseModel):
     entries: list[AuditEntry]
+    next: str | None
+    """
+    The `before` of the next page; null on the last.
+    """
 
 
 class GetHealthResponse(BaseModel):

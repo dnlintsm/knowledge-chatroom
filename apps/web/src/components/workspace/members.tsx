@@ -13,7 +13,6 @@ import { workspacesApi } from "./add-member";
 import { Dialog } from "./create-workspace";
 import { apiFetch } from "./server-files";
 import { useWorkspace } from "./store";
-import { useWorkbench } from "./workbench";
 
 /**
  * A member's workspace role and removal, in the Admin panel's People tab
@@ -31,16 +30,9 @@ export interface MemberTarget {
   fullAccess: boolean;
 }
 
-/**
- * The dialogs these open sit inside the Admin panel's table: Escape closes
- * only them, and they don't take the cell's alignment.
- */
+/** The dialogs these open sit inside the Admin panel's table, and don't take the cell's alignment. */
 function Nested({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="text-left font-normal" onKeyDown={(e) => e.key === "Escape" && e.stopPropagation()}>
-      {children}
-    </div>
-  );
+  return <div className="text-left font-normal">{children}</div>;
 }
 
 /** A request to the workspace's member routes; throws the server's reason. */
@@ -280,17 +272,19 @@ export function SignOutMember({
   me,
   target,
   onDone,
+  onNotice,
 }: {
   workspace: WorkspaceInfo;
   viewer: MemberRole;
   me: string;
   target: MemberTarget;
-  /** Lists the panel again: its activity says who signed them out. */
+  /** Lists the panel again. */
   onDone: () => Promise<void> | void;
+  /** Says how many sign-ins ended. */
+  onNotice: (message: string | null) => void;
 }) {
   const ui = useTranslations("access");
   const show = useShowText();
-  const { notify } = useWorkbench();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ShownText | null>(null);
@@ -309,7 +303,7 @@ export function SignOutMember({
         return;
       }
       setOpen(false);
-      notify({ ns: "access", key: "signedPersonOut", values: { label: target.label, count: body.ended } });
+      onNotice(ui("signedPersonOut", { label: target.label, count: body.ended }));
       await onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
