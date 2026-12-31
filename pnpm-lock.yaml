@@ -263,9 +263,6 @@ importers:
       dotenv:
         specifier: ^18.0.10
         version: 18.0.10
-      hono:
-        specifier: ^4.13.16
-        version: 4.13.27
       lucide-react:
         specifier: ^1.96.0
         version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
