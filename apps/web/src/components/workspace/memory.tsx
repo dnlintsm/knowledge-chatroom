@@ -920,7 +920,10 @@ export function ChatMemoryControl() {
       trigger={<><Brain aria-hidden="true" /><span>{t("memory", { label })}</span></>}>
       {mode !== "off" && (
         <PopoverMenuItem data-testid="memory-incognito" aria-pressed={incognito}
-          onClick={() => void setIncognito(!incognito)}>
+          onClick={(event) => {
+            closePopoverMenu(event.currentTarget);
+            void setIncognito(!incognito);
+          }}>
           <EyeOff aria-hidden="true" /> {incognito ? t("resume") : t("pause")}
         </PopoverMenuItem>
       )}

@@ -41,6 +41,7 @@ from fastapi.responses import StreamingResponse
 
 from knowledge_chatroom.identity import LoginConfigError, User, caller, login_from_env
 
+from . import run_log
 from .adapter import ChatroomAdapter
 from .memory import MEMORY_HEADER
 from .model import chat_models
@@ -162,18 +163,28 @@ def create_app(
         reason = refusal(input_data, user)
 
         async def events():
+            run_log.enter(input_data.run_id)
             if reason:
+                logger.error("the run was refused: it isn't signed for the user it names")
                 yield encoder.encode(run_error(input_data, reason))
                 return
-            async for event in adapter.run(
-                input_data,
-                storage_token=request.headers.get(STORAGE_HEADER),
-                user=user.sub,
-                memory_token=request.headers.get(MEMORY_HEADER),
-                # The page's workspace: storage, skills and memory calls name it.
-                workspace=request.headers.get(WORKSPACE_HEADER) or None,
-            ):
-                yield encoder.encode(event)
+            try:
+                async for event in adapter.run(
+                    input_data,
+                    storage_token=request.headers.get(STORAGE_HEADER),
+                    user=user.sub,
+                    memory_token=request.headers.get(MEMORY_HEADER),
+                    # The page's workspace: storage, skills and memory calls name it.
+                    workspace=request.headers.get(WORKSPACE_HEADER) or None,
+                ):
+                    if isinstance(event, RunErrorEvent):
+                        # Its message is for the person, and may quote what they wrote.
+                        code = run_log.label(event.code) if event.code else "no code"
+                        logger.error("the run ended with an error (%s)", code)
+                    yield encoder.encode(event)
+            except Exception:
+                logger.exception("the run broke off")
+                raise
 
         return StreamingResponse(events(), media_type=encoder.get_content_type())
 
@@ -187,7 +198,7 @@ def create_app(
 def main() -> None:
     import uvicorn
 
-    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
+    run_log.configure(os.environ.get("LOG_LEVEL", "INFO"))
     try:
         app = create_app()
     except LoginConfigError as err:

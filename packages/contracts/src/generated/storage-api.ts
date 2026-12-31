@@ -305,7 +305,7 @@ export interface paths {
         head?: never;
         /**
          * Change an experiment (its maintainer and collaborators)
-         * @description Only its maintainer changes the status (shares, archives or restores it). A state of done or failed ends a run as POST /experiments/{id}/finish without `run` does, so it doesn't end a run someone else started (409). A running experiment isn't marked ready (409): its run ends by finishing.
+         * @description Only its maintainer changes the status (shares, archives or restores it). A state of done or failed ends its running run when you started it; one someone else started keeps running, and the 409 names it. With none running, it adds a finished run. Repeating how your latest finished run ended is a retry, answered without change even while a newer run runs. A running experiment isn't marked ready (409): its run ends by finishing.
          */
         patch: operations["updateExperiment"];
         trace?: never;
@@ -320,34 +320,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Start a run, or run an earlier one again
-         * @deprecated
-         * @description Deprecated: start a run with POST /experiments/{id}/runs (a new experiment with POST /experiments). It still works for this release and makes Run 1 of the new experiment. A new run: a draft experiment in state running, on a node with a copy of its files or at the root (nodeId null or left out) empty, with each of `inputs` copied under inputs/ at its current version, and a report.md whose front matter records where it came from. `provenance` is what the caller says about it (e.g. chat, model, skill, tools; 400 when one of these has another shape); who started it, when, the input versions, rerunOf and finishedAt are the server's. With `rerunOf`, that run again as a new one: its place, title, hypothesis and params unless given here, and its inputs read from its inputs/ at the content its record names, even if they were edited since (400 when one is gone or the record doesn't say). `inputs` instead reads those files at their current versions. Finish it with /finish.
+         * Start a new experiment with its first run, or run an earlier one again
+         * @description For another run of an experiment, use POST /experiments/{id}/runs. A new experiment and its Run 1 (`latestRun` is its id), together or not at all: a draft experiment in state running, on a node with a copy of its files or at the root (nodeId null or left out) empty, with each of `inputs` copied under inputs/ at its current version, and a report.md whose front matter records where it came from. `provenance` is what the caller says about it (e.g. chat, model, skill, tools; 400 when one of these has another shape); who started it, when, the input versions, rerunOf and finishedAt are the server's. With `rerunOf`, that run again as a new one: its place, title, hypothesis and params unless given here, and its inputs read from its inputs/ at the content its record names, even if they were edited since (400 when one is gone or the record doesn't say). `inputs` instead reads those files at their current versions. Finish it with POST /runs/{id}/finish.
          */
         post: operations["startRun"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/experiments/{id}/finish": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["Id"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Record a run's results and how it ended
-         * @deprecated
-         * @description Deprecated: use POST /runs/{id}/finish. It still works for this release. Sets results (replacing the old ones whole) and state done or failed, and refreshes the record in its report.md front matter. Its maintainer and collaborators, while it isn't archived. A finished run stays as it ended: the same call again answers it unchanged, a different one is refused. The run it ends is `run` when given. Without it, a call that repeats how the caller's latest finished run ended is a retry, answered without change even while a newer run runs; otherwise it ends the running run only when the caller started it, and a 409 names a run someone else started, which keeps running. A PATCH to state done or failed follows the same rule.
-         */
-        post: operations["finishRun"];
         delete?: never;
         options?: never;
         head?: never;
@@ -376,29 +352,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/experiments/{id}/reads": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["Id"];
-            };
-            cookie?: never;
-        };
-        /**
-         * The Rules versions a run's agents read while it ran
-         * @deprecated
-         * @description Deprecated: use GET /runs/{id}/reads. It still works for this release and answers the latest live run's reads. Each version of the run's models/general_rules.md that an agent or tool of its maintainer or a collaborator read through a storage token while the run was running, first read first; one entry per version. For whoever can see the run.
-         */
-        get: operations["listRunReads"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/experiments/{id}/inputs": {
         parameters: {
             query?: never;
@@ -412,8 +365,7 @@ export interface paths {
         put?: never;
         /**
          * Link files into an experiment as inputs
-         * @deprecated
-         * @description Deprecated: pass inputs to POST /experiments/{id}/runs. It still works for this release and adds to the running run's inputs. Each file is linked under inputs/ and recorded in the experiment's provenance. Its maintainer and collaborators, while it isn't archived or a finished run.
+         * @description Each file is linked under inputs/ and recorded in the provenance of the experiment and of its running run, when it has one. To start a run with inputs, pass them to POST /experiments/{id}/runs. Its maintainer and collaborators, while it isn't archived or a finished run.
          */
         post: operations["addRunInputs"];
         delete?: never;
@@ -770,7 +722,7 @@ export interface paths {
         };
         /**
          * The Rules versions a run's agents read while it ran
-         * @description As /experiments/{id}/reads, for this run. For whoever can see its experiment.
+         * @description Each version of the run's models/general_rules.md that an agent or tool of its experiment's maintainer or a collaborator read through a storage token while the run was running, first read first; one entry per version. For whoever can see its experiment.
          */
         get: operations["listReadsOfRun"];
         put?: never;
@@ -1408,6 +1360,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/announcements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the platform admins are telling everyone now
+         * @description For anyone signed in, whatever workspaces they are in: the announcements that
+         *     neither ended nor passed their `showUntil`, maintenance first and then the newest,
+         *     and whether the user closed each. They don't say who wrote them. 403 for storage
+         *     tokens. An `AnnouncementEvent` on every open watch stream says when to ask again.
+         */
+        get: operations["listAnnouncements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/announcements/{id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close an announcement for yourself
+         * @description Names the round that was on screen. An older round than the current one changes
+         *     nothing, so a request that arrives late or twice can't close a newer one. Heard on
+         *     the user's own watch streams, in whichever workspace. 400 for a round that hasn't
+         *     been shown yet; 403 for storage tokens.
+         */
+        post: operations["dismissAnnouncement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/platform": {
         parameters: {
             query?: never;
@@ -1484,8 +1482,147 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Changes to who the platform admins are, newest first */
+        /** Changes to who the platform admins are and to announcements, newest first */
         get: operations["listPlatformActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform/announcements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every announcement, current and past
+         * @description The current ones first, then the past ones, each newest first; at most 100. 403 for
+         *     anyone who isn't a platform admin, and for storage tokens.
+         */
+        get: operations["listPlatformAnnouncements"];
+        put?: never;
+        /**
+         * Tell everyone who can sign in something
+         * @description Shows at once in every open app. Recorded in `GET /platform/activity`. 403 for
+         *     anyone who isn't a platform admin, and for storage tokens.
+         */
+        post: operations["publishAnnouncement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform/announcements/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit a current announcement, or end it
+         * @description `revision` is the one the admin saw. An edit sends everything the announcement says
+         *     and leaves it closed for whoever closed it, unless `showAgain` starts a new round.
+         *     `end: true` alone ends it at once. Recorded in `GET /platform/activity`.
+         */
+        patch: operations["changeAnnouncement"];
+        trace?: never;
+    };
+    "/platform/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What people reported from inside the app, newest first
+         * @description 403 for anyone who isn't a platform admin, and for storage tokens.
+         */
+        get: operations["listPlatformReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform/reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a report and its screenshots */
+        delete: operations["deletePlatformReport"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a report's status, the version it was fixed in, or the admins' note
+         * @description What isn't named stays. Only a `fixed` report has a version. 409 when someone changed
+         *     the report since `revision`; nothing is changed then.
+         */
+        patch: operations["changePlatformReport"];
+        trace?: never;
+    };
+    "/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The reports the user sent, newest first
+         * @description Without what is the platform admins' own, such as their note, also when the user is one.
+         *     403 for storage tokens.
+         */
+        get: operations["listReports"];
+        put?: never;
+        /**
+         * Report a problem or an idea to the platform admins
+         * @description For anyone signed in, in a workspace or not. The report is kept in this deployment and
+         *     read by its platform admins. A report that can't be kept leaves no screenshots behind.
+         *     403 for storage tokens. 413 when a screenshot is over 5 MB, or all of them over 10 MB.
+         *     429 after 20 in an hour.
+         */
+        post: operations["sendReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/{id}/attachments/{attachment}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One of a report's screenshots
+         * @description For its sender and whoever is a platform admin when it is asked for; 404 for anyone else.
+         *     Always through this server, never by a signed link.
+         */
+        get: operations["readReportScreenshot"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1725,7 +1862,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Recent changes, newest first (workspace owners) */
+        /**
+         * Changes to the workspace, newest first, a page at a time (its Owners and Admins)
+         * @description A target's name, path or title shows only to a reader who can see that target now;
+         *     otherwise the entry keeps its ids and says `redacted`. Entries added while someone
+         *     reads move nothing between their pages.
+         */
         get: operations["getAuditLog"];
         put?: never;
         post?: never;
@@ -1970,28 +2112,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/skills/run": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The skills a run gets, with their files (for agents outside this server)
-         * @description Each skill that isn't off for you (in `thread`, that chat's modes apply), with its files, so an
-         *     agent outside this server (services/agent) can give its run the same skills as this one's.
-         *     Unlike the other /skills routes it takes the run's storage token.
-         */
-        get: operations["runSkills"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/skills/used": {
         parameters: {
             query?: never;
@@ -2198,8 +2318,8 @@ export interface paths {
         };
         /**
          * What a chat run gets, its skills and MCP servers (for the chat agent)
-         * @description The skills as GET /skills/run gives them, and every MCP_SERVERS server not off for the user
-         *     (in the chat) with Claude Code's config for it, so the chat agent (services/agent) needs no MCP_SERVERS of its own. `${VAR}`
+         * @description Each skill that isn't off for the user (in `thread`, that chat's modes apply), with its
+         *     files, and every MCP_SERVERS server not off for them, with Claude Code's config for it, so the chat agent (services/agent) needs no MCP_SERVERS of its own. `${VAR}`
          *     in a config's headers and env is left as written, for the agent to fill from its own
          *     environment. With login on it takes only a chat run's storage token (`via` "remote", as the
          *     app makes it): not the app's sign-in, and not a token an MCP server was given. Without
@@ -3030,9 +3150,148 @@ export interface components {
             email: string | null;
             lastSeenAt: components["schemas"]["Timestamp"] | null;
         };
+        /** @enum {string} */
+        ReportKind: "problem" | "idea";
+        /** @enum {string} */
+        ReportStatus: "new" | "planned" | "fixed" | "closed";
+        /**
+         * @description What the app adds to a report. It names no file, node or Experiment, which the
+         *     report's readers may have no access to: only which kind of screen it was.
+         */
+        ReportDetails: {
+            /** @description The app's version. */
+            version: string;
+            /**
+             * @description Which view the explorer showed; `other` for a page outside the workspace.
+             * @enum {string}
+             */
+            screen: "files" | "search" | "knowledge" | "experiments" | "plugins" | "memory" | "other";
+            /**
+             * @description Whether that was the workspace's own files, a knowledge node or an Experiment.
+             * @enum {string}
+             */
+            place: "workspace" | "node" | "experiment";
+            /** @description The browser's user agent. */
+            browser: string;
+            /** @description The language the app is shown in. */
+            language: string;
+            /**
+             * @description For a report about a chat reply, the id of the run that failed, to find it in the
+             *     servers' logs. It gives no way to open the chat.
+             */
+            run?: string | null;
+            /**
+             * @description For a report from the crash page, the kind of error and where in the app's code it
+             *     happened, without its message, which may quote content.
+             */
+            error?: string | null;
+        };
+        /**
+         * @description The question and the final answer of the chat turn a report is about, as its sender saw
+         *     them before sending. Nothing else of the chat: no step, tool result or working note.
+         */
+        ReportChat: {
+            question: string;
+            /** @description Empty when the turn ended without one. */
+            answer: string;
+        };
+        NewReport: {
+            kind: components["schemas"]["ReportKind"];
+            message: string;
+            /** @description The workspace it is about, which the user belongs to; null for none. */
+            workspaceId: string | null;
+            /** @description Null when the person took them out. */
+            details: components["schemas"]["ReportDetails"] | null;
+            /** @description Only when the person chose to include it. */
+            chat?: components["schemas"]["ReportChat"] | null;
+            screenshots: components["schemas"]["NewReportScreenshot"][];
+        };
+        NewReportScreenshot: {
+            /** @description A PNG */
+            data: string;
+        };
+        ReportScreenshot: {
+            id: string;
+            /** @enum {string} */
+            mime: "image/png" | "image/jpeg" | "image/webp";
+            size: number;
+        };
+        /** @description A report as its sender sees it. */
+        Report: {
+            id: string;
+            kind: components["schemas"]["ReportKind"];
+            message: string;
+            /** @description Null when the person took them out. */
+            details: components["schemas"]["ReportDetails"] | null;
+            /** @description Null when the person didn't include it, and once it was deleted (`cleanedAt`). */
+            chat: components["schemas"]["ReportChat"] | null;
+            status: components["schemas"]["ReportStatus"];
+            fixedVersion: string | null;
+            createdAt: components["schemas"]["Timestamp"];
+            attachments: components["schemas"]["ReportScreenshot"][];
+            /** @description When its screenshots and chat text were deleted, REPORT_RETENTION_DAYS after it was fixed or closed. */
+            cleanedAt: components["schemas"]["Timestamp"] | null;
+        };
+        ReportPage: {
+            /** @description How many days a report keeps its screenshots and chat text once it is fixed or closed (REPORT_RETENTION_DAYS). */
+            retentionDays: number;
+            reports: components["schemas"]["Report"][];
+            /** @description The next page's `before`; null on the last page. */
+            next: string | null;
+        };
+        ReportAnswer: {
+            report: components["schemas"]["Report"];
+        };
+        /** @description A report as the platform admins see it. */
+        PlatformReport: {
+            id: string;
+            kind: components["schemas"]["ReportKind"];
+            message: string;
+            /** @description Null when the person took them out. */
+            details: components["schemas"]["ReportDetails"] | null;
+            /** @description Null when the person didn't include it, and once it was deleted (`cleanedAt`). */
+            chat: components["schemas"]["ReportChat"] | null;
+            status: components["schemas"]["ReportStatus"];
+            fixedVersion: string | null;
+            createdAt: components["schemas"]["Timestamp"];
+            attachments: components["schemas"]["ReportScreenshot"][];
+            /** @description When its screenshots and chat text were deleted, REPORT_RETENTION_DAYS after it was fixed or closed. */
+            cleanedAt: components["schemas"]["Timestamp"] | null;
+            /** @description Who sent it; null once their account is gone. */
+            from: components["schemas"]["PlatformPerson"] | null;
+            /** @description The workspace it was sent from, unless the person took the details out. */
+            workspace: components["schemas"]["PlatformReportWorkspace"] | null;
+            /** @description The admins' own; its sender never gets it. */
+            note: string | null;
+            /** @description Goes up with every change. */
+            revision: number;
+            updatedAt: components["schemas"]["Timestamp"];
+        };
+        PlatformReportWorkspace: {
+            id: string;
+            name: string;
+        };
+        PlatformReportPage: {
+            reports: components["schemas"]["PlatformReport"][];
+            /** @description The next page's `before`; null on the last page. */
+            next: string | null;
+        };
+        PlatformReportAnswer: {
+            report: components["schemas"]["PlatformReport"];
+        };
+        /** @description At least one of status, fixedVersion and note. */
+        PlatformReportChange: {
+            /** @description The one the admin saw. */
+            revision: number;
+            status?: components["schemas"]["ReportStatus"];
+            fixedVersion?: string | null;
+            note?: string | null;
+        };
         PlatformStanding: {
             /** @description Named in PLATFORM_ADMINS, added by such an admin, or the local user without login. */
             admin: boolean;
+            /** @description How many reports are new; null for anyone but an admin. */
+            newReports: number | null;
             /** @description Whether they add and remove admins: only those PLATFORM_ADMINS names, with login. */
             managesAdmins: boolean;
         };
@@ -3076,11 +3335,99 @@ export interface components {
             id: string;
             at: components["schemas"]["Timestamp"];
             /** @enum {string} */
-            action: "admin.add" | "admin.remove";
+            action: "admin.add" | "admin.remove" | "announcement.publish" | "announcement.edit" | "announcement.end";
             /** @description Who did it; null once their account is gone. */
             actor: components["schemas"]["PlatformPerson"] | null;
-            /** @description Who was added or removed; null once their account is gone. */
+            /** @description Who was added or removed; null once their account is gone, and for announcements. */
             user: components["schemas"]["PlatformPerson"] | null;
+            /** @description The announcement and what it said then; null for changes to the admins. */
+            announcement: components["schemas"]["LoggedAnnouncement"] | null;
+        };
+        LoggedAnnouncement: {
+            id: string;
+            /** @description What it said when this was recorded. */
+            text: string;
+        };
+        /** @enum {string} */
+        AnnouncementKind: "info" | "maintenance";
+        /** @description What an admin writes. */
+        AnnouncementContent: {
+            kind: components["schemas"]["AnnouncementKind"];
+            /** @description Plain text on one line, at most 300 characters. */
+            text: string;
+            /** @description An https address to read more at, without a user name. */
+            link?: string | null;
+            /**
+             * Format: date-time
+             * @description When the maintenance starts, with its time zone; only for maintenance, which needs it.
+             */
+            startsAt?: string | null;
+            /**
+             * Format: date-time
+             * @description When the maintenance ends, after startsAt.
+             */
+            endsAt?: string | null;
+            /**
+             * Format: date-time
+             * @description When it stops showing by itself: a time to come.
+             */
+            showUntil: string;
+        };
+        /** @description An edit. */
+        AnnouncementEdit: components["schemas"]["AnnouncementContent"] & {
+            revision: number;
+            /**
+             * @description Show it again to the people who closed it.
+             * @default false
+             */
+            showAgain: boolean;
+        };
+        AnnouncementEnd: {
+            revision: number;
+            /** @constant */
+            end: true;
+        };
+        Announcement: {
+            id: string;
+            /** @description Goes up when an edit shows it again to the people who closed it. */
+            round: number;
+            kind: components["schemas"]["AnnouncementKind"];
+            /** @description Plain text; not Markdown or HTML. */
+            text: string;
+            link: string | null;
+            /** @description When the maintenance starts; null for info. */
+            startsAt: string | null;
+            endsAt: string | null;
+            showUntil: components["schemas"]["Timestamp"];
+            /** @description Whether the user closed this round. */
+            closed: boolean;
+        };
+        Announcements: {
+            announcements: components["schemas"]["Announcement"][];
+            /** @description The server's clock, to tell how long each still shows. */
+            now: components["schemas"]["Timestamp"];
+        };
+        PlatformAnnouncement: {
+            id: string;
+            round: number;
+            /** @description Goes up with every change; a change names the one it replaces. */
+            revision: number;
+            kind: components["schemas"]["AnnouncementKind"];
+            text: string;
+            link: string | null;
+            startsAt: string | null;
+            endsAt: string | null;
+            showUntil: components["schemas"]["Timestamp"];
+            /** @description Whether everyone sees it now. */
+            current: boolean;
+            /** @description When an admin ended it; null when it ends by itself. */
+            endedAt: string | null;
+            createdAt: components["schemas"]["Timestamp"];
+            /** @description Who published it; null once their account is gone. */
+            createdBy: {
+                id: string;
+                name: string | null;
+            } | null;
         };
         Error: {
             error: string;
@@ -3217,8 +3564,13 @@ export interface components {
             /** @description The experiment's node; null at the workspace root. */
             node: string | null;
         };
+        /** @description Announcements changed, or the user closed one in another tab or browser: ask `GET /announcements` again. Heard in every workspace; never by storage tokens or pipelines. */
+        AnnouncementEvent: {
+            /** @constant */
+            op: "announcement";
+        };
         /** @description One change on the /files?watch stream. */
-        WorkspaceEvent: components["schemas"]["FileEvent"] | components["schemas"]["NodeEvent"] | components["schemas"]["ExperimentEvent"] | components["schemas"]["RunEvent"] | components["schemas"]["ProposalEvent"] | components["schemas"]["CommentEvent"];
+        WorkspaceEvent: components["schemas"]["FileEvent"] | components["schemas"]["NodeEvent"] | components["schemas"]["ExperimentEvent"] | components["schemas"]["RunEvent"] | components["schemas"]["ProposalEvent"] | components["schemas"]["CommentEvent"] | components["schemas"]["AnnouncementEvent"];
         NodeType: {
             /** @description A level of the tree, such as tech (depth 1) or process (depth 4). */
             name: string;
@@ -3348,17 +3700,17 @@ export interface components {
             params: {
                 [key: string]: unknown;
             };
-            /** @description Deprecated, kept for one release as its latest live run's results ({} with none). */
+            /** @description Its latest live run's results; before its first run, any recorded by hand ({} with none). */
             results: {
                 [key: string]: unknown;
             };
             status: components["schemas"]["ExperimentStatus"];
-            /** @description Deprecated, kept for one release as its latest live run's state (ready with none). */
+            /** @description Its latest live run's state (ready with none). */
             state: components["schemas"]["ExperimentState"];
             forkedAt: components["schemas"]["Timestamp"];
             updatedAt: components["schemas"]["Timestamp"];
             fileCount: number;
-            /** @description Deprecated, kept for one release as its latest live run's provenance (Run.provenance). Where a run came from; {} when nobody recorded it. Once a run finishes (through /finish or a PATCH of its state), `files` has the version of its models/general_rules.md at the end (null when there was none) and `reads` the reads recorded while it ran (RunRead, without `by`). */
+            /** @description Its latest live run's provenance (Run.provenance), or the inputs added before its first. Where a run came from; {} when nobody recorded it. Once a run finishes, `files` has the version of its models/general_rules.md at the end (null when there was none) and `reads` the reads recorded while it ran (RunRead, without `by`). */
             provenance: {
                 [key: string]: unknown;
             };
@@ -3376,6 +3728,8 @@ export interface components {
             maintainerIsMember: boolean;
             /** @description Members its maintainer added to work on it. */
             collaborators: components["schemas"]["Collaborator"][];
+            /** @description The id of its newest run that isn't deleted, archived or not; null when it has none, and in the ?deleted list. */
+            latestRun: string | null;
             /** @description Only in the ?deleted list, when it was deleted. */
             deletedAt?: components["schemas"]["Timestamp"];
             /** @description Only in the ?deleted list, who deleted it; null when unknown (deleted with its node) or gone. */
@@ -5618,53 +5972,6 @@ export interface operations {
             503: components["responses"]["Starting"];
         };
     };
-    finishRun: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["Id"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    results: {
-                        [key: string]: unknown;
-                    };
-                    /**
-                     * @default done
-                     * @enum {string}
-                     */
-                    state?: "done" | "failed";
-                    /**
-                     * Format: uuid
-                     * @description The run it ends.
-                     */
-                    run?: string;
-                };
-            };
-        };
-        responses: {
-            /** @description The experiment, as it is after the finish. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Experiment"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["SignIn"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["RunRunning"];
-            500: components["responses"]["StorageError"];
-            503: components["responses"]["Starting"];
-        };
-    };
     restoreExperiment: {
         parameters: {
             query?: never;
@@ -5697,35 +6004,6 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            500: components["responses"]["StorageError"];
-            503: components["responses"]["Starting"];
-        };
-    };
-    listRunReads: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["Id"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The reads. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        reads: components["schemas"]["RunRead"][];
-                    };
-                };
-            };
-            401: components["responses"]["SignIn"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
             500: components["responses"]["StorageError"];
             503: components["responses"]["Starting"];
         };
@@ -7812,6 +8090,64 @@ export interface operations {
             503: components["responses"]["Starting"];
         };
     };
+    listAnnouncements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current ones. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Announcements"];
+                };
+            };
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    dismissAnnouncement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    round: number;
+                };
+            };
+        };
+        responses: {
+            /** @description The current ones after. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Announcements"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
     getPlatformStanding: {
         parameters: {
             query?: never;
@@ -7961,6 +8297,327 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["SignIn"];
             403: components["responses"]["Forbidden"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    listPlatformAnnouncements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The announcements. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        announcements: components["schemas"]["PlatformAnnouncement"][];
+                    };
+                };
+            };
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    publishAnnouncement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnouncementContent"];
+            };
+        };
+        responses: {
+            /** @description What was published. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        announcement: components["schemas"]["PlatformAnnouncement"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    changeAnnouncement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnouncementEdit"] | components["schemas"]["AnnouncementEnd"];
+            };
+        };
+        responses: {
+            /** @description The announcement after. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        announcement: components["schemas"]["PlatformAnnouncement"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Someone changed it since (`changed`), or it has ended. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    listPlatformReports: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["ReportStatus"];
+                kind?: components["schemas"]["ReportKind"];
+                /** @description The `next` of the page before, for the reports after it. */
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reports. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformReportPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    deletePlatformReport: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description The report's `revision` as the admin saw it, quoted or bare. 400 without it; 412 when
+                 *     someone changed the report since, and nothing is deleted then.
+                 */
+                "If-Match": string;
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Someone changed it since. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    changePlatformReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformReportChange"];
+            };
+        };
+        responses: {
+            /** @description The report after. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformReportAnswer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Someone changed it since. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    listReports: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the page before, for the reports after it. */
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reports. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    sendReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewReport"];
+            };
+        };
+        responses: {
+            /** @description The report. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportAnswer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            /** @description The screenshots are too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many reports in the last hour. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["StorageError"];
+            503: components["responses"]["Starting"];
+        };
+    };
+    readReportScreenshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                attachment: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image. */
+            200: {
+                headers: {
+                    /** @description `sandbox`: opened as a page, it can't act as the app. */
+                    "Content-Security-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                    "image/webp": string;
+                };
+            };
+            401: components["responses"]["SignIn"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["StorageError"];
             503: components["responses"]["Starting"];
         };
@@ -8369,7 +9026,12 @@ export interface operations {
     getAuditLog: {
         parameters: {
             query?: {
+                /** @description How many entries a page has, at most 1000. */
                 limit?: number;
+                /** @description The `next` of the page before, for the entries after it. */
+                before?: string;
+                /** @description Keep only what this user did, or what Claude or a pipeline did for them. */
+                actor?: string;
                 /** @description Keep only these kinds of action, such as `group` or `grant` (repeatable). */
                 kind?: string[];
             };
@@ -8387,9 +9049,12 @@ export interface operations {
                 content: {
                     "application/json": {
                         entries: components["schemas"]["AuditEntry"][];
+                        /** @description The `before` of the next page; null on the last. */
+                        next: string | null;
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["SignIn"];
             403: components["responses"]["Forbidden"];
             500: components["responses"]["StorageError"];
@@ -8870,34 +9535,6 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["TooLarge"];
-            500: components["responses"]["StorageError"];
-            503: components["responses"]["Starting"];
-        };
-    };
-    runSkills: {
-        parameters: {
-            query?: {
-                /** @description The chat; its modes apply. */
-                thread?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The run's skills. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        skills: components["schemas"]["RunSkill"][];
-                    };
-                };
-            };
-            401: components["responses"]["SignIn"];
             500: components["responses"]["StorageError"];
             503: components["responses"]["Starting"];
         };

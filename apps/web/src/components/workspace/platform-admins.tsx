@@ -12,9 +12,11 @@ import {
   adminsNote,
   personName,
   type PlatformAdmin,
+  type PlatformInit,
   type PlatformAdminList,
   type PlatformPerson,
 } from "@/lib/platform";
+import { cn } from "@/lib/utils";
 import { FindPerson } from "./find-person";
 import { usePlatformApi } from "./platform-page";
 
@@ -188,7 +190,7 @@ function useChange(onDone: (list: PlatformAdminList) => void) {
   const api = usePlatformApi();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const change = async (path: string, init: RequestInit) => {
+  const change = async (path: string, init: PlatformInit) => {
     setBusy(true);
     setError(null);
     const { status, body } = await api<PlatformAdminList>(path, init);
@@ -199,8 +201,10 @@ function useChange(onDone: (list: PlatformAdminList) => void) {
   return { busy, error, change };
 }
 
-function AdminDialogBox({
+/** A dialog of the platform page: what it is about, its error, Cancel and its one action. */
+export function AdminDialogBox({
   label,
+  className,
   busy,
   error,
   onClose,
@@ -208,6 +212,7 @@ function AdminDialogBox({
   children,
 }: {
   label: string;
+  className?: string;
   busy: boolean;
   error: string | null;
   onClose: () => void;
@@ -220,7 +225,7 @@ function AdminDialogBox({
       aria-label={label}
       dismissible={!busy}
       onClose={onClose}
-      className="mt-[12vh] w-[calc(100%-2rem)] max-w-md"
+      className={cn("mt-[12dvh] max-h-[84dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto", className)}
     >
       <div className="p-4 text-sm">
         <h2 className="mb-3 font-semibold">{label}</h2>
@@ -288,6 +293,8 @@ function AddAdminDialog({
       <ul className="mb-4 list-disc space-y-1 pl-4 text-xs text-[var(--muted-foreground)]">
         <li>{t("canSee")}</li>
         <li>{t("canRecover")}</li>
+        <li>{t("canAnnounce")}</li>
+        <li>{t("canReadReports")}</li>
       </ul>
     </AdminDialogBox>
   );

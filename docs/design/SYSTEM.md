@@ -69,7 +69,7 @@ instead of hand-rolling raw `<button>`, `<input>`, or popover markup:
 | `Badge`, `badgeVariants` | `badge.tsx` | Compact pill labels for status, source, or role (`default`, `secondary`, `outline`). |
 | `Chip`, `chipVariants` | `chip.tsx` | Read-only context tags (`context`), inline labels (`label`), or clickable prompt suggestions (`suggestion`, using `chipVariants` on `<button>`). |
 | `SegmentedControl`, `SegmentedControlItem` | `segmented-control.tsx` | Switching between views of one surface (`role="group"` with required `aria-label`). |
-| `PopoverMenu`, `PopoverMenuItem`, `closePopoverMenu` | `popover-menu.tsx` | Short action menus built on `<details>` with built-in Escape close and focus return. |
+| `PopoverMenu`, `PopoverMenuItem`, `closePopoverMenu` | `popover-menu.tsx` | Short action menus anchored above their trigger, built on `<details>` with outside-click, focus-leave, and Escape close (with focus return). |
 | `ModalDialog` | `modal-dialog.tsx` | Native modal `<dialog>` (`showModal()`) with inert background, Tab focus trap, Escape/backdrop close, and focus return. |
 | `Input` | `input.tsx` | Standard single-line text and search inputs. |
 | `Checkbox` | `checkbox.tsx` | Accessible boolean selection (Radix primitive). |
@@ -169,11 +169,12 @@ flows.
 - For multi-panel, new-layout, or major UX proposals, file an issue with the
   **UI proposal** template first so codebase assumptions, visibility/permissions,
   and phased slices are agreed on before implementation.
-- For user-visible UI PRs, write preview PNGs to `preview/screenshots/*.png`
-  using the local `shot()` helper in
+- For user-visible UI PRs, capture the screens with `shot(page, "<area>/<name>")`
+  from [`e2e/shot.ts`](../../e2e/shot.ts) in
   [`e2e/preview.spec.ts`](../../e2e/preview.spec.ts) (browser suite) or
-  [`e2e/runs.spec.ts`](../../e2e/runs.spec.ts) (storage suite). The PR preview
-  publisher (`.github/workflows/ui-preview.yml`) collects only
-  `preview/screenshots/*.png`—regular Playwright attachments do not appear in
+  [`e2e/runs.spec.ts`](../../e2e/runs.spec.ts) (storage suite); see
+  [how to name one](../testing.md#preview-screenshots). The PR preview
+  publisher (`.github/workflows/ui-preview.yml`) collects only what `shot()`
+  writes—regular Playwright attachments do not appear in
   the PR comment. On fork PRs, `publish` is skipped; review screenshots from the
   workflow run artifacts instead.

@@ -157,7 +157,7 @@ export function KeyValues({
           onClick={() => setRows([...rows, { key: "", value: "" }])}
           className="flex w-fit items-center gap-1 rounded px-2 py-1 text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
         >
-          <Plus className="size-3.5" /> {ui("add")} {singular}
+          <Plus className="size-3.5" /> {ui("addRow", { singular })}
         </button>
       )}
     </div>

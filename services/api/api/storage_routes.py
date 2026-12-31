@@ -13,7 +13,9 @@
     GET    /access/grants?node=<id> grants on a node (no node = workspace)
     POST   /access/grants           {node|null, principalType, principalId, role}
     DELETE /access/grants/<id>
-    GET    /access/audit?limit=&kind=  recent changes, newest first
+    GET    /access/audit?limit=&kind=&actor=&before=  {entries, next}: changes, newest
+                                    first, a page at a time; next is the before of the
+                                    following page
 
     GET    /nodes                   {types, rootRole, nodes}
     POST   /nodes                   {parentId|null, name} -> the new node (201)
@@ -60,12 +62,11 @@
     POST   /runs/<id>/rerun         {experiment?: <its experiment>|null} -> the new Run (201)
     GET    /runs/<id>/reads         {reads}: the Rules versions its agents read
     GET    /runs/<id>/files         {files, taken}; /runs/<id>/files/<path> a recorded file
-    Deprecated for a release, acting on the latest Run:
     POST   /experiments/runs        {nodeId?, title?, hypothesis?, params?, inputs?,
-                                    rerunOf?, provenance?} -> a new run (201) with a report.md
-    POST   /experiments/<id>/finish {results, state?: done|failed, run?} -> the finished run
-    POST   /experiments/<id>/inputs {inputs: [{path, node?, experiment?, as?}]}
-    GET    /experiments/<id>/reads  {reads}: the Rules versions its agents read while it ran
+                                    rerunOf?, provenance?} -> a new Experiment with Run 1
+                                    running (201) and a report.md
+    POST   /experiments/<id>/inputs {inputs: [{path, node?, experiment?, as?}]}: files linked
+                                    in as inputs, of its running Run when it has one
     PUT    /experiments/<id>/maintainer {userId, keepAsCollaborator?} -> {experiment|null}
     PUT    /experiments/<id>/collaborators/<user>  add one -> {experiment}
     DELETE /experiments/<id>/collaborators/<user>  remove one (or yourself) -> {experiment|null}
@@ -330,7 +331,7 @@ def agent_refusal(request: Request) -> str | None:
             return None
         if method == "PATCH" and sub != "" and "/" not in sub:
             return None
-        if method == "POST" and re.fullmatch(r"[^/]+/(inputs|finish|runs)", sub):
+        if method == "POST" and re.fullmatch(r"[^/]+/(inputs|runs)", sub):
             return None
         if re.fullmatch(r"[^/]+/(maintainer|collaborators/[^/]+)", sub):
             return "Claude doesn't hand experiments over or choose who works on them"
@@ -1022,9 +1023,16 @@ async def handle_access(request: Request, session: Session) -> Response:
     if section == "audit" and not ident and method == "GET":
         limit = parse_int(first_param(request, "limit") or "100")
         kinds = [k for k in request.query_params.getlist("kind") if k]
-        return json_response(
-            200, {"entries": await session.audit_log(100 if limit is None else limit, kinds)}
+        actor = first_param(request, "actor")
+        if actor is not None and not is_uuid(actor):
+            return error(400, "actor is a user's id")
+        before = first_param(request, "before")
+        if before is not None and not re.fullmatch(r"[0-9]{1,18}", before):
+            return error(400, "before is the next of the page before")
+        entries, following = await session.audit_log(
+            100 if limit is None else limit, kinds, actor, None if before is None else int(before)
         )
+        return json_response(200, {"entries": entries, "next": following})
 
     return not_found()
 
@@ -1279,7 +1287,7 @@ def run_request(body: dict[str, Any]) -> dict[str, Any] | None:
         inputs = run_inputs(body["inputs"])
         if inputs is None:
             return None
-    # A run starts running, as a draft; finish it with /finish, share it in the app.
+    # A run starts running, as a draft; finish it with /runs/<id>/finish, share it in the app.
     if any(key in rest for key in ("results", "status", "state")):
         return None
     if "params" in rest and not isinstance(rest["params"], dict):
@@ -1455,25 +1463,6 @@ async def handle_experiments(request: Request, session: Session) -> Response:
             )
         return error(405, "Method not allowed")
 
-    finish_of = re.fullmatch(r"([^/]+)/finish", experiment_id)
-    if finish_of:
-        if method != "POST":
-            return error(405, "Method not allowed")
-        body = await read_json(request)
-        results = body.get("results") if body else None
-        state = body.get("state") if body else None
-        state = "done" if state is None else state
-        run = body.get("run") if body else None
-        if (
-            not isinstance(results, dict)
-            or state not in ("done", "failed")
-            or not (run is None or (isinstance(run, str) and is_uuid(run)))
-        ):
-            return error(400, "Expected {results: object, state?: done|failed, run?: run id}")
-        return json_response(
-            200, await session.finish_run(finish_of.group(1), results, state, run=run)
-        )
-
     runs_of = re.fullmatch(r"([^/]+)/runs", experiment_id)
     if runs_of:
         if method == "GET":
@@ -1489,12 +1478,6 @@ async def handle_experiments(request: Request, session: Session) -> Response:
         if start is None:
             return error(400, NEW_RUN_EXPECTED)
         return json_response(201, await session.start_run_in(runs_of.group(1), **start))
-
-    reads_of = re.fullmatch(r"([^/]+)/reads", experiment_id)
-    if reads_of:
-        if method != "GET":
-            return error(405, "Method not allowed")
-        return json_response(200, {"reads": await session.run_reads(reads_of.group(1))})
 
     restore_of = re.fullmatch(r"([^/]+)/restore", experiment_id)
     if restore_of:
@@ -1889,7 +1872,14 @@ async def watch(session: Session) -> Response:
         with contextlib.suppress(asyncio.QueueFull):
             queue.put_nowait(_WAKE)
 
-    unsubscribe = await session.storage.require_events().subscribe(session.ws, deliver, lost)
+    principal = session.principal
+    unsubscribe = await session.storage.require_events().subscribe(
+        session.ws,
+        deliver,
+        lost,
+        # What concerns the person goes to their own app, not to Claude or a pipeline.
+        user_id=None if principal.via else principal.user_id,
+    )
 
     async def stream():
         loop = asyncio.get_running_loop()

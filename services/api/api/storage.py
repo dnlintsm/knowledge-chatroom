@@ -21,7 +21,7 @@ from psycopg_pool import AsyncConnectionPool
 from .access import AccessService
 from .blobs import BlobStore, S3Settings
 from .db import APP_ROLE
-from .events import EventHub
+from .events import EVERYONE, EventHub
 from .search import SearchService
 from .semantic import SemanticIndex
 
@@ -55,6 +55,8 @@ TABLE_PRIVILEGES: tuple[tuple[LiteralString, LiteralString], ...] = (
     # Shared copies of chats, and who they are for (044_chat_shares.sql).
     ("SELECT, INSERT, UPDATE, DELETE", "chat_shares"),
     ("SELECT, INSERT, DELETE", "chat_share_access"),
+    # What people report from inside the app (047_reports.sql).
+    ("SELECT, INSERT", "reports, report_attachments"),
     # Draft skills tried in one chat (034_skill_draft_trials.sql).
     ("SELECT, INSERT, UPDATE, DELETE", "chat_skill_trials"),
     ("SELECT, INSERT, UPDATE, DELETE", _MEMORY),
@@ -120,6 +122,19 @@ class Storage:
             {**event, "workspaceId": self.workspace_id}, separators=(",", ":"), ensure_ascii=False
         )
         await conn.execute("SELECT pg_notify(%s, %s)", (EVENTS_CHANNEL, payload))
+
+
+async def notify_people(
+    conn: AsyncConnection, event: dict[str, Any], user_id: str | None = None
+) -> None:
+    """
+    Tells one person's open apps about something, whichever workspace each is
+    in, or everyone's without `user_id`, when `conn`'s transaction commits.
+    """
+    payload = json.dumps(
+        {**event, "people": user_id or EVERYONE}, separators=(",", ":"), ensure_ascii=False
+    )
+    await conn.execute("SELECT pg_notify(%s, %s)", (EVENTS_CHANNEL, payload))
 
 
 def _pairs() -> list[tuple[str, str]]:

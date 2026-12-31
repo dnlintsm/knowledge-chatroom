@@ -64,7 +64,7 @@
  *
  * With STORAGE_URL set (the real agent server, run with DATABASE_URL), the
  * storage routes /files, /nodes, /access, /experiments, /runs, /search, /proposals, /chats,
- * /skills, /hub, /plugins, /memory, /workspaces, /platform, /pipelines, /comments, /shared-chats and /identity are forwarded there, so the preview can show server storage and the knowledge
+ * /skills, /hub, /plugins, /memory, /workspaces, /platform, /announcements, /reports, /pipelines, /comments, /shared-chats and /identity are forwarded there, so the preview can show server storage and the knowledge
  * tree without an API key.
  */
 
@@ -390,10 +390,6 @@ async function handleSkills(req, res, url) {
     const thread = url.searchParams.get("thread");
     return json({ skills: SKILLS.map((s) => skillInfo(s, thread)), canSetDefaults: true });
   }
-  // GET /skills/run, from before GET /plugins/run.
-  if (req.method === "GET" && name === "run" && !action) {
-    return json({ skills: runSkills(url.searchParams.get("thread")) });
-  }
   if (req.method === "POST" && name === "used" && !action) {
     for await (const chunk of req) void chunk;
     return json({ ok: true });
@@ -637,7 +633,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (STORAGE_URL && /^\/(files|nodes|access|experiments|runs|search|proposals|chats|skills|hub|plugins|memory|workspaces|platform|pipelines|comments|shared-chats|identity)(\/|$)/.test(pathname)) {
+  if (STORAGE_URL && /^\/(files|nodes|access|experiments|runs|search|proposals|chats|skills|hub|plugins|memory|workspaces|platform|announcements|reports|pipelines|comments|shared-chats|identity)(\/|$)/.test(pathname)) {
     forward(req, res);
     return;
   }

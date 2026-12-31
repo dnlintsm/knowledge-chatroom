@@ -156,13 +156,13 @@ The Python mode runs `services/agent` with Claude Code pointed at
 `e2e/mock-anthropic.mjs`, a stand-in for the Messages API that streams scripted turns
 (a reply, a `writeWorkspaceFile` call, a TL;DR for `/tldr`), so the whole path from the
 browser through the AG-UI adapter and the engine runs without a key. The mock agent
-server hands that run its skills (`GET /skills/run`) and writes the follow-up chips.
+server hands that run its skills (`GET /plugins/run`) and writes the follow-up chips.
 `PLAYWRIGHT_CHROMIUM_PATH` selects an already installed Chromium.
 
 CI builds first and serves that build. Locally the runner starts development
 mode. Forward Playwright arguments after `--`, for example
 `pnpm test:e2e -- --retries=0 --reporter=list`. Reports/videos/traces are
-generated artifacts and are ignored by git. Preview screenshots go in `preview/`.
+generated artifacts and are ignored by git.
 
 For an intentional live run, export `ANTHROPIC_API_KEY` and use `pnpm test:live`.
 It runs the browser suite with the chat on `services/agent` and the real model
@@ -171,6 +171,22 @@ rest, or api-py when `DATABASE_URL` and the S3 values are set. It needs uv.
 Live coverage may cost money and depends on the provider/network. Mock-specific
 answer checks are excluded from live mode; it is not a replacement for required
 mock coverage. It is not run by required CI.
+
+### Preview screenshots
+
+`shot(page, "<area>/<name>")` ([`e2e/shot.ts`](../e2e/shot.ts)) saves
+`preview/screenshots/<area>/<name>.png`, and the pull request's preview comment shows it in
+that area's section. A screenshot the pull request adds is also shown at the top, under
+"New in this PR".
+
+- The area is one of `SHOT_AREAS`: the part of the app the screen belongs to, not the spec
+  that captures it.
+- The name says what the screen shows (`skills/hub-update`), in lowercase words joined by
+  hyphens, without a number. Related screens start with the same word, so they are listed
+  together (`chat/steps-running`, `chat/steps-open`).
+- A variant of a screen ends with `-dark`, `-phone`, `-zh-tw` or `-ja`, in that order:
+  `chat-sharing/shared-copy-phone-zh-tw`.
+- Each name is used once. `tests/unit/preview-shots.spec.ts` checks these rules.
 
 ## CI and failures
 

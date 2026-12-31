@@ -166,7 +166,8 @@ test("an Owner renames, archives and restores a workspace from the switcher", as
   const other: { id: string; slug: string } = await (await request.post("/api/workspaces", { data: { name } })).json();
   const location = page.getByRole("navigation", { name: "Location" });
   const menu = page.getByRole("menu", { name: "Workspaces" });
-  const settings = page.getByRole("dialog", { name: "Workspace settings" });
+  // Without login the Admin panel has no people to manage: only pipelines and these settings.
+  const settings = page.getByRole("dialog", { name: "Admin" });
 
   await page.goto(`/w/${other.slug}`);
   await loaded(page);
@@ -174,6 +175,7 @@ test("an Owner renames, archives and restores a workspace from the switcher", as
   // Without login nobody else could take it over: no Leave.
   await expect(menu.getByRole("menuitem", { name: "Leave workspace" })).toHaveCount(0);
   await menu.getByRole("menuitem", { name: "Workspace settings" }).click();
+  await expect(settings.getByRole("navigation", { name: "Admin sections" }).getByRole("button")).toHaveText(["Pipelines", "Settings"]);
   await settings.getByLabel("Name", { exact: true }).fill(renamed);
   await settings.getByRole("button", { name: "Rename" }).click();
   await expect(settings.getByRole("status")).toContainText("Renamed");
@@ -206,4 +208,34 @@ test("an Owner renames, archives and restores a workspace from the switcher", as
   await menu.getByRole("menuitem", { name: "Workspace settings" }).click();
   await expect(settings.getByLabel("Name", { exact: true })).toBeVisible();
   await expect(settings.getByRole("region", { name: "Archive the workspace" })).toHaveCount(0);
+});
+
+test("dragging a dialog's scrollbar scrolls it and keeps what was typed; a press outside closes it", async ({ playwright, baseURL }, info) => {
+  // Headless Chromium hides scrollbars unless told otherwise, so this takes a browser of its own.
+  const browser = await playwright.chromium.launch({ ...info.project.use.launchOptions, ignoreDefaultArgs: ["--hide-scrollbars"] });
+  try {
+    const page = await browser.newPage({ baseURL, viewport: { width: 800, height: 375 } });
+    await page.goto("/w/default");
+    await loaded(page);
+    await page.getByRole("button", { name: "Switch workspace" }).click();
+    await page.getByRole("menu", { name: "Workspaces" }).getByRole("menuitem", { name: "Create workspace" }).click();
+    const dialog = page.getByRole("dialog", { name: "Create a workspace" });
+    const name = dialog.getByLabel("Name", { exact: true });
+    await expect(name).toBeFocused();
+    await name.fill("Half typed");
+    const box = (await dialog.boundingBox())!;
+    const before = (await name.boundingBox())!.y;
+    const x = box.x + box.width - 8;
+    await page.mouse.move(x, box.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(x, box.y + box.height - 20, { steps: 5 });
+    await page.mouse.up();
+    await expect(dialog).toBeVisible();
+    expect((await name.boundingBox())!.y).toBeLessThan(before);
+    await expect(name).toHaveValue("Half typed");
+    await page.mouse.click(10, 10);
+    await expect(dialog).toHaveCount(0);
+  } finally {
+    await browser.close();
+  }
 });

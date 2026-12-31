@@ -386,9 +386,9 @@ describe("workspaces: multi-workspace", { skip: !enabled && "STORAGE_URL and AUT
   test("an agent run keeps the workspace it started in", async () => {
     need();
     // A run started in ws2 records ws2, whatever the caller selects afterwards.
-    const run = await ok<{ id: string }>(201, "POST", "/experiments/runs", { headers: storageToken("workspaces|carol", ws2), json: { nodeId: ws2Node, title: "Pinned" } });
-    await ok(400, "POST", `/experiments/${run.id}/finish`, { headers: { ...storageToken("workspaces|carol", ws2), ...inWs(defaultWs) }, json: { results: { ok: true }, state: "done" } });
-    await ok(200, "POST", `/experiments/${run.id}/finish`, { headers: storageToken("workspaces|carol", ws2), json: { results: { ok: true }, state: "done" } });
+    const run = await ok<{ id: string; latestRun: string }>(201, "POST", "/experiments/runs", { headers: storageToken("workspaces|carol", ws2), json: { nodeId: ws2Node, title: "Pinned" } });
+    await ok(400, "POST", `/runs/${run.latestRun}/finish`, { headers: { ...storageToken("workspaces|carol", ws2), ...inWs(defaultWs) }, json: { results: { ok: true }, state: "done" } });
+    await ok(200, "POST", `/runs/${run.latestRun}/finish`, { headers: storageToken("workspaces|carol", ws2), json: { results: { ok: true }, state: "done" } });
     await ok(404, "GET", `/experiments/${run.id}`, { headers: storageToken("workspaces|carol", defaultWs) });
   });
 });
@@ -530,6 +530,26 @@ describe("workspaces: administration (#255)", { skip: !enabled && "STORAGE_URL a
     const log = await ok<{ entries: { action: string }[] }>(200, "GET", "/access/audit", { headers: as(erin) });
     const actions = new Set(log.entries.map((e) => e.action));
     for (const action of ["workspace.rename", "workspace.archive", "workspace.restore"]) assert.ok(actions.has(action), action);
+  });
+
+  test("the audit log comes a page at a time, whole and in order, by kind and by who did it", async () => {
+    need();
+    type Page = { entries: { id: string; actorId: string | null; action: string }[]; next: string | null };
+    const page = (query: string) => ok<Page>(200, "GET", `/access/audit?${query}`, { headers: as(erin) });
+    const whole = await page("limit=1000");
+    assert.equal(whole.next, null);
+    const read: string[] = [];
+    for (let before = ""; ; ) {
+      const next = await page(`limit=5${before}`);
+      read.push(...next.entries.map((e) => e.id));
+      if (!next.next) break;
+      before = `&before=${next.next}`;
+    }
+    assert.deepEqual(read, whole.entries.map((e) => e.id));
+    const { entries } = await page(`kind=workspace&actor=${ids.erin}`);
+    assert.ok(entries.length > 0);
+    assert.ok(entries.every((e) => e.actorId === ids.erin && e.action.startsWith("workspace.")));
+    for (const wrong of ["before=x", "actor=x"]) await ok(400, "GET", `/access/audit?${wrong}`, { headers: as(erin) });
   });
 });
 
@@ -838,8 +858,10 @@ describe("workspaces: platform admins (#472)", { skip: !enabled && "STORAGE_URL 
   test("anyone signed in may ask whether they are one; nobody else learns more", async () => {
     need();
     await ok(401, "GET", "/platform");
-    assert.deepEqual(await ok(200, "GET", "/platform", { headers: nell }), { admin: false, managesAdmins: false });
-    assert.deepEqual(await ok(200, "GET", "/platform", { headers: admin }), { admin: true, managesAdmins: true });
+    assert.deepEqual(await ok(200, "GET", "/platform", { headers: nell }), { admin: false, managesAdmins: false, newReports: null });
+    const named = await ok<{ admin: boolean; managesAdmins: boolean; newReports: number }>(200, "GET", "/platform", { headers: admin });
+    assert.deepEqual(named, { admin: true, managesAdmins: true, newReports: named.newReports });
+    assert.ok(named.newReports >= 0);
     for (const path of ["/platform/admins", "/platform/activity"]) {
       await ok(401, "GET", path);
       await ok(403, "GET", path, { headers: nell });
@@ -852,7 +874,8 @@ describe("workspaces: platform admins (#472)", { skip: !enabled && "STORAGE_URL 
   test("an added admin sees the inventory and recovers Owners, but doesn't change who the admins are", async () => {
     need();
     await ok(200, "POST", "/platform/admins", { headers: admin, json: { userId: ids.nell } });
-    assert.deepEqual(await ok(200, "GET", "/platform", { headers: nell }), { admin: true, managesAdmins: false });
+    const standing = await ok(200, "GET", "/platform", { headers: nell });
+    assert.deepEqual([standing.admin, standing.managesAdmins], [true, false]);
     const { admins, managesAdmins } = await list(nell);
     assert.equal(managesAdmins, false);
     const entry = admins.find((a) => a.id === ids.nell);

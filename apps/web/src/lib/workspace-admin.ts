@@ -28,6 +28,76 @@ export function canRemove(viewer: MemberRole, target: MemberRole, self: boolean)
   return viewer === "owner" || (viewer === "admin" && target === "member");
 }
 
+/** Whether someone in `workspace` with `rootRole` there manages it: its Owners and Admins, or without workspaces the root's owners. */
+export function managesWorkspace(workspace: WorkspaceInfo | null, rootRole: "viewer" | "editor" | "owner" | null): boolean {
+  return workspace ? workspace.role === "owner" || workspace.role === "admin" : rootRole === "owner";
+}
+
+export type AdminSection = "people" | "groups" | "pipelines" | "activity" | "settings";
+
+/**
+ * The Admin panel's sections for someone, in order; none for a Member, who has
+ * only their own pipelines, from the switcher. Without login there are no
+ * people to manage, but the workspace's pipelines and settings remain.
+ */
+export function adminSections(
+  workspace: WorkspaceInfo | null,
+  { rootRole, login, pipelines }: { rootRole: "viewer" | "editor" | "owner" | null; login: boolean; pipelines: boolean },
+): AdminSection[] {
+  if (!managesWorkspace(workspace, rootRole)) return [];
+  const has: Record<AdminSection, boolean> = {
+    people: login,
+    groups: login,
+    pipelines: workspace !== null && pipelines,
+    activity: login,
+    settings: workspace !== null,
+  };
+  return (Object.keys(has) as AdminSection[]).filter((section) => has[section]);
+}
+
+/** Whether the search in People finds someone: by name, email or a group they are in, case ignored. */
+export function personMatches(
+  person: { name: string | null; email: string | null },
+  groups: string[],
+  query: string,
+): boolean {
+  const q = query.trim().toLowerCase();
+  return !q || [person.name, person.email, ...groups].some((s) => s?.toLowerCase().includes(q));
+}
+
+/**
+ * The kinds of change Activity filters by, and the audit log's actions each
+ * covers. `workspaces`: only where the server has them.
+ */
+export const ACTIVITY_KINDS = [
+  { id: "members", kinds: ["member", "platform"], workspaces: true },
+  { id: "access", kinds: ["grant"], workspaces: false },
+  { id: "groups", kinds: ["group"], workspaces: false },
+  { id: "pipelines", kinds: ["pipeline"], workspaces: true },
+  { id: "chats", kinds: ["chat"], workspaces: false },
+  { id: "comments", kinds: ["comment"], workspaces: false },
+  { id: "workspace", kinds: ["workspace"], workspaces: true },
+] as const;
+
+export type ActivityKind = (typeof ACTIVITY_KINDS)[number]["id"];
+
+/** GET /access/audit's query for a page of Activity: one kind of change or all it shows, by one person or anyone. */
+export function activityQuery(filter: {
+  kind: ActivityKind | null;
+  actor: string | null;
+  workspaces: boolean;
+  before?: string | null;
+}): string {
+  const query = new URLSearchParams({ limit: "50" });
+  for (const each of ACTIVITY_KINDS) {
+    if (filter.kind ? each.id !== filter.kind : each.workspaces && !filter.workspaces) continue;
+    for (const kind of each.kinds) query.append("kind", kind);
+  }
+  if (filter.actor) query.set("actor", filter.actor);
+  if (filter.before) query.set("before", filter.before);
+  return query.toString();
+}
+
 /** Whether `role` may rename the workspace, archive it, and restore an archived one. */
 export function settingsFor(role: MemberRole, isDefault: boolean) {
   return { rename: role === "owner" || role === "admin", archive: role === "owner" && !isDefault };

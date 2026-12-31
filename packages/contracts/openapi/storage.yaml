@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: knowledge-chatroom storage API
-  version: 0.5.0
+  version: 0.6.0
   description: |
     The storage API served by the Python API server (services/api/api/storage_routes.py):
     workspace files, the knowledge tree, experiments, search, proposals, chat
@@ -75,6 +75,8 @@ tags:
   - name: access
   - name: workspaces
   - name: platform
+  - name: announcements
+  - name: reports
   - name: pipelines
   - name: skills
   - name: hub
@@ -767,9 +769,10 @@ paths:
       summary: Change an experiment (its maintainer and collaborators)
       description: >-
         Only its maintainer changes the status (shares, archives or restores it). A state of done
-        or failed ends a run as POST /experiments/{id}/finish without `run` does, so it doesn't
-        end a run someone else started (409). A running experiment isn't marked ready (409): its
-        run ends by finishing.
+        or failed ends its running run when you started it; one someone else started keeps
+        running, and the 409 names it. With none running, it adds a finished run. Repeating how
+        your latest finished run ended is a retry, answered without change even while a newer run
+        runs. A running experiment isn't marked ready (409): its run ends by finishing.
       requestBody:
         required: true
         content:
@@ -804,11 +807,10 @@ paths:
     post:
       tags: [experiments]
       operationId: startRun
-      deprecated: true
-      summary: Start a run, or run an earlier one again
+      summary: Start a new experiment with its first run, or run an earlier one again
       description: >-
-        Deprecated: start a run with POST /experiments/{id}/runs (a new experiment with POST /experiments). It still works for this release and makes Run 1 of the new experiment.
-        A new run: a draft experiment in state running, on a node with a copy of its files or at the
+        For another run of an experiment, use POST /experiments/{id}/runs.
+        A new experiment and its Run 1 (`latestRun` is its id), together or not at all: a draft experiment in state running, on a node with a copy of its files or at the
         root (nodeId null or left out) empty, with each of `inputs` copied under inputs/ at its
         current version, and a report.md whose front matter records where it came from.
         `provenance` is what the caller says about it (e.g. chat, model, skill, tools; 400 when one of
@@ -817,7 +819,7 @@ paths:
         new one: its place, title, hypothesis and params unless given here, and its inputs read from
         its inputs/ at the content its record names, even if they were edited since (400 when one is
         gone or the record doesn't say). `inputs` instead reads those files at their current
-        versions. Finish it with /finish.
+        versions. Finish it with POST /runs/{id}/finish.
       requestBody:
         required: true
         content:
@@ -842,48 +844,6 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Experiment" }
-        "400": { $ref: "#/components/responses/BadRequest" }
-        "401": { $ref: "#/components/responses/SignIn" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "500": { $ref: "#/components/responses/StorageError" }
-        "503": { $ref: "#/components/responses/Starting" }
-
-  /experiments/{id}/finish:
-    parameters:
-      - $ref: "#/components/parameters/Id"
-    post:
-      tags: [experiments]
-      operationId: finishRun
-      deprecated: true
-      summary: Record a run's results and how it ended
-      description: >-
-        Deprecated: use POST /runs/{id}/finish. It still works for this release.
-        Sets results (replacing the old ones whole) and state done or failed, and refreshes the
-        record in its report.md front matter. Its maintainer and collaborators, while it isn't archived. A finished
-        run stays as it ended: the same call again answers it unchanged, a different one is refused.
-        The run it ends is `run` when given. Without it, a call that repeats how the caller's latest
-        finished run ended is a retry, answered without change even while a newer run runs;
-        otherwise it ends the running run only when the caller started it, and a 409 names a run
-        someone else started, which keeps running. A PATCH to state done or failed follows the same rule.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [results]
-              properties:
-                results: { type: object, additionalProperties: true }
-                state: { type: string, enum: [done, failed], default: done }
-                run: { type: string, format: uuid, description: The run it ends. }
-      responses:
-        "200":
-          description: The experiment, as it is after the finish.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Experiment" }
-        "409": { $ref: "#/components/responses/RunRunning" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -920,47 +880,15 @@ paths:
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
-  /experiments/{id}/reads:
-    parameters:
-      - $ref: "#/components/parameters/Id"
-    get:
-      tags: [experiments]
-      operationId: listRunReads
-      deprecated: true
-      summary: The Rules versions a run's agents read while it ran
-      description: >-
-        Deprecated: use GET /runs/{id}/reads. It still works for this release and answers the latest live run's reads.
-        Each version of the run's models/general_rules.md that an agent or tool of its maintainer or
-        a collaborator read through a storage token while the run was running, first read first; one
-        entry per version. For whoever can see the run.
-      responses:
-        "200":
-          description: The reads.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [reads]
-                properties:
-                  reads:
-                    type: array
-                    items: { $ref: "#/components/schemas/RunRead" }
-        "401": { $ref: "#/components/responses/SignIn" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "500": { $ref: "#/components/responses/StorageError" }
-        "503": { $ref: "#/components/responses/Starting" }
-
   /experiments/{id}/inputs:
     parameters:
       - $ref: "#/components/parameters/Id"
     post:
       tags: [experiments]
       operationId: addRunInputs
-      deprecated: true
       summary: Link files into an experiment as inputs
       description: >-
-        Deprecated: pass inputs to POST /experiments/{id}/runs. It still works for this release and adds to the running run's inputs. Each file is linked under inputs/ and recorded in the experiment's provenance. Its maintainer and collaborators, while it isn't archived or a finished run.
+        Each file is linked under inputs/ and recorded in the provenance of the experiment and of its running run, when it has one. To start a run with inputs, pass them to POST /experiments/{id}/runs. Its maintainer and collaborators, while it isn't archived or a finished run.
       requestBody:
         required: true
         content:
@@ -1571,7 +1499,10 @@ paths:
       tags: [runs]
       operationId: listReadsOfRun
       summary: The Rules versions a run's agents read while it ran
-      description: As /experiments/{id}/reads, for this run. For whoever can see its experiment.
+      description: >-
+        Each version of the run's models/general_rules.md that an agent or tool of its
+        experiment's maintainer or a collaborator read through a storage token while the run was
+        running, first read first; one entry per version. For whoever can see its experiment.
       responses:
         "200":
           description: The reads.
@@ -2907,6 +2838,61 @@ paths:
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
+  /announcements:
+    get:
+      tags: [announcements]
+      operationId: listAnnouncements
+      summary: What the platform admins are telling everyone now
+      description: |
+        For anyone signed in, whatever workspaces they are in: the announcements that
+        neither ended nor passed their `showUntil`, maintenance first and then the newest,
+        and whether the user closed each. They don't say who wrote them. 403 for storage
+        tokens. An `AnnouncementEvent` on every open watch stream says when to ask again.
+      responses:
+        "200":
+          description: The current ones.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Announcements" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /announcements/{id}/dismiss:
+    post:
+      tags: [announcements]
+      operationId: dismissAnnouncement
+      summary: Close an announcement for yourself
+      description: |
+        Names the round that was on screen. An older round than the current one changes
+        nothing, so a request that arrives late or twice can't close a newer one. Heard on
+        the user's own watch streams, in whichever workspace. 400 for a round that hasn't
+        been shown yet; 403 for storage tokens.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [round]
+              properties:
+                round: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: The current ones after.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Announcements" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
   /platform:
     get:
       tags: [platform]
@@ -3004,7 +2990,7 @@ paths:
     get:
       tags: [platform]
       operationId: listPlatformActivity
-      summary: Changes to who the platform admins are, newest first
+      summary: Changes to who the platform admins are and to announcements, newest first
       parameters:
         - name: before
           in: query
@@ -3022,6 +3008,266 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /platform/announcements:
+    get:
+      tags: [platform]
+      operationId: listPlatformAnnouncements
+      summary: Every announcement, current and past
+      description: |
+        The current ones first, then the past ones, each newest first; at most 100. 403 for
+        anyone who isn't a platform admin, and for storage tokens.
+      responses:
+        "200":
+          description: The announcements.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [announcements]
+                properties:
+                  announcements:
+                    type: array
+                    items: { $ref: "#/components/schemas/PlatformAnnouncement" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+    post:
+      tags: [platform]
+      operationId: publishAnnouncement
+      summary: Tell everyone who can sign in something
+      description: |
+        Shows at once in every open app. Recorded in `GET /platform/activity`. 403 for
+        anyone who isn't a platform admin, and for storage tokens.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AnnouncementContent" }
+      responses:
+        "201":
+          description: What was published.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [announcement]
+                properties:
+                  announcement: { $ref: "#/components/schemas/PlatformAnnouncement" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /platform/announcements/{id}:
+    patch:
+      tags: [platform]
+      operationId: changeAnnouncement
+      summary: Edit a current announcement, or end it
+      description: |
+        `revision` is the one the admin saw. An edit sends everything the announcement says
+        and leaves it closed for whoever closed it, unless `showAgain` starts a new round.
+        `end: true` alone ends it at once. Recorded in `GET /platform/activity`.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/AnnouncementEdit"
+                - $ref: "#/components/schemas/AnnouncementEnd"
+      responses:
+        "200":
+          description: The announcement after.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [announcement]
+                properties:
+                  announcement: { $ref: "#/components/schemas/PlatformAnnouncement" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Someone changed it since (`changed`), or it has ended.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /platform/reports:
+    get:
+      tags: [platform]
+      operationId: listPlatformReports
+      summary: What people reported from inside the app, newest first
+      description: 403 for anyone who isn't a platform admin, and for storage tokens.
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/ReportStatus" }
+        - name: kind
+          in: query
+          schema: { $ref: "#/components/schemas/ReportKind" }
+        - name: before
+          in: query
+          description: The `next` of the page before, for the reports after it.
+          schema: { type: string, pattern: "^[0-9]+$" }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: The reports.
+          content: { application/json: { schema: { $ref: "#/components/schemas/PlatformReportPage" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /platform/reports/{id}:
+    patch:
+      tags: [platform]
+      operationId: changePlatformReport
+      summary: Change a report's status, the version it was fixed in, or the admins' note
+      description: |
+        What isn't named stays. Only a `fixed` report has a version. 409 when someone changed
+        the report since `revision`; nothing is changed then.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PlatformReportChange" }
+      responses:
+        "200":
+          description: The report after.
+          content: { application/json: { schema: { $ref: "#/components/schemas/PlatformReportAnswer" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Someone changed it since.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+    delete:
+      tags: [platform]
+      operationId: deletePlatformReport
+      summary: Delete a report and its screenshots
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: If-Match
+          in: header
+          required: true
+          description: |
+            The report's `revision` as the admin saw it, quoted or bare. 400 without it; 412 when
+            someone changed the report since, and nothing is deleted then.
+          schema: { type: string }
+      responses:
+        "204": { description: Deleted. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "412":
+          description: Someone changed it since.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /reports:
+    get:
+      tags: [reports]
+      operationId: listReports
+      summary: The reports the user sent, newest first
+      description: |
+        Without what is the platform admins' own, such as their note, also when the user is one.
+        403 for storage tokens.
+      parameters:
+        - name: before
+          in: query
+          description: The `next` of the page before, for the reports after it.
+          schema: { type: string, pattern: "^[0-9]+$" }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: The reports.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ReportPage" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+    post:
+      tags: [reports]
+      operationId: sendReport
+      summary: Report a problem or an idea to the platform admins
+      description: |
+        For anyone signed in, in a workspace or not. The report is kept in this deployment and
+        read by its platform admins. A report that can't be kept leaves no screenshots behind.
+        403 for storage tokens. 413 when a screenshot is over 5 MB, or all of them over 10 MB.
+        429 after 20 in an hour.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewReport" }
+      responses:
+        "201":
+          description: The report.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ReportAnswer" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413":
+          description: The screenshots are too large.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429":
+          description: Too many reports in the last hour.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /reports/{id}/attachments/{attachment}:
+    get:
+      tags: [reports]
+      operationId: readReportScreenshot
+      summary: One of a report's screenshots
+      description: |
+        For its sender and whoever is a platform admin when it is asked for; 404 for anyone else.
+        Always through this server, never by a signed link.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: attachment
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: The image.
+          headers:
+            Content-Security-Policy:
+              description: "`sandbox`: opened as a page, it can't act as the app."
+              schema: { type: string }
+          content:
+            image/png: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
@@ -3390,11 +3636,24 @@ paths:
     get:
       tags: [access]
       operationId: getAuditLog
-      summary: Recent changes, newest first (workspace owners)
+      summary: Changes to the workspace, newest first, a page at a time (its Owners and Admins)
+      description: |
+        A target's name, path or title shows only to a reader who can see that target now;
+        otherwise the entry keeps its ids and says `redacted`. Entries added while someone
+        reads move nothing between their pages.
       parameters:
         - name: limit
           in: query
+          description: How many entries a page has, at most 1000.
           schema: { type: integer, default: 100 }
+        - name: before
+          in: query
+          description: The `next` of the page before, for the entries after it.
+          schema: { type: string, pattern: "^[0-9]{1,18}$" }
+        - name: actor
+          in: query
+          description: Keep only what this user did, or what Claude or a pipeline did for them.
+          schema: { type: string, format: uuid }
         - name: kind
           in: query
           description: Keep only these kinds of action, such as `group` or `grant` (repeatable).
@@ -3410,11 +3669,15 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [entries]
+                required: [entries, next]
                 properties:
                   entries:
                     type: array
                     items: { $ref: "#/components/schemas/AuditEntry" }
+                  next:
+                    type: [string, "null"]
+                    description: The `before` of the next page; null on the last.
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/StorageError" }
@@ -3863,37 +4126,6 @@ paths:
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
-  /skills/run:
-    get:
-      tags: [skills]
-      operationId: runSkills
-      summary: The skills a run gets, with their files (for agents outside this server)
-      security: [{}, {user: []}, {storage: []}]
-      description: |
-        Each skill that isn't off for you (in `thread`, that chat's modes apply), with its files, so an
-        agent outside this server (services/agent) can give its run the same skills as this one's.
-        Unlike the other /skills routes it takes the run's storage token.
-      parameters:
-        - name: thread
-          in: query
-          description: The chat; its modes apply.
-          schema: { type: string }
-      responses:
-        "200":
-          description: The run's skills.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [skills]
-                properties:
-                  skills:
-                    type: array
-                    items: { $ref: "#/components/schemas/RunSkill" }
-        "401": { $ref: "#/components/responses/SignIn" }
-        "500": { $ref: "#/components/responses/StorageError" }
-        "503": { $ref: "#/components/responses/Starting" }
-
   /skills/used:
     post:
       tags: [skills]
@@ -4240,8 +4472,8 @@ paths:
       summary: What a chat run gets, its skills and MCP servers (for the chat agent)
       security: [{}, {storage: []}]
       description: |
-        The skills as GET /skills/run gives them, and every MCP_SERVERS server not off for the user
-        (in the chat) with Claude Code's config for it, so the chat agent (services/agent) needs no MCP_SERVERS of its own. `${VAR}`
+        Each skill that isn't off for the user (in `thread`, that chat's modes apply), with its
+        files, and every MCP_SERVERS server not off for them, with Claude Code's config for it, so the chat agent (services/agent) needs no MCP_SERVERS of its own. `${VAR}`
         in a config's headers and env is left as written, for the agent to fill from its own
         environment. With login on it takes only a chat run's storage token (`via` "remote", as the
         app makes it): not the app's sign-in, and not a token an MCP server was given. Without
@@ -5916,11 +6148,214 @@ components:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
 
+    ReportKind: { type: string, enum: [problem, idea] }
+
+    ReportStatus: { type: string, enum: [new, planned, fixed, closed] }
+
+    ReportDetails:
+      type: object
+      description: |
+        What the app adds to a report. It names no file, node or Experiment, which the
+        report's readers may have no access to: only which kind of screen it was.
+      required: [version, screen, place, browser, language]
+      properties:
+        version: { type: string, maxLength: 400, description: The app's version. }
+        screen:
+          type: string
+          description: Which view the explorer showed; `other` for a page outside the workspace.
+          enum: [files, search, knowledge, experiments, plugins, memory, other]
+        place:
+          type: string
+          description: Whether that was the workspace's own files, a knowledge node or an Experiment.
+          enum: [workspace, node, experiment]
+        browser: { type: string, maxLength: 400, description: The browser's user agent. }
+        language: { type: string, maxLength: 400, description: The language the app is shown in. }
+        run:
+          type: [string, "null"]
+          pattern: "^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$"
+          description: |
+            For a report about a chat reply, the id of the run that failed, to find it in the
+            servers' logs. It gives no way to open the chat.
+        error:
+          type: [string, "null"]
+          maxLength: 400
+          description: |
+            For a report from the crash page, the kind of error and where in the app's code it
+            happened, without its message, which may quote content.
+
+    ReportChat:
+      type: object
+      description: |
+        The question and the final answer of the chat turn a report is about, as its sender saw
+        them before sending. Nothing else of the chat: no step, tool result or working note.
+      required: [question, answer]
+      properties:
+        question: { type: string, maxLength: 20000 }
+        answer: { type: string, maxLength: 20000, description: "Empty when the turn ended without one." }
+
+    NewReport:
+      type: object
+      required: [kind, message, workspaceId, details, screenshots]
+      properties:
+        kind: { $ref: "#/components/schemas/ReportKind" }
+        message: { type: string, minLength: 1, maxLength: 5000 }
+        workspaceId: { type: [string, "null"], description: "The workspace it is about, which the user belongs to; null for none." }
+        details:
+          description: Null when the person took them out.
+          oneOf:
+            - $ref: "#/components/schemas/ReportDetails"
+            - type: "null"
+        chat:
+          description: Only when the person chose to include it.
+          oneOf:
+            - $ref: "#/components/schemas/ReportChat"
+            - type: "null"
+        screenshots:
+          type: array
+          maxItems: 3
+          items: { $ref: "#/components/schemas/NewReportScreenshot" }
+
+    NewReportScreenshot:
+      type: object
+      required: [data]
+      properties:
+        data: { type: string, contentEncoding: base64, description: A PNG, JPEG or WebP image. }
+
+    ReportScreenshot:
+      type: object
+      required: [id, mime, size]
+      properties:
+        id: { type: string }
+        mime: { type: string, enum: [image/png, image/jpeg, image/webp] }
+        size: { type: integer }
+
+    Report:
+      type: object
+      description: A report as its sender sees it.
+      required: [id, kind, message, details, chat, status, fixedVersion, createdAt, attachments, cleanedAt]
+      properties:
+        id: { type: string }
+        kind: { $ref: "#/components/schemas/ReportKind" }
+        message: { type: string }
+        details:
+          description: Null when the person took them out.
+          oneOf:
+            - $ref: "#/components/schemas/ReportDetails"
+            - type: "null"
+        chat:
+          description: Null when the person didn't include it, and once it was deleted (`cleanedAt`).
+          oneOf:
+            - $ref: "#/components/schemas/ReportChat"
+            - type: "null"
+        status: { $ref: "#/components/schemas/ReportStatus" }
+        fixedVersion: { type: [string, "null"] }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        attachments:
+          type: array
+          items: { $ref: "#/components/schemas/ReportScreenshot" }
+        cleanedAt:
+          description: When its screenshots and chat text were deleted, REPORT_RETENTION_DAYS after it was fixed or closed.
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+
+    ReportPage:
+      type: object
+      required: [reports, next, retentionDays]
+      properties:
+        retentionDays: { type: integer, description: "How many days a report keeps its screenshots and chat text once it is fixed or closed (REPORT_RETENTION_DAYS)." }
+        reports:
+          type: array
+          items: { $ref: "#/components/schemas/Report" }
+        next: { type: [string, "null"], description: The next page's `before`; null on the last page. }
+
+    ReportAnswer:
+      type: object
+      required: [report]
+      properties:
+        report: { $ref: "#/components/schemas/Report" }
+
+    PlatformReport:
+      type: object
+      description: A report as the platform admins see it.
+      required: [id, kind, message, details, chat, status, fixedVersion, createdAt, attachments, cleanedAt, from, workspace, note, revision, updatedAt]
+      properties:
+        id: { type: string }
+        kind: { $ref: "#/components/schemas/ReportKind" }
+        message: { type: string }
+        details:
+          description: Null when the person took them out.
+          oneOf:
+            - $ref: "#/components/schemas/ReportDetails"
+            - type: "null"
+        chat:
+          description: Null when the person didn't include it, and once it was deleted (`cleanedAt`).
+          oneOf:
+            - $ref: "#/components/schemas/ReportChat"
+            - type: "null"
+        status: { $ref: "#/components/schemas/ReportStatus" }
+        fixedVersion: { type: [string, "null"] }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        attachments:
+          type: array
+          items: { $ref: "#/components/schemas/ReportScreenshot" }
+        cleanedAt:
+          description: When its screenshots and chat text were deleted, REPORT_RETENTION_DAYS after it was fixed or closed.
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        from:
+          description: Who sent it; null once their account is gone.
+          oneOf:
+            - $ref: "#/components/schemas/PlatformPerson"
+            - type: "null"
+        workspace:
+          description: The workspace it was sent from, unless the person took the details out.
+          oneOf:
+            - $ref: "#/components/schemas/PlatformReportWorkspace"
+            - type: "null"
+        note: { type: [string, "null"], description: The admins' own; its sender never gets it. }
+        revision: { type: integer, description: Goes up with every change. }
+        updatedAt: { $ref: "#/components/schemas/Timestamp" }
+
+    PlatformReportWorkspace:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+
+    PlatformReportPage:
+      type: object
+      required: [reports, next]
+      properties:
+        reports:
+          type: array
+          items: { $ref: "#/components/schemas/PlatformReport" }
+        next: { type: [string, "null"], description: The next page's `before`; null on the last page. }
+
+    PlatformReportAnswer:
+      type: object
+      required: [report]
+      properties:
+        report: { $ref: "#/components/schemas/PlatformReport" }
+
+    PlatformReportChange:
+      type: object
+      description: At least one of status, fixedVersion and note.
+      required: [revision]
+      properties:
+        revision: { type: integer, description: The one the admin saw. }
+        status: { $ref: "#/components/schemas/ReportStatus" }
+        fixedVersion: { type: [string, "null"], maxLength: 50 }
+        note: { type: [string, "null"], maxLength: 5000 }
+
     PlatformStanding:
       type: object
-      required: [admin, managesAdmins]
+      required: [admin, managesAdmins, newReports]
       properties:
         admin: { type: boolean, description: "Named in PLATFORM_ADMINS, added by such an admin, or the local user without login." }
+        newReports: { type: [integer, "null"], description: How many reports are new; null for anyone but an admin. }
         managesAdmins: { type: boolean, description: "Whether they add and remove admins: only those PLATFORM_ADMINS names, with login." }
 
     PlatformAdmins:
@@ -5983,20 +6418,116 @@ components:
 
     PlatformActivityEntry:
       type: object
-      required: [id, at, action, actor, user]
+      required: [id, at, action, actor, user, announcement]
       properties:
         id: { type: string }
         at: { $ref: "#/components/schemas/Timestamp" }
-        action: { type: string, enum: [admin.add, admin.remove] }
+        action: { type: string, enum: [admin.add, admin.remove, announcement.publish, announcement.edit, announcement.end] }
         actor:
           description: Who did it; null once their account is gone.
           oneOf:
             - $ref: "#/components/schemas/PlatformPerson"
             - type: "null"
         user:
-          description: Who was added or removed; null once their account is gone.
+          description: Who was added or removed; null once their account is gone, and for announcements.
           oneOf:
             - $ref: "#/components/schemas/PlatformPerson"
+            - type: "null"
+        announcement:
+          description: The announcement and what it said then; null for changes to the admins.
+          oneOf:
+            - $ref: "#/components/schemas/LoggedAnnouncement"
+            - type: "null"
+
+    LoggedAnnouncement:
+      type: object
+      required: [id, text]
+      properties:
+        id: { type: string }
+        text: { type: string, description: What it said when this was recorded. }
+
+    AnnouncementKind:
+      type: string
+      enum: [info, maintenance]
+
+    AnnouncementContent:
+      type: object
+      required: [kind, text, showUntil]
+      description: What an admin writes.
+      properties:
+        kind: { $ref: "#/components/schemas/AnnouncementKind" }
+        text: { type: string, description: "Plain text on one line, at most 300 characters." }
+        link: { type: [string, "null"], description: "An https address to read more at, without a user name." }
+        startsAt: { type: [string, "null"], format: date-time, description: "When the maintenance starts, with its time zone; only for maintenance, which needs it." }
+        endsAt: { type: [string, "null"], format: date-time, description: "When the maintenance ends, after startsAt." }
+        showUntil: { type: string, format: date-time, description: "When it stops showing by itself: a time to come." }
+
+    AnnouncementEdit:
+      description: An edit.
+      allOf:
+        - $ref: "#/components/schemas/AnnouncementContent"
+        - type: object
+          required: [revision]
+          properties:
+            revision: { type: integer }
+            showAgain: { type: boolean, default: false, description: Show it again to the people who closed it. }
+
+    AnnouncementEnd:
+      type: object
+      required: [revision, end]
+      properties:
+        revision: { type: integer }
+        end: { type: boolean, const: true }
+
+    Announcement:
+      type: object
+      required: [id, round, kind, text, link, startsAt, endsAt, showUntil, closed]
+      properties:
+        id: { type: string }
+        round: { type: integer, description: Goes up when an edit shows it again to the people who closed it. }
+        kind: { $ref: "#/components/schemas/AnnouncementKind" }
+        text: { type: string, description: Plain text; not Markdown or HTML. }
+        link: { type: [string, "null"] }
+        startsAt: { type: [string, "null"], description: When the maintenance starts; null for info. }
+        endsAt: { type: [string, "null"] }
+        showUntil: { $ref: "#/components/schemas/Timestamp" }
+        closed: { type: boolean, description: Whether the user closed this round. }
+
+    Announcements:
+      type: object
+      required: [announcements, now]
+      properties:
+        announcements:
+          type: array
+          items: { $ref: "#/components/schemas/Announcement" }
+        now:
+          description: The server's clock, to tell how long each still shows.
+          $ref: "#/components/schemas/Timestamp"
+
+    PlatformAnnouncement:
+      type: object
+      required: [id, round, revision, kind, text, link, startsAt, endsAt, showUntil, current, endedAt, createdAt, createdBy]
+      properties:
+        id: { type: string }
+        round: { type: integer }
+        revision: { type: integer, description: "Goes up with every change; a change names the one it replaces." }
+        kind: { $ref: "#/components/schemas/AnnouncementKind" }
+        text: { type: string }
+        link: { type: [string, "null"] }
+        startsAt: { type: [string, "null"] }
+        endsAt: { type: [string, "null"] }
+        showUntil: { $ref: "#/components/schemas/Timestamp" }
+        current: { type: boolean, description: Whether everyone sees it now. }
+        endedAt: { type: [string, "null"], description: When an admin ended it; null when it ends by itself. }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        createdBy:
+          description: Who published it; null once their account is gone.
+          oneOf:
+            - type: object
+              required: [id, name]
+              properties:
+                id: { type: string }
+                name: { type: [string, "null"] }
             - type: "null"
 
     Error:
@@ -6167,6 +6698,15 @@ components:
         experiment: { type: string }
         node: { type: [string, "null"], description: The experiment's node; null at the workspace root. }
 
+    AnnouncementEvent:
+      type: object
+      required: [op]
+      description: >-
+        Announcements changed, or the user closed one in another tab or browser: ask
+        `GET /announcements` again. Heard in every workspace; never by storage tokens or pipelines.
+      properties:
+        op: { type: string, const: announcement }
+
     WorkspaceEvent:
       description: One change on the /files?watch stream.
       oneOf:
@@ -6176,6 +6716,7 @@ components:
         - $ref: "#/components/schemas/RunEvent"
         - $ref: "#/components/schemas/ProposalEvent"
         - $ref: "#/components/schemas/CommentEvent"
+        - $ref: "#/components/schemas/AnnouncementEvent"
 
     NodeType:
       type: object
@@ -6384,7 +6925,7 @@ components:
       required:
         [id, nodeId, authorId, authorName, title, hypothesis, params, results, status, state,
          forkedAt, updatedAt, fileCount, provenance, access, mine, maintainerId, maintainerName,
-         maintainerIsMember, collaborators]
+         maintainerIsMember, collaborators, latestRun]
       properties:
         id: { type: string }
         nodeId: { type: [string, "null"], description: null at the workspace root. }
@@ -6396,19 +6937,18 @@ components:
         results:
           type: object
           additionalProperties: true
-          description: Deprecated, kept for one release as its latest live run's results ({} with none).
+          description: Its latest live run's results; before its first run, any recorded by hand ({} with none).
         status: { $ref: "#/components/schemas/ExperimentStatus" }
         state:
           $ref: "#/components/schemas/ExperimentState"
-          description: Deprecated, kept for one release as its latest live run's state (ready with none).
+          description: Its latest live run's state (ready with none).
         forkedAt: { $ref: "#/components/schemas/Timestamp" }
         updatedAt: { $ref: "#/components/schemas/Timestamp" }
         fileCount: { type: integer, minimum: 0 }
         provenance:
           description: >-
-            Deprecated, kept for one release as its latest live run's provenance (Run.provenance).
-            Where a run came from; {} when nobody recorded it. Once a run finishes (through /finish
-            or a PATCH of its state), `files` has the
+            Its latest live run's provenance (Run.provenance), or the inputs added before its first.
+            Where a run came from; {} when nobody recorded it. Once a run finishes, `files` has the
             version of its models/general_rules.md at the end (null when there was none) and `reads`
             the reads recorded while it ran (RunRead, without `by`).
           type: object
@@ -6427,6 +6967,9 @@ components:
           type: array
           description: Members its maintainer added to work on it.
           items: { $ref: "#/components/schemas/Collaborator" }
+        latestRun:
+          type: [string, "null"]
+          description: The id of its newest run that isn't deleted, archived or not; null when it has none, and in the ?deleted list.
         deletedAt:
           $ref: "#/components/schemas/Timestamp"
           description: Only in the ?deleted list, when it was deleted.

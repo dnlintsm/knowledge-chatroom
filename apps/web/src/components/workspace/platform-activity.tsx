@@ -5,10 +5,18 @@ import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
 import { useWorkspaceFormat } from "@/i18n/use-workspace-format";
-import { personName, type PlatformActivityPage } from "@/lib/platform";
+import { personName, type PlatformActivityEntry, type PlatformActivityPage } from "@/lib/platform";
 import { usePlatformApi } from "./platform-page";
 
-/** Changes to who the platform admins are, newest first, a page at a time. */
+const SAYS = {
+  "admin.add": "madeAdmin",
+  "admin.remove": "tookAdmin",
+  "announcement.publish": "published",
+  "announcement.edit": "edited",
+  "announcement.end": "ended",
+} as const satisfies Record<PlatformActivityEntry["action"], string>;
+
+/** Changes to who the platform admins are and to announcements, newest first, a page at a time. */
 export function PlatformActivity() {
   const t = useTranslations("platform");
   const fmt = useWorkspaceFormat();
@@ -60,9 +68,10 @@ export function PlatformActivity() {
                 {fmt.when(e.at)}
               </time>
               <span className="min-w-0 break-words">
-                {t(e.action === "admin.add" ? "madeAdmin" : "tookAdmin", {
+                {t(SAYS[e.action], {
                   actor: personName(e.actor) ?? t("someone"),
                   person: personName(e.user) ?? t("someone"),
+                  text: e.announcement?.text ?? "",
                 })}
               </span>
             </li>

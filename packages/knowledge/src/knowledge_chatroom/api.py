@@ -100,10 +100,111 @@ class PlatformWorkspaceCreator(BaseModel):
     name: str | None
 
 
+type ReportKind = Literal["problem", "idea"]
+
+
+type ReportStatus = Literal["new", "planned", "fixed", "closed"]
+
+
+class ReportDetails(BaseModel):
+    """
+    What the app adds to a report. It names no file, node or Experiment, which the
+    report's readers may have no access to: only which kind of screen it was.
+
+    """
+
+    version: Annotated[str, Field(max_length=400)]
+    """
+    The app's version.
+    """
+    screen: Literal[
+        "files", "search", "knowledge", "experiments", "plugins", "memory", "other"
+    ]
+    """
+    Which view the explorer showed; `other` for a page outside the workspace.
+    """
+    place: Literal["workspace", "node", "experiment"]
+    """
+    Whether that was the workspace's own files, a knowledge node or an Experiment.
+    """
+    browser: Annotated[str, Field(max_length=400)]
+    """
+    The browser's user agent.
+    """
+    language: Annotated[str, Field(max_length=400)]
+    """
+    The language the app is shown in.
+    """
+    run: Annotated[
+        str | None, Field(pattern="^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$")
+    ] = None
+    """
+    For a report about a chat reply, the id of the run that failed, to find it in the
+    servers' logs. It gives no way to open the chat.
+
+    """
+    error: Annotated[str | None, Field(max_length=400)] = None
+    """
+    For a report from the crash page, the kind of error and where in the app's code it
+    happened, without its message, which may quote content.
+
+    """
+
+
+class ReportChat(BaseModel):
+    """
+    The question and the final answer of the chat turn a report is about, as its sender saw
+    them before sending. Nothing else of the chat: no step, tool result or working note.
+
+    """
+
+    question: Annotated[str, Field(max_length=20000)]
+    answer: Annotated[str, Field(max_length=20000)]
+    """
+    Empty when the turn ended without one.
+    """
+
+
+class NewReportScreenshot(BaseModel):
+    data: Annotated[str, Field(json_schema_extra={"contentEncoding": "base64"})]
+    """
+    A PNG
+    """
+
+
+class ReportScreenshot(BaseModel):
+    id: str
+    mime: Literal["image/png", "image/jpeg", "image/webp"]
+    size: int
+
+
+class PlatformReportWorkspace(BaseModel):
+    id: str
+    name: str
+
+
+class PlatformReportChange(BaseModel):
+    """
+    At least one of status, fixedVersion and note.
+    """
+
+    revision: int
+    """
+    The one the admin saw.
+    """
+    status: ReportStatus | None = None
+    fixedVersion: Annotated[str | None, Field(max_length=50)] = None
+    note: Annotated[str | None, Field(max_length=5000)] = None
+
+
 class PlatformStanding(BaseModel):
     admin: bool
     """
     Named in PLATFORM_ADMINS, added by such an admin, or the local user without login.
+    """
+    newReports: int | None
+    """
+    How many reports are new; null for anyone but an admin.
     """
     managesAdmins: bool
     """
@@ -115,6 +216,71 @@ class PlatformPerson(BaseModel):
     id: str
     name: str | None
     email: str | None
+
+
+class LoggedAnnouncement(BaseModel):
+    id: str
+    text: str
+    """
+    What it said when this was recorded.
+    """
+
+
+type AnnouncementKind = Literal["info", "maintenance"]
+
+
+class AnnouncementContent(BaseModel):
+    """
+    What an admin writes.
+    """
+
+    kind: AnnouncementKind
+    text: str
+    """
+    Plain text on one line, at most 300 characters.
+    """
+    link: str | None = None
+    """
+    An https address to read more at, without a user name.
+    """
+    startsAt: AwareDatetime | None = None
+    """
+    When the maintenance starts, with its time zone; only for maintenance, which needs it.
+    """
+    endsAt: AwareDatetime | None = None
+    """
+    When the maintenance ends, after startsAt.
+    """
+    showUntil: AwareDatetime
+    """
+    When it stops showing by itself: a time to come.
+    """
+
+
+class AnnouncementEdit(AnnouncementContent):
+    """
+    An edit.
+    """
+
+    revision: int
+    showAgain: bool | None = False
+    """
+    Show it again to the people who closed it.
+    """
+
+
+class AnnouncementEnd(BaseModel):
+    revision: int
+    end: Literal[True]
+
+
+class CreatedBy(BaseModel):
+    """
+    Who published it; null once their account is gone.
+    """
+
+    id: str
+    name: str | None
 
 
 class Error(BaseModel):
@@ -288,7 +454,15 @@ class CommentEvent(BaseModel):
     """
 
 
-type WorkspaceEvent = FileEvent | NodeEvent | ExperimentEvent | RunEvent | ProposalEvent | CommentEvent
+class AnnouncementEvent(BaseModel):
+    """
+    Announcements changed, or the user closed one in another tab or browser: ask `GET /announcements` again. Heard in every workspace; never by storage tokens or pipelines.
+    """
+
+    op: Literal["announcement"]
+
+
+type WorkspaceEvent = FileEvent | NodeEvent | ExperimentEvent | RunEvent | ProposalEvent | CommentEvent | AnnouncementEvent
 """
 One change on the /files?watch stream.
 """
@@ -1678,15 +1852,6 @@ class StartRunRequest(BaseModel):
     provenance: CallerProvenance | None = None
 
 
-class FinishRunRequest(BaseModel):
-    results: dict[str, Any]
-    state: Literal["done", "failed"] | None = "done"
-    run: UUID | None = None
-    """
-    The run it ends.
-    """
-
-
 class AddRunInputsRequest(BaseModel):
     inputs: list[RunInputSource]
 
@@ -2012,8 +2177,15 @@ class RevokePipelineKeyResponse(BaseModel):
     revoked: Literal[True]
 
 
+class DismissAnnouncementRequest(BaseModel):
+    round: Annotated[int, Field(ge=1)]
+
+
 class AddPlatformAdminRequest(BaseModel):
     userId: str
+
+
+type ChangeAnnouncementRequest = AnnouncementEdit | AnnouncementEnd
 
 
 class FindPlatformUserResponse(BaseModel):
@@ -2087,6 +2259,10 @@ class RevokeGrantResponse(BaseModel):
 
 class GetAuditLogResponse(BaseModel):
     entries: list[AuditEntry]
+    next: str | None
+    """
+    The `before` of the next page; null on the last.
+    """
 
 
 class GetHealthResponse(BaseModel):
@@ -2598,6 +2774,121 @@ class PlatformWorkspaceOwner(BaseModel):
     lastSeenAt: Timestamp | None
 
 
+class NewReport(BaseModel):
+    kind: ReportKind
+    message: Annotated[str, Field(max_length=5000, min_length=1)]
+    workspaceId: str | None
+    """
+    The workspace it is about, which the user belongs to; null for none.
+    """
+    details: ReportDetails | None
+    """
+    Null when the person took them out.
+    """
+    chat: ReportChat | None = None
+    """
+    Only when the person chose to include it.
+    """
+    screenshots: Annotated[list[NewReportScreenshot], Field(max_length=3)]
+
+
+class Report(BaseModel):
+    """
+    A report as its sender sees it.
+    """
+
+    id: str
+    kind: ReportKind
+    message: str
+    details: ReportDetails | None
+    """
+    Null when the person took them out.
+    """
+    chat: ReportChat | None
+    """
+    Null when the person didn't include it, and once it was deleted (`cleanedAt`).
+    """
+    status: ReportStatus
+    fixedVersion: str | None
+    createdAt: Timestamp
+    attachments: list[ReportScreenshot]
+    cleanedAt: Timestamp | None
+    """
+    When its screenshots and chat text were deleted, REPORT_RETENTION_DAYS after it was fixed or closed.
+    """
+
+
+class ReportPage(BaseModel):
+    retentionDays: int
+    """
+    How many days a report keeps its screenshots and chat text once it is fixed or closed (REPORT_RETENTION_DAYS).
+    """
+    reports: list[Report]
+    next: str | None
+    """
+    The next page's `before`; null on the last page.
+    """
+
+
+class ReportAnswer(BaseModel):
+    report: Report
+
+
+class PlatformReport(BaseModel):
+    """
+    A report as the platform admins see it.
+    """
+
+    id: str
+    kind: ReportKind
+    message: str
+    details: ReportDetails | None
+    """
+    Null when the person took them out.
+    """
+    chat: ReportChat | None
+    """
+    Null when the person didn't include it, and once it was deleted (`cleanedAt`).
+    """
+    status: ReportStatus
+    fixedVersion: str | None
+    createdAt: Timestamp
+    attachments: list[ReportScreenshot]
+    cleanedAt: Timestamp | None
+    """
+    When its screenshots and chat text were deleted, REPORT_RETENTION_DAYS after it was fixed or closed.
+    """
+    from_: Annotated[PlatformPerson | None, Field(alias="from")]
+    """
+    Who sent it; null once their account is gone.
+    """
+    workspace: PlatformReportWorkspace | None
+    """
+    The workspace it was sent from, unless the person took the details out.
+    """
+    note: str | None
+    """
+    The admins' own; its sender never gets it.
+    """
+    revision: int
+    """
+    Goes up with every change.
+    """
+    updatedAt: Timestamp
+
+
+class PlatformReportPage(BaseModel):
+    reports: list[PlatformReport]
+    next: str | None
+    """
+    The next page's `before`; null on the last page.
+    """
+
+
+class PlatformReportAnswer(BaseModel):
+    report: PlatformReport
+
+
 class PlatformAdminAdded(BaseModel):
     at: Timestamp
     by: PlatformWorkspaceCreator | None
@@ -2606,14 +2897,84 @@ class PlatformAdminAdded(BaseModel):
 class PlatformActivityEntry(BaseModel):
     id: str
     at: Timestamp
-    action: Literal["admin.add", "admin.remove"]
+    action: Literal[
+        "admin.add",
+        "admin.remove",
+        "announcement.publish",
+        "announcement.edit",
+        "announcement.end",
+    ]
     actor: PlatformPerson | None
     """
     Who did it; null once their account is gone.
     """
     user: PlatformPerson | None
     """
-    Who was added or removed; null once their account is gone.
+    Who was added or removed; null once their account is gone, and for announcements.
+    """
+    announcement: LoggedAnnouncement | None
+    """
+    The announcement and what it said then; null for changes to the admins.
+    """
+
+
+class Announcement(BaseModel):
+    id: str
+    round: int
+    """
+    Goes up when an edit shows it again to the people who closed it.
+    """
+    kind: AnnouncementKind
+    text: str
+    """
+    Plain text; not Markdown or HTML.
+    """
+    link: str | None
+    startsAt: str | None
+    """
+    When the maintenance starts; null for info.
+    """
+    endsAt: str | None
+    showUntil: Timestamp
+    closed: bool
+    """
+    Whether the user closed this round.
+    """
+
+
+class Announcements(BaseModel):
+    announcements: list[Announcement]
+    now: Timestamp
+    """
+    The server's clock, to tell how long each still shows.
+    """
+
+
+class PlatformAnnouncement(BaseModel):
+    id: str
+    round: int
+    revision: int
+    """
+    Goes up with every change; a change names the one it replaces.
+    """
+    kind: AnnouncementKind
+    text: str
+    link: str | None
+    startsAt: str | None
+    endsAt: str | None
+    showUntil: Timestamp
+    current: bool
+    """
+    Whether everyone sees it now.
+    """
+    endedAt: str | None
+    """
+    When an admin ended it; null when it ends by itself.
+    """
+    createdAt: Timestamp
+    createdBy: CreatedBy | None
+    """
+    Who published it; null once their account is gone.
     """
 
 
@@ -2715,19 +3076,19 @@ class Experiment(BaseModel):
     """
     results: dict[str, Any]
     """
-    Deprecated, kept for one release as its latest live run's results ({} with none).
+    Its latest live run's results; before its first run, any recorded by hand ({} with none).
     """
     status: ExperimentStatus
     state: ExperimentState
     """
-    Deprecated, kept for one release as its latest live run's state (ready with none).
+    Its latest live run's state (ready with none).
     """
     forkedAt: Timestamp
     updatedAt: Timestamp
     fileCount: Annotated[int, Field(ge=0)]
     provenance: dict[str, Any]
     """
-    Deprecated, kept for one release as its latest live run's provenance (Run.provenance). Where a run came from; {} when nobody recorded it. Once a run finishes (through /finish or a PATCH of its state), `files` has the version of its models/general_rules.md at the end (null when there was none) and `reads` the reads recorded while it ran (RunRead, without `by`).
+    Its latest live run's provenance (Run.provenance), or the inputs added before its first. Where a run came from; {} when nobody recorded it. Once a run finishes, `files` has the version of its models/general_rules.md at the end (null when there was none) and `reads` the reads recorded while it ran (RunRead, without `by`).
     """
     access: Literal["writer", "reader"]
     """
@@ -2749,6 +3110,10 @@ class Experiment(BaseModel):
     collaborators: list[Collaborator]
     """
     Members its maintainer added to work on it.
+    """
+    latestRun: str | None
+    """
+    The id of its newest run that isn't deleted, archived or not; null when it has none, and in the ?deleted list.
     """
     deletedAt: Timestamp | None = None
     """
@@ -3007,10 +3372,6 @@ class ListExperimentsResponse(BaseModel):
     experiments: list[Experiment]
 
 
-class ListRunReadsResponse(BaseModel):
-    reads: list[RunRead]
-
-
 class HandOverExperimentResponse(BaseModel):
     experiment: Experiment | None
 
@@ -3045,13 +3406,21 @@ class CreatePipelineResponse(BaseModel):
     key: NewPipelineKey
 
 
+class ListPlatformAnnouncementsResponse(BaseModel):
+    announcements: list[PlatformAnnouncement]
+
+
+class PublishAnnouncementResponse(BaseModel):
+    announcement: PlatformAnnouncement
+
+
+class ChangeAnnouncementResponse(BaseModel):
+    announcement: PlatformAnnouncement
+
+
 class TradeMcpTokensResponse(BaseModel):
     tokens: dict[str, Tokens]
     exchanged: ExchangedTokens | None = None
-
-
-class RunSkillsResponse(BaseModel):
-    skills: list[RunSkill]
 
 
 class PlatformWorkspace(BaseModel):

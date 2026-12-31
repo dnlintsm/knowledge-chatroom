@@ -156,7 +156,7 @@ view on the Experiment's node, as for every Experiment.
 - `GET /experiments`: the `deleted` query parameter; an Experiment answer gains `deletedAt`,
   `deletedBy` (`{id, name}`) and `restorable` only in that list.
 - `POST /experiments/{id}/restore`.
-- `GET /experiments/{id}/reads`: the run's `run_reads` rows (path, version, `sha256`, via,
+- `GET /experiments/{id}/reads` (since 0.6.0 only `GET /runs/{id}/reads`): the run's `run_reads` rows (path, version, `sha256`, via,
   first read), for whoever can see the run.
 - `ExperimentEvent.change` gains `restore`.
 - Provenance gains `files` at finish.

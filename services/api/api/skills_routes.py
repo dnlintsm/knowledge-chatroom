@@ -7,8 +7,6 @@
                                 it; scope user (default), workspace (editors) or chat
     DELETE /skills/<name>       deletes that workspace skill's folder (editors)
     GET    /skills/<name>/export  the skill as a .zip
-    GET    /skills/run          {skills}: what a run gets (?thread=), files in base64;
-                                storage tokens too
     POST   /skills/used         {thread, run?, skill, trigger: slash | model}; storage
                                 tokens too
     POST   /skills/import       a .zip as the body (?filename=, ?replace=1) -> added
@@ -25,8 +23,8 @@
                                 A chat's auto turns its servers' chips on there
     GET    /plugins/<id>/export the plugin as a .zip in Claude Code's layout
     GET    /plugins/run         {skills, servers}: what a chat run gets (?thread=),
-                                from the run's storage token only; the skills as
-                                /skills/run gives them, and the MCP servers with
+                                from the run's storage token only; the skills with
+                                their files in base64, and the MCP servers with
                                 their configs (${VAR} unfilled), the tokens each
                                 gets and its "+" menu entry, all as the user's
                                 modes have them (off ones left out). Without
@@ -238,10 +236,10 @@ async def skills_route(request: Request) -> Response:
     try:
         storage = request.app.state.storage
         # Only what a run needs takes the run's storage token (outside agents):
-        # reading its skills and noting a use. Never another method on those paths
-        # (PUT or DELETE /skills/run would change or delete a skill named "run").
+        # reading its skills and servers, and noting a use. Never another method on those
+        # paths (PUT or DELETE /skills/used would change or delete a skill named "used").
         bare = path.removesuffix("/")
-        for_run = (request.method == "GET" and bare in ("/skills/run", "/plugins/run")) or (
+        for_run = (request.method == "GET" and bare == "/plugins/run") or (
             request.method == "POST" and bare == "/skills/used"
         )
         principal = await identify(
@@ -450,10 +448,6 @@ async def route_skills(
 ) -> Response:
     method = request.method
     name, action = (parts + [None, None])[:2]
-    if method == "GET" and name == "run" and not action:
-        run = await skills.for_run(user_id, _thread(request))
-        # Skills only: GET /plugins/run adds the servers.
-        return send(200, {"skills": [run_skill(skill, mode) for skill, mode in run]})
     if method == "POST" and name == "used" and not action:
         given = await read_json(request) or {}
         thread, run_id, skill, trigger = (

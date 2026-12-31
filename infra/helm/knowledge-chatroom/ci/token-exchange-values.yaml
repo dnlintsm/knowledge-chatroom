@@ -1,7 +1,5 @@
 # A server that takes the login provider's access tokens (tokenExchange), beside one that doesn't.
-image:
-  # tokenExchange needs an api after 0.5.0; a tag that isn't a version isn't checked.
-  tag: main-674089d
+# It needs api 0.6.0 or later, which the default tag is.
 auth:
   mode: oidc
   appUrl: https://knowledge.example.com

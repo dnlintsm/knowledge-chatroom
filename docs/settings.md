@@ -46,7 +46,7 @@ The Next.js UI (`apps/web`, with `packages/contracts`).
 | `OIDC_OFFLINE_ACCESS` | unset | Only `true` also asks the provider for `offline_access`, so that servers with [`tokenExchange`](mcp-servers.md#tokens-the-chatroom-gets-from-keycloak) keep working after the provider's own session ends. The provider may refuse the sign-in of a user who isn't allowed it. |
 | `RULES_API_URL` | unset | Rules API the server calls for Generate Rules (`GET <url>?run=<title>&experiment=<id>`); unset, the built-in mock answers, and the file says its rules are a sample. |
 | `STORAGE_TOKEN_SECONDS` | `3600` | Lifetime of the storage and memory tokens signed for a remote backend: whole seconds from 60 to 86400, else signing fails. api-py must have the same value. |
-| `UI_DEFAULT_LOCALE` | `en` | Default interface language, `en` or `zh-TW`. Invalid values fall back to English. A browser choice in Settings → Appearance takes priority across workspaces. [Translation coverage](i18n.md). |
+| `UI_DEFAULT_LOCALE` | `en` | Default interface language, `en`, `zh-TW` or `ja`. Invalid values fall back to English. A browser choice in Settings → Appearance takes priority across workspaces. [Translation coverage](i18n.md). |
 
 Next.js sets `NODE_ENV` and `NEXT_RUNTIME` itself. In a production build (`NODE_ENV=production`)
 missing login settings stop startup and `AUTH_ALLOW_HTTP` is ignored. `next.config.ts` also
@@ -92,9 +92,10 @@ Storage, access, skills, memory and search (`services/api`).
 | `PIPELINE_KEY_MAX_DAYS` | `365` | The longest a pipeline key may last, in whole days from 1 to 3650; anything else stops startup. |
 | `PIPELINES` | unset | `on` lets Members make pipelines (`/pipelines`) and lets their keys reach the storage routes; anything else answers 404 there and refuses keys. |
 | `SIMILARITY_PROVIDER` | unset | Process rankings are disabled by default. Use `mock` for samples or a trusted Python module for [private rankings](similarity.md). |
-| `PLATFORM_ADMINS` | unset | Emails or login subjects, split by commas or spaces, who are [platform admins](workspaces.md#platform-admins): they see every workspace, may add an Owner, and add and remove other platform admins at `/platform/admins`. Unset names nobody; admins added there before keep the role. |
+| `PLATFORM_ADMINS` | unset | Emails or login subjects, split by commas or spaces, who are [platform admins](workspaces.md#platform-admins): they see every workspace, may add an Owner, publish [announcements](workspaces.md#announcements), and add and remove other platform admins at `/platform/admins`. Unset names nobody; admins added there before keep the role. |
 | `RECOVERY_IDLE_DAYS` | `90` | Days since last sign-in within which a member counts as holding Full access; must be a whole number of at least 1. |
 | `REFRESH_TOKEN_KEYS` | unset | Keys the sign-ins' refresh tokens are encrypted with in the database, at least 32 characters each, split by commas or spaces: the first encrypts, all decrypt ([changing the key](mcp-servers.md#tokens-the-chatroom-gets-from-keycloak)). Required when a server in `MCP_SERVERS` has `tokenExchange`; must not hold `AUTH_SECRET`. |
+| `REPORT_RETENTION_DAYS` | `90` | Days a [report](reports.md) keeps its screenshots and chat text after it is fixed or closed; a whole number from 1 to 36500. |
 | `ROW_SECURITY` | `optional` | `required` refuses to serve storage unless Postgres row-level security is enforced; `optional` only logs it; other values stop startup. |
 | `ROW_SECURITY_ROLE` | `knowledge_user` | The restricted role each signed-in user's queries switch to. Another role is one the database's admins manage: nothing is granted to it, row-level security is required, and storage isn't served while the role lacks a privilege the server needs. Must be a lower-case role name; also read by `python -m api.migrate`. |
 | `S3_ACCESS_KEY_ID` | unset | Access key for the blob store; without both keys boto3 looks for credentials itself. |

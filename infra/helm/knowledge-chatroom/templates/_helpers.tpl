@@ -241,13 +241,13 @@ affinity:
 {{- fail "api.serviceAccount.name must differ from serviceAccount.name: only api should hold the object store's role" -}}
 {{- end -}}
 {{- /*
-An api up to 0.5.0 ignores tokenExchange, and would call and hand out such a server with its
+tokenExchange came in 0.6.0: an api before it ignores the setting, and would call and hand out such a server with its
 static headers alone.
 */ -}}
 {{- if fromJsonArray (include "kc.exchangeServers" .) -}}
 {{- $tag := default .Chart.AppVersion (default .Values.image.tag .Values.api.image.tag) | toString -}}
-{{- if and (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $tag) (semverCompare "<0.5.1-0" $tag) -}}
-{{- fail (printf "tokenExchange in mcpServers needs api after 0.5.0, not %s" $tag) -}}
+{{- if and (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $tag) (semverCompare "<0.6.0-0" $tag) -}}
+{{- fail (printf "tokenExchange in mcpServers needs api 0.6.0 or later, not %s" $tag) -}}
 {{- end -}}
 {{- end -}}
 {{- /*

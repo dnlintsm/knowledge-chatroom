@@ -321,6 +321,87 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     assert.equal(activity.data.entries[0].action, "admin.remove");
     await call("GET", `/platform/activity?before=${activity.data.next}`, { headers: platform, expect: 200 });
     await call("GET", "/platform/activity?before=soon", { headers: platform, expect: 400 });
+    // What the platform admins tell everyone.
+    const says = { kind: "info", text: `Conformance ${stamp}`, link: "https://example.com/", showUntil: new Date(Date.now() + 3_600_000).toISOString() };
+    const published = await call<{ announcement: Schema["PlatformAnnouncement"] }>("POST", "/platform/announcements", { headers: platform, json: says, expect: 201 });
+    const { id: said, revision } = published.data.announcement;
+    await call("POST", "/platform/announcements", { headers: platform, json: { ...says, link: "http://example.com/" }, expect: 400 });
+    await call("POST", "/platform/announcements", { headers: alice, json: says, expect: 403 });
+    await call("GET", "/platform/announcements", { headers: platform, expect: 200 });
+    await call("GET", "/platform/announcements", { headers: alice, expect: 403 });
+    const shown = await call<Schema["Announcements"]>("GET", "/announcements", { headers: alice, expect: 200 });
+    assert.equal(shown.data.announcements.find((a) => a.id === said)?.closed, false);
+    await call("GET", "/announcements", { headers: storageToken("conformance|alice"), expect: 403 });
+    await call("GET", "/announcements", { expect: 401 });
+    const after = await call<Schema["Announcements"]>("POST", `/announcements/${said}/dismiss`, { headers: alice, json: { round: 1 }, expect: 200 });
+    assert.equal(after.data.announcements.find((a) => a.id === said)?.closed, true);
+    await call("POST", `/announcements/${said}/dismiss`, { headers: alice, json: { round: 9 }, expect: 400 });
+    await call("POST", "/announcements/00000000-0000-4000-8000-000000000000/dismiss", { headers: alice, json: { round: 1 }, expect: 404 });
+    await call("POST", `/announcements/${said}/dismiss`, { headers: storageToken("conformance|alice"), json: { round: 1 }, expect: 403 });
+    const edited = await call<{ announcement: Schema["PlatformAnnouncement"] }>("PATCH", `/platform/announcements/${said}`, { headers: platform, json: { ...says, revision, showAgain: true }, expect: 200 });
+    assert.equal(edited.data.announcement.round, 2);
+    await call("PATCH", `/platform/announcements/${said}`, { headers: platform, json: { ...says, revision }, expect: 409 });
+    await call("PATCH", `/platform/announcements/${said}`, { headers: platform, json: says, expect: 400 });
+    await call("PATCH", `/platform/announcements/${said}`, { headers: alice, json: { revision: 2, end: true }, expect: 403 });
+    await call("PATCH", "/platform/announcements/00000000-0000-4000-8000-000000000000", { headers: platform, json: { revision: 1, end: true }, expect: 404 });
+    await call("PATCH", `/platform/announcements/${said}`, { headers: platform, json: { revision: 2, end: true }, expect: 200 });
+  });
+
+  step("reports", async () => {
+    const platform = user("conformance|platform", "platform");
+    const pixels = Buffer.from("89504e470d0a1a0a00", "hex");
+    const details: Schema["ReportDetails"] = { version: "0.5.0", screen: "files", place: "node", browser: "A browser", language: "en", run: "run-1" };
+    const chat: Schema["ReportChat"] = { question: "What is the dose?", answer: "" };
+    const report: Schema["NewReport"] = {
+      kind: "problem", message: `The list is empty ${stamp}`, workspaceId: workspace, details, chat,
+      screenshots: [{ data: pixels.toString("base64") }],
+    };
+    const sent = (await call<Schema["ReportAnswer"]>("POST", "/reports", { headers: bob, json: report, expect: 201 })).data.report;
+    assert.deepEqual([sent.details, sent.chat, sent.cleanedAt], [details, chat, null]);
+    await call("POST", "/reports", { headers: alice, json: { ...report, kind: "idea", workspaceId: null, details: null, chat: null, screenshots: [] }, expect: 201 });
+    await call("POST", "/reports", { headers: bob, json: { ...report, message: " " }, expect: 400 });
+    await call("POST", "/reports", { headers: bob, json: { ...report, chat: { question: "Only this" } }, expect: 400 });
+    await call("POST", "/reports", { headers: bob, json: { ...report, details: { ...details, run: "not an id" } }, expect: 400 });
+    await call("POST", "/reports", { headers: bob, json: { ...report, screenshots: [{ data: Buffer.alloc(5 * 1024 * 1024 + 1).toString("base64") }] }, expect: 413 });
+    await call("POST", "/reports", { json: report, expect: 401 });
+    // Claude, acting for someone, neither sends nor reads them.
+    await call("POST", "/reports", { headers: storageToken("conformance|bob"), json: report, expect: 403 });
+    await call("GET", "/reports", { headers: storageToken("conformance|bob"), expect: 403 });
+    await call("GET", "/platform/reports", { headers: storageToken("conformance|platform"), expect: 403 });
+
+    const image = `/reports/${sent.id}/attachments/${sent.attachments[0].id}`;
+    for (const headers of [bob, platform]) {
+      const { res } = await call("GET", image, { headers, expect: 200 });
+      assert.equal(res.headers.get("content-security-policy"), "sandbox");
+      assert.equal(res.headers.get("cache-control"), "no-store");
+    }
+    await call("GET", image, { headers: alice, expect: 404 });
+    await call("GET", image, { headers: storageToken("conformance|bob"), expect: 403 });
+
+    const all = await call<Schema["PlatformReportPage"]>("GET", "/platform/reports?status=new&kind=problem&limit=1", { headers: platform, expect: 200 });
+    const [seen] = all.data.reports;
+    assert.deepEqual([seen.id, seen.from?.email, seen.workspace?.id], [sent.id, "bob@example.com", workspace]);
+    await call("GET", "/platform/reports", { headers: bob, expect: 403 });
+    await call("GET", "/platform/reports?status=lost", { headers: platform, expect: 400 });
+    const one = `/platform/reports/${sent.id}`;
+    const change = { revision: seen.revision, status: "fixed", fixedVersion: "0.6.0", note: "For the admins only" };
+    await call("PATCH", one, { headers: bob, json: change, expect: 403 });
+    await call("PATCH", one, { headers: platform, json: { ...change, status: "lost" }, expect: 400 });
+    await call("PATCH", one, { headers: platform, json: change, expect: 200 });
+    await call("PATCH", one, { headers: platform, json: change, expect: 409 });
+    // `field not in the spec` would name the note here.
+    const own = await call<Schema["ReportPage"]>("GET", "/reports?limit=1", { headers: bob, expect: 200 });
+    assert.deepEqual([own.data.reports[0].status, own.data.reports[0].fixedVersion], ["fixed", "0.6.0"]);
+    assert.ok(!own.text.includes(change.note));
+    await call("GET", "/reports?before=soon", { headers: bob, expect: 400 });
+    const changed = { "If-Match": `"${seen.revision + 1}"` };
+    await call("DELETE", one, { headers: { ...bob, ...changed }, expect: 403 });
+    await call("DELETE", one, { headers: platform, expect: 400 });
+    await call("DELETE", one, { headers: { ...platform, "If-Match": `"${seen.revision}"` }, expect: 412 });
+    await call("DELETE", one, { headers: { ...platform, ...changed }, expect: 204 });
+    await call("DELETE", one, { headers: { ...platform, ...changed }, expect: 404 });
+    await call("PATCH", one, { headers: platform, json: change, expect: 404 });
+    await call("GET", image, { headers: bob, expect: 404 });
   });
 
   step("knowledge nodes", async () => {
@@ -515,18 +596,19 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     const rules = `/files/models/general_rules.md?experiment=${run.id}`;
     await call("PUT", rules, { headers: alice, body: "| R1 |", expect: 200 });
     await call("GET", rules, { headers: token, expect: 200 });
-    const reads = (await call<{ reads: Schema["RunRead"][] }>("GET", `/experiments/${run.id}/reads`, { headers: alice, expect: 200 })).data.reads;
+    const reads = (await call<{ reads: Schema["RunRead"][] }>("GET", `/runs/${run.latestRun}/reads`, { headers: alice, expect: 200 })).data.reads;
     assert.deepEqual(reads.map((r) => [r.path, r.via]), [["models/general_rules.md", "mcp:conformance"]]);
-    await call("GET", "/experiments/00000000-0000-4000-8000-000000000000/reads", { headers: alice, expect: 404 });
-    await call("POST", `/experiments/${run.id}/finish`, { headers: alice, json: { results: "x" }, expect: 400 });
-    const done = (await call<Schema["Experiment"]>("POST", `/experiments/${run.id}/finish`, { headers: token, json: { results: { ok: 1 } }, expect: 200 })).data;
+    await call("GET", "/runs/00000000-0000-4000-8000-000000000000/reads", { headers: alice, expect: 404 });
+    await call("POST", `/runs/${run.latestRun}/finish`, { headers: alice, json: { results: "x" }, expect: 400 });
+    const done = (await call<Schema["Run"]>("POST", `/runs/${run.latestRun}/finish`, { headers: token, json: { results: { ok: 1 } }, expect: 200 })).data;
     assert.equal(done.state, "done");
     assert.deepEqual((done.provenance.files as Record<string, { sha256: string } | null>)["models/general_rules.md"]?.sha256, reads[0].sha256);
-    await call("POST", `/experiments/${run.id}/finish`, { headers: alice, json: { results: { ok: 2 }, state: "failed" }, expect: 400 });
+    await call("POST", `/runs/${run.latestRun}/finish`, { headers: alice, json: { results: { ok: 2 }, state: "failed" }, expect: 400 });
     const again = (await call<Schema["Experiment"]>("POST", "/experiments/runs", { headers: token, json: { rerunOf: run.id }, expect: 201 })).data;
     assert.equal(again.title, "Run it (rerun)");
     const first = (await call<{ runs: Schema["Run"][] }>("GET", `/experiments/${run.id}/runs`, { headers: alice, expect: 200 })).data.runs;
-    assert.deepEqual(again.provenance.rerunOf, { id: run.id, run: first[0].id });
+    assert.equal(first[0].id, run.latestRun);
+    assert.deepEqual(again.provenance.rerunOf, { id: run.id, run: run.latestRun });
   });
 
   step("runs of one experiment", async () => {
@@ -568,10 +650,9 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     const two = (await call<Schema["Run"]>("POST", `/runs/${one.id}/rerun`, { headers: alice, json: { experiment: made.id }, expect: 201 })).data;
     assert.equal(two.number, 2);
     assert.deepEqual(two.provenance.rerunOf, { id: made.id, run: one.id });
-    // A late retry of Run 1's finish through the old route answers Run 1's end; Run 2 runs on.
-    await call("POST", `/experiments/${made.id}/finish`, { headers: alice, json: { results: { acc: 0.5 } }, expect: 200 });
+    // A late retry of Run 1's finish answers Run 1's end; Run 2 runs on.
+    await call("POST", `/runs/${one.id}/finish`, { headers: alice, json: { results: { acc: 0.5 } }, expect: 200 });
     assert.equal((await call<Schema["Run"]>("GET", `/runs/${two.id}`, { headers: alice, expect: 200 })).data.state, "running");
-    await call("POST", `/experiments/${made.id}/finish`, { headers: alice, json: { results: {}, run: "not-a-run" }, expect: 400 });
     await call("POST", `/runs/${one.id}/rerun`, { headers: alice, json: { experiment: "elsewhere" }, expect: 400 });
     await call("POST", `/runs/${one.id}/rerun`, { headers: alice, json: { experiment: made.id }, expect: 409 });
     await call("POST", `/runs/${two.id}/finish`, { headers: alice, json: { results: { acc: 0.7 }, state: "failed" }, expect: 200 });
@@ -1054,10 +1135,11 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
 
     // What an outside agent's run gets, with the run's storage token: modes as in that chat, files in base64.
     const thread = `conformance-run-${stamp}`;
-    await call("GET", "/skills/run", { expect: 401 });
+    const runToken = storageToken("conformance|alice", "remote");
+    await call("GET", "/plugins/run", { expect: 401 });
     await call("PUT", `/skills/${skill}`, { headers: alice, json: { mode: "manual", scope: "chat", thread }, expect: 200 });
     const run = await call<{ skills: Schema["RunSkill"][] }>(
-      "GET", `/skills/run?thread=${thread}`, { headers: storageToken("conformance|alice"), expect: 200 },
+      "GET", `/plugins/run?thread=${thread}`, { headers: runToken, expect: 200 },
     );
     const mine = run.data.skills.find((s) => s.name === skill)!;
     assert.equal(mine.mode, "manual");
@@ -1065,7 +1147,7 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     const md = mine.files.find((f) => f.path === "SKILL.md")!;
     assert.match(Buffer.from(md.content, "base64").toString("utf8"), /name: conformance-/);
     await call("PUT", `/skills/${skill}`, { headers: alice, json: { mode: "off", scope: "chat", thread }, expect: 200 });
-    const off = await call<{ skills: Schema["RunSkill"][] }>("GET", `/skills/run?thread=${thread}`, { headers: alice, expect: 200 });
+    const off = await call<{ skills: Schema["RunSkill"][] }>("GET", `/plugins/run?thread=${thread}`, { headers: runToken, expect: 200 });
     assert.ok(!off.data.skills.some((s) => s.name === skill));
     const used = await call<{ source: string }>("POST", "/skills/used", {
       headers: storageToken("conformance|alice"),
@@ -1076,8 +1158,8 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     await call("POST", "/skills/used", { headers: alice, json: { thread, skill, trigger: "sometimes" }, expect: 400 });
     await call("POST", "/skills/used", { headers: alice, json: { thread, skill: "no-such-skill", trigger: "model" }, expect: 404 });
     // The token reads skills and notes uses, nothing else on those paths (PUT or DELETE
-    // /skills/run is /skills/{name} for a skill named "run"; fetched directly, as the spec
-    // matches these paths to the literal routes).
+    // /skills/used is /skills/{name} for a skill named "used"; fetched directly, as the spec
+    // matches that path to the literal route). /skills/run was removed in 0.6.0.
     for (const method of ["PUT", "DELETE"]) {
       for (const path of ["/skills/run", "/skills/used"]) {
         const res = await fetch(`${BASE}${path}`, {
@@ -1145,8 +1227,8 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
 
     const runWithDraft = await call<{ skills: Schema["RunSkill"][] }>(
       "GET",
-      `/skills/run?thread=${thread}`,
-      { headers: storageToken("conformance|alice"), expect: 200 },
+      `/plugins/run?thread=${thread}`,
+      { headers: runToken, expect: 200 },
     );
     const trialSkill = runWithDraft.data.skills.find((s) => s.name === draft)!;
     assert.equal(trialSkill.source, "draft");

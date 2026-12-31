@@ -350,7 +350,7 @@ is no separate run folder or mode (issue #82):
   later changes to the original don't change what the run read, and promoting the run never
   proposes them back. Starting one needs view access where it goes and read access to each
   input; it is a draft of the signed-in user's, and Claude writes only into runs that user
-  authored. `set_experiment_results` records the results and ends it (done or failed).
+  authored. `finish_run` records the results and ends it (done or failed).
 - **Provenance**: the run records who started it and when, the chat it came from, the
   model, the skill it followed (name, source, hub version, and a hash of its files), the
   agent and Claude Agent SDK versions, and each input's original place, version and
@@ -359,7 +359,7 @@ is no separate run folder or mode (issue #82):
   matter, refreshed when the results are set (`services/api/api/run_report.py`), and the
   run panel shows it under **Provenance**, with the inputs to open. While it runs, each
   version of its `models/general_rules.md` that its agent or a tool reads is recorded
-  (`GET /experiments/<id>/reads`), and at the end the record keeps those reads and the
+  (`GET /runs/<id>/reads`), and at the end the record keeps those reads and the
   version present then, so it says which Rules were read (see
   [run-evidence.md](run-evidence.md)).
 - **Reruns** (`create_experiment` with `rerunOf`, `Session.rerun`): a new run in the same
@@ -404,14 +404,16 @@ record (`runs`, migration `029_runs.sql`, `services/api/api/runs.py`):
 - The migration gives every Experiment in state running, done or failed a Run 1 with its
   parameters, results, provenance and reads; a finished one's record is taken then and marked
   `migration`. A rerun's `rerunOf` also names the Run 1 it reran (`{id, run}`).
-- For one release the routes before Runs (`POST /experiments/runs`, `/finish`, `/reads`,
-  `/inputs`) keep working on the Experiment's latest Run, and an Experiment's `state`, `results`
-  and `provenance` mirror its latest live Run's. A `PATCH` to done or failed with no running Run,
+- `POST /experiments/runs` makes an Experiment and its Run 1 together, and
+  `POST /experiments/<id>/inputs` links files into an Experiment (and its running Run). An
+  Experiment's `state`, `results` and `provenance` mirror its latest live Run's, and
+  `latestRun` is that Run's id. A `PATCH` to done or failed with no running Run,
   and an upload marked finished, add a finished Run. Results typed into an Experiment before
   it ever ran become a finished Run 1, labelled "Recorded by hand", when its first Run starts,
   so the new Run doesn't replace them.
 - A finish ends the Run it was meant for (`experiments.finish_target`, under the Experiment's
-  row lock): the Run named by `run`, or without one the running Run the caller started. A
+  row lock): `POST /runs/<id>/finish` names it, and a `PATCH` of the Experiment's state ends the
+  running Run only when the caller started it. A
   repeat of how the caller's latest finished Run ended is a retry, answered without change, so
   a finish retried after someone starts the next Run doesn't end that one (409 `running`).
 - Run changes reach the event stream as `{op: "run", change, id, experiment, node}`, followed
@@ -624,6 +626,8 @@ question; each can be opened again, renamed, archived or deleted.
   code and class, whether the agent opened the run, whether it continued a turn, whether it
   had text, how many tool calls, whether it was saved, and how long it took. It holds no
   message text, tool argument or result, error message, user or chat id.
+- What the Python chat agent logs during a run starts with `[run <id>]`, the same id
+  (`services/agent/agent/run_log.py`). A run that ends with an error gets a line with its code.
 - The Python chat agent adds workspace context to the model's input. Its AG-UI events
   echo the original user text and attachments so the chat history preserves what the user sent.
 - `apps/web/src/lib/chat-store.ts` saves them through the API server's `/chats` API
@@ -908,11 +912,11 @@ For local setup, see [Development](development.md).
   cookie and signs each request it forwards to the agent
   (`X-Knowledge-User`, valid for five minutes), so the agent port must stay private. The first
   person to sign in owns the workspace and shares nodes from the title bar's Share button
-  (people show up there once they have signed in). Workspace owners also get an **Admin**
-  panel next to Share (`apps/web/src/components/workspace/admin.tsx`): everyone who has signed in with
-  their last activity, their workspace role (set in place), the groups and their members, and
-  recent access changes from the audit log. There is no separate admin list: owning the
-  workspace is what makes someone an admin. Viewers get the files read only, and
+  (people show up there once they have signed in). A workspace's Owners and Admins also get an
+  **Admin** panel next to Share (`apps/web/src/components/workspace/admin.tsx`): its members with
+  their last activity and their access (set in place), the groups and their members, the
+  pipelines, the changes in the audit log by kind and by who made them, and the workspace's
+  name and archiving. Viewers get the files read only, and
   Claude's tools in a chat act as the person chatting.
 - **Pipelines** (`PIPELINES=on`): work that runs on its own (an import, a nightly
   analysis) gets a named pipeline with keys instead of a person's login
@@ -944,6 +948,10 @@ For local setup, see [Development](development.md).
   (`038_service_policy.sql`, `current_user = session_user`) for an account that only reads
   and writes data. A user's transaction has switched role, so only the per-user policies
   apply to it.
+- **Reports** (`services/api/api/reports.py`, `047_reports.sql`, `048_report_chats.sql`): problems and ideas people
+  send from inside the app, for the platform admins ([Reports](reports.md)). They belong to
+  no workspace, and their screenshots are kept apart from files so they can be deleted. One about a chat reply
+  can carry its question and answer, which the browser sends when the person ticks them.
 - **Download links**: set `S3_PUBLIC_URL` to the object store's address as browsers reach it
   (e.g. `http://localhost:8333` with `docker compose`, or `https://s3.<region>.amazonaws.com`)
   and images and other binary files download straight from the store. After the access
@@ -954,7 +962,7 @@ For local setup, see [Development](development.md).
   show, like HEIC) it says so and offers Open and Download instead of a broken image.
 - **Claude** gets `list_nodes`, `create_node`, `list_files`, `read_file`, `search_files`,
   `write_file`, `edit_file`, `list_experiments`, `create_experiment`, `start_run`, `finish_run`,
-  `set_experiment_results` (an alias of `finish_run` for a release), `update_experiment` and `propose_experiment` tools on the chat agent
+  `update_experiment` and `propose_experiment` tools on the chat agent
   (`services/agent/agent/workspace.py`), so it works with files even when no browser tab is open.
   The file tools take a `node` or an `experiment`; the chat context says where the user is,
   and inside an experiment Claude writes only there. `read_file` takes `offset`/`limit` in

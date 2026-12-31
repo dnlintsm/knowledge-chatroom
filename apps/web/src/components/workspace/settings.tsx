@@ -28,9 +28,11 @@ import { useTheme } from "@/hooks/use-theme";
 import { cn } from "@/lib/utils";
 import { isLocale, languages } from "@/i18n/locale";
 import { useChangeLocale } from "@/i18n/provider";
+import { APP_VERSION } from "@/lib/app-version";
 import { workspaceUrl } from "@/lib/workspace-request";
 import type { Theme } from "@/lib/theme";
-import { AdminDialog, managesWorkspace } from "./admin";
+import { managesWorkspace } from "@/lib/workspace-admin";
+import { AdminDialog } from "./admin";
 import { useStepsMode } from "./agent-steps-view";
 import { useAssistantName } from "./assistant-name";
 import { useCurrentWorkspace } from "./current-workspace";
@@ -202,6 +204,11 @@ function SettingsDialog({
             )}
           </section>
         </div>
+        {APP_VERSION && (
+          <footer className="shrink-0 border-t border-[var(--border)] px-4 py-2 text-xs text-[var(--muted-foreground)]">
+            {t("version", { version: APP_VERSION })}
+          </footer>
+        )}
       </div>
     </ModalDialog>
   );

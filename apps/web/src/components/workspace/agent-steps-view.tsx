@@ -31,6 +31,7 @@ import {
 import { IconButton } from "@/components/ui/icon-button";
 import { Spinner } from "@/components/ui/spinner";
 import { browserStorage } from "@/lib/browser-storage";
+import { turnChat } from "@/lib/reports";
 import { cn } from "@/lib/utils";
 import { ChatAnswer } from "./chat-answer";
 import {
@@ -41,6 +42,7 @@ import {
   type TurnNoticeKind,
 } from "./chat-turn-errors";
 import { ChatMemoryActivity, useMemory } from "./memory";
+import { ReplyReport } from "./reply-report";
 import { UnavailableServers, turnAnswer } from "./server-notices";
 import { ChatSkillActivity } from "./skills";
 import {
@@ -168,7 +170,7 @@ export function ChatStepsProvider({ children }: { children: ReactNode }) {
       },
       onRunInitialized: ({ messages, input }) => {
         setRunning(true);
-        turnErrors.onRunInitialized(messages, threadIdRef.current, input?.threadId);
+        turnErrors.onRunInitialized(messages, threadIdRef.current, input?.threadId, input?.runId);
       },
       onRunFinalized: () => setRunning(false),
       onRunFailed: ({ error, messages, input }) => {
@@ -223,8 +225,29 @@ const NOTICE_META: Record<
   },
 };
 
-/** Friendly in-place prompt for failed, interrupted, stopped, or empty turns; never shows raw backend errors. */
-export function TurnFailureNotice({ kind }: { kind: TurnNoticeKind }) {
+/** The user message a message answers; null when there is none. */
+function turnOf(messages: readonly Message[], messageId: string | undefined): string | null {
+  const at = messages.findIndex((message) => message.id === messageId);
+  return messages.slice(0, at + 1).findLast((message) => message.role === "user")?.id ?? null;
+}
+
+/** The Report link for a turn, with what is known of it: its last run's id, and its question and answer to choose. */
+function TurnReport({ turn }: { turn: string | null }) {
+  const { turnErrors } = useChatSteps();
+  const { agent } = useAgent({ updates: [] });
+  return (
+    <ReplyReport
+      subject={() => ({ run: turnErrors.runOf(turn), chat: turn === null ? null : turnChat(agent.messages, turn) })}
+    />
+  );
+}
+
+/**
+ * Friendly in-place prompt for failed, interrupted, stopped, or empty turns;
+ * never shows raw backend errors. With `turn`, the user message it answers
+ * (null for none), anything but a stop can be reported from it.
+ */
+export function TurnFailureNotice({ kind, turn }: { kind: TurnNoticeKind; turn?: string | null }) {
   const t = useTranslations("chat");
   const meta = NOTICE_META[kind];
   return (
@@ -247,6 +270,7 @@ export function TurnFailureNotice({ kind }: { kind: TurnNoticeKind }) {
         <MessageSquareOff aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[var(--muted-foreground)]" />
       )}
       <span className="min-w-0 break-words">{t(meta.key)}</span>
+      {turn !== undefined && kind !== "stopped" && <TurnReport turn={turn} />}
     </div>
   );
 }
@@ -349,7 +373,7 @@ export function StepsBlock({ groupKey, messages, children, state, setState }: Me
         <StepsContext.Provider value={{ inBlock: true, open, detailed }}>{children}</StepsContext.Provider>
         {open && latest && <ChatTurnActivity />}
       </div>
-      {turnNotice && <TurnFailureNotice kind={turnNotice} />}
+      {turnNotice && <TurnFailureNotice kind={turnNotice} turn={turnOf(agent.messages, messages[0]?.id)} />}
     </div>
   );
 }
@@ -431,7 +455,7 @@ export function StepAssistantMessage(props: CopilotChatAssistantMessageProps) {
             {current && <UnavailableServers />}
             {current && <ChatMemoryActivity />}
             {showEmptyAssistantToolbar(text, turnNotice, toolbarVisible) && toolbar}
-            {turnNotice && <TurnFailureNotice kind={turnNotice} />}
+            {turnNotice && <TurnFailureNotice kind={turnNotice} turn={turnOf(messages, message.id)} />}
           </div>
         );
       }}

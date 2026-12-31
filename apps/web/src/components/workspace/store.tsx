@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { parseWorkspaceEvent } from "@knowledge-chatroom/contracts/storage-contract";
+import { announcementsChanged } from "@/lib/announcements";
 import { announceCommentEvent } from "./discussion";
 import { announceRunEvent, rerunRun } from "./run-records";
 import { DEFAULT_SLUG, workspaceUrl } from "@/lib/workspace-request";
@@ -486,6 +487,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         announceCommentEvent(event);
         return;
       }
+      // The banner asks for them again.
+      if (event.op === "announcement") {
+        announcementsChanged();
+        return;
+      }
       if (event.op === "experiment") {
         const list = await refreshExperiments();
         // Deleted, or no longer shared with you: back to its node.
@@ -637,6 +643,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       let dropped = false;
       events.onerror = () => (dropped = true);
       events.onopen = () => {
+        // Also the first time: one may have come out before the stream was open.
+        announcementsChanged();
         if (!dropped) return;
         dropped = false;
         void refreshTree();

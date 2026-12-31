@@ -85,7 +85,7 @@ on every execution, who started it, what it ran as, and what authorized it.
    cross-site requests the way a cookie could.
    Only the storage routes take a key (`/files`, `/nodes`, `/experiments`, `/runs`,
    `/search`, `/proposals`). `/api/chat`, `/api/copilotkit`, `/api/memory`, `/api/skills`,
-   `/api/access`, `/api/workspaces` and `/api/platform` refuse it.
+   `/api/access`, `/api/workspaces`, `/api/platform` and `/api/announcements` refuse it.
    - **No watches.** A change stream (`GET /files?watch`) keeps delivering without another
      request, so a key revoked while it is open would keep reading. A pipeline's
      `?watch` answers 403 ("A pipeline can't watch for changes: list the files again
@@ -189,8 +189,8 @@ contract adds the routes, `Pipeline`, `PipelineKey`, `RunExecution` and the 401 
 
 ## Screens
 
-- **Pipelines**, in the workspace menu beside Workspace settings (every Member makes
-  pipelines, and Workspace settings is for Owners and Admins):
+- **Pipelines**, in the workspace menu. For Owners and Admins it opens the Admin panel at its
+  Pipelines section; a Member gets a dialog with only their own, since the panel isn't theirs:
   - A list with name, owner, places, operations, its keys' hints and when each was last
     used, and its status (Active, Suspended or Revoked).
   - **New pipeline**: name, places (the whole workspace, or nodes and Experiments from a

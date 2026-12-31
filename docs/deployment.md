@@ -69,7 +69,9 @@ UI, or its users have no email here at all (the UI logs a line at each such sign
 `PLATFORM_ADMINS` names the first [platform admins](workspaces.md#platform-admins), who can
 inspect the [workspace inventory](workspaces.md#workspace-inventory) at `/platform` (also
 from the workspace switcher and Settings) and recover an Owner when a workspace's Owners can
-no longer sign in; nobody is one by default. They add others on that page, without a restart.
+no longer sign in; nobody is one by default. They also read what people
+[report from inside the app](reports.md), at `/platform/reports`, so name at least one before
+inviting testers. They add others on that page, without a restart.
 Taking someone out of the setting doesn't remove the role if they were also added there.
 
 Expose the UI through HTTPS and keep both Python service ports private. For login,
@@ -90,9 +92,9 @@ with login, check that `api` answers a request without an identity with 401.
 The first person to sign in owns the default workspace. Signing in joins nobody else to a
 workspace: everyone after that sees a page saying they aren't in one yet (and can create
 their own, unless `WORKSPACE_CREATORS` limits who may) until an Owner or Admin adds them by
-their email. Owners see an **Admin** button next to Share: the workspace's members and when
-they were last active, workspace roles, groups and their members, and recent access
-changes. A removed role applies on the user's next request, and they stay signed in.
+their email. Owners and Admins see an **Admin** button next to Share, the one place to manage
+a workspace: its members and when they were last active, workspace roles, groups and their
+members, pipelines, what changed and who changed it, and its name. A removed role applies on the user's next request, and they stay signed in.
 
 A sign-in lasts a week. `api` keeps it in the database, so it can end sooner: people sign out
 in Settings, in one browser or everywhere, and an Owner signs a member out everywhere in

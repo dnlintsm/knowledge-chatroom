@@ -63,8 +63,10 @@ Confirmed on 2026-11-13, refined after the review on #227.
      the default workspace (with no content access), as everyone could open it before
      memberships existed. Those memberships stay; Owners and Admins can remove them in
      People. Only the one-time [bootstrap](#authenticated-bootstrap) still adds anyone.
-   - Saved browser state from before workspaces moves into the default workspace once.
-     That move goes in 0.6.0, once no browser can still hold such state.
+   - Saved browser state that names no workspace moves into the default workspace once: state
+     from before workspaces, and the notes of an app that ran without server storage, which has
+     no workspaces. The move stays, because turning storage on later still needs it: the notes
+     are uploaded from there on the first visit.
 
    A workspace that is named but unknown, invalid or not yours is refused. It never falls
    back to the default workspace.
@@ -135,7 +137,10 @@ names and roles of who has access, never its content.
 | Read the audit log (redacted, below) | ✓ | ✓ | ✗ | ✗ |
 | Create a new workspace | Any signed-in user, unless restricted (decision 4) | | | |
 | List every workspace in the deployment; add an Owner to one | [Platform admins](#platform-admins) only, never content, #255 | | | |
+| Read what people reported from inside the app | Platform admins only, and each person their own, #471 | | | |
 | Add or remove a platform admin | Platform admins the server names (`PLATFORM_ADMINS`) only, #472 | | | |
+| Publish, edit or end an [announcement](#announcements) | Platform admins only, #476 | | | |
+| Read the current announcements, close one for yourself | Anyone signed in, a member of a workspace or not; never Claude or a pipeline | | | |
 
 Today the people, group and audit operations need a root `owner` grant
 (`services/api/api/session.py`, the `need(None, "owner")` calls). They move to Owner or
@@ -212,6 +217,9 @@ grants.
   - So a Member who loses a grant or a group keeps the stream, but stops getting that
     subtree's events, paths and Experiment details, while events they can still see keep
     coming. A draft's events still go only to its author.
+  - A few events are about people, not a workspace: [announcements](#announcements) go to
+    everyone's streams, or to one person's, in whichever workspace each is open. Streams opened
+    by Claude or a pipeline never get them.
 - **Signed download links** stay valid until they expire (`DOWNLOAD_LINK_SECONDS`, 300 s
   today). Revoking access doesn't recall a link already handed out.
 
@@ -229,6 +237,10 @@ Owners and Admins read the log, so it follows the reader's access:
   reader isn't granted.
 - There is no exceptional access or takeover in this milestone. Seeing redacted names needs a
   grant, and the grant is audited.
+- `GET /access/audit` answers a page at a time, by kind (`kind`) and by who made the change
+  (`actor`). `next` is the `before` of the following page. A page starts after an entry, not at
+  a number of them, so entries added meanwhile repeat and skip nothing, and every page is
+  redacted the same way.
 
 ## How a request finds its workspace
 
@@ -694,7 +706,9 @@ is a platform admin (also "deployment admin" in this document) in either of two 
 | Can | Named on the server | Added on the page |
 | --- | --- | --- |
 | See the workspace inventory, add an Owner to a workspace | ✓ | ✓ |
+| Read, handle and delete [reports](reports.md) | ✓ | ✓ |
 | See who the platform admins are, and changes to them | ✓ | ✓ |
+| Publish, edit and end [announcements](#announcements) | ✓ | ✓ |
 | Add or remove platform admins | ✓ | ✗ |
 
 In local mode the local user is one, and there is nobody to add. Nobody is one by default.
@@ -714,9 +728,37 @@ In local mode the local user is one, and there is nobody to add. Nobody is one b
 - **While a change runs.** Adding an Owner checks the role again in its own transaction and
   holds the admin's `platform_admins` row until it ends, so a removal waits for it, or comes
   first and the change is refused.
-- `GET /platform/activity` lists who added and removed whom, newest first
-  (`platform_log`, written in the same transaction). A workspace's audit log doesn't have it,
+- `GET /platform/activity` lists who added and removed whom, and who published, edited and
+  ended which announcement with its text at the time, newest first (`platform_log`, written in the same transaction). A workspace's audit log doesn't have it,
   as it belongs to no workspace.
+
+### Announcements
+
+Short messages from the platform admins to everyone who can sign in, such as when the app will
+be down. They belong to no workspace. Admins write them at `/platform/announcements`; everyone
+sees the current ones in a banner above the title bar, in every workspace.
+
+- **What one says.** *Info*, or *Maintenance* with a start and an end; one line of plain text (at
+  most 300 characters), shown as typed; an optional `https` link; and when it stops showing by
+  itself (`showUntil`, required). Times are shown in the reader's own time zone.
+- **Who sees what.** `GET /announcements` answers anyone signed in with the current ones,
+  maintenance first and then the newest, and whether they closed each. It doesn't say who wrote
+  them: only platform admins see who the platform admins are. Storage tokens and pipeline keys are
+  refused, so Claude neither reads nor writes them.
+- **Closing one** (`POST /announcements/{id}/dismiss` `{round}`) closes it for that person on all
+  their devices, and in their other open tabs. An edit leaves it closed unless the admin ticks
+  **Show again to people who closed it**, which starts a new `round`. The stored round only goes
+  up, so a late or repeated request for an older one changes nothing.
+- **Changing one** (`PATCH /platform/announcements/{id}`) names the `revision` the admin saw: 409
+  with `changed` if someone changed it since. One that ended or passed its time can't be changed;
+  it stays in the list under **Past**. Each change checks the role again in its own transaction,
+  as adding an Owner does, and is recorded in the activity.
+- **Live.** A change is heard on every open change stream (`GET /files?watch`), and closing one on
+  that person's own, whichever workspace each is of. The event says only that announcements
+  changed, and the app asks for them again. An open page hides one itself when its time is up.
+- **When the server is down** a page that is already open keeps its banner; a new one can't load
+  it. So an announcement can only warn beforehand.
+- **Without login** everyone is the one local user: closing one closes it for all.
 
 ### Workspace inventory
 
@@ -746,7 +788,8 @@ The first section of `/platform`, for platform admins.
 - Both are audited in that workspace's log, with the deployment admin as the actor:
   `platform.owner`, and `grant.set` with `recovery: true` for the grant. The workspace's
   Owners and Admins see both.
-- Being a deployment admin gives nothing else: no membership, no content, no audit log.
+- Being a deployment admin gives nothing else but the [reports](reports.md) people send
+  them: no membership, no content, no audit log.
 
 ### Audit
 
@@ -758,14 +801,16 @@ Experiment's title shows only to readers who can see that Experiment.
 
 | Screen | Notes |
 | --- | --- |
-| People (Admin panel) | Each member's role is a menu with only the roles the viewer may set. Remove opens a confirmation from the removal preview: the grants and groups that go, and the shared Experiments they maintain, with a link to hand them over. |
+| Admin panel | One place to manage the workspace, for its Owners and Admins: People, Groups, Pipelines (when served), Activity and Settings. The title bar's Admin and Settings open it at People; the switcher's Workspace settings and Pipelines open their own section. A Member has no way in, and gets only their own pipelines from the switcher. Without login it has only Pipelines and Settings. |
+| People (Admin panel) | A search by name, email or group. Each member's role is a menu with only the roles the viewer may set. Remove opens a confirmation from the removal preview: the grants and groups that go, and the shared Experiments they maintain, with a link to hand them over. |
 | Transfer ownership | On another member: "Make Owner", then asks whether to stay as Admin or Member, and whether to give them Full access on the root if they lack it. |
 | Leave workspace | In the switcher's menu for the current workspace. Says what happens (your access goes; your drafts, chats and memory stay private and come back if you're added again). The last Owner is told to make someone else Owner first. |
-| Workspace settings | Rename (Owners and Admins). Archive (Owners, not the default workspace), confirmed by typing the workspace's name. |
+| Activity (Admin panel) | The [audit log](#audit-log-visibility)'s changes to members, access, groups, pipelines, shared chats, comments and the workspace, newest first, by kind and by who made them, 50 at a time. |
+| Workspace settings (Admin panel) | Rename (Owners and Admins). Archive (Owners, not the default workspace), confirmed by typing the workspace's name. |
 | Archived workspaces | A section of the switcher, for Owners, with Restore. |
 | Experiment header | "Maintained by Alice · started by Bob" when they differ, and the collaborators. The maintainer adds and removes collaborators from the workspace's members (the server refuses one who can't view the node, and says so), and hands over. "No longer a member" by a departed maintainer, with Hand over for Owners and Admins. |
 | Read-only reasons (`read-only.ts`) | "Only Alice and the collaborators can edit this experiment", and the archived reason names the maintainer. |
-| Platform admin | Pages for platform admins only, linked from the switcher and Settings: Workspaces (`/platform`, the inventory with "Add an Owner"), Admins (`/platform/admins`) and Activity (`/platform/activity`). |
+| Platform admin | Pages for platform admins only, linked from the switcher and Settings: Workspaces (`/platform`, the inventory with "Add an Owner"), Reports (`/platform/reports`), Admins (`/platform/admins`) and Activity (`/platform/activity`). |
 
 ### Tests this batch asks for
 

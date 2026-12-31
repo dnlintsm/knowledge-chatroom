@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { test, expect, pageRequest } from "./fixtures";
 import { expectStoredNote } from "./storage-assertions";
 import { showPlaces } from "./places";
+import { shot } from "./shot";
 
 /** Shows the Files view; clicking it while it is already shown would fold the sidebar away. */
 async function showFiles(page: Page) {
@@ -13,18 +14,10 @@ async function showFiles(page: Page) {
 /**
  * Server storage and the knowledge tree. Runs when the agent has storage
  * (pnpm test:e2e:storage); prerequisites are enforced by the config.
- * Screenshots continue the numbering of preview.spec.ts.
  */
-const SCREENSHOT_DIR = "preview/screenshots";
-
-async function shot(page: Page, name: string) {
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/${name}.png` });
-}
 
 const TECH = "Etch";
 const MODULE = "Module 3";
-
 
 // A local database keeps nodes between runs; start from a tree without them.
 test.beforeEach(async ({ request }) => {
@@ -61,13 +54,13 @@ test("knowledge tree", async ({ page }) => {
   await node(MODULE).click();
   const location = page.getByRole("navigation", { name: "Location" });
   await expect(location).toContainText(MODULE);
-  await shot(page, "14-knowledge-tree");
+  await shot(page, "knowledge/tree");
 
   // A note written in the module is saved there, not at the workspace root.
   await showFiles(page);
   // The Files view says where you are; it opens the tree again.
   await expect(page.getByTestId("place-switcher")).toHaveAccessibleName(new RegExp(`^Place: .*${MODULE}$`));
-  await shot(page, "14a-place-switcher");
+  await shot(page, "knowledge/place-switcher");
   await page.getByRole("button", { name: "New file", exact: true }).click();
   await page.getByRole("textbox", { name: "New file path" }).press("Enter");
   await page.getByTestId("file-editor").fill(`# ${MODULE} notes\n\nRecipe changes for this module go here.`);
@@ -75,7 +68,7 @@ test("knowledge tree", async ({ page }) => {
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
   await showPlaces(page);
   await expect(tree.getByRole("treeitem", { name: /untitled-1\.md/ })).toBeVisible();
-  await shot(page, "15-knowledge-node-files");
+  await shot(page, "knowledge/node-files");
 
   // Renaming a note you made moves it on the server, history and all.
   await tree.getByRole("treeitem", { name: /untitled-1\.md/ }).getByRole("button", { name: "Rename notes/untitled-1.md" }).click();
@@ -87,7 +80,7 @@ test("knowledge tree", async ({ page }) => {
   const moduleId = nodes.find((n: { name: string }) => n.name === MODULE).id;
   await expect.poll(async () => (await api.get(`/api/files/notes/recipe.md?node=${moduleId}`)).status()).toBe(200);
   expect((await api.get(`/api/files/notes/untitled-1.md?node=${moduleId}`)).status()).toBe(404);
-  await shot(page, "15b-knowledge-file-rename");
+  await shot(page, "knowledge/node-file-rename");
 
   // Back at the root, the module's note is not listed.
   await location.getByRole("button", { name: "My workspace", exact: true }).click();
@@ -135,7 +128,7 @@ test("process similarity", async ({ page }) => {
   await search.click();
   await expect(page.getByText(/^Sample process/)).toHaveCount(10, { timeout: 20000 });
   await expect(page.getByRole("button", { name: "Refresh results" })).toBeVisible();
-  await shot(page, "19a-process-similarity");
+  await shot(page, "knowledge/process-similarity");
 
   // Keep the ranking and its original, workspace-formatted timestamp after a failed refresh.
   const updated = page.getByText(/^Updated /);
@@ -153,7 +146,7 @@ test("process similarity", async ({ page }) => {
   await expect(page.getByText(/Refresh failed/)).toBeVisible();
   await expect(page.getByText(/^Sample process/)).toHaveCount(10);
   await expect(updated).toHaveText(`Updated ${original}`);
-  await shot(page, "19b-process-similarity-refresh-failed");
+  await shot(page, "knowledge/process-similarity-refresh-failed");
 });
 
 test("experiments", async ({ page, request }) => {
@@ -212,7 +205,7 @@ test("experiments", async ({ page, request }) => {
   await panel.getByRole("button", { name: "Share" }).click();
   await expect(tree.getByTestId("experiment-node").filter({ hasText: "Higher RF power" })).toContainText("Shared");
   await page.mouse.move(900, 700);
-  await shot(page, "18-experiment");
+  await shot(page, "knowledge/experiment");
 
   // A second experiment on the same process; the two compare side by side.
   await startExperiment("Lower pressure");
@@ -224,7 +217,7 @@ test("experiments", async ({ page, request }) => {
   await expect(compare).toContainText("Higher RF power");
   await expect(compare).toContainText("412");
   await compare.scrollIntoViewIfNeeded();
-  await shot(page, "19-experiment-compare");
+  await shot(page, "knowledge/experiment-compare");
 
   // Back on the process, its recipe is unchanged.
   await location.getByRole("button", { name: "Main etch" }).click();
@@ -270,7 +263,7 @@ test("search", async ({ page, request }) => {
   await expect(results.last()).toContainText(`${TECH} › ${MODULE} › Endpoint › Over etch`);
   await expect(results.last().locator("mark").first()).toHaveText("387");
   await page.mouse.move(900, 700);
-  await shot(page, "20-search");
+  await shot(page, "knowledge/search");
 
   // A result opens where it lives.
   await results.filter({ hasText: "chamber-log.md" }).click();
@@ -333,7 +326,7 @@ test("proposed changes", async ({ page, request }) => {
   const purge = review.getByRole("article", { name: "Proposed change to notes/purge.md" });
   await expect(purge).toContainText("New file");
   await page.mouse.move(900, 700);
-  await shot(page, "21-review");
+  await shot(page, "knowledge/review-changes");
 
   // Accepting writes the change; rejecting leaves the file out.
   await recipe.getByRole("button", { name: "Accept" }).click();
@@ -373,7 +366,7 @@ test("Skill Studio keeps the reviewed proposal intact across a language switch",
   await expect(row).toContainText("1 個檔案");
   await expect(studio.getByTestId("skill-approval-bar")).toContainText("1 個待簽核檔案變更");
   await expect(studio.getByTestId("diff")).toContainText("1. Check lot {A}.");
-  await shot(page, "21-skill-review-zh-TW");
+  await shot(page, "skills/studio-review-zh-tw");
 
   // A refusal from the API keeps its original reason even in a translated Studio.
   const reason = "This proposal was revised after you opened it; look at it again before accepting";
@@ -386,7 +379,7 @@ test("Skill Studio keeps the reviewed proposal intact across a language switch",
   await approve.click();
   await expect(studio.getByTestId("skill-studio-notice")).toHaveText(reason);
   await expect(row).toBeVisible();
-  await shot(page, "21-skill-refusal-zh-TW");
+  await shot(page, "skills/studio-refusal-zh-tw");
 
   await approve.click();
   await expect(studio.getByTestId("skill-studio-notice")).toHaveText(`已簽核啟用 /${name}。`);
@@ -602,7 +595,7 @@ test("skill hub", async ({ page, request }) => {
   const hub = page.getByTestId("hub-browser");
   const card = hub.getByTestId("hub-skill").filter({ hasText: NAME });
   await expect(card).toContainText("Turn the team's notes");
-  await shot(page, "22-skill-hub");
+  await shot(page, "skills/hub");
   await card.getByRole("button", { name: NAME }).click();
   await expect(hub.getByTestId("hub-skill-md")).toContainText("List yesterday, today and blockers.");
   // The open version and publisher's Markdown survive a live language change.
@@ -641,7 +634,7 @@ test("skill hub", async ({ page, request }) => {
   const review = inspector.getByTestId("skill-update-review");
   await expect(review.getByTestId("hub-flags")).toContainText("chat.example.com");
   await expect(review.getByTestId("diff")).toContainText("Flag anything waiting on review");
-  await shot(page, "23-skill-update");
+  await shot(page, "skills/hub-update");
   await review.getByTestId("skill-update-confirm").click();
   await expect(inspector.getByTestId("skill-update")).toHaveCount(0);
 
@@ -662,7 +655,7 @@ test("skill hub", async ({ page, request }) => {
   await hub.getByTestId("hub-report").click();
   await expect(hub.getByTestId("hub-reports")).toContainText("outside chat");
   await expect(hub.getByTestId("hub-flags")).toContainText("chat.example.com");
-  await shot(page, "24-skill-trust");
+  await shot(page, "skills/hub-trust");
   await hub.getByTestId("hub-reports").getByRole("button", { name: "Dismiss" }).click();
   await expect(hub.getByTestId("hub-reports")).toHaveCount(0);
   await row.getByRole("button", { name: NAME }).click();
@@ -682,7 +675,7 @@ test("skill hub", async ({ page, request }) => {
   await expect(panel.getByTestId("skill-notice")).toContainText(`Imported ${NAME}`);
 
   // Delete the workspace skill: its whole folder goes, after asking.
-  await shot(page, "26-skill-delete");
+  await shot(page, "skills/skill-delete");
   page.once("dialog", (dialog) => void dialog.accept());
   await row.getByRole("button", { name: NAME }).click();
   await inspector.getByTestId("skill-delete").click();
@@ -787,7 +780,7 @@ test("plugins: the + chip is saved with the chat, and Off takes a server away", 
   await expect(inspector.locator('[data-skill="paper-search"]').getByTestId("skill-user-mode").locator("option:checked")).toHaveText(
     "Off (default)",
   );
-  await shot(page, "26b-plugin-modes");
+  await shot(page, "plugins/plugin-modes");
   await page.getByTestId("copilot-add-menu-button").click();
   await page.getByTestId("add-menu-plugins").click();
   await expect(page.getByRole("menuitemcheckbox", { name: "Search papers" })).toHaveCount(0);
@@ -912,7 +905,7 @@ test("plugins: a Claude Code plugin imports, exports, and goes on the hub", asyn
   // Its own MCP server is listed, and runs only once on the hub and approved.
   await expect(inspector.getByTestId("plugin-server")).toHaveAttribute("data-approval", "workspace");
   await expect(inspector.getByTestId("plugin-server")).toContainText("once this plugin is on the hub");
-  await shot(page, "26c-plugin-import");
+  await shot(page, "plugins/plugin-import");
   // The command is in the "/" menu like any skill.
   await page.getByTestId("copilot-chat-textarea").fill(`/${COMMAND.slice(0, 8)}`);
   await expect(page.getByRole("option", { name: new RegExp(COMMAND) })).toBeVisible();
@@ -952,13 +945,13 @@ test("plugins: a Claude Code plugin imports, exports, and goes on the hub", asyn
   await scale.getByTestId("hub-server-approve").click();
   await expect(hub.getByTestId("skill-notice")).toHaveText(`Approved scale at ${SCALE_URL}.`);
   await expect(scale).toHaveAttribute("data-approved", "true");
-  await shot(page, "26e-hub-server-approval");
+  await shot(page, "plugins/hub-server-approval");
   if (await hubBack.isVisible()) await hubBack.click();
   await expect(hub.getByText("No servers are waiting for approval.")).toBeVisible();
   await hub.getByTestId("hub-awaiting").click();
   await card.getByTestId("hub-install").click();
   await expect(hub.getByTestId("skill-notice")).toContainText(`Installed the plugin ${NAME} v1.`);
-  await shot(page, "26d-hub-plugin");
+  await shot(page, "plugins/hub-plugin");
   const installed = panel.locator(`[data-plugin="hub:${NAME}"]`);
   await installed.getByRole("button", { name: NAME }).click();
   await expect(inspector.locator(`[data-skill="${COMMAND}"]`)).toBeVisible();
@@ -1031,7 +1024,7 @@ test("plugins: many skills stay searchable in the flat list, and an old group se
     ]);
     await expect(panel.getByTestId("plugin-export")).toBeVisible();
     await expect(row(names[0]).getByTestId("plugin-toggle")).toHaveAttribute("aria-checked", "false");
-    await shot(page, "26f-plugin-groups");
+    await shot(page, "plugins/plugin-list-many-skills");
 
     // Cleared one level at a time: the next one applies, then each skill's own default.
     await banner.locator('[data-scope="user"]').getByTestId("group-setting-clear").click();
@@ -1073,7 +1066,7 @@ test("skill scripts", async ({ page, request }) => {
     // This agent has SKILL_SCRIPTS=on: the scripts run, in the sandbox.
     const badge = row.getByTestId("skill-scripts");
     await expect(badge).toHaveAttribute("data-runs", "true");
-    await shot(page, "25-skill-scripts");
+    await shot(page, "skills/skill-scripts");
   } finally {
     for (const file of Object.keys(files)) await request.delete(`/api/files/${file}`);
   }
@@ -1109,7 +1102,7 @@ test.describe("on a touch screen", () => {
       parent = name;
     }
     await node(TECH).tap();
-    await shot(page, "27-knowledge-touch");
+    await shot(page, "knowledge/tree-touch");
 
     // From the keyboard, a focused row shows its actions, and Enter on one
     // runs that action without opening the row.
