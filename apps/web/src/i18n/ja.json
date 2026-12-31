@@ -2272,5 +2272,19 @@
     "versionChange": "v{version} → v{latest}",
     "hubAuthor": "公開者：{publisher} · v{latest}",
     "versionPage": "{page}（v{version}）"
+  },
+  "help": {
+    "title": "ヘルプ",
+    "newTab": "ヘルプ（新しいタブで開きます）",
+    "intro": "何をしたいですか？",
+    "openApp": "アプリを開く",
+    "contents": "ヘルプのページ",
+    "language": "ヘルプページの言語",
+    "notWritten": "このヘルプにはまだ{language}版がないため、英語で表示しています。",
+    "buttonNames": "ボタン名は画面と同じく{language}で表示しています。",
+    "missing": "このヘルプページは見つかりません",
+    "allPages": "すべてのヘルプページを見る",
+    "signIn": "サインインに関するヘルプ",
+    "noWorkspace": "ワークスペースへの参加に関するヘルプ"
   }
 }

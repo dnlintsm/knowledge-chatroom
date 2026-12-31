@@ -78,10 +78,10 @@ test("every button name in the help pages is a message that needs only the assis
 
 test("the manual follows the interface's language, a picked one wins, and one it isn't written in reads English", () => {
   expect(helpLanguage(null, "zh-TW")).toBe("zh-TW");
-  expect(helpLanguage(null, "xx")).toBe("en");
-  expect(helpLanguage("zh-TW", "xx")).toBe("zh-TW");
+  expect(helpLanguage(null, "ja")).toBe("en");
+  expect(helpLanguage("zh-TW", "ja")).toBe("zh-TW");
   expect(pickedLanguage("zh-TW")).toBe("zh-TW");
-  for (const query of [undefined, "xx", "", ["en", "zh-TW"]]) expect(pickedLanguage(query)).toBeNull();
+  for (const query of [undefined, "ja", "xx", "", ["en", "zh-TW"]]) expect(pickedLanguage(query)).toBeNull();
   expect(helpHref("troubleshooting", "en", "report")).toBe("/help/troubleshooting?lang=en#report");
 });
 

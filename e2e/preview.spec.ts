@@ -112,6 +112,24 @@ test("help opens beside the workspace, in a language of its own", async ({ page,
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
   await expect(page.getByTestId("help-button")).toHaveAttribute("title", "使用說明");
+
+  // The manual isn't written in Japanese: English prose, the screen's button names, and a note.
+  await switchLanguage(page, "ja");
+  await help.setViewportSize({ width: 1280, height: 800 });
+  await help.goto("/help/troubleshooting");
+  await expect(help.getByTestId("help-page")).toHaveAttribute("lang", "en");
+  await expect(help.getByTestId("help-language-note")).toHaveText(
+    "This help isn't written in 日本語 yet, so it is in English. Button names are in 日本語, as on your screen.",
+  );
+  await expect(help.getByRole("article")).toContainText("Choose 問題を報告, above 設定 at the left edge.");
+  await help.getByRole("link", { name: "Work on files with" }).first().click();
+  await expect(help).toHaveURL(/\/help\/work-on-files$/);
+  await expect(help.getByRole("heading", { level: 1, name: /^Work on files with/ })).toBeVisible();
+  await help.getByRole("link", { name: "繁體中文" }).click();
+  await expect(help.getByTestId("help-page")).toHaveAttribute("lang", "zh-TW");
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("lang", "ja");
+  await expect(page.getByTestId("help-button")).toHaveAttribute("title", "ヘルプ");
 });
 
 async function send(page: Page, text: string) {
