@@ -47,6 +47,7 @@ import { proposalsAuthor } from "./fallback-labels";
 import type { UnavailableServer } from "./server-notices";
 import { SkillsToolbar, TrustBadges, type Notice } from "./skill-hub";
 import { useWorkspace } from "./store";
+import { useSkillStudio } from "./studio-context";
 import { ToolChipRow, useToolMenu } from "./tool-menu";
 import { apiFetch } from "./server-files";
 import { PLUGIN_HUB_TAB, pluginStudioTab, pluginTab, REVIEW_TAB, skillTab } from "./types";
@@ -1065,6 +1066,7 @@ export function ChatSkillActivity() {
   const t = useTranslations("chat");
   const { status, turn, skills, plugins } = useSkills();
   const { editor } = useWorkbench();
+  const { setFocusedPluginSkill } = useSkillStudio();
   const assistantName = useAssistantName();
   if (status !== "ready" || turn.used.length === 0) return null;
   return (
@@ -1089,6 +1091,7 @@ export function ChatSkillActivity() {
             title={use.trigger === "slash" ? t("ran") : t("skillChosen", { assistantName })}
             onClick={() => {
               if (skill?.plugin && skill.plugin !== WORKSPACE_SKILLS && plugin?.source !== "deployment") {
+                setFocusedPluginSkill({ pluginId: skill.plugin, skillName: use.skill });
                 editor.open(pluginStudioTab(skill.plugin));
               } else {
                 editor.open(skillTab(use.skill));

@@ -533,6 +533,22 @@ test("skills: unified Studio SOP viewer, progressive disclosure, and template on
   // Save writes plugins/metrology-check/ and switches the tab to metrology-check (Studio).
   await studio.getByTestId("plugin-save-button").click();
   await expect(page.getByRole("tab", { name: /metrology-check/ })).toBeVisible();
+
+  // Picking the same template again chooses a free name (metrology-check-2), and clearing
+  // the name input to empty before typing still renames the starter skill folder & frontmatter.
+  await page.getByRole("button", { name: "New plugin" }).click();
+  await studio.getByTestId("plugin-start-template").click();
+  await studio.getByTestId("plugin-template-metrology-analysis").click();
+  await expect(studio.getByTestId("plugin-name-input")).toHaveValue("metrology-check-2");
+  const nameInput = studio.getByTestId("plugin-name-input");
+  await nameInput.fill("");
+  await expect(nameInput).toHaveValue("");
+  await nameInput.pressSequentially("wafer-sop");
+  await expect(nameInput).toHaveValue("wafer-sop");
+  await studio.getByTestId("plugin-view-raw").click();
+  await expect(studio.getByTestId("plugin-file-skills/wafer-sop/SKILL.md")).toBeVisible();
+  await expect(studio.getByTestId("plugin-file-skills/metrology-check-2/SKILL.md")).toHaveCount(0);
+  expect(await studio.getByTestId("plugin-raw-editor").inputValue()).toContain("name: wafer-sop");
 });
 
 test("Unified Studio translates open notices but keeps SOP content and composer prompts", async ({ page }) => {

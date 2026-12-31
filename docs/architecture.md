@@ -78,14 +78,7 @@ Anyone who can read a skill can use it; adding or changing one
 takes edit access to the workspace's `skills/` (or `plugins/`) folder. When Claude writes a skill, or
 any file under `plugins/`, it becomes a proposed change that someone with edit access accepts, and
 Claude never turns skills on or off.
-Clicking any skill inside the Plugin Inspector (or **New skill**) opens the **Skill Studio** tab in the middle pane
-(`GET /api/skills/<name>/detail`), showing its SOP sections, supporting files, safety scan
-flags, diffs and raw `SKILL.md` beside the chat, and syncing unsaved edits to Claude as
-`openSkill`. SOP fields keep spaces and line breaks while you type. The read-only SOP view
-and `SKILL.md` previews show single line breaks. Other Markdown files keep normal paragraph
-wrapping. Before an editor approves a proposed skill, its author can pin their own draft
-snapshot for one chat (`PUT|DELETE /api/skills/<name>/try`, `034_skill_draft_trials.sql`) to
-test `/name` in that chat only; non-editor drafts never run scripts.
+Clicking **Edit in Studio** (or any bundled skill) inside the Plugin Inspector—or clicking **New plugin** in the Plugins sidebar—opens the unified **Plugin Studio** tab in the middle pane (`GET /api/plugins/<id>/detail`), presenting an SOP-first editor with progressive disclosure for Package info and MCP servers, supporting files, safety scan flags, diffs, and raw Source beside the chat, and syncing unsaved edits to Claude as `openPlugin`. Standalone legacy `skills/<name>/` folders remain editable in-place via **Skill Studio** (`GET /api/skills/<name>/detail`, `openSkill`) with one-click upgrade to an Agent Plugins 1.0 package under `plugins/<name>/` (retiring the standalone folder once saved or approved so the upgraded plugin takes effect). SOP fields keep spaces and line breaks while you type. The read-only SOP view and `SKILL.md` previews show single line breaks. Other Markdown files keep normal paragraph wrapping. Before an editor approves a proposed skill (whether standalone under `skills/<name>/` or bundled under `plugins/<plugin>/skills/<name>/`), its author can pin their own draft snapshot for one chat (`PUT|DELETE /api/skills/<name>/try`, `034_skill_draft_trials.sql`) to test `/name` in that chat only; non-editor drafts never run scripts.
 
 Typing `/` in the chat lists the skills you can run; the line under the
 input says which skills are on and which ones the current turn used. By default skills are

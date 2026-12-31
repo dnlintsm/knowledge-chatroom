@@ -480,7 +480,9 @@
     "upgradedToPluginProposed": "Submitted plugin package draft plugins/{name}/ for review.",
     "upgradeFailed": "Couldn’t upgrade this skill to a plugin package.",
     "upgradeSkippedBinary": "Upgraded text files to plugins/{name}/; {count, plural, one {# binary file was} other {# binary files were}} skipped.",
-    "saveBeforeUpgrade": "Save your edits before upgrading to a plugin package."
+    "saveBeforeUpgrade": "Save your edits before upgrading to a plugin package.",
+    "skillPendingApprovalHint": "This skill is waiting for approval before it can be run in chat.",
+    "upgradeRetireFailed": "Created plugins/{name}/, but couldn’t retire the old skills/{name}/ copy. Click Upgrade again to finish."
   },
   "entry": {
     "denied": "You can't open this workspace",

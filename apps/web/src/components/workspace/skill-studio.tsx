@@ -2,15 +2,7 @@
 
 import { useTranslations } from "next-intl";
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -41,7 +33,14 @@ import { cn } from "@/lib/utils";
 import { workspaceUrl } from "@/lib/workspace-request";
 import { useAssistantName } from "./assistant-name";
 import { Diff } from "./review-panel";
-import { apiFetch, fileUrl, listServerFiles, proposalText, type Proposal } from "./server-files";
+import {
+  apiFetch,
+  deleteServerFile,
+  fileUrl,
+  listServerFiles,
+  proposalText,
+  type Proposal,
+} from "./server-files";
 import {
   isValidSkillName,
   parseSkillSop,
@@ -56,10 +55,17 @@ import { SkillSopEditor } from "./skill-sop-editor";
 import { resolveMode } from "./plugin-groups";
 import {
   buildUpgradePluginFiles,
-  type McpServerDraft,
-  type PluginManifestDraft,
-  type PluginSavedFile,
+  planUpgradeWrites,
+  upgradeProposalNote,
 } from "./plugin-studio-model";
+import {
+  EMPTY_SKILL_DRAFT,
+  pluginDraftKey,
+  skillDraftKey,
+  useSkillStudio,
+  type OpenSkillContext,
+  type PluginDraftRecord,
+} from "./studio-context";
 import { ScriptsBadge, useSkills } from "./skills";
 import { useCurrentWorkspace } from "./current-workspace";
 import { useWorkspace } from "./store";
@@ -76,234 +82,26 @@ import {
 import { useWorkbench } from "./workbench";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
 
+export {
+  EMPTY_PLUGIN_DRAFT,
+  EMPTY_SKILL_DRAFT,
+  SkillStudioProvider,
+  pluginDraftKey,
+  skillDraftKey,
+  updatePluginDraftMap,
+  updateSkillDraftMap,
+  useSkillStudio,
+  type FocusedPluginSkill,
+  type OpenPluginContext,
+  type OpenSkillContext,
+  type PluginDraftRecord,
+  type PluginStarterShape,
+  type SkillDraftRecord,
+} from "./studio-context";
+
 type Schema = components["schemas"];
 type SkillDetail = Schema["SkillDetail"];
 type SkillContentFile = Schema["SkillContentFile"];
-
-export type PluginStarterShape = "skill-only" | "skill-mcp" | "mcp-only";
-
-export interface OpenSkillContext {
-  name: string;
-  source: "builtin" | "workspace" | "hub" | "draft" | "new";
-  activeFile: string;
-  content: string;
-  selection: string | null;
-  dirty: boolean;
-  files: string[];
-  hasPendingProposals: boolean;
-}
-
-export interface OpenPluginContext {
-  id: string;
-  name: string;
-  source: "builtin" | "deployment" | "workspace" | "hub" | "draft" | "new";
-  manifestFormat: "agent-plugins" | "claude-code" | "none";
-  activeFile: string;
-  content: string;
-  selection: string | null;
-  dirty: boolean;
-  files: string[];
-  hasPendingProposals: boolean;
-}
-
-export interface PluginDraftRecord {
-  drafts: Record<string, string>;
-  baseShas: Record<string, string | null>;
-  savedFiles: Record<string, PluginSavedFile>;
-  editedManifest?: PluginManifestDraft;
-  editedServers?: McpServerDraft[];
-  editedSkills?: Record<string, SkillSopDocument>;
-  skippedBinaryCount?: number;
-  openNotice?: {
-    key: keyof Messages["studio"];
-    values?: Record<string, string | number>;
-  };
-  expandMcpOnOpen?: boolean;
-  newName: string;
-  onboardingDismissed: boolean;
-  starterShape: PluginStarterShape;
-  incomingUpdate: boolean;
-  saveConflict: boolean;
-  seenProposalsSig: string;
-}
-
-export const EMPTY_PLUGIN_DRAFT: PluginDraftRecord = {
-  drafts: {},
-  baseShas: {},
-  savedFiles: {},
-  newName: "",
-  onboardingDismissed: false,
-  starterShape: "skill-only",
-  incomingUpdate: false,
-  saveConflict: false,
-  seenProposalsSig: "",
-};
-
-export function pluginDraftKey(workspaceId: string, pluginId: string): string {
-  return `${workspaceId}::plugin::${pluginId || "__new__"}`;
-}
-
-export function updatePluginDraftMap(
-  map: Record<string, PluginDraftRecord>,
-  key: string,
-  updater: (prev: PluginDraftRecord) => PluginDraftRecord,
-): Record<string, PluginDraftRecord> {
-  const prev = map[key] ?? EMPTY_PLUGIN_DRAFT;
-  const next = updater(prev);
-  const empty =
-    Object.keys(next.drafts).length === 0 &&
-    Object.keys(next.baseShas).length === 0 &&
-    Object.keys(next.savedFiles).length === 0 &&
-    next.editedManifest === undefined &&
-    next.editedServers === undefined &&
-    (!next.editedSkills || Object.keys(next.editedSkills).length === 0) &&
-    !next.skippedBinaryCount &&
-    !next.openNotice &&
-    !next.expandMcpOnOpen &&
-    next.newName === "" &&
-    !next.onboardingDismissed &&
-    next.starterShape === "skill-only" &&
-    !next.incomingUpdate &&
-    !next.saveConflict &&
-    next.seenProposalsSig === "";
-  if (empty) {
-    if (!(key in map)) return map;
-    const copy = { ...map };
-    delete copy[key];
-    return copy;
-  }
-  return { ...map, [key]: next };
-}
-
-export interface SkillDraftRecord {
-  editedSop?: SkillSopDocument;
-  drafts: Record<string, string>;
-  newName: string;
-  onboardingDismissed: boolean;
-  incomingUpdate: boolean;
-  seenProposalsSig: string;
-}
-
-export const EMPTY_SKILL_DRAFT: SkillDraftRecord = {
-  drafts: {},
-  newName: "",
-  onboardingDismissed: false,
-  incomingUpdate: false,
-  seenProposalsSig: "",
-};
-
-export function skillDraftKey(workspaceId: string, skillName: string): string {
-  return `${workspaceId}::${skillName || "__new__"}`;
-}
-
-export function updateSkillDraftMap(
-  map: Record<string, SkillDraftRecord>,
-  key: string,
-  updater: (prev: SkillDraftRecord) => SkillDraftRecord,
-): Record<string, SkillDraftRecord> {
-  const prev = map[key] ?? EMPTY_SKILL_DRAFT;
-  const next = updater(prev);
-  const empty =
-    Object.keys(next.drafts).length === 0 &&
-    next.newName === "" &&
-    !next.onboardingDismissed &&
-    !next.incomingUpdate;
-  if (empty) {
-    if (!(key in map)) return map;
-    const copy = { ...map };
-    delete copy[key];
-    return copy;
-  }
-  return { ...map, [key]: next };
-}
-
-export interface FocusedPluginSkill {
-  pluginId: string;
-  skillName: string;
-}
-
-interface SkillStudioState {
-  openSkill: OpenSkillContext | null;
-  setOpenSkill: (ctx: OpenSkillContext | null) => void;
-  draftRecords: Record<string, SkillDraftRecord>;
-  updateDraftRecord: (key: string, updater: (prev: SkillDraftRecord) => SkillDraftRecord) => void;
-  openPlugin: OpenPluginContext | null;
-  setOpenPlugin: (ctx: OpenPluginContext | null) => void;
-  pluginDraftRecords: Record<string, PluginDraftRecord>;
-  updatePluginDraftRecord: (
-    key: string,
-    updater: (prev: PluginDraftRecord) => PluginDraftRecord,
-  ) => void;
-  focusedPluginSkill: FocusedPluginSkill | null;
-  setFocusedPluginSkill: (target: FocusedPluginSkill | null) => void;
-}
-
-const SkillStudioContext = createContext<SkillStudioState | null>(null);
-
-export function SkillStudioProvider({ children }: { children: ReactNode }) {
-  const [openSkill, setOpenSkill] = useState<OpenSkillContext | null>(null);
-  const [draftRecords, setDraftRecords] = useState<Record<string, SkillDraftRecord>>({});
-  const [openPlugin, setOpenPlugin] = useState<OpenPluginContext | null>(null);
-  const [pluginDraftRecords, setPluginDraftRecords] = useState<Record<string, PluginDraftRecord>>(
-    {},
-  );
-  const [focusedPluginSkill, setFocusedPluginSkill] = useState<FocusedPluginSkill | null>(null);
-  const updateDraftRecord = useCallback(
-    (key: string, updater: (prev: SkillDraftRecord) => SkillDraftRecord) => {
-      setDraftRecords((prev) => updateSkillDraftMap(prev, key, updater));
-    },
-    [],
-  );
-  const updatePluginDraftRecord = useCallback(
-    (key: string, updater: (prev: PluginDraftRecord) => PluginDraftRecord) => {
-      setPluginDraftRecords((prev) => updatePluginDraftMap(prev, key, updater));
-    },
-    [],
-  );
-  const value = useMemo(
-    () => ({
-      openSkill,
-      setOpenSkill,
-      draftRecords,
-      updateDraftRecord,
-      openPlugin,
-      setOpenPlugin,
-      pluginDraftRecords,
-      updatePluginDraftRecord,
-      focusedPluginSkill,
-      setFocusedPluginSkill,
-    }),
-    [
-      openSkill,
-      draftRecords,
-      updateDraftRecord,
-      openPlugin,
-      pluginDraftRecords,
-      updatePluginDraftRecord,
-      focusedPluginSkill,
-    ],
-  );
-  return <SkillStudioContext.Provider value={value}>{children}</SkillStudioContext.Provider>;
-}
-
-export function useSkillStudio(): SkillStudioState {
-  const ctx = useContext(SkillStudioContext);
-  if (!ctx) {
-    return {
-      openSkill: null,
-      setOpenSkill: () => {},
-      draftRecords: {},
-      updateDraftRecord: () => {},
-      openPlugin: null,
-      setOpenPlugin: () => {},
-      pluginDraftRecords: {},
-      updatePluginDraftRecord: () => {},
-      focusedPluginSkill: null,
-      setFocusedPluginSkill: () => {},
-    };
-  }
-  return ctx;
-}
 
 type StudioMessage = {
   key: keyof Messages["studio"];
@@ -316,7 +114,11 @@ type Notice =
   | { kind: "published" | "unchanged"; name: string; version: number };
 
 class StudioError extends Error {
-  constructor(readonly key: StudioMessage["key"], readonly detail?: string) {
+  constructor(
+    readonly key: StudioMessage["key"],
+    readonly detail?: string,
+    readonly values?: StudioMessage["values"],
+  ) {
     super(key);
   }
 }
@@ -329,7 +131,9 @@ function failure(err: unknown, fallback: StudioMessage["key"]): Notice {
       values: { path: err.path },
     };
   }
-  if (err instanceof StudioError) return { kind: "error", key: err.key, detail: err.detail };
+  if (err instanceof StudioError) {
+    return { kind: "error", key: err.key, detail: err.detail, values: err.values };
+  }
   // Proposal refusals and workspace refresh failures carry their reason in a plain Error.
   const detail = err instanceof Error && err.constructor === Error ? err.message : undefined;
   return { kind: "error", key: fallback, detail };
@@ -1027,7 +831,13 @@ export function SkillStudio({ skillName }: { skillName: string }) {
       version: "1.0.0",
       skillFiles,
     });
+    const { resuming, writes } = planUpgradeWrites(
+      prefix,
+      outFiles,
+      draftRecord.upgradeSavedFiles ?? {},
+    );
     const targetPluginId = `workspace:${targetName}`;
+    const standalonePrefix = skillPrefix(skillName);
     const recordTargetState = (proposed: boolean) => {
       const openNotice: PluginDraftRecord["openNotice"] =
         skippedBinary > 0
@@ -1050,73 +860,152 @@ export function SkillStudio({ skillName }: { skillName: string }) {
     setNotice(null);
     try {
       if (ws.storageMode === "local") {
-        if (ws.files.some((f) => f.path.startsWith(prefix))) {
+        if (!resuming && ws.files.some((f) => f.path.startsWith(prefix))) {
           throw new FileExistsError(prefix);
         }
-        for (const [rel, content] of Object.entries(outFiles)) {
-          ws.write(`${prefix}${rel}`, content);
+        for (const item of writes) {
+          ws.write(item.path, item.content);
         }
+        const legacyFiles = ws.files
+          .filter((f) => f.path.startsWith(standalonePrefix))
+          .sort(
+            (a, b) =>
+              Number(a.path === `${standalonePrefix}SKILL.md`) -
+              Number(b.path === `${standalonePrefix}SKILL.md`),
+          );
+        for (const legacy of legacyFiles) {
+          ws.remove(legacy.path);
+        }
+        updateDraftRecord(currentDraftKey, (prev) => ({ ...prev, upgradeSavedFiles: undefined }));
         recordTargetState(false);
+        ws.close(skillTab(skillName));
         workbench.editor.open(pluginStudioTab(targetPluginId));
         return;
       }
 
-      const [rootFiles, existingDetail] = await Promise.all([
-        listServerFiles(null),
-        apiFetch(`/api/plugins/${encodeURIComponent(targetPluginId)}/detail`, {
-          cache: "no-store",
-        }),
-      ]);
-      if (rootFiles === "starting") {
-        throw new StudioError("upgradeFailed");
-      }
-      if (
-        (Array.isArray(rootFiles) && rootFiles.some((f) => f.path.startsWith(prefix))) ||
-        existingDetail.ok
-      ) {
-        throw new FileExistsError(prefix);
+      if (!resuming) {
+        const [rootFiles, existingDetail] = await Promise.all([
+          listServerFiles(null),
+          apiFetch(`/api/plugins/${encodeURIComponent(targetPluginId)}/detail`, {
+            cache: "no-store",
+          }),
+        ]);
+        if (rootFiles === "starting") {
+          throw new StudioError("upgradeFailed");
+        }
+        if (
+          (Array.isArray(rootFiles) && rootFiles.some((f) => f.path.startsWith(prefix))) ||
+          existingDetail.ok
+        ) {
+          throw new FileExistsError(prefix);
+        }
       }
 
       const direct = skillsCtx.canSetDefaults && skillProposals.length === 0;
-      for (const [rel, content] of Object.entries(outFiles)) {
-        const path = `${prefix}${rel}`;
-        const contentType = rel.endsWith(".json")
+      const note = upgradeProposalNote(skillName);
+      for (const item of writes) {
+        const contentType = item.rel.endsWith(".json")
           ? "application/json; charset=utf-8"
-          : rel.endsWith(".md") || rel.endsWith(".markdown")
+          : item.rel.endsWith(".md") || item.rel.endsWith(".markdown")
             ? "text/markdown; charset=utf-8"
             : "text/plain; charset=utf-8";
         if (direct) {
-          const res = await apiFetch(fileUrl(path, null), {
+          const headers: Record<string, string> = { "Content-Type": contentType };
+          if (item.expectedSha) {
+            headers["If-Match"] = `"${item.expectedSha}"`;
+          } else {
+            headers["If-None-Match"] = "*";
+          }
+          const res = await apiFetch(fileUrl(item.path, null), {
             method: "PUT",
-            headers: {
-              "Content-Type": contentType,
-              "If-None-Match": "*",
-            },
-            body: content,
+            headers,
+            body: item.content,
           });
+          const body = (await res.json().catch(() => ({}))) as {
+            sha256?: string;
+            error?: string;
+          };
           if (!res.ok) {
-            const body = (await res.json().catch(() => ({}))) as { error?: string };
-            if (res.status === 412) throw new FileExistsError(path);
+            if (res.status === 412) {
+              throw item.expectedSha
+                ? new FileChangedError(item.path, null)
+                : new FileExistsError(item.path);
+            }
             throw new StudioError("upgradeFailed", body.error);
           }
+          updateDraftRecord(currentDraftKey, (prev) => ({
+            ...prev,
+            upgradeSavedFiles: {
+              ...(prev.upgradeSavedFiles ?? {}),
+              [item.rel]: {
+                path: item.path,
+                content: item.content,
+                sha256: body.sha256 ?? null,
+              },
+            },
+          }));
         } else {
           const res = await apiFetch(
-            `${fileUrl(path, null)}?propose&note=${encodeURIComponent(`Upgrade skill ${skillName} to plugin`)}`,
+            `${fileUrl(item.path, null)}?propose&note=${encodeURIComponent(note)}`,
             {
               method: "PUT",
               headers: { "Content-Type": contentType },
-              body: content,
+              body: item.content,
             },
           );
           if (!res.ok) {
             const body = (await res.json().catch(() => ({}))) as { error?: string };
             throw new StudioError("proposalFailed", body.error);
           }
+          updateDraftRecord(currentDraftKey, (prev) => ({
+            ...prev,
+            upgradeSavedFiles: {
+              ...(prev.upgradeSavedFiles ?? {}),
+              [item.rel]: {
+                path: item.path,
+                content: item.content,
+                sha256: null,
+              },
+            },
+          }));
         }
       }
 
+      if (direct) {
+        // Retire the standalone skills/<name>/ folder after the plugin files exist
+        // so workspace_catalog loads the upgraded plugin skill instead of keeping
+        // the old standalone copy shadowing it. Delete SKILL.md last so a partial
+        // failure leaves the skill visible and retryable.
+        try {
+          const latestRoot = await listServerFiles(null);
+          if (latestRoot === "starting" || !Array.isArray(latestRoot)) {
+            throw new Error();
+          }
+          const legacyFiles = latestRoot
+            .filter((f) => f.path.startsWith(standalonePrefix))
+            .sort(
+              (a, b) =>
+                Number(a.path === `${standalonePrefix}SKILL.md`) -
+                Number(b.path === `${standalonePrefix}SKILL.md`),
+            );
+          for (const legacy of legacyFiles) {
+            await deleteServerFile(legacy.path, null);
+          }
+        } catch (err) {
+          throw new StudioError(
+            "upgradeRetireFailed",
+            err instanceof Error && err.message ? err.message : undefined,
+            { name: targetName },
+          );
+        }
+      }
+
+      updateDraftRecord(currentDraftKey, (prev) => ({ ...prev, upgradeSavedFiles: undefined }));
       await Promise.all([ws.refresh(), skillsCtx.reload()]);
       recordTargetState(!direct);
+      if (direct) {
+        ws.close(skillTab(skillName));
+      }
       workbench.editor.open(pluginStudioTab(targetPluginId));
     } catch (err) {
       setNotice(failure(err, "upgradeFailed"));

@@ -612,25 +612,67 @@ class SkillService:
                 return trial
         return await self.find(user_id, name)
 
+    @staticmethod
+    def _select_proposed_skill_items(
+        listed: Iterable[dict[str, Any]],
+        name: str,
+        *,
+        mine_only: bool = False,
+        preferred_prefix: str | None = None,
+    ) -> tuple[str | None, dict[str, dict[str, Any]]]:
+        """
+        Picks the newest open proposal per relative path for skill `name`.
+
+        Matches `preferred_prefix` when the live skill already lives there,
+        then standalone `skills/<name>/`, then plugin-bundled
+        `plugins/<plugin>/skills/<name>/` in collation order.
+        """
+        standalone_prefix = f"skills/{name}/"
+        by_prefix: dict[str, dict[str, dict[str, Any]]] = {}
+        for item in listed:
+            if mine_only and not item.get("mine"):
+                continue
+            path = item.get("path", "")
+            prefix: str | None = None
+            rel = ""
+            if path.startswith(standalone_prefix):
+                prefix = standalone_prefix
+                rel = path[len(standalone_prefix) :]
+            elif path.startswith("plugins/"):
+                parts = path.split("/")
+                if len(parts) >= 5 and parts[1] and parts[2] == "skills" and parts[3] == name:
+                    prefix = f"plugins/{parts[1]}/skills/{name}/"
+                    rel = "/".join(parts[4:])
+            if not prefix or not rel:
+                continue
+            bucket = by_prefix.setdefault(prefix, {})
+            if rel not in bucket:
+                bucket[rel] = item
+        if not by_prefix:
+            return None, {}
+        if preferred_prefix and preferred_prefix in by_prefix:
+            return preferred_prefix, by_prefix[preferred_prefix]
+        if standalone_prefix in by_prefix:
+            return standalone_prefix, by_prefix[standalone_prefix]
+        first_prefix = min(by_prefix, key=collation_key)
+        return first_prefix, by_prefix[first_prefix]
+
     async def _proposed_skill_files(
-        self, user_id: str, name: str, *, mine_only: bool = False
+        self,
+        user_id: str,
+        name: str,
+        *,
+        mine_only: bool = False,
+        preferred_prefix: str | None = None,
     ) -> builtins.list[SkillFile]:
-        """Newest open proposals under skills/<name>/ at the workspace root."""
-        prefix = f"skills/{name}/"
+        """Newest open proposals for `name` under skills/<name>/ or plugins/<p>/skills/<name>/."""
         try:
             listed = await self._session(user_id, actor="user").proposals(node=None, status="open")
         except ForbiddenError:
             return []
-        chosen: dict[str, dict[str, Any]] = {}
-        for item in listed:
-            path = item.get("path", "")
-            if not path.startswith(prefix):
-                continue
-            if mine_only and not item.get("mine"):
-                continue
-            rel = path[len(prefix) :]
-            if rel and rel not in chosen:
-                chosen[rel] = item
+        _, chosen = self._select_proposed_skill_items(
+            listed, name, mine_only=mine_only, preferred_prefix=preferred_prefix
+        )
         if not chosen:
             return []
         entries = list(chosen.items())
@@ -715,12 +757,23 @@ class SkillService:
             raise InvalidModeError("Invalid skill name")
         if thread_id is not None and (not thread_id or utf16_len(thread_id) > 200):
             raise InvalidModeError("Invalid thread")
-        skill, layers, role, proposed_all, proposed_mine = await asyncio.gather(
+        skill, layers, role = await asyncio.gather(
             self.find(user_id, name),
             self.layers(user_id, thread_id),
             self.root_role(user_id),
-            self._proposed_skill_files(user_id, name, mine_only=False),
-            self._proposed_skill_files(user_id, name, mine_only=True),
+        )
+        preferred_prefix = (
+            skill.path[: -len("SKILL.md")]
+            if skill and skill.path and skill.path.endswith("SKILL.md")
+            else None
+        )
+        proposed_all, proposed_mine = await asyncio.gather(
+            self._proposed_skill_files(
+                user_id, name, mine_only=False, preferred_prefix=preferred_prefix
+            ),
+            self._proposed_skill_files(
+                user_id, name, mine_only=True, preferred_prefix=preferred_prefix
+            ),
         )
         if skill is None and not proposed_all:
             raise UnknownSkillError(f"No skill named {name}")
@@ -797,9 +850,14 @@ class SkillService:
         role = await self.root_role(user_id)
         if not at_least(role, "viewer"):
             raise SkillForbiddenError("You don't have access to this workspace's skills")
-        skill, proposed_mine = await asyncio.gather(
-            self.find(user_id, name),
-            self._proposed_skill_files(user_id, name, mine_only=True),
+        skill = await self.find(user_id, name)
+        preferred_prefix = (
+            skill.path[: -len("SKILL.md")]
+            if skill and skill.path and skill.path.endswith("SKILL.md")
+            else None
+        )
+        proposed_mine = await self._proposed_skill_files(
+            user_id, name, mine_only=True, preferred_prefix=preferred_prefix
         )
         if not proposed_mine:
             raise UnknownSkillError(f"No open draft for skill {name}")

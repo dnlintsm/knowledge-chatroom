@@ -7,6 +7,13 @@
  */
 
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
+import {
+  isValidSkillName,
+  parseSkillSop,
+  serializeSkillSop,
+  slugifySkillName,
+  type SkillSopDocument,
+} from "./skill-sop";
 
 type Schema = components["schemas"];
 export type ServerAccess = Schema["ServerAccess"];
@@ -607,3 +614,148 @@ export function restoreSavedFilesOnRename<
     savedFiles: {},
   };
 }
+
+/**
+ * Picks a free plugin/skill slug from `baseName` (`baseName`, `baseName-2`, ...)
+ * avoiding any existing plugin, skill, or reserved `"skills"` name.
+ */
+export function pickAvailablePluginName(
+  baseName: string,
+  takenNames: Iterable<string>,
+): string {
+  const taken = new Set<string>(["skills"]);
+  for (const name of takenNames) {
+    if (name) taken.add(name);
+  }
+  const base = slugifySkillName(baseName) || "new-plugin";
+  let candidate = base;
+  let n = 2;
+  while (taken.has(candidate)) {
+    candidate = `${base}-${n++}`;
+  }
+  return candidate;
+}
+
+export interface StarterSkillRenameResult {
+  synced: boolean;
+  oldRel?: string;
+  newRel?: string;
+  nextStarterSkillName?: string;
+  drafts: Record<string, string>;
+  baseShas: Record<string, string | null>;
+  editedSkills?: Record<string, SkillSopDocument>;
+}
+
+/**
+ * Keeps a brand-new plugin's single starter skill folder and frontmatter `name`
+ * synced when the user renames the plugin—even if they clear the name input to
+ * empty before typing a replacement.
+ */
+export function syncStarterSkillOnPluginRename(options: {
+  nextInputValue: string;
+  starterSkillName: string | undefined;
+  skillNames: readonly string[];
+  drafts: Record<string, string>;
+  baseShas: Record<string, string | null>;
+  editedSkills: Record<string, SkillSopDocument> | undefined;
+  currentContentFor: (rel: string) => string;
+}): StarterSkillRenameResult | null {
+  const {
+    nextInputValue,
+    starterSkillName,
+    skillNames,
+    drafts,
+    baseShas,
+    editedSkills,
+    currentContentFor,
+  } = options;
+  if (!starterSkillName || skillNames.length !== 1 || skillNames[0] !== starterSkillName) {
+    return null;
+  }
+  const nextSlug = slugifySkillName(nextInputValue);
+  if (!nextSlug || nextSlug === starterSkillName || !isValidSkillName(nextSlug) || nextSlug === "skills") {
+    return {
+      synced: false,
+      nextStarterSkillName: starterSkillName,
+      drafts,
+      baseShas,
+      editedSkills,
+    };
+  }
+  const oldRel = `skills/${starterSkillName}/SKILL.md`;
+  const newRel = `skills/${nextSlug}/SKILL.md`;
+  const oldDoc = editedSkills?.[starterSkillName] ?? parseSkillSop(currentContentFor(oldRel), starterSkillName);
+  const nextDoc: SkillSopDocument = { ...oldDoc, name: nextSlug };
+  const nextDrafts = { ...drafts };
+  const nextBaseShas = { ...baseShas };
+  delete nextDrafts[oldRel];
+  delete nextBaseShas[oldRel];
+  nextDrafts[newRel] = serializeSkillSop(nextDoc);
+  nextBaseShas[newRel] = null;
+  const nextEditedSkills: Record<string, SkillSopDocument> = { ...(editedSkills ?? {}) };
+  delete nextEditedSkills[starterSkillName];
+  nextEditedSkills[nextSlug] = nextDoc;
+  return {
+    synced: true,
+    oldRel,
+    newRel,
+    nextStarterSkillName: nextSlug,
+    drafts: nextDrafts,
+    baseShas: nextBaseShas,
+    editedSkills: nextEditedSkills,
+  };
+}
+
+const UPGRADE_NOTE_RE = /^Upgrade skill ([a-z0-9-]+) to plugin$/;
+
+export function upgradeProposalNote(skillName: string): string {
+  return `Upgrade skill ${skillName} to plugin`;
+}
+
+/**
+ * Extracts the standalone skill name when a plugin's pending proposals came
+ * from the one-click standalone-skill upgrade flow.
+ */
+export function upgradedSkillFromProposals(
+  proposals: readonly { note?: string | null }[],
+): string | null {
+  for (const p of proposals) {
+    const match = p.note ? UPGRADE_NOTE_RE.exec(p.note.trim()) : null;
+    if (match) return match[1];
+  }
+  return null;
+}
+
+export interface UpgradeWriteItem {
+  rel: string;
+  path: string;
+  content: string;
+  /** Expected If-Match sha when updating a file already written during an interrupted upgrade, or null to create with If-None-Match: *. */
+  expectedSha: string | null;
+}
+
+/**
+ * Plans which files still need to be written for a standalone-to-plugin upgrade.
+ * Files already written to `prefix` with matching content in an earlier interrupted
+ * attempt are skipped, while modified ones carry their recorded sha for If-Match.
+ */
+export function planUpgradeWrites(
+  prefix: string,
+  outFiles: Record<string, string>,
+  savedFiles: Record<string, PluginSavedFile>,
+): { resuming: boolean; writes: UpgradeWriteItem[] } {
+  const resuming = Object.values(savedFiles).some((saved) => saved.path.startsWith(prefix));
+  const writes: UpgradeWriteItem[] = [];
+  for (const [rel, content] of Object.entries(outFiles)) {
+    const path = `${prefix}${rel}`;
+    const saved = savedFiles[rel];
+    if (saved && saved.path === path) {
+      if (saved.content === content) continue;
+      writes.push({ rel, path, content, expectedSha: saved.sha256 });
+    } else {
+      writes.push({ rel, path, content, expectedSha: null });
+    }
+  }
+  return { resuming, writes };
+}
+

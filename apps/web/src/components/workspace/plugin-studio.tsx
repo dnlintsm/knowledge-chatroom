@@ -20,6 +20,7 @@ import {
   Server,
   ShieldAlert,
   Sparkles,
+  Square,
   Trash2,
   Undo2,
   Upload,
@@ -39,7 +40,14 @@ import { useAssistantName } from "./assistant-name";
 import { useCurrentWorkspace } from "./current-workspace";
 import { resolveMode } from "./plugin-groups";
 import { Diff } from "./review-panel";
-import { apiFetch, fileUrl, listServerFiles, proposalText, type Proposal } from "./server-files";
+import {
+  apiFetch,
+  deleteServerFile,
+  fileUrl,
+  listServerFiles,
+  proposalText,
+  type Proposal,
+} from "./server-files";
 import {
   ACCESS_KINDS,
   MAX_MCP_HEADERS,
@@ -51,11 +59,14 @@ import {
   manifestPathFor,
   mcpPathFor,
   parsePluginPackage,
+  pickAvailablePluginName,
   rebaseDraftBaseShas,
   resolveExpectedSha,
   restoreSavedFilesOnRename,
   serializeMcpConfig,
   serializePluginManifest,
+  syncStarterSkillOnPluginRename,
+  upgradedSkillFromProposals,
   validateMcpServers,
   type ManifestFormat,
   type McpServerDraft,
@@ -79,7 +90,7 @@ import {
   useSkillStudio,
   type OpenPluginContext,
   type PluginStarterShape,
-} from "./skill-studio";
+} from "./studio-context";
 import { useSkills } from "./skills";
 import { useWorkspace } from "./store";
 import { useToolMenu } from "./tool-menu";
@@ -95,6 +106,7 @@ import type { components } from "@knowledge-chatroom/contracts/generated/storage
 
 type Schema = components["schemas"];
 type PluginDetail = Schema["PluginDetail"];
+type SkillDetail = Schema["SkillDetail"];
 type SkillContentFile = Schema["SkillContentFile"];
 
 type StudioMessage = {
@@ -111,6 +123,7 @@ class StudioError extends Error {
   constructor(
     readonly key: StudioMessage["key"],
     readonly detail?: string,
+    readonly values?: StudioMessage["values"],
   ) {
     super(key);
   }
@@ -124,7 +137,9 @@ function failure(err: unknown, fallback: StudioMessage["key"]): Notice {
       values: { path: err.path },
     };
   }
-  if (err instanceof StudioError) return { kind: "error", key: err.key, detail: err.detail };
+  if (err instanceof StudioError) {
+    return { kind: "error", key: err.key, detail: err.detail, values: err.values };
+  }
   const detail = err instanceof Error && err.constructor === Error ? err.message : undefined;
   return { kind: "error", key: fallback, detail };
 }
@@ -182,11 +197,10 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
   const [view, setView] = useState<ViewMode>("package");
   const [selectedFile, setSelectedFile] = useState<string>("plugin.json");
   const [editingSkill, setEditingSkill] = useState<string | null>(null);
-  const [manifestExpanded, setManifestExpanded] = useState(false);
-  const [mcpExpanded, setMcpExpanded] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
 
   const [detail, setDetail] = useState<PluginDetail | null>(null);
+  const [activeSkillDetail, setActiveSkillDetail] = useState<SkillDetail | null>(null);
   const [loading, setLoading] = useState(!isNew);
   const [loadError, setLoadError] = useState<StudioMessage | null>(null);
   const [loadedProposals, setLoadedProposals] = useState<Record<string, LoadedProposal>>({});
@@ -213,7 +227,30 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
     skippedBinaryCount,
     openNotice,
     expandMcpOnOpen,
+    starterSkillName,
   } = draftRecord;
+  const manifestExpanded = Boolean(draftRecord.manifestExpanded);
+  const mcpExpanded = Boolean(draftRecord.mcpExpanded);
+  const setManifestExpanded = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      updatePluginDraftRecord(currentDraftKey, (prev) => ({
+        ...prev,
+        manifestExpanded:
+          typeof next === "function" ? next(Boolean(prev.manifestExpanded)) : next,
+      }));
+    },
+    [currentDraftKey, updatePluginDraftRecord],
+  );
+  const setMcpExpanded = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      updatePluginDraftRecord(currentDraftKey, (prev) => ({
+        ...prev,
+        mcpExpanded: typeof next === "function" ? next(Boolean(prev.mcpExpanded)) : next,
+      }));
+    },
+    [currentDraftKey, updatePluginDraftRecord],
+  );
+
   const draftsRef = useRef(drafts);
   useEffect(() => {
     draftsRef.current = drafts;
@@ -231,18 +268,16 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
         values: { count: skippedBinaryCount },
       });
     }
-    if (expandMcpOnOpen) {
-      setMcpExpanded(true);
-    }
     updatePluginDraftRecord(currentDraftKey, (prev) => ({
       ...prev,
       skippedBinaryCount: undefined,
       openNotice: undefined,
       expandMcpOnOpen: undefined,
+      mcpExpanded: prev.mcpExpanded || Boolean(expandMcpOnOpen),
     }));
   }, [skippedBinaryCount, openNotice, expandMcpOnOpen, currentDraftKey, updatePluginDraftRecord]);
 
-  // Focus a specific bundled skill when opened from Plugin Inspector or agent tools.
+  // Focus a specific bundled skill when opened from Plugin Inspector, chat chips, or agent tools.
   useEffect(() => {
     if (!focusedPluginSkill || focusedPluginSkill.pluginId !== pluginId) return;
     setEditingSkill(focusedPluginSkill.skillName);
@@ -283,6 +318,9 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
         newName: options.resetNewName ? "" : prev.newName,
         onboardingDismissed: options.resetNewName ? false : prev.onboardingDismissed,
         starterShape: options.resetNewName ? "skill-only" : prev.starterShape,
+        starterSkillName: options.resetNewName ? undefined : prev.starterSkillName,
+        manifestExpanded: options.resetNewName ? undefined : prev.manifestExpanded,
+        mcpExpanded: options.resetNewName ? undefined : prev.mcpExpanded,
         incomingUpdate: false,
         saveConflict: false,
       }));
@@ -318,9 +356,24 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
     [sop],
   );
 
+  const takenPluginAndSkillNames = useMemo(() => {
+    const names = new Set<string>();
+    for (const s of skillsCtx.skills) names.add(s.name);
+    for (const p of skillsCtx.plugins) names.add(p.name);
+    const collectPath = (path: string) => {
+      const m = /^(?:skills|plugins)\/([^/]+)\//.exec(path);
+      if (m) names.add(m[1]);
+    };
+    for (const f of ws.files) collectPath(f.path);
+    for (const p of ws.proposals) {
+      if (p.node === null) collectPath(p.path);
+    }
+    return names;
+  }, [skillsCtx.skills, skillsCtx.plugins, ws.files, ws.proposals]);
+
   const startFromTemplate = useCallback(
     (tpl: ProcessSkillTemplate) => {
-      const slug = tpl.suggestedName;
+      const slug = pickAvailablePluginName(tpl.suggestedName, takenPluginAndSkillNames);
       const skillDoc: SkillSopDocument = { ...tpl.doc, name: slug };
       const starter = createStarterPluginFiles({
         name: slug,
@@ -336,6 +389,9 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
         ...prev,
         newName: slug,
         onboardingDismissed: true,
+        starterSkillName: slug,
+        manifestExpanded: starterShape === "skill-mcp",
+        mcpExpanded: starterShape === "skill-mcp",
         drafts: starter,
         baseShas: captureDraftBaseShas({}, Object.keys(starter), () => null),
         editedSkills: { [slug]: skillDoc },
@@ -344,18 +400,16 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
       }));
       setEditingSkill(slug);
       setSelectedFile(`skills/${slug}/SKILL.md`);
-      setManifestExpanded(starterShape === "skill-mcp");
-      setMcpExpanded(starterShape === "skill-mcp");
       setShowTemplates(false);
       setView("package");
     },
-    [currentDraftKey, starterShape, updatePluginDraftRecord],
+    [currentDraftKey, starterShape, takenPluginAndSkillNames, updatePluginDraftRecord],
   );
 
   const startBlank = useCallback(
     (shapeOverride?: PluginStarterShape) => {
       const shape = shapeOverride ?? starterShape;
-      const starterName = "new-plugin";
+      const starterName = pickAvailablePluginName("new-plugin", takenPluginAndSkillNames);
       const includeSkill = shape === "skill-only";
       const skillDoc = includeSkill ? blankSopDoc(starterName) : null;
       const starter = createStarterPluginFiles({
@@ -371,6 +425,9 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
         newName: starterName,
         onboardingDismissed: true,
         starterShape: shape,
+        starterSkillName: skillDoc ? starterName : undefined,
+        manifestExpanded: shape !== "skill-only",
+        mcpExpanded: shape !== "skill-only",
         drafts: starter,
         baseShas: captureDraftBaseShas({}, Object.keys(starter), () => null),
         editedSkills: skillDoc ? { [starterName]: skillDoc } : undefined,
@@ -379,11 +436,9 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
       }));
       setEditingSkill(skillDoc ? starterName : null);
       setSelectedFile(skillDoc ? `skills/${starterName}/SKILL.md` : "plugin.json");
-      setManifestExpanded(shape !== "skill-only");
-      setMcpExpanded(shape !== "skill-only");
       setView("package");
     },
-    [blankSopDoc, currentDraftKey, starterShape, updatePluginDraftRecord],
+    [blankSopDoc, currentDraftKey, starterShape, takenPluginAndSkillNames, updatePluginDraftRecord],
   );
 
   const isWorkspaceId = pluginId.startsWith("workspace:") && pluginId !== "workspace:skills";
@@ -841,75 +896,97 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
     const nextSlug = slugifySkillName(value);
     const folderChanged = isNew && prevSlug !== nextSlug && Object.keys(savedFiles).length > 0;
     if (folderChanged) {
+      let syncedEditSkill: string | null = null;
+      let syncedSelectedRel: { oldRel: string; newRel: string } | null = null;
       updatePluginDraftRecord(currentDraftKey, (prev) => {
         const restored = restoreSavedFilesOnRename(prev);
+        const synced = syncStarterSkillOnPluginRename({
+          nextInputValue: value,
+          starterSkillName: restored.starterSkillName,
+          skillNames: pkg.skillNames,
+          drafts: restored.drafts,
+          baseShas: restored.baseShas,
+          editedSkills: restored.editedSkills,
+          currentContentFor,
+        });
+        if (synced?.synced && synced.nextStarterSkillName && synced.oldRel && synced.newRel) {
+          syncedEditSkill = synced.nextStarterSkillName;
+          syncedSelectedRel = { oldRel: synced.oldRel, newRel: synced.newRel };
+        }
+        const nextDrafts = synced ? { ...synced.drafts } : { ...restored.drafts };
+        const nextBaseShas = synced ? { ...synced.baseShas } : { ...restored.baseShas };
+        const nextEditedSkills = synced ? synced.editedSkills : restored.editedSkills;
+        const nextStarterSkillName = synced ? synced.nextStarterSkillName : restored.starterSkillName;
         if (pkg.manifestError) {
-          return { ...restored, newName: value };
+          return {
+            ...restored,
+            newName: value,
+            starterSkillName: nextStarterSkillName,
+            drafts: nextDrafts,
+            baseShas: nextBaseShas,
+            editedSkills: nextEditedSkills,
+          };
         }
         const nextManifest = { ...manifest, name: value };
         const targetManifestPath = manifestPathFor(nextManifest.format);
         return {
           ...restored,
           newName: value,
+          starterSkillName: nextStarterSkillName,
           drafts: {
-            ...restored.drafts,
+            ...nextDrafts,
             [targetManifestPath]: serializePluginManifest(nextManifest, servers),
           },
-          baseShas: { ...restored.baseShas, [targetManifestPath]: null },
+          baseShas: { ...nextBaseShas, [targetManifestPath]: null },
           editedManifest: nextManifest,
+          editedSkills: nextEditedSkills,
         };
       });
+      if (syncedEditSkill) setEditingSkill(syncedEditSkill);
+      if (syncedSelectedRel && selectedFile === (syncedSelectedRel as { oldRel: string; newRel: string }).oldRel) {
+        setSelectedFile((syncedSelectedRel as { oldRel: string; newRel: string }).newRel);
+      }
       setNotice(null);
       return;
     }
 
     // For a brand-new single-skill starter plugin, keep the starter skill's folder and
-    // frontmatter name synced as the user types the plugin name.
-    const syncStarterSkill =
-      isNew &&
-      Object.keys(savedFiles).length === 0 &&
-      pkg.skillNames.length === 1 &&
-      pkg.skillNames[0] === prevSlug &&
-      prevSlug !== "" &&
-      nextSlug !== "" &&
-      nextSlug !== prevSlug &&
-      isValidSkillName(nextSlug);
+    // frontmatter name synced even when the user clears the input before typing a new name.
+    const synced =
+      isNew && Object.keys(savedFiles).length === 0
+        ? syncStarterSkillOnPluginRename({
+            nextInputValue: value,
+            starterSkillName,
+            skillNames: pkg.skillNames,
+            drafts: draftRecord.drafts,
+            baseShas: draftRecord.baseShas,
+            editedSkills: draftRecord.editedSkills,
+            currentContentFor,
+          })
+        : null;
 
-    if (syncStarterSkill) {
-      const oldRel = `skills/${prevSlug}/SKILL.md`;
-      const newRel = `skills/${nextSlug}/SKILL.md`;
-      const oldDoc =
-        draftRecord.editedSkills?.[prevSlug] ?? parseSkillSop(currentContentFor(oldRel), prevSlug);
-      const nextDoc: SkillSopDocument = { ...oldDoc, name: nextSlug };
+    if (synced?.synced && synced.nextStarterSkillName && synced.oldRel && synced.newRel) {
       const nextManifest = { ...manifest, name: value };
       const targetManifestPath = manifestPathFor(nextManifest.format);
       updatePluginDraftRecord(currentDraftKey, (prev) => {
-        const nextDrafts = { ...prev.drafts };
-        const nextBaseShas = { ...prev.baseShas };
-        delete nextDrafts[oldRel];
-        delete nextBaseShas[oldRel];
-        nextDrafts[newRel] = serializeSkillSop(nextDoc);
-        nextBaseShas[newRel] = null;
+        const nextDrafts = { ...synced.drafts };
+        const nextBaseShas = { ...synced.baseShas };
         if (!pkg.manifestError) {
           nextDrafts[targetManifestPath] = serializePluginManifest(nextManifest, servers);
           nextBaseShas[targetManifestPath] = null;
         }
-        const nextEditedSkills: Record<string, SkillSopDocument> = {
-          ...(prev.editedSkills ?? {}),
-        };
-        delete nextEditedSkills[prevSlug];
-        nextEditedSkills[nextSlug] = nextDoc;
         return {
           ...prev,
           newName: value,
+          starterSkillName: synced.nextStarterSkillName,
           drafts: nextDrafts,
           baseShas: nextBaseShas,
           editedManifest: pkg.manifestError ? prev.editedManifest : nextManifest,
-          editedSkills: nextEditedSkills,
+          editedSkills: synced.editedSkills,
         };
       });
-      setEditingSkill(nextSlug);
-      if (selectedFile === oldRel) setSelectedFile(newRel);
+      setEditingSkill(synced.nextStarterSkillName);
+      if (selectedFile === synced.oldRel) setSelectedFile(synced.newRel);
       setNotice(null);
       return;
     }
@@ -1005,6 +1082,9 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
           ],
         };
     updateInlineSkill(slug, relPath, doc);
+    updatePluginDraftRecord(currentDraftKey, (prev) =>
+      prev.starterSkillName ? { ...prev, starterSkillName: undefined } : prev,
+    );
     setEditingSkill(slug);
     setAddingSkill(false);
     setNewSkillName("");
@@ -1175,6 +1255,9 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
           newName: isNew ? "" : prev.newName,
           onboardingDismissed: isNew ? false : prev.onboardingDismissed,
           starterShape: isNew ? "skill-only" : prev.starterShape,
+          starterSkillName: isNew ? undefined : prev.starterSkillName,
+          manifestExpanded: isNew ? undefined : prev.manifestExpanded,
+          mcpExpanded: isNew ? undefined : prev.mcpExpanded,
           incomingUpdate: false,
           saveConflict: false,
         };
@@ -1203,6 +1286,162 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
 
   const hasMyDraft = pluginProposals.some((p) => p.mine);
   const canApprove = pluginProposals.some((p) => p.canDecide);
+
+  const activeSkillPrefix =
+    folderPrefix && activeSkillName ? `${folderPrefix}skills/${activeSkillName}/` : null;
+  const activeSkillProposals = useMemo(() => {
+    if (!activeSkillPrefix) return [];
+    return pluginProposals.filter((p) => p.path.startsWith(activeSkillPrefix));
+  }, [pluginProposals, activeSkillPrefix]);
+  const hasMyActiveSkillDraft = activeSkillProposals.some((p) => p.mine);
+  const activeSkillLive = Boolean(
+    activeSkillName && skillsCtx.skills.some((s) => s.name === activeSkillName),
+  );
+  const activeSkillPendingOnly = Boolean(
+    !isNew &&
+      activeSkillName &&
+      ws.storageMode === "server" &&
+      !activeSkillLive &&
+      !hasMyActiveSkillDraft,
+  );
+
+  const loadActiveSkillDetail = useCallback(async () => {
+    if (isNew || !activeSkillName || ws.storageMode !== "server" || !hasMyActiveSkillDraft) {
+      setActiveSkillDetail(null);
+      return;
+    }
+    try {
+      const q = threadId ? `?thread=${encodeURIComponent(threadId)}` : "";
+      const res = await apiFetch(`/api/skills/${encodeURIComponent(activeSkillName)}/detail${q}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        setActiveSkillDetail(null);
+        return;
+      }
+      setActiveSkillDetail((await res.json()) as SkillDetail);
+    } catch {
+      setActiveSkillDetail(null);
+    }
+  }, [isNew, activeSkillName, ws.storageMode, hasMyActiveSkillDraft, threadId]);
+
+  useEffect(() => {
+    void loadActiveSkillDetail();
+  }, [loadActiveSkillDetail, proposalsSignature]);
+
+  const reviewedTrialFiles = useMemo(() => {
+    if (
+      ws.storageMode !== "server" ||
+      !hasMyActiveSkillDraft ||
+      loading ||
+      !detail ||
+      !activeSkillName ||
+      !folderPrefix ||
+      !activeSkillPrefix
+    ) {
+      return null;
+    }
+    const skillRelPrefix = `skills/${activeSkillName}/`;
+    const byPath = new Map<string, string>();
+    for (const [rel, f] of baseFilesMap.entries()) {
+      if (rel.startsWith(skillRelPrefix) && f.sha256) {
+        byPath.set(rel.slice(skillRelPrefix.length), f.sha256);
+      }
+    }
+    for (const p of activeSkillProposals) {
+      if (!p.mine) continue;
+      const pluginRel = p.path.slice(folderPrefix.length);
+      const skillRel = p.path.slice(activeSkillPrefix.length);
+      const loaded = loadedProposals[pluginRel];
+      const hash = isTextFile(p) ? loaded?.sha256 : p.sha256;
+      if (!hash) return null;
+      byPath.set(skillRel, hash);
+    }
+    return [...byPath.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([path, sha256]) => ({ path, sha256 }));
+  }, [
+    ws.storageMode,
+    hasMyActiveSkillDraft,
+    loading,
+    detail,
+    activeSkillName,
+    folderPrefix,
+    activeSkillPrefix,
+    baseFilesMap,
+    activeSkillProposals,
+    loadedProposals,
+  ]);
+
+  const activeTryReady =
+    !hasMyActiveSkillDraft || ws.storageMode !== "server" || reviewedTrialFiles !== null;
+  const activeTrialState = activeSkillDetail?.trial ?? null;
+
+  const tryActiveSkillInChat = async () => {
+    if (!activeSkillName || activeSkillPendingOnly) return;
+    setNotice(null);
+    if (hasMyActiveSkillDraft && ws.storageMode === "server") {
+      if (!threadId) {
+        setNotice({ kind: "error", key: "noChat" });
+        return;
+      }
+      if (isDirty) {
+        setNotice({ kind: "error", key: "saveFirst" });
+        return;
+      }
+      if (!reviewedTrialFiles) {
+        setNotice({ kind: "error", key: "notReady" });
+        return;
+      }
+      setBusy(true);
+      try {
+        const res = await apiFetch(`/api/skills/${encodeURIComponent(activeSkillName)}/try`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ thread: threadId, files: reviewedTrialFiles }),
+        });
+        const body = (await res.json().catch(() => ({}))) as SkillDetail & { error?: string };
+        if (!res.ok) {
+          if (res.status === 409) {
+            await Promise.all([ws.refresh(), loadDetail(), loadActiveSkillDetail()]);
+          }
+          throw new StudioError("trialFailed", body.error);
+        }
+        setActiveSkillDetail(body);
+        askAi(`/${activeSkillName} `);
+        setNotice({
+          kind: "ok",
+          key: body.trial?.scriptsStripped ? "trialText" : "trialReady",
+          values: { name: activeSkillName },
+        });
+      } catch (err) {
+        setNotice(failure(err, "trialFailed"));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    askAi(`/${activeSkillName} `);
+  };
+
+  const stopActiveSkillTrial = async () => {
+    if (!activeSkillName || !threadId) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await apiFetch(
+        `/api/skills/${encodeURIComponent(activeSkillName)}/try?thread=${encodeURIComponent(threadId)}`,
+        { method: "DELETE" },
+      );
+      if (!res.ok) throw new StudioError("stopFailed");
+      await loadActiveSkillDetail();
+      setNotice({ kind: "ok", key: "stopped", values: { name: activeSkillName } });
+    } catch (err) {
+      setNotice(failure(err, "stopFailed"));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const approvalReady = useMemo(() => {
     if (ws.storageMode === "local") return true;
@@ -1246,8 +1485,50 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
             : undefined;
         await ws.decideProposal(p.id, decision, reviewed);
       }
+
+      // If this proposal upgraded a legacy standalone skill, retire the old
+      // skills/<name>/ folder once the plugin files are accepted so the plugin
+      // takes precedence in the skill catalog.
+      let retiredStandalone = false;
+      if (decision === "accept" && ws.storageMode === "server") {
+        const upgradedSkill = upgradedSkillFromProposals(targets);
+        if (upgradedSkill) {
+          const standalonePrefix = `skills/${upgradedSkill}/`;
+          try {
+            const latestRoot = await listServerFiles(null);
+            if (latestRoot === "starting" || !Array.isArray(latestRoot)) {
+              throw new Error();
+            }
+            const legacyFiles = latestRoot
+              .filter((f) => f.path.startsWith(standalonePrefix))
+              .sort(
+                (a, b) =>
+                  Number(a.path === `${standalonePrefix}SKILL.md`) -
+                  Number(b.path === `${standalonePrefix}SKILL.md`),
+              );
+            for (const legacy of legacyFiles) {
+              await deleteServerFile(legacy.path, null);
+              retiredStandalone = true;
+            }
+          } catch (err) {
+            clearDrafts();
+            await Promise.all([ws.refresh(), skillsCtx.reload(), loadDetail()]).catch(() => {});
+            throw new StudioError(
+              "upgradeRetireFailed",
+              err instanceof Error && err.message ? err.message : undefined,
+              { name: upgradedSkill },
+            );
+          }
+        }
+      }
+
       clearDrafts();
-      await Promise.all([skillsCtx.reload(), loadDetail()]);
+      await Promise.all([
+        retiredStandalone ? ws.refresh() : Promise.resolve(),
+        skillsCtx.reload(),
+        loadDetail(),
+        loadActiveSkillDetail(),
+      ]);
       setNotice({
         kind: "ok",
         key: decision === "accept" ? "pluginAccept" : decision === "reject" ? "pluginReject" : "pluginWithdraw",
@@ -1649,6 +1930,14 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
               {t("pending", { count: pluginProposals.length })}
             </span>
           )}
+          {activeTrialState?.active && (
+            <span
+              data-testid="plugin-trial-badge"
+              className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-caption font-medium text-emerald-700 dark:text-emerald-300"
+            >
+              {t(activeTrialState.stale ? "stale" : "active")}
+            </span>
+          )}
         </div>
 
         {/* View switcher + actions */}
@@ -1690,12 +1979,34 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
               variant="outline"
               size="sm"
               data-testid="plugin-try-button"
-              disabled={busy}
-              title={t("tryHint", { name: activeSkillName })}
-              onClick={() => askAi(`/${activeSkillName} `)}
+              disabled={busy || activeSkillPendingOnly || !activeTryReady}
+              title={
+                activeSkillPendingOnly
+                  ? t("skillPendingApprovalHint")
+                  : hasMyActiveSkillDraft
+                    ? t("trialHint")
+                    : t("tryHint", { name: activeSkillName })
+              }
+              onClick={() => void tryActiveSkillInChat()}
             >
               <Play className="size-3" />
-              {t("tryChat")}
+              {hasMyActiveSkillDraft
+                ? activeTrialState?.active && activeTrialState.stale
+                  ? t("refresh")
+                  : t("tryDraft")
+                : t("tryChat")}
+            </Button>
+          )}
+          {activeTrialState?.active && (
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="plugin-stop-trial"
+              disabled={busy}
+              onClick={() => void stopActiveSkillTrial()}
+            >
+              <Square className="size-3" />
+              {t("stop")}
             </Button>
           )}
           {isEditable && isDirty && (

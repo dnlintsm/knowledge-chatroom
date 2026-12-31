@@ -480,7 +480,9 @@
     "upgradedToPluginProposed": "已提交外掛套件草稿 plugins/{name}/ 等待簽核。",
     "upgradeFailed": "無法將此技能升級為外掛套件。",
     "upgradeSkippedBinary": "已升級文字檔案至 plugins/{name}/；略過 {count} 個二進位檔案。",
-    "saveBeforeUpgrade": "請先儲存目前的修改，再升級為外掛套件。"
+    "saveBeforeUpgrade": "請先儲存目前的修改，再升級為外掛套件。",
+    "skillPendingApprovalHint": "此技能尚待簽核，核准後即可於對話中使用。",
+    "upgradeRetireFailed": "已建立 plugins/{name}/，但無法移除舊版 skills/{name}/。請再次點擊升級以完成切換。"
   },
   "entry": {
     "denied": "無法開啟此工作區",
