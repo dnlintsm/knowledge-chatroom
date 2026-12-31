@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { Browser, Page } from "@playwright/test";
+import type { Browser, Page, Route } from "@playwright/test";
 import { test, expect, homeWorkspace, inWorkspace } from "./fixtures";
 import { expectStoredNote } from "./storage-assertions";
 import { showPlaces } from "./places";
@@ -31,8 +31,9 @@ const api = (page: Page) => inWorkspace(page.request, home);
  * Signing in joins no workspace: someone who isn't in one yet (`joined` false)
  * lands on the page that says so.
  */
-async function signIn(browser: Browser, who: "Alice Admin" | "Bob Builder", { joined = true } = {}) {
+async function signIn(browser: Browser, who: "Alice Admin" | "Bob Builder", { joined = true, timezoneId = undefined as string | undefined } = {}) {
   const context = await browser.newContext({
+    timezoneId,
     viewport: { width: 1440, height: 900 },
     recordVideo: { dir: test.info().outputPath("videos"), size: { width: 1440, height: 900 } },
   });
@@ -1535,6 +1536,328 @@ test("sharing a chat names who gets it and shows the copy they get", async ({ br
   await bob.context().close();
 });
 
+test("an announcement reaches everyone at once, and closing it holds until it is shown again", async ({ browser }) => {
+  // PLATFORM_ADMINS names Alice here (playwright.config.ts).
+  const alice = await signIn(browser, "Alice Admin");
+  const bob = await signIn(browser, "Bob Builder");
+  // Bob's second tab, in a workspace of his own; Alice also has the app open beside the admin page.
+  const made = await api(bob).post("/api/workspaces", { data: { name: `Bob's lab ${Date.now()}` } });
+  expect(made.status()).toBe(201);
+  const bobsLab = await bob.context().newPage();
+  await bobsLab.goto(`/w/${((await made.json()) as { slug: string }).slug}`);
+  await expect(bobsLab.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  const aliceApp = await alice.context().newPage();
+  await aliceApp.goto("/");
+  await expect(aliceApp.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  const banner = (page: Page) => page.getByTestId("announcement");
+  // A retry starts without what the attempt before it left showing.
+  const before = (await (await api(alice).get("/api/platform/announcements")).json()) as {
+    announcements: { id: string; revision: number; current: boolean }[];
+  };
+  for (const { id, revision } of before.announcements.filter((a) => a.current)) {
+    const data = { revision, end: true };
+    expect((await api(alice).patch(`/api/platform/announcements/${id}`, { data })).status()).toBe(200);
+  }
+  for (const page of [bob, bobsLab, aliceApp]) await expect(banner(page)).toHaveCount(0);
+
+  await alice.goto("/platform");
+  await alice.getByRole("link", { name: "Announcements" }).click();
+  await expect(alice).toHaveURL(/\/platform\/announcements$/);
+  await alice.getByRole("button", { name: "New announcement" }).click();
+  const write = alice.getByRole("dialog", { name: "New announcement" });
+  // Nothing is sent until it can be.
+  await write.getByRole("button", { name: "Publish" }).click();
+  await expect(write.getByRole("alert")).toContainText("Write the text first.");
+  const typed = "Version 0.6 is out: <b>shared chats</b> and **discussions**";
+  await write.getByLabel("Text", { exact: true }).fill(typed);
+  await write.getByLabel("Link (optional)").fill("javascript:alert(1)");
+  await expect(write.getByRole("alert")).toContainText("must be a full https:// address");
+  await write.getByLabel("Link (optional)").fill("https://example.com/release-notes");
+  await expect(banner(alice)).toContainText(typed);
+  await write.getByRole("button", { name: "Publish" }).click();
+  await expect(write).toHaveCount(0);
+  await expect(alice.getByRole("status")).toContainText("Published. Everyone sees it now.");
+
+  // On pages already open, in every workspace, exactly as typed.
+  for (const page of [bob, bobsLab, aliceApp]) {
+    await expect(banner(page)).toContainText(typed);
+    const link = banner(page).getByRole("link", { name: /Read more/ });
+    await expect(link).toHaveAttribute("href", "https://example.com/release-notes");
+    await expect(link).toHaveAttribute("rel", /noopener/);
+  }
+  await expect(banner(bob).locator("b")).toHaveCount(0);
+  await shot(bob, "announcements/banner");
+
+  // Bob closes it: gone from his other tab too, and still there for Alice.
+  await banner(bob).getByRole("button", { name: "Close announcement" }).click();
+  await expect(banner(bob)).toHaveCount(0);
+  await expect(banner(bobsLab)).toHaveCount(0);
+  await expect(banner(aliceApp)).toHaveCount(1);
+  await bob.reload();
+  await expect(bob.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+
+  // A typo fix reaches Alice, and doesn't bring it back for Bob.
+  const current = alice.getByRole("region", { name: "Showing now" });
+  await current.getByRole("button", { name: /^Edit / }).click();
+  const edit = alice.getByRole("dialog", { name: "Edit" });
+  await expect(edit.getByLabel("Show again to people who closed it")).not.toBeChecked();
+  await edit.getByLabel("Text", { exact: true }).fill("Version 0.6 is out, with shared chats");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(banner(aliceApp)).toContainText("Version 0.6 is out, with shared chats");
+  await expect(banner(bob)).toHaveCount(0);
+
+  // Maintenance: its times are required, and it stops showing when it ends unless told otherwise.
+  await alice.getByRole("button", { name: "New announcement" }).click();
+  await write.getByRole("button", { name: "Maintenance" }).click();
+  const day = new Date(Date.now() + 3 * 24 * 3_600_000).toISOString().slice(0, 10);
+  await write.getByLabel("Text", { exact: true }).fill(
+    "The app will be down while we move it to a new server. Please finish your runs and save your work before it starts. " +
+      "Your files, chats and settings stay as they are.",
+  );
+  await write.getByRole("button", { name: "Publish" }).click();
+  await expect(write.getByRole("alert")).toContainText("Set when the maintenance starts and ends.");
+  await write.getByLabel("Starts").fill(`${day}T18:00`);
+  await write.getByLabel("Ends").fill(`${day}T20:00`);
+  await expect(write.getByLabel("Show until")).toHaveValue(`${day}T20:00`);
+  await expect(banner(alice)).toContainText(/Maintenance · .*6:00.*8:00/);
+  await shot(alice, "announcements/write");
+  await write.getByRole("button", { name: "Publish" }).click();
+  await expect(write).toHaveCount(0);
+  await expect(banner(bob)).toContainText("The app will be down");
+
+  // With two, maintenance shows first and Alice steps to the other.
+  await expect(banner(aliceApp)).toContainText("1 of 2");
+  await expect(banner(aliceApp)).toContainText("The app will be down");
+  await shot(aliceApp, "announcements/banner-maintenance");
+  const next = banner(aliceApp).getByRole("button", { name: "Next announcement" });
+  await next.focus();
+  await aliceApp.keyboard.press("Enter");
+  await expect(banner(aliceApp)).toContainText("Version 0.6 is out");
+  await expect(next).toBeFocused();
+
+  // On a phone, dark and in Chinese: two lines, the rest behind a button, and the panes still fit.
+  await bob.context().addCookies([
+    { name: "knowledge-chatroom.locale", value: "zh-TW", url: new URL("/", bob.url()).href },
+  ]);
+  await bob.emulateMedia({ colorScheme: "dark" });
+  await bob.setViewportSize({ width: 390, height: 844 });
+  await bob.reload();
+  await expect(banner(bob)).toContainText("維護");
+  const height = async () => (await banner(bob).boundingBox())?.height ?? 0;
+  const short = await height();
+  await shot(bob, "announcements/banner-phone-zh-tw");
+  await banner(bob).getByRole("button", { name: "更多" }).click();
+  await expect(banner(bob).getByRole("button", { name: "收合" })).toBeVisible();
+  expect(await height()).toBeGreaterThan(short);
+  expect(await bob.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
+  expect(await bob.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await banner(bob).getByRole("button", { name: "關閉公告" }).click();
+  await expect(banner(bob)).toHaveCount(0);
+
+  // Moving the maintenance ticks Show again, so Bob, who closed it, sees the new time.
+  await current.getByRole("button", { name: /^Edit “The app will be down/ }).click();
+  await edit.getByLabel("Ends").fill(`${day}T21:00`);
+  await expect(edit.getByLabel("Show again to people who closed it")).toBeChecked();
+  await expect(edit.getByLabel("Show until")).toHaveValue(`${day}T21:00`);
+  // Someone else saves first: the form shows theirs, and the whole draft can be taken back.
+  const listed = (await (await api(alice).get("/api/platform/announcements")).json()) as {
+    announcements: { id: string; kind: string; revision: number }[];
+  };
+  const down = listed.announcements.find((a) => a.kind === "maintenance")!;
+  const theirs = {
+    kind: "maintenance",
+    text: "The app will be down for two hours",
+    startsAt: `${day}T10:00:00Z`,
+    endsAt: `${day}T12:00:00Z`,
+    showUntil: `${day}T12:00:00Z`,
+  };
+  const path = `/api/platform/announcements/${down.id}`;
+  expect((await api(alice).patch(path, { data: { ...theirs, revision: down.revision } })).status()).toBe(200);
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(edit.getByRole("alert")).toContainText("Someone changed this announcement while you were editing");
+  await expect(edit.getByLabel("Text", { exact: true })).toHaveValue("The app will be down for two hours");
+  await expect(edit.getByLabel("Ends")).not.toHaveValue(`${day}T21:00`);
+  await expect(edit.getByRole("group", { name: "Your version" })).toContainText(/9:00.*Show again/);
+  await expect(banner(bob)).toHaveCount(0);
+  await shot(alice, "announcements/edit-conflict");
+  await edit.getByRole("button", { name: "Use my version" }).click();
+  await expect(edit.getByRole("group", { name: "Your version" })).toHaveCount(0);
+  await expect(edit.getByLabel("Ends")).toHaveValue(`${day}T21:00`);
+  await expect(edit.getByLabel("Show until")).toHaveValue(`${day}T21:00`);
+  await expect(edit.getByLabel("Show again to people who closed it")).toBeChecked();
+  await edit.getByLabel("Text", { exact: true }).fill("The app will be down for two hours");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(banner(bob)).toContainText("The app will be down for two hours");
+  await shot(alice, "announcements/platform-list");
+
+  // Ending one takes it from every page, and keeps it under Past.
+  await current.getByRole("button", { name: /^End “The app will be down/ }).click();
+  const end = alice.getByRole("dialog", { name: "End this announcement?" });
+  await expect(end).toContainText(/6:00.*9:00/);
+  // Someone else moves only its times first: the new ones show before it can be ended.
+  const moved = { startsAt: `${day}T13:15:00Z`, endsAt: `${day}T14:45:00Z`, showUntil: `${day}T14:45:00Z` };
+  const now = (await (await api(alice).get("/api/platform/announcements")).json()) as typeof listed;
+  const { revision } = now.announcements.find((a) => a.id === down.id)!;
+  expect((await api(alice).patch(path, { data: { ...theirs, ...moved, revision } })).status()).toBe(200);
+  await end.getByRole("button", { name: "End", exact: true }).click();
+  await expect(end.getByRole("alert")).toContainText("Someone changed this announcement");
+  await expect(end).toContainText(/:15.*:45/);
+  await shot(alice, "announcements/end-conflict");
+  await end.getByRole("button", { name: "End", exact: true }).click();
+  await expect(end).toHaveCount(0);
+  await expect(banner(bob)).toHaveCount(0);
+  await expect(alice.getByRole("region", { name: "Past" })).toContainText("The app will be down for two hours");
+  await current.getByRole("button", { name: /^End “Version 0.6/ }).click();
+  await end.getByRole("button", { name: "End", exact: true }).click();
+  await expect(banner(aliceApp)).toHaveCount(0);
+
+  // An open page hides one by itself when its time is up.
+  const brief = { kind: "info", text: "Back in a moment", showUntil: new Date(Date.now() + 6_000).toISOString() };
+  expect((await api(alice).post("/api/platform/announcements", { data: brief })).status()).toBe(201);
+  await expect(banner(aliceApp)).toContainText("Back in a moment", { timeout: 5_000 });
+  await expect(banner(aliceApp)).toHaveCount(0, { timeout: 10_000 });
+
+  await alice.getByRole("link", { name: "Activity" }).click();
+  const activity = alice.getByRole("list", { name: "Activity" });
+  await expect(activity).toContainText("Alice Admin ended the announcement “The app will be down for two hours”");
+  await expect(activity).toContainText(`Alice Admin published the announcement “${typed}”`);
+
+  await alice.context().close();
+  await bob.context().close();
+});
+
+test("an announcement that couldn't be closed comes back, and new maintenance shows first", async ({ browser }) => {
+  const alice = await signIn(browser, "Alice Admin");
+  const banner = alice.getByTestId("announcement");
+  const endAll = async () => {
+    const listed = (await (await api(alice).get("/api/platform/announcements")).json()) as {
+      announcements: { id: string; revision: number; current: boolean }[];
+    };
+    for (const { id, revision } of listed.announcements.filter((a) => a.current)) {
+      const data = { revision, end: true };
+      expect((await api(alice).patch(`/api/platform/announcements/${id}`, { data })).status()).toBe(200);
+    }
+  };
+  const publish = async (data: object) =>
+    expect((await api(alice).post("/api/platform/announcements", { data })).status()).toBe(201);
+  const from = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+
+  // What an earlier try left.
+  await endAll();
+  await expect(banner).toHaveCount(0);
+  await publish({ kind: "info", text: "The older news", showUntil: from(24) });
+  await publish({ kind: "info", text: "The newer news", showUntil: from(24) });
+  await expect(banner).toContainText("1 of 2");
+  await expect(banner).toContainText("The newer news");
+
+  // The server is away: the close is tried once more, then the banner is back to close again.
+  let sent = 0;
+  await alice.route("**/api/announcements/*/dismiss", (route) => {
+    sent++;
+    return route.fulfill({ status: 503, json: { error: "Not now" } });
+  });
+  const close = banner.getByRole("button", { name: "Close announcement" });
+  await close.click();
+  await expect(banner).toContainText("The older news");
+  await expect(banner).toContainText("1 of 2", { timeout: 15_000 });
+  await expect(banner).toContainText("The newer news");
+  expect(sent).toBe(2);
+
+  // Away only for the first try: it stays closed, here and after a reload.
+  await alice.unroute("**/api/announcements/*/dismiss");
+  await alice.route("**/api/announcements/*/dismiss", (route) => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  const retried = alice.waitForResponse((res) => res.url().endsWith("/dismiss") && res.ok());
+  await close.click();
+  await retried;
+  await expect(banner).toContainText("The older news");
+
+  // Maintenance published after closing one shows at once, not behind the one that was left.
+  const down = { startsAt: from(2), endsAt: from(3), showUntil: from(3) };
+  await publish({ kind: "maintenance", text: "Down for an hour", ...down });
+  await expect(banner).toContainText("1 of 2");
+  await expect(banner).toContainText("Down for an hour");
+  await alice.reload();
+  await expect(banner).toContainText("1 of 2");
+  await expect(banner).not.toContainText("The newer news");
+
+  // Also when the reader had stepped to another.
+  await banner.getByRole("button", { name: "Next announcement" }).click();
+  await expect(banner).toContainText("The older news");
+  await publish({ kind: "maintenance", text: "Down sooner", ...down, startsAt: from(1) });
+  await expect(banner).toContainText("1 of 3");
+  await expect(banner).toContainText("Down sooner");
+
+  await endAll();
+  await alice.context().close();
+});
+
+test("a draft taken back keeps its exact times, and a long link leaves End in reach on a phone", async ({ browser }) => {
+  // Where the clocks go back on 3 November 2030, so 1:15 comes twice that night.
+  const alice = await signIn(browser, "Alice Admin", { timezoneId: "America/New_York" });
+  const text = `Moving house ${Date.now()}`;
+  const window = (from: string, to: string) => ({
+    startsAt: `2030-11-03T${from}:00.000Z`,
+    endsAt: `2030-11-03T${to}:00.000Z`,
+    showUntil: `2030-11-03T${to}:00.000Z`,
+  });
+  const notice = { kind: "maintenance", text, ...window("06:15", "07:15") };
+  expect((await api(alice).post("/api/platform/announcements", { data: notice })).status()).toBe(201);
+  const now = async () => {
+    const listed = (await (await api(alice).get("/api/platform/announcements")).json()) as {
+      announcements: { id: string; text: string; revision: number }[];
+    };
+    return listed.announcements.find((a) => a.text === text)!;
+  };
+  const { id } = await now();
+  // What another admin saves while Alice's dialog is open.
+  const elsewhere = async (data: object) => {
+    const { revision } = await now();
+    const res = await api(alice).patch(`/api/platform/announcements/${id}`, { data: { ...notice, ...data, revision } });
+    expect(res.status()).toBe(200);
+  };
+
+  await alice.goto("/platform/announcements");
+  await alice.getByRole("button", { name: `Edit “${text}”` }).click();
+  const edit = alice.getByRole("dialog", { name: "Edit" });
+  await edit.getByLabel("Link (optional)").fill("https://example.com/notes");
+  await elsewhere(window("08:15", "09:15"));
+  const save = async () => {
+    const asked = alice.waitForRequest((req) => req.method() === "PATCH" && req.url().includes(id));
+    await edit.getByRole("button", { name: "Save" }).click();
+    return (await asked).postDataJSON() as object;
+  };
+  const first = await save();
+  expect(first).toMatchObject(window("06:15", "07:15"));
+  await expect(edit.getByRole("group", { name: "Your version" })).toContainText(/1:15.*2:15/);
+  await edit.getByRole("button", { name: "Use my version" }).click();
+  expect(await save()).toMatchObject({ link: "https://example.com/notes", ...window("06:15", "07:15") });
+  await expect(edit).toHaveCount(0);
+
+  // On a phone, with the longest link there can be, before and after someone else's change.
+  await alice.setViewportSize({ width: 390, height: 844 });
+  const link = `https://example.com/${"a".repeat(1980)}`;
+  await elsewhere({ link });
+  await alice.reload();
+  await alice.getByRole("button", { name: `End “${text}”` }).click();
+  const end = alice.getByRole("dialog", { name: "End this announcement?" });
+  const button = end.getByRole("button", { name: "End", exact: true });
+  await button.scrollIntoViewIfNeeded();
+  // All of it, but for the rounding of a part of a pixel.
+  await expect(button).toBeInViewport({ ratio: 0.99 });
+  await elsewhere({ link, ...window("08:15", "09:15") });
+  await button.click();
+  await expect(end.getByRole("alert")).toContainText("Someone changed this announcement");
+  await button.scrollIntoViewIfNeeded();
+  await expect(button).toBeInViewport({ ratio: 0.99 });
+  await expect(end.getByRole("button", { name: "Cancel" })).toBeInViewport({ ratio: 0.99 });
+  await shot(alice, "announcements/end-long-link-phone");
+  await button.click();
+  await expect(end).toHaveCount(0);
+  await alice.context().close();
+});
+
 test("someone reports a problem from inside the app, and a platform admin handles it", async ({ browser }) => {
   // PLATFORM_ADMINS names Alice here (playwright.config.ts).
   const alice = await signIn(browser, "Alice Admin");
@@ -1572,7 +1895,7 @@ test("someone reports a problem from inside the app, and a platform admin handle
   // It says what goes with it, who reads it and for how long.
   await expect(form.getByTestId("report-details")).toContainText("Files · in the workspace's own files");
   await expect(form).toContainText("including admins added later");
-  await expect(form).toContainText("Screenshots are deleted 90 days after");
+  await expect(form).toContainText("Screenshots and chat text are deleted 90 days after");
 
   // Closing it by accident loses nothing, and neither does a failure to send.
   await form.getByRole("button", { name: "Cancel" }).click();
@@ -1698,6 +2021,145 @@ test("someone reports a problem from inside the app, and a platform admin handle
   await expect(form.getByRole("button", { name: "Send" })).toBeInViewport();
   expect(await bob.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await shot(bob, "reports/form-phone");
+
+  await alice.context().close();
+  await bob.context().close();
+});
+
+test("a failed reply and a crash are reported from where they happened, and their sender follows them", async ({ browser }) => {
+  const alice = await signIn(browser, "Alice Admin");
+  const bob = await signIn(browser, "Bob Builder");
+  const ask = async (text: string) => {
+    const box = bob.getByPlaceholder("Type a message...");
+    await box.fill(text);
+    await box.press("Enter");
+  };
+  const failed = bob.getByTestId("chat-turn-error");
+  const form = bob.getByRole("dialog", { name: "Report a problem" });
+
+  // A reply breaks off. Its notice has a Report link, which knows the run.
+  await ask("What is the dose for lot 7? [[mock-failure:interrupted]]");
+  await expect(failed).toContainText("Reply interrupted");
+  await failed.getByRole("button", { name: "Report", exact: true }).click();
+  await expect(form.getByTestId("report-details")).toContainText("Run ID");
+  // The chat's text isn't in it, until he ticks it and sees all of what goes.
+  await expect(form).not.toContainText("lot 7");
+  await form.getByLabel("What happened?").fill("The answer stopped halfway.");
+  await form.getByRole("checkbox", { name: "Include my question and this answer" }).click();
+  await expect(form.getByTestId("report-chat")).toContainText("What is the dose for lot 7?");
+  await expect(form.getByTestId("report-chat")).toContainText("This answer stops before it is");
+  await shot(bob, "reports/form-chat-reply");
+  const sending = bob.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/reports"));
+  await form.getByRole("button", { name: "Send" }).click();
+  const sent = (await sending).postDataJSON();
+  await expect(form.getByRole("status")).toContainText("Sent. Thank you");
+  // It is the run the agent was given.
+  const ran = await (await bob.request.get(`${process.env.LOCAL_AGENT_URL}/last-run`)).json();
+  expect(sent.details.run).toBe(ran.runId);
+  await form.getByRole("button", { name: "Close" }).last().click();
+
+  // A reply that comes back empty has the link too, and a question only.
+  await ask("And for lot 8? [[mock-failure:empty]]");
+  const empty = bob.getByTestId("chat-turn-status").filter({ hasText: "No response received." });
+  await empty.getByRole("button", { name: "Report", exact: true }).click();
+  await expect(form.getByRole("checkbox", { name: "Include my question (there is no final answer to include)" })).not.toBeChecked();
+  const run = await form.getByTestId("report-details").getByText("Run ID").locator("xpath=following-sibling::dd").innerText();
+  expect(run).not.toBe(sent.details.run);
+  await form.getByRole("button", { name: "Cancel" }).click();
+  // One he stopped himself has none.
+  await ask("And for lot 9? [[mock-failure:cancel]]");
+  await expect(bob.getByText("This answer stops before it is")).toHaveCount(2);
+  await bob.getByTestId("copilot-send-button").click();
+  const stopped = bob.locator('[data-status="stopped"]');
+  await expect(stopped).toBeVisible();
+  await expect(stopped.getByRole("button")).toHaveCount(0);
+
+  // Alice reads what he sent. Her draft for GitHub has neither the chat's text nor the run.
+  await alice.goto("/platform/reports");
+  const report = alice.getByRole("list", { name: "Reports", exact: true }).locator("> li").filter({ hasText: "The answer stopped halfway." });
+  await report.getByRole("button", { name: /The answer stopped halfway/ }).click();
+  await expect(report).toContainText("What is the dose for lot 7?");
+  await expect(report).toContainText(sent.details.run);
+  await shot(alice, "reports/platform-chat-reply");
+  await report.getByRole("button", { name: "Copy as GitHub issue" }).click();
+  const draft = alice.getByRole("dialog", { name: "Copy as GitHub issue" });
+  const body = await draft.getByLabel("Description", { exact: true }).inputValue();
+  expect(body).toContain("The answer stopped halfway.");
+  expect(body).not.toContain("lot 7");
+  expect(body).not.toContain(sent.details.run);
+  await draft.getByRole("button", { name: "Close" }).click();
+  await report.getByLabel("Status").selectOption("fixed");
+  await report.getByLabel("Fixed in version").fill("0.6.0");
+  await report.getByLabel("Note, for platform admins only").fill("The gateway timed out.");
+  await report.getByRole("button", { name: "Save" }).click();
+  await expect(report).toContainText("Fixed in 0.6.0");
+
+  // Bob finds it under My reports, with what became of it and without her note. What he was writing is still there.
+  await bob.getByTestId("report-button").click();
+  await form.getByLabel("What happened?").fill("Something else");
+  await form.getByRole("button", { name: "My reports" }).click();
+  const mine = bob.getByRole("dialog", { name: "My reports" });
+  const own = mine.getByRole("listitem").filter({ hasText: "The answer stopped halfway." });
+  await expect(own).toContainText("Fixed in 0.6.0");
+  await own.getByRole("button", { name: /The answer stopped halfway/ }).click();
+  await expect(own).toContainText("What is the dose for lot 7?");
+  await expect(mine).not.toContainText("gateway");
+  await shot(bob, "reports/mine");
+  await mine.getByRole("button", { name: "Back" }).click();
+  await expect(form.getByLabel("What happened?")).toHaveValue("Something else");
+
+  // An answer that is cut short says so, and the ones before it stay.
+  const cut = (route: Route) => route.fulfill({ contentType: "application/json", body: '{"reports": [' });
+  await bob.route("**/api/reports", cut);
+  await form.getByRole("button", { name: "My reports" }).click();
+  await expect(mine.getByRole("alert")).toContainText("Couldn't load the reports.");
+  await mine.getByRole("button", { name: "Back" }).click();
+  await bob.unroute("**/api/reports");
+  await bob.route("**/api/reports", async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, json: { ...(await answer.json()), next: "1" } });
+  });
+  await bob.route("**/api/reports?before=1", cut);
+  await form.getByRole("button", { name: "My reports" }).click();
+  await mine.getByRole("button", { name: "Show more" }).click();
+  await expect(mine.getByRole("alert")).toContainText("Couldn't load the reports.");
+  await expect(mine.getByRole("button", { name: "Show more" })).toBeEnabled();
+  await expect(own).toBeVisible();
+  await mine.getByRole("button", { name: "Back" }).click();
+  await bob.unrouteAll();
+
+  // An answer the page can't draw takes the whole page down. The page that takes its place can report it.
+  await bob.route("**/api/reports", (route) => route.fulfill({ json: { reports: [{ id: "r", message: null }], next: null, retentionDays: 90 } }));
+  await form.getByRole("button", { name: "My reports" }).click();
+  const crash = bob.getByTestId("crash-page");
+  await expect(crash).toContainText("Something went wrong");
+  await bob.unroute("**/api/reports");
+  await shot(bob, "reports/crash-page");
+  await crash.getByRole("button", { name: "Report a problem" }).click();
+  // It says where he was and where in the code it broke, not what the error said.
+  await expect(form.getByTestId("report-details")).toContainText("Files · in the workspace's own files");
+  await expect(form.getByTestId("report-details")).toContainText(/TypeError at [\w.~-]+\.js:\d+:\d+/);
+  await expect(form.getByTestId("report-details")).not.toContainText("split");
+  await form.getByLabel("What happened?").fill("The page went away.");
+  await form.getByRole("button", { name: "Send" }).click();
+  await expect(form.getByRole("status")).toContainText("Sent. Thank you");
+  await form.getByRole("button", { name: "Close" }).last().click();
+  await crash.getByRole("button", { name: "Reload the page" }).click();
+  await expect(bob.getByRole("button", { name: "Account" })).toContainText("Bob Builder");
+
+  // On a phone, in Chinese and the dark theme, a report of his fits.
+  await bob.context().addCookies([{ name: "knowledge-chatroom.locale", value: "zh-TW", url: new URL("/", bob.url()).href }]);
+  await bob.emulateMedia({ colorScheme: "dark" });
+  await bob.setViewportSize({ width: 390, height: 844 });
+  await bob.reload();
+  await bob.getByRole("button", { name: "檔案", exact: true }).first().click();
+  await bob.getByTestId("report-button").click();
+  await bob.getByRole("dialog", { name: "回報問題" }).getByRole("button", { name: "我的回報" }).click();
+  const phone = bob.getByRole("dialog", { name: "我的回報" });
+  await phone.getByRole("button", { name: /The answer stopped halfway/ }).click();
+  await expect(phone).toContainText("已於 0.6.0 修正");
+  expect(await bob.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await shot(bob, "reports/mine-dark-phone-zh-tw");
 
   await alice.context().close();
   await bob.context().close();

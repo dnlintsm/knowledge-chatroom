@@ -133,7 +133,7 @@ async def test_nobody_else_reads_or_changes_reports(database):
         assert (await api.get("/reports", headers=ALICE)).json() == {
             "reports": [],
             "next": None,
-            "screenshotDays": 90,
+            "retentionDays": 90,
         }
         path = f"/platform/reports/{sent['id']}"
         for method, where, body in (
@@ -449,13 +449,55 @@ async def test_screenshots_go_a_while_after_a_report_is_closed(database):
             for r in (await api.get("/platform/reports", headers=ADMIN)).json()["reports"]
         }
         assert shown[old["id"]]["attachments"] == []
-        assert shown[old["id"]]["screenshotsDeletedAt"] is not None
+        assert shown[old["id"]]["cleanedAt"] is not None
         assert not await _stored(app, old["attachments"][0]["id"])
         # The report stays.
         assert shown[old["id"]]["message"] == "The list is empty"
         for report in (reopened, recent):
             assert shown[report["id"]]["attachments"] == report["attachments"]
             assert await _stored(app, report["attachments"][0]["id"])
+
+
+CHAT = {"question": "What is the dose?", "answer": "Five."}
+
+
+async def test_chat_text_goes_a_while_after_a_report_is_closed(database):
+    async with _client(database) as (api, app):
+        run = {**DETAILS, "run": "3f2c1a00-run"}
+        old = await _sent(api, ALICE, chat=CHAT, details=run)
+        both = await _sent(api, ALICE, PNG, chat=CHAT)
+        bare = await _sent(api, ALICE)
+        recent, waiting = [await _sent(api, ALICE, chat=CHAT) for _ in range(2)]
+        assert old["chat"] == CHAT and old["details"] == run and bare["chat"] is None
+        for report in (old, both, bare, recent):
+            closed = await api.patch(
+                f"/platform/reports/{report['id']}",
+                headers=ADMIN,
+                json={"revision": 1, "status": "fixed"},
+            )
+            assert closed.json()["report"]["chat"] == report["chat"]
+        await _sql(
+            database,
+            "UPDATE reports SET closed_at = now() - interval '91 days' WHERE id = ANY(%s)",
+            [old["id"], both["id"], bare["id"]],
+        )
+        await reports.clean_up(app.state.pool, app.state.storage.blobs, 90)
+        shown = {r["id"]: r for r in (await api.get("/reports", headers=ALICE)).json()["reports"]}
+        for report in (old, both):
+            assert shown[report["id"]]["chat"] is None and shown[report["id"]]["cleanedAt"]
+            assert shown[report["id"]]["attachments"] == []
+        # The words and the details stay.
+        assert shown[old["id"]]["details"] == run
+        assert shown[old["id"]]["message"] == "The list is empty"
+        for report in (recent, waiting):
+            assert shown[report["id"]]["chat"] == CHAT and not shown[report["id"]]["cleanedAt"]
+        # Nothing was attached to this one, so nothing was deleted.
+        assert shown[bare["id"]]["cleanedAt"] is None
+        # Once is enough: the next clean-up changes none of them.
+        revisions = "SELECT id, revision, cleaned_at FROM reports ORDER BY seq"
+        before = await _sql(database, revisions)
+        await reports.clean_up(app.state.pool, app.state.storage.blobs, 90)
+        assert await _sql(database, revisions) == before
 
 
 async def test_a_change_names_the_report_it_is_for_and_checks_the_admin_again(database):
@@ -521,6 +563,15 @@ async def test_what_a_report_may_hold(database):
             {"details": {**DETAILS, "screen": "Customer recipes"}},
             {"details": {**DETAILS, "browser": "x" * 401}},
             {"details": {"version": "1"}},
+            {"details": {**DETAILS, "run": "not a run's id"}},
+            {"details": {**DETAILS, "run": "r" * 101}},
+            {"details": {**DETAILS, "error": 7}},
+            {"details": {**DETAILS, "error": False}},
+            {"details": {**DETAILS, "error": {}}},
+            {"details": {**DETAILS, "error": "x" * 401}},
+            {"chat": "What is the dose?"},
+            {"chat": {"question": "What is the dose?"}},
+            {"chat": {**CHAT, "answer": "x" * (reports.MAX_CHAT_TEXT + 1)}},
             {"screenshots": None},
             {"screenshots": [{"data": "not base64!"}]},
             {"screenshots": [{"data": base64.b64encode(svg).decode()}]},
@@ -532,6 +583,16 @@ async def test_what_a_report_may_hold(database):
         # A key the app doesn't know, such as a file's name, isn't kept.
         kept = await _sent(api, ALICE, details={**DETAILS, "file": "secret.md"})
         assert kept["details"] == DETAILS
+        # Nor is what else a chat holds.
+        full = {**CHAT, "steps": ["read_file"], "chatId": "c1"}
+        assert (await _sent(api, ALICE, chat=full))["chat"] == CHAT
+        assert (await _sent(api, ALICE, chat={"question": " ", "answer": ""}))["chat"] is None
+        nothing = {**DETAILS, "run": None, "error": None}
+        assert (await _sent(api, ALICE, details=nothing))["details"] == DETAILS
+        # The longest texts fit, whatever they are written in.
+        longest = {"question": "劑" * reports.MAX_CHAT_TEXT, "answer": "量" * reports.MAX_CHAT_TEXT}
+        words = "很" * reports.MAX_MESSAGE
+        assert (await _sent(api, ALICE, chat=longest, message=words))["chat"] == longest
         big = PNG + b"\x00" * reports.MAX_SCREENSHOT_BYTES
         assert (await api.post("/reports", headers=ALICE, json=_body(big))).status_code == 413
         half = PNG + b"\x00" * (4 * 1024 * 1024)

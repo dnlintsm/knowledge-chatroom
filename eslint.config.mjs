@@ -13,7 +13,7 @@ export default tseslint.config(
   {
     files: [
       "apps/web/src/components/workspace/{settings,hide-rules-settings,skill-studio,create-workspace,workspace-switcher,inventory,skills,chat-pane,chat-answer,chat-history,chat-share-dialog,shared-chat-view,chat-composer,chat-model,question-card,agent-steps-view,paper-cards}.tsx",
-      "apps/web/src/components/workspace/{actions,add-member,admin,discussion-section,editor-pane,experiment-panel,experiment-people,file-previews,import-folder-dialog,index,knowledge-tree,members,memory-packs,memory,panel-parts,pipelines,recently-deleted,restricted-access,review-panel,runs-section,search-panel,shared-memory,sharing,sidebar,skill-hub,workbench,workspace-settings}.tsx",
+      "apps/web/src/components/workspace/{actions,add-member,admin,announcement-banner,discussion-section,editor-pane,experiment-panel,experiment-people,file-previews,import-folder-dialog,index,knowledge-tree,members,memory-packs,memory,panel-parts,pipelines,platform-announcements,recently-deleted,restricted-access,review-panel,runs-section,search-panel,shared-memory,sharing,sidebar,skill-hub,workbench,workspace-settings}.tsx",
       "apps/web/src/components/example-canvas/todo-*.tsx",
       "apps/web/src/app/w/*/{page,no-workspace}.tsx",
       "apps/web/src/components/{tool-rendering,generative-ui/charts/bar-chart,generative-ui/charts/pie-chart}.tsx",

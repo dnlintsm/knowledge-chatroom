@@ -39,7 +39,7 @@ RECOVERY_IDLE_DAYS   how recently a member must have signed in to count as
                      holding Full access in the inventory (default 90)
 REPORT_RETENTION_DAYS
                      how long after a report is fixed or closed its screenshots
-                     are kept (default 90; reports.py)
+                     and chat text are kept (default 90; reports.py)
 SKILL_SCRIPTS        on: skills' scripts run (on the chat agent, which
                      runs chats; /skills here says so)
 BUILTIN_PLUGINS_DIR  the built-in plugins and their skills (default services/api/plugins
@@ -176,7 +176,8 @@ class Settings:
     # The deployment's admins (PLATFORM_ADMINS, as given), and RECOVERY_IDLE_DAYS (platform.py).
     platform_admins: str | None = None
     recovery_idle_days: int = 90
-    # Days a fixed or closed report keeps its screenshots (REPORT_RETENTION_DAYS, reports.py).
+    # Days a fixed or closed report keeps its screenshots and chat text (REPORT_RETENTION_DAYS,
+    # reports.py).
     report_retention_days: int = 90
     skill_scripts: bool = False
     builtin_plugins_dir: Path = DEFAULT_BUILTIN_PLUGINS_DIR

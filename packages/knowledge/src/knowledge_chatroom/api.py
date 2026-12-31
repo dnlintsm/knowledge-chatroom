@@ -135,6 +135,34 @@ class ReportDetails(BaseModel):
     """
     The language the app is shown in.
     """
+    run: Annotated[
+        str | None, Field(pattern="^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$")
+    ] = None
+    """
+    For a report about a chat reply, the id of the run that failed, to find it in the
+    servers' logs. It gives no way to open the chat.
+
+    """
+    error: Annotated[str | None, Field(max_length=400)] = None
+    """
+    For a report from the crash page, the kind of error and where in the app's code it
+    happened, without its message, which may quote content.
+
+    """
+
+
+class ReportChat(BaseModel):
+    """
+    The question and the final answer of the chat turn a report is about, as its sender saw
+    them before sending. Nothing else of the chat: no step, tool result or working note.
+
+    """
+
+    question: Annotated[str, Field(max_length=20000)]
+    answer: Annotated[str, Field(max_length=20000)]
+    """
+    Empty when the turn ended without one.
+    """
 
 
 class NewReportScreenshot(BaseModel):
@@ -188,6 +216,71 @@ class PlatformPerson(BaseModel):
     id: str
     name: str | None
     email: str | None
+
+
+class LoggedAnnouncement(BaseModel):
+    id: str
+    text: str
+    """
+    What it said when this was recorded.
+    """
+
+
+type AnnouncementKind = Literal["info", "maintenance"]
+
+
+class AnnouncementContent(BaseModel):
+    """
+    What an admin writes.
+    """
+
+    kind: AnnouncementKind
+    text: str
+    """
+    Plain text on one line, at most 300 characters.
+    """
+    link: str | None = None
+    """
+    An https address to read more at, without a user name.
+    """
+    startsAt: AwareDatetime | None = None
+    """
+    When the maintenance starts, with its time zone; only for maintenance, which needs it.
+    """
+    endsAt: AwareDatetime | None = None
+    """
+    When the maintenance ends, after startsAt.
+    """
+    showUntil: AwareDatetime
+    """
+    When it stops showing by itself: a time to come.
+    """
+
+
+class AnnouncementEdit(AnnouncementContent):
+    """
+    An edit.
+    """
+
+    revision: int
+    showAgain: bool | None = False
+    """
+    Show it again to the people who closed it.
+    """
+
+
+class AnnouncementEnd(BaseModel):
+    revision: int
+    end: Literal[True]
+
+
+class CreatedBy(BaseModel):
+    """
+    Who published it; null once their account is gone.
+    """
+
+    id: str
+    name: str | None
 
 
 class Error(BaseModel):
@@ -361,7 +454,15 @@ class CommentEvent(BaseModel):
     """
 
 
-type WorkspaceEvent = FileEvent | NodeEvent | ExperimentEvent | RunEvent | ProposalEvent | CommentEvent
+class AnnouncementEvent(BaseModel):
+    """
+    Announcements changed, or the user closed one in another tab or browser: ask `GET /announcements` again. Heard in every workspace; never by storage tokens or pipelines.
+    """
+
+    op: Literal["announcement"]
+
+
+type WorkspaceEvent = FileEvent | NodeEvent | ExperimentEvent | RunEvent | ProposalEvent | CommentEvent | AnnouncementEvent
 """
 One change on the /files?watch stream.
 """
@@ -2085,8 +2186,15 @@ class RevokePipelineKeyResponse(BaseModel):
     revoked: Literal[True]
 
 
+class DismissAnnouncementRequest(BaseModel):
+    round: Annotated[int, Field(ge=1)]
+
+
 class AddPlatformAdminRequest(BaseModel):
     userId: str
+
+
+type ChangeAnnouncementRequest = AnnouncementEdit | AnnouncementEnd
 
 
 class FindPlatformUserResponse(BaseModel):
@@ -2682,6 +2790,10 @@ class NewReport(BaseModel):
     """
     Null when the person took them out.
     """
+    chat: ReportChat | None = None
+    """
+    Only when the person chose to include it.
+    """
     screenshots: Annotated[list[NewReportScreenshot], Field(max_length=3)]
 
 
@@ -2697,20 +2809,24 @@ class Report(BaseModel):
     """
     Null when the person took them out.
     """
+    chat: ReportChat | None
+    """
+    Null when the person didn't include it, and once it was deleted (`cleanedAt`).
+    """
     status: ReportStatus
     fixedVersion: str | None
     createdAt: Timestamp
     attachments: list[ReportScreenshot]
-    screenshotsDeletedAt: Timestamp | None
+    cleanedAt: Timestamp | None
     """
-    When its screenshots were deleted, REPORT_RETENTION_DAYS after it was fixed or closed.
+    When its screenshots and chat text were deleted, REPORT_RETENTION_DAYS after it was fixed or closed.
     """
 
 
 class ReportPage(BaseModel):
-    screenshotDays: int
+    retentionDays: int
     """
-    How many days a report keeps its screenshots once it is fixed or closed (REPORT_RETENTION_DAYS).
+    How many days a report keeps its screenshots and chat text once it is fixed or closed (REPORT_RETENTION_DAYS).
     """
     reports: list[Report]
     next: str | None
@@ -2735,13 +2851,17 @@ class PlatformReport(BaseModel):
     """
     Null when the person took them out.
     """
+    chat: ReportChat | None
+    """
+    Null when the person didn't include it, and once it was deleted (`cleanedAt`).
+    """
     status: ReportStatus
     fixedVersion: str | None
     createdAt: Timestamp
     attachments: list[ReportScreenshot]
-    screenshotsDeletedAt: Timestamp | None
+    cleanedAt: Timestamp | None
     """
-    When its screenshots were deleted, REPORT_RETENTION_DAYS after it was fixed or closed.
+    When its screenshots and chat text were deleted, REPORT_RETENTION_DAYS after it was fixed or closed.
     """
     from_: Annotated[PlatformPerson | None, Field(alias="from")]
     """
@@ -2782,14 +2902,84 @@ class PlatformAdminAdded(BaseModel):
 class PlatformActivityEntry(BaseModel):
     id: str
     at: Timestamp
-    action: Literal["admin.add", "admin.remove"]
+    action: Literal[
+        "admin.add",
+        "admin.remove",
+        "announcement.publish",
+        "announcement.edit",
+        "announcement.end",
+    ]
     actor: PlatformPerson | None
     """
     Who did it; null once their account is gone.
     """
     user: PlatformPerson | None
     """
-    Who was added or removed; null once their account is gone.
+    Who was added or removed; null once their account is gone, and for announcements.
+    """
+    announcement: LoggedAnnouncement | None
+    """
+    The announcement and what it said then; null for changes to the admins.
+    """
+
+
+class Announcement(BaseModel):
+    id: str
+    round: int
+    """
+    Goes up when an edit shows it again to the people who closed it.
+    """
+    kind: AnnouncementKind
+    text: str
+    """
+    Plain text; not Markdown or HTML.
+    """
+    link: str | None
+    startsAt: str | None
+    """
+    When the maintenance starts; null for info.
+    """
+    endsAt: str | None
+    showUntil: Timestamp
+    closed: bool
+    """
+    Whether the user closed this round.
+    """
+
+
+class Announcements(BaseModel):
+    announcements: list[Announcement]
+    now: Timestamp
+    """
+    The server's clock, to tell how long each still shows.
+    """
+
+
+class PlatformAnnouncement(BaseModel):
+    id: str
+    round: int
+    revision: int
+    """
+    Goes up with every change; a change names the one it replaces.
+    """
+    kind: AnnouncementKind
+    text: str
+    link: str | None
+    startsAt: str | None
+    endsAt: str | None
+    showUntil: Timestamp
+    current: bool
+    """
+    Whether everyone sees it now.
+    """
+    endedAt: str | None
+    """
+    When an admin ended it; null when it ends by itself.
+    """
+    createdAt: Timestamp
+    createdBy: CreatedBy | None
+    """
+    Who published it; null once their account is gone.
     """
 
 
@@ -3219,6 +3409,18 @@ class ListPipelinesResponse(BaseModel):
 class CreatePipelineResponse(BaseModel):
     pipeline: Pipeline
     key: NewPipelineKey
+
+
+class ListPlatformAnnouncementsResponse(BaseModel):
+    announcements: list[PlatformAnnouncement]
+
+
+class PublishAnnouncementResponse(BaseModel):
+    announcement: PlatformAnnouncement
+
+
+class ChangeAnnouncementResponse(BaseModel):
+    announcement: PlatformAnnouncement
 
 
 class TradeMcpTokensResponse(BaseModel):
