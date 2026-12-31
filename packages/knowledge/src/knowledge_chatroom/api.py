@@ -1852,15 +1852,6 @@ class StartRunRequest(BaseModel):
     provenance: CallerProvenance | None = None
 
 
-class FinishRunRequest(BaseModel):
-    results: dict[str, Any]
-    state: Literal["done", "failed"] | None = "done"
-    run: UUID | None = None
-    """
-    The run it ends.
-    """
-
-
 class AddRunInputsRequest(BaseModel):
     inputs: list[RunInputSource]
 
@@ -3085,19 +3076,19 @@ class Experiment(BaseModel):
     """
     results: dict[str, Any]
     """
-    Deprecated, kept for one release as its latest live run's results ({} with none).
+    Its latest live run's results; before its first run, any recorded by hand ({} with none).
     """
     status: ExperimentStatus
     state: ExperimentState
     """
-    Deprecated, kept for one release as its latest live run's state (ready with none).
+    Its latest live run's state (ready with none).
     """
     forkedAt: Timestamp
     updatedAt: Timestamp
     fileCount: Annotated[int, Field(ge=0)]
     provenance: dict[str, Any]
     """
-    Deprecated, kept for one release as its latest live run's provenance (Run.provenance). Where a run came from; {} when nobody recorded it. Once a run finishes (through /finish or a PATCH of its state), `files` has the version of its models/general_rules.md at the end (null when there was none) and `reads` the reads recorded while it ran (RunRead, without `by`).
+    Its latest live run's provenance (Run.provenance), or the inputs added before its first. Where a run came from; {} when nobody recorded it. Once a run finishes, `files` has the version of its models/general_rules.md at the end (null when there was none) and `reads` the reads recorded while it ran (RunRead, without `by`).
     """
     access: Literal["writer", "reader"]
     """
@@ -3119,6 +3110,10 @@ class Experiment(BaseModel):
     collaborators: list[Collaborator]
     """
     Members its maintainer added to work on it.
+    """
+    latestRun: str | None
+    """
+    The id of its newest run that isn't deleted, archived or not; null when it has none, and in the ?deleted list.
     """
     deletedAt: Timestamp | None = None
     """
@@ -3377,10 +3372,6 @@ class ListExperimentsResponse(BaseModel):
     experiments: list[Experiment]
 
 
-class ListRunReadsResponse(BaseModel):
-    reads: list[RunRead]
-
-
 class HandOverExperimentResponse(BaseModel):
     experiment: Experiment | None
 
@@ -3430,10 +3421,6 @@ class ChangeAnnouncementResponse(BaseModel):
 class TradeMcpTokensResponse(BaseModel):
     tokens: dict[str, Tokens]
     exchanged: ExchangedTokens | None = None
-
-
-class RunSkillsResponse(BaseModel):
-    skills: list[RunSkill]
 
 
 class PlatformWorkspace(BaseModel):

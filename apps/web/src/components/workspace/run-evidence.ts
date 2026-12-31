@@ -56,9 +56,9 @@ export async function listVersions(path: string, place: PlaceId): Promise<FileVe
   return ((await res.json()) as Schema["VersionList"]).versions;
 }
 
-/** The Rules versions a run's agents read while it ran, first read first; null when they can't be read. */
-export async function listRunReads(experimentId: string): Promise<RunRead[] | null> {
-  const res = await apiFetch(`/api/experiments/${encodeURIComponent(experimentId)}/reads`, { cache: "no-store" });
+/** The Rules versions a Run's agents read while it ran, first read first; null when they can't be read. */
+export async function listRunReads(runId: string): Promise<RunRead[] | null> {
+  const res = await apiFetch(`/api/runs/${encodeURIComponent(runId)}/reads`, { cache: "no-store" });
   if (!res.ok) return null;
   return ((await res.json()) as { reads: RunRead[] }).reads;
 }

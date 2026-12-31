@@ -350,7 +350,7 @@ is no separate run folder or mode (issue #82):
   later changes to the original don't change what the run read, and promoting the run never
   proposes them back. Starting one needs view access where it goes and read access to each
   input; it is a draft of the signed-in user's, and Claude writes only into runs that user
-  authored. `set_experiment_results` records the results and ends it (done or failed).
+  authored. `finish_run` records the results and ends it (done or failed).
 - **Provenance**: the run records who started it and when, the chat it came from, the
   model, the skill it followed (name, source, hub version, and a hash of its files), the
   agent and Claude Agent SDK versions, and each input's original place, version and
@@ -359,7 +359,7 @@ is no separate run folder or mode (issue #82):
   matter, refreshed when the results are set (`services/api/api/run_report.py`), and the
   run panel shows it under **Provenance**, with the inputs to open. While it runs, each
   version of its `models/general_rules.md` that its agent or a tool reads is recorded
-  (`GET /experiments/<id>/reads`), and at the end the record keeps those reads and the
+  (`GET /runs/<id>/reads`), and at the end the record keeps those reads and the
   version present then, so it says which Rules were read (see
   [run-evidence.md](run-evidence.md)).
 - **Reruns** (`create_experiment` with `rerunOf`, `Session.rerun`): a new run in the same
@@ -404,14 +404,16 @@ record (`runs`, migration `029_runs.sql`, `services/api/api/runs.py`):
 - The migration gives every Experiment in state running, done or failed a Run 1 with its
   parameters, results, provenance and reads; a finished one's record is taken then and marked
   `migration`. A rerun's `rerunOf` also names the Run 1 it reran (`{id, run}`).
-- For one release the routes before Runs (`POST /experiments/runs`, `/finish`, `/reads`,
-  `/inputs`) keep working on the Experiment's latest Run, and an Experiment's `state`, `results`
-  and `provenance` mirror its latest live Run's. A `PATCH` to done or failed with no running Run,
+- `POST /experiments/runs` makes an Experiment and its Run 1 together, and
+  `POST /experiments/<id>/inputs` links files into an Experiment (and its running Run). An
+  Experiment's `state`, `results` and `provenance` mirror its latest live Run's, and
+  `latestRun` is that Run's id. A `PATCH` to done or failed with no running Run,
   and an upload marked finished, add a finished Run. Results typed into an Experiment before
   it ever ran become a finished Run 1, labelled "Recorded by hand", when its first Run starts,
   so the new Run doesn't replace them.
 - A finish ends the Run it was meant for (`experiments.finish_target`, under the Experiment's
-  row lock): the Run named by `run`, or without one the running Run the caller started. A
+  row lock): `POST /runs/<id>/finish` names it, and a `PATCH` of the Experiment's state ends the
+  running Run only when the caller started it. A
   repeat of how the caller's latest finished Run ended is a retry, answered without change, so
   a finish retried after someone starts the next Run doesn't end that one (409 `running`).
 - Run changes reach the event stream as `{op: "run", change, id, experiment, node}`, followed
@@ -960,7 +962,7 @@ For local setup, see [Development](development.md).
   show, like HEIC) it says so and offers Open and Download instead of a broken image.
 - **Claude** gets `list_nodes`, `create_node`, `list_files`, `read_file`, `search_files`,
   `write_file`, `edit_file`, `list_experiments`, `create_experiment`, `start_run`, `finish_run`,
-  `set_experiment_results` (an alias of `finish_run` for a release), `update_experiment` and `propose_experiment` tools on the chat agent
+  `update_experiment` and `propose_experiment` tools on the chat agent
   (`services/agent/agent/workspace.py`), so it works with files even when no browser tab is open.
   The file tools take a `node` or an `experiment`; the chat context says where the user is,
   and inside an experiment Claude writes only there. `read_file` takes `offset`/`limit` in

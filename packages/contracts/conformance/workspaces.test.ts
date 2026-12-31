@@ -386,9 +386,9 @@ describe("workspaces: multi-workspace", { skip: !enabled && "STORAGE_URL and AUT
   test("an agent run keeps the workspace it started in", async () => {
     need();
     // A run started in ws2 records ws2, whatever the caller selects afterwards.
-    const run = await ok<{ id: string }>(201, "POST", "/experiments/runs", { headers: storageToken("workspaces|carol", ws2), json: { nodeId: ws2Node, title: "Pinned" } });
-    await ok(400, "POST", `/experiments/${run.id}/finish`, { headers: { ...storageToken("workspaces|carol", ws2), ...inWs(defaultWs) }, json: { results: { ok: true }, state: "done" } });
-    await ok(200, "POST", `/experiments/${run.id}/finish`, { headers: storageToken("workspaces|carol", ws2), json: { results: { ok: true }, state: "done" } });
+    const run = await ok<{ id: string; latestRun: string }>(201, "POST", "/experiments/runs", { headers: storageToken("workspaces|carol", ws2), json: { nodeId: ws2Node, title: "Pinned" } });
+    await ok(400, "POST", `/runs/${run.latestRun}/finish`, { headers: { ...storageToken("workspaces|carol", ws2), ...inWs(defaultWs) }, json: { results: { ok: true }, state: "done" } });
+    await ok(200, "POST", `/runs/${run.latestRun}/finish`, { headers: storageToken("workspaces|carol", ws2), json: { results: { ok: true }, state: "done" } });
     await ok(404, "GET", `/experiments/${run.id}`, { headers: storageToken("workspaces|carol", defaultWs) });
   });
 });

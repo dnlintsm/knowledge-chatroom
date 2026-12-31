@@ -156,7 +156,7 @@ The Python mode runs `services/agent` with Claude Code pointed at
 `e2e/mock-anthropic.mjs`, a stand-in for the Messages API that streams scripted turns
 (a reply, a `writeWorkspaceFile` call, a TL;DR for `/tldr`), so the whole path from the
 browser through the AG-UI adapter and the engine runs without a key. The mock agent
-server hands that run its skills (`GET /skills/run`) and writes the follow-up chips.
+server hands that run its skills (`GET /plugins/run`) and writes the follow-up chips.
 `PLAYWRIGHT_CHROMIUM_PATH` selects an already installed Chromium.
 
 CI builds first and serves that build. Locally the runner starts development

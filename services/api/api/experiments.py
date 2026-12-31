@@ -112,14 +112,16 @@ _COLUMNS = """
     (SELECT coalesce(jsonb_agg(jsonb_build_object('id', c.user_id, 'name', cu.name)
                                ORDER BY lower(coalesce(cu.name, cu.email, '')), c.created_at), '[]')
      FROM experiment_collaborators c JOIN users cu ON cu.id = c.user_id
-     WHERE c.experiment_id = e.id) AS collaborators"""
+     WHERE c.experiment_id = e.id) AS collaborators,
+    (SELECT r.id FROM runs r WHERE r.experiment_id = e.id AND r.deleted_at IS NULL
+     ORDER BY r.number DESC LIMIT 1) AS latest_run"""
 # The joins _COLUMNS needs: the author's and the maintainer's names.
 _PEOPLE = "LEFT JOIN users u ON u.id = e.author_id LEFT JOIN users mu ON mu.id = e.maintainer_id"
 
 
 def _to_experiment(row: tuple[Any, ...]) -> dict[str, Any]:
     (id_, node, author, author_name, title, hypothesis, params, results, status, state, forked, updated, provenance,
-     files, access, mine, maintainer, maintainer_name, maintainer_is_member, collaborators) = row  # fmt: skip
+     files, access, mine, maintainer, maintainer_name, maintainer_is_member, collaborators, latest_run) = row  # fmt: skip
     return {
         "id": str(id_),
         "nodeId": str(node) if node else None,
@@ -141,6 +143,7 @@ def _to_experiment(row: tuple[Any, ...]) -> dict[str, Any]:
         "maintainerName": maintainer_name,
         "maintainerIsMember": maintainer_is_member,
         "collaborators": [{"id": str(c["id"]), "name": c["name"]} for c in collaborators],
+        "latestRun": str(latest_run) if latest_run else None,
     }
 
 
@@ -463,7 +466,7 @@ async def finish_target(
 ) -> tuple[str, str | None]:
     """
     Which Run a finish ends, read with the Experiment's row locked. A named
-    `run` is that Run. Without one (clients from before Runs), a finish that
+    `run` is that Run. Without one (a PATCH of the state), a finish that
     repeats how the latest finished Run of `by` ended is a retry of it, even
     when a newer Run is running; otherwise it ends the running Run only when
     `by` started it, so a late retry never ends someone else's.
@@ -703,7 +706,7 @@ async def list_deleted(
     The deleted experiments `user_id` may restore (027_experiment_restore.sql),
     newest deletion first, each as an experiment's answer with `deletedAt` and
     `deletedBy`. `fileCount` is what a restore brings back, and `access` what
-    they would have once it is restored.
+    they would have once it is restored; `latestRun` isn't looked up.
     """
     cur = await conn.execute(
         """
@@ -713,7 +716,7 @@ async def list_deleted(
                             jsonb_build_object('id', %(user)s::uuid)))
                          AND d.status <> 'archived' THEN 'writer' ELSE 'reader' END,
                d.maintainer_id = %(user)s, d.maintainer_id, mu.name, d.maintainer_is_member,
-               d.collaborators, d.deleted_at, d.deleted_by, du.name, du.email, d.node_live
+               d.collaborators, NULL, d.deleted_at, d.deleted_by, du.name, du.email, d.node_live
         FROM deleted_experiments(%(ws)s, %(user)s) d
         LEFT JOIN users u ON u.id = d.author_id
         LEFT JOIN users mu ON mu.id = d.maintainer_id
@@ -723,10 +726,10 @@ async def list_deleted(
     )
     found = []
     for row in await cur.fetchall():
-        deleted_at, deleted_by, name, email, node_live = row[20:]
+        deleted_at, deleted_by, name, email, node_live = row[21:]
         found.append(
             {
-                **_to_experiment(row[:20]),
+                **_to_experiment(row[:21]),
                 "deletedAt": iso(deleted_at),
                 "deletedBy": None
                 if deleted_by is None
@@ -870,11 +873,3 @@ async def record_read(
     )
     added = await cur.fetchone()
     return None if added is None else added[0]
-
-
-async def reads(
-    conn: AsyncConnection, workspace_id: str, experiment_id: str
-) -> list[dict[str, Any]]:
-    """What agents read of the recorded files of the experiment's latest Run while it ran, first read first."""
-    newest = await runs.latest(conn, workspace_id, experiment_id)
-    return [] if newest is None else await runs.reads(conn, workspace_id, newest["id"])

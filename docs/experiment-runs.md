@@ -63,31 +63,31 @@ over, and adds "Import folder as Experiment".
 8. **Rerun chains are not merged.** A `rerunOf` chain is evidence that one run followed
    another, not that they share a hypothesis (#267). Each Experiment in a chain stays its own,
    and its Run 1 says what it reran. Merging Experiments is not part of this batch.
-9. **The storage API names the Run.** New routes act on Runs (see below). The old run routes
-   (`POST /experiments/runs`, `/experiments/{id}/finish`, `/reads`, `/inputs`) keep working
-   until 0.6.0, acting on the Experiment's latest Run, and are marked deprecated in
-   `storage.yaml`. An Experiment's `results`, `state` and `provenance` fields stay until
-   then as its latest live Run's, and its `params` are its planned parameters. A `PATCH` of
+9. **The storage API names the Run.** New routes act on Runs (see below). The old
+   `POST /experiments/{id}/finish` and `GET /experiments/{id}/reads` were removed in 0.6.0.
+   Two older routes stay, since nothing else does what they do: `POST /experiments/runs` makes
+   an Experiment with its inputs and Run 1 in one step (a bad input leaves nothing behind),
+   and `POST /experiments/{id}/inputs` adds inputs before the first Run or while one runs.
+   An Experiment's `results`, `state` and `provenance` are its latest live Run's, `latestRun`
+   is that Run's id, and its `params` are its planned parameters. A `PATCH` of
    its state to done or failed with no Run running adds a finished Run, and so does an upload
-   marked finished, so older clients still leave a record. Results typed into an Experiment
+   marked finished. Results typed into an Experiment
    before it ever ran become a finished Run 1, "Recorded by hand", when its first Run starts,
    so they aren't replaced by the new Run's.
    **A finish ends the Run it was meant for, never a later one.** A finish whose answer was
-   lost may be retried after someone has started the next Run, so the old finish routes
-   decide which Run they end with the Experiment's row locked:
-   - `POST /experiments/{id}/finish` takes an optional `run` (the Run's id). With it, that Run
-     ends; if it already ended exactly so, the call is answered without change, and otherwise
-     it is refused. It never touches another Run.
-   - Without `run`, a finish that repeats how the caller's latest finished Run ended is a
-     retry of it, answered without change, while a newer Run keeps running. Otherwise it ends
-     the running Run only when the caller started it. A Run someone else started is left
-     running, and the call answers 409 with `running` naming it.
-   - A `PATCH` of the state to done or failed follows the same rule, and
-     `POST /runs/{id}/finish` always names its Run.
+   lost may be retried after someone has started the next Run, so which Run ends is decided
+   with the Experiment's row locked:
+   - `POST /runs/{id}/finish` names its Run. That Run ends; if it already ended exactly so, the
+     call is answered without change, and otherwise it is refused. It never touches another Run.
+   - A `PATCH` of the Experiment's state to done or failed names none. One that
+     repeats how the caller's latest finished Run ended is a retry of it, answered without
+     change, while a newer Run keeps running. Otherwise it ends the running Run only when the
+     caller started it. A Run someone else started is left running, and the call answers 409
+     with `running` naming it.
 10. **Claude starts and finishes Runs.** `create_experiment` (a new Experiment with Run 1)
     stays. `start_run` starts another Run in an Experiment the user can work on, and
-    `finish_run` records its results. `set_experiment_results` stays as an alias for a release,
-    so saved chats and older skills still work. Claude still can't archive, delete or restore.
+    `finish_run` records its results. (`set_experiment_results`, its alias by the Experiment's id,
+    was removed in 0.6.0.) Claude still can't archive, delete or restore.
 11. **A folder stays a folder until someone imports it.** A folder named `experiments/`, or
     anything else, is only files. **Import folder as Experiment** makes one from a folder
     already in the workspace (see below).
@@ -137,7 +137,7 @@ over, and adds "Import folder as Experiment".
 | `POST /runs/{id}/rerun` | `{experiment?}`: the Run's own Experiment for another Run there (needs work access), or `null` or nothing for a new one of yours. Any other Experiment is a 400. |
 | `PATCH /runs/{id}` | `{label?, archived?}`. |
 | `DELETE /runs/{id}`, `POST /runs/{id}/restore` | Soft delete and undo. |
-| `GET /runs/{id}/reads` | The Rules reads, as today's `/experiments/{id}/reads`. |
+| `GET /runs/{id}/reads` | The Rules reads. |
 | `GET /runs/{id}/files`, `GET /runs/{id}/files/{path}` | The file record, and a recorded file's bytes, with the checks of reading that Experiment's files. |
 | `GET /runs?node=&descendants=&experiment=` | Runs to compare, with each one's Experiment. |
 | `POST /experiments/import` | Import a folder (above). |
@@ -173,8 +173,7 @@ Experiment's events, followed by the Experiment's own update event.
   one has Run 1 with the same parameters, results, provenance and Rules reads, and a record
   marked as taken at migration; a running one finishes as Run 1; a rerun chain stays separate
   Experiments with `rerun_of` mapped to Run 1 ids; old links (`/?experiment_id=`) open.
-- The deprecated routes and `set_experiment_results` still work and act on the latest Run.
-- A retry of Run 1's finish through `POST /experiments/{id}/finish`, after a collaborator
+- A retry of Run 1's finish through a `PATCH` of the state, after a collaborator
   starts Run 2, leaves Run 2 running with no results; a different finish naming no Run gets
   409 with `running: 2`; naming Run 2 ends it.
 - Import: preview changes nothing; copy keeps the folder; move removes what it imported and
@@ -197,8 +196,8 @@ Experiment's events, followed by the Experiment's own update event.
 - **One running Run per Experiment.** The other option gives each Run a folder of its own in
   the working files (`runs/2/`), so runs can overlap, at the cost of a less simple working
   copy.
-- **How long the deprecated routes stay.** This spec said one release; they stay until 0.6.0,
-  because Claude's `start_run` and `set_experiment_results` still call them.
+- **How long the older routes stay.** This spec said one release. `/finish` and `/reads` went in
+  0.6.0; `POST /experiments/runs` and `/inputs` stay (decision 9).
 - **Importing out of a restricted node.** This spec asks for Full access on the restricted
   node. The other option treats it like any copy a reader can make, since they could download
   and upload the files.
