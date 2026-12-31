@@ -1,18 +1,12 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
+import { shot } from "./shot";
 
 /**
  * Pipelines (docs/pipeline-identities.md, "Screens"): made from the workspace
  * switcher, used from a script with their key, shown on the Runs they start,
  * and revoked. Storage mode, with api-py serving pipelines (PIPELINES=on).
- * Screenshots continue runs.spec.ts's numbering.
  */
-const SCREENSHOT_DIR = "preview/screenshots";
-
-async function shot(page: Page, name: string) {
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/${name}.png` });
-}
 
 async function openPipelines(page: Page) {
   await page.getByRole("button", { name: "Switch workspace" }).click();
@@ -39,7 +33,7 @@ test("a pipeline is made with its places and operations, runs with its key, says
   await form.getByRole("textbox", { name: "Find a place" }).fill(name);
   await form.getByRole("checkbox", { name }).click();
   await form.getByRole("checkbox", { name: /^Runs/ }).click();
-  await shot(page, "02j-new-pipeline");
+  await shot(page, "runs/pipeline-new");
   await form.getByRole("button", { name: "Make pipeline" }).click();
 
   // The key, once.
@@ -47,7 +41,7 @@ test("a pipeline is made with its places and operations, runs with its key, says
   await expect(reveal).toContainText("You won't see this key again");
   const secret = (await reveal.getByTestId("pipeline-secret").textContent())!.trim();
   expect(secret).toMatch(/^kcp_[A-Za-z0-9_-]{43}$/);
-  await shot(page, "02k-pipeline-key");
+  await shot(page, "runs/pipeline-key");
   await reveal.getByRole("button", { name: "Done" }).click();
 
   // A script uses it: in its place, an Experiment and a Run; elsewhere, nothing.
@@ -67,7 +61,7 @@ test("a pipeline is made with its places and operations, runs with its key, says
   await expect(card).toContainText(name);
   await expect(card).toContainText("read, runs");
   await expect(card).toContainText("last used");
-  await shot(page, "02l-pipelines");
+  await shot(page, "runs/pipeline-list");
 
   // Revoked: the next request with its key is refused.
   await card.getByRole("button", { name: "Revoke", exact: true }).click();
@@ -86,5 +80,5 @@ test("a pipeline is made with its places and operations, runs with its key, says
   await expect(view).toContainText(/Pipeline Nightly etch import, key …\S{4}, for /);
   await expect(view).toContainText(`access, narrowed to ${name}: read, runs`);
   await expect(view).toContainText("Its pipeline was revoked while it ran");
-  await shot(page, "02m-run-ran-as");
+  await shot(page, "runs/run-by-pipeline");
 });

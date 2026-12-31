@@ -169,11 +169,12 @@ flows.
 - For multi-panel, new-layout, or major UX proposals, file an issue with the
   **UI proposal** template first so codebase assumptions, visibility/permissions,
   and phased slices are agreed on before implementation.
-- For user-visible UI PRs, write preview PNGs to `preview/screenshots/*.png`
-  using the local `shot()` helper in
+- For user-visible UI PRs, capture the screens with `shot(page, "<area>/<name>")`
+  from [`e2e/shot.ts`](../../e2e/shot.ts) in
   [`e2e/preview.spec.ts`](../../e2e/preview.spec.ts) (browser suite) or
-  [`e2e/runs.spec.ts`](../../e2e/runs.spec.ts) (storage suite). The PR preview
-  publisher (`.github/workflows/ui-preview.yml`) collects only
-  `preview/screenshots/*.png`—regular Playwright attachments do not appear in
+  [`e2e/runs.spec.ts`](../../e2e/runs.spec.ts) (storage suite); see
+  [how to name one](../testing.md#preview-screenshots). The PR preview
+  publisher (`.github/workflows/ui-preview.yml`) collects only what `shot()`
+  writes—regular Playwright attachments do not appear in
   the PR comment. On fork PRs, `publish` is skipped; review screenshots from the
   workflow run artifacts instead.

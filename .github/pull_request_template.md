@@ -12,8 +12,8 @@
      - Confirm tokens and `components/ui/` primitives were reused (no hardcoded colors).
      - Confirm empty/loading/error, light & dark themes, narrow/mobile width,
        role/visibility states, and keyboard focus / IME behavior where relevant.
-     - Add or update a `shot()` step writing to `preview/screenshots/*.png`
-       (`e2e/preview.spec.ts` or `e2e/runs.spec.ts`) so the preview comment shows it. -->
+     - Add or update a `shot(page, "<area>/<name>")` step (`e2e/preview.spec.ts` or
+       `e2e/runs.spec.ts`; naming: docs/testing.md) so the preview comment shows it. -->
 
 ## Docs
 
