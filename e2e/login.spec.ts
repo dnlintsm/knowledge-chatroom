@@ -977,11 +977,15 @@ test("the Admin panel is one place to manage a workspace, and a Member only gets
 
 test("on a phone, the top bar in Japanese keeps Share and Admin on one line and named", async ({ browser }) => {
   const alice = await signIn(browser, "Alice Admin");
+  // A workspace of her own: in the default one she may be a Member by now, without either button.
+  const made = await api(alice).post("/api/workspaces", { data: { name: `Phone lab ${Date.now()}` } });
+  expect(made.status()).toBe(201);
+  const { slug } = (await made.json()) as { slug: string };
   await alice.context().addCookies([
     { name: "knowledge-chatroom.locale", value: "ja", url: new URL("/", alice.url()).href },
   ]);
   await alice.setViewportSize({ width: 390, height: 844 });
-  await alice.reload();
+  await alice.goto(`/w/${slug}`);
   for (const name of ["共有", "管理者"]) {
     const button = alice.getByRole("button", { name, exact: true });
     await expect(button).toBeInViewport({ ratio: 1 });
