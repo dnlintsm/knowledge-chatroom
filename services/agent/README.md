@@ -178,6 +178,9 @@ stop the run, and `empty()` ends the turn with no text (`tests/test_failures.py`
 `tests/test_interrupted_answer.py` replays what a real Claude Code sent the SDK when the
 API failed after part of an answer, recorded in `tests/interrupted_answer.json`.
 
+[The routing test set](evals/README.md) runs written requests on a real model and counts which
+skill or tool the agent picks. It is run by hand; `tests/test_evals.py` tests it with a scripted model.
+
 `pnpm test:e2e:python`, from the repository root, runs the chat in the browser against
 this agent with the real Claude Code and a scripted model (`e2e/mock-anthropic.mjs`):
 a reply, a browser tool and its result, a `/tldr` skill and the follow-up chips

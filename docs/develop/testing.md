@@ -15,6 +15,7 @@ The default test command runs only fast units; integration and E2E are explicit.
 | `pnpm test:e2e:python` | Chromium + uv (`uv sync --package agent`) | The chat on the Python agent (`services/agent`, `AGENT_URL`) with a real Claude Code engine and a scripted model: replies, a browser tool, a skill, follow-up chips, and an answer the model's API interrupts |
 | `pnpm test:e2e:python-storage` | Chromium + uv + PostgreSQL + S3 | Real Python API and chat agent: streamed replies, built-in skill, reload from persisted history; only the model is scripted |
 | `pnpm test:live` | Chromium + uv + Anthropic key | Opt-in live smoke coverage: the browser suite with the chat on the Python agent and the real model |
+| `cd services/agent && uv run python -m evals` | uv + a model (key or gateway) | Opt-in [routing test set](../../services/agent/evals/README.md): which skill or tool the chat agent picks for written requests, counted per model |
 
 Units use `playwright.unit.config.ts`, start no server and do not require a
 browser installation. Put new pure frontend specs under `tests/unit`.
