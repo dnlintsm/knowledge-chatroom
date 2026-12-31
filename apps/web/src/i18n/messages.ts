@@ -32,6 +32,12 @@ export function withFallback(base: Messages, translation: { [K in keyof Messages
 
 export async function loadMessages(locale: Locale): Promise<Messages> {
   const en = (await import("./en.json")).default;
-  if (locale === "en") return en;
-  return withFallback(en, (await import("./zh-TW.json")).default);
+  switch (locale) {
+    case "en":
+      return en;
+    case "zh-TW":
+      return withFallback(en, (await import("./zh-TW.json")).default);
+    case "ja":
+      return withFallback(en, (await import("./ja.json")).default);
+  }
 }

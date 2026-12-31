@@ -184,7 +184,7 @@ that area's section. A screenshot the pull request adds is also shown at the top
 - The name says what the screen shows (`skills/hub-update`), in lowercase words joined by
   hyphens, without a number. Related screens start with the same word, so they are listed
   together (`chat/steps-running`, `chat/steps-open`).
-- A variant of a screen ends with `-dark`, `-phone` or `-zh-tw`, in that order:
+- A variant of a screen ends with `-dark`, `-phone`, `-zh-tw` or `-ja`, in that order:
   `chat-sharing/shared-copy-phone-zh-tw`.
 - Each name is used once. `tests/unit/preview-shots.spec.ts` checks these rules.
 

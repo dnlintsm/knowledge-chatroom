@@ -975,6 +975,28 @@ test("the Admin panel is one place to manage a workspace, and a Member only gets
   await bob.context().close();
 });
 
+test("on a phone, the top bar in Japanese keeps Share and Admin on one line and named", async ({ browser }) => {
+  const alice = await signIn(browser, "Alice Admin");
+  // A workspace of her own: in the default one she may be a Member by now, without either button.
+  const made = await api(alice).post("/api/workspaces", { data: { name: `Phone lab ${Date.now()}` } });
+  expect(made.status()).toBe(201);
+  const { slug } = (await made.json()) as { slug: string };
+  await alice.context().addCookies([
+    { name: "knowledge-chatroom.locale", value: "ja", url: new URL("/", alice.url()).href },
+  ]);
+  await alice.setViewportSize({ width: 390, height: 844 });
+  await alice.goto(`/w/${slug}`);
+  for (const name of ["共有", "管理者"]) {
+    const button = alice.getByRole("button", { name, exact: true });
+    await expect(button).toBeInViewport({ ratio: 1 });
+    // A label that breaks one character per line grows past the button's own height.
+    expect(await button.evaluate((el) => el.scrollHeight <= el.clientHeight), name).toBe(true);
+  }
+  await expect(alice.getByRole("button", { name: "アカウント" })).toBeInViewport({ ratio: 1 });
+  await shot(alice, "workspace/header-phone-ja");
+  await alice.context().close();
+});
+
 test("restricting a node: the preview, the lock, and who keeps it", async ({ browser }) => {
   const alice = await signIn(browser, "Alice Admin");
   const bob = await signIn(browser, "Bob Builder");

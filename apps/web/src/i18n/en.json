@@ -1544,6 +1544,7 @@
     "leaveAction": "Leave",
     "parameters": "Parameters",
     "noneRecorded": "None recorded.",
+    "addRow": "Add {singular}",
     "rowName": "{singular} name",
     "namePlaceholder": "name",
     "value": "{value} value",

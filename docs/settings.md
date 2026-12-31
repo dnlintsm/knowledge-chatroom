@@ -46,7 +46,7 @@ The Next.js UI (`apps/web`, with `packages/contracts`).
 | `OIDC_OFFLINE_ACCESS` | unset | Only `true` also asks the provider for `offline_access`, so that servers with [`tokenExchange`](mcp-servers.md#tokens-the-chatroom-gets-from-keycloak) keep working after the provider's own session ends. The provider may refuse the sign-in of a user who isn't allowed it. |
 | `RULES_API_URL` | unset | Rules API the server calls for Generate Rules (`GET <url>?run=<title>&experiment=<id>`); unset, the built-in mock answers, and the file says its rules are a sample. |
 | `STORAGE_TOKEN_SECONDS` | `3600` | Lifetime of the storage and memory tokens signed for a remote backend: whole seconds from 60 to 86400, else signing fails. api-py must have the same value. |
-| `UI_DEFAULT_LOCALE` | `en` | Default interface language, `en` or `zh-TW`. Invalid values fall back to English. A browser choice in Settings → Appearance takes priority across workspaces. [Translation coverage](i18n.md). |
+| `UI_DEFAULT_LOCALE` | `en` | Default interface language, `en`, `zh-TW` or `ja`. Invalid values fall back to English. A browser choice in Settings → Appearance takes priority across workspaces. [Translation coverage](i18n.md). |
 
 Next.js sets `NODE_ENV` and `NEXT_RUNTIME` itself. In a production build (`NODE_ENV=production`)
 missing login settings stop startup and `AUTH_ALLOW_HTTP` is ignored. `next.config.ts` also
