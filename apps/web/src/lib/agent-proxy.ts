@@ -34,7 +34,7 @@ const FORWARDED_RESPONSE_HEADERS = [
   "x-content-type-options",
 ];
 
-// A pipeline's key (docs/pipeline-identities.md), forwarded to the API server, which looks it up.
+// A pipeline's key (docs/specs/pipeline-identities.md), forwarded to the API server, which looks it up.
 export const PIPELINE_HEADER = "x-knowledge-pipeline";
 const PIPELINE_KEY = /^Bearer\s+(kcp_\S+)$/i;
 

@@ -39,7 +39,7 @@ function keyResults(results: Record<string, unknown>) {
   return entries.length > 3 ? `${shown} · +${entries.length - 3}` : shown;
 }
 
-/** What the Run view offers from the Experiment's discussion (docs/discussion.md, "Screens"). */
+/** What the Run view offers from the Experiment's discussion (docs/specs/discussion.md, "Screens"). */
 export interface RunTalk {
   /** Whether you may start a thread here now. */
   canComment: boolean;
@@ -52,7 +52,7 @@ export interface RunTalk {
 }
 
 /**
- * An Experiment's Runs (docs/experiment-runs.md): each execution of its
+ * An Experiment's Runs (docs/specs/experiment-runs.md): each execution of its
  * question, newest first. Its maintainer and collaborators start a new one
  * from the planned parameters; one runs at a time. Opening a Run shows what
  * it ran with, what came out, and its files as recorded.

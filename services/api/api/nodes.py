@@ -222,7 +222,7 @@ async def remove(
     """
     Soft-deletes the node, everything below it, and their files. History stays.
     Refused as a whole when a restricted node below it lacks the user's Full
-    access (docs/restricted-knowledge.md, decision 10).
+    access (docs/specs/restricted-knowledge.md, decision 10).
     """
     if not is_uuid(node_id):
         return False

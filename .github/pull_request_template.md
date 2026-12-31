@@ -8,12 +8,12 @@
 ## Tests
 
 <!-- What you ran (pnpm check:web, pytest, conformance, which E2E modes) and what you did
-     not test. For user-visible UI changes (see docs/design/SYSTEM.md):
+     not test. For user-visible UI changes (see docs/develop/design-system.md):
      - Confirm tokens and `components/ui/` primitives were reused (no hardcoded colors).
      - Confirm empty/loading/error, light & dark themes, narrow/mobile width,
        role/visibility states, and keyboard focus / IME behavior where relevant.
      - Add or update a `shot(page, "<area>/<name>")` step (`e2e/preview.spec.ts` or
-       `e2e/runs.spec.ts`; naming: docs/testing.md) so the preview comment shows it. -->
+       `e2e/runs.spec.ts`; naming: docs/develop/testing.md) so the preview comment shows it. -->
 
 ## Docs
 

@@ -11,7 +11,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 }
 
 /**
- * The manual's list of pages (docs/help.md). Like every page of it, it needs no
+ * The manual's list of pages (docs/develop/help.md). Like every page of it, it needs no
  * sign-in and asks for nothing of any workspace: someone who can't get in needs
  * help too.
  */

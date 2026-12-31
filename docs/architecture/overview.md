@@ -3,7 +3,7 @@
 The browser renders a Next.js workspace. CopilotKit's runtime route connects to an AG-UI
 chat agent: by default the Python chat agent (`services/agent`, port 9300), which runs
 the Claude Agent SDK. With `AGENT_URL` set, the chat goes to a remote backend's
-`/agent/report` instead ([Remote agent backend](remote-agent.md)), and each run carries the
+`/agent/report` instead ([Remote agent backend](../integrate/remote-agent.md)), and each run carries the
 user and their place in `forwardedProps.knowledge_chatroom`.
 The Python API server (`services/api`, at `LOCAL_AGENT_URL`) serves storage, skills,
 memory, chat history and every route but the chat itself, and applies the database
@@ -114,7 +114,7 @@ host must have; the run fails rather than run a command unsandboxed):
 - **No instructions**: a `CLAUDE.md` or rules file a script leaves in a subfolder is not read
   (`claudeMdExcludes`).
 - **No limits of its own**: CPU, memory and disk are the container's
-  ([Deployment](deployment.md#skill-scripts)).
+  ([Deployment](../operate/deployment.md#skill-scripts)).
 - **No secrets**: the run's environment keeps only basics such as `PATH`, `HOME`, the locale and
   the model, so no `DATABASE_URL`, `AUTH_SECRET`, S3 or proxy settings. The SDK itself needs an
   API key, and its commands would inherit it, so the run gets a stand-in key that only a proxy
@@ -361,7 +361,7 @@ is no separate run folder or mode (issue #82):
   version of its `models/general_rules.md` that its agent or a tool reads is recorded
   (`GET /runs/<id>/reads`), and at the end the record keeps those reads and the
   version present then, so it says which Rules were read (see
-  [run-evidence.md](run-evidence.md)).
+  [run-evidence.md](../specs/run-evidence.md)).
 - **Reruns** (`create_experiment` with `rerunOf`, `Session.rerun`): a new run in the same
   place with the old run's parameters and hypothesis, and its inputs read from its `inputs/`
   at the content (SHA-256) its provenance records, even if they were edited since (#187),
@@ -382,9 +382,9 @@ is no separate run folder or mode (issue #82):
 Runs need server storage; a browser-only workspace has none.
 
 Input drift, reading past versions, recording which Rules a run read, and restoring deleted
-Experiments are specified in [run-evidence.md](run-evidence.md) (#267).
+Experiments are specified in [run-evidence.md](../specs/run-evidence.md) (#267).
 Making a Run its own record under an Experiment, and importing a folder as an Experiment, are
-specified in [experiment-runs.md](experiment-runs.md). In storage, a **Run** is now its own
+specified in [experiment-runs.md](../specs/experiment-runs.md). In storage, a **Run** is now its own
 record (`runs`, migration `029_runs.sql`, `services/api/api/runs.py`):
 
 - Each Run has a number in its Experiment, an optional label, the parameters it ran with,
@@ -590,7 +590,7 @@ server storage the chips stay in the browser (`apps/web/src/components/workspace
 the tools of each server whose chip is on. The agent doesn't read `MCP_SERVERS`: each run asks the API server for its
 skills and servers (`GET /plugins/run`, with the run's storage token), and fills in `${VAR}`
 in a server's headers and `env` from its own environment. The configuration is in
-[Development](development.md#outside-mcp-servers).
+[Development](../develop/setup.md#outside-mcp-servers).
 
 Paper search (`services/papers-mcp`) is the first such server. Results of its
 `search_papers`, `related_papers` and `get_paper` tools render as paper cards
@@ -802,7 +802,7 @@ Workspace files can live in Postgres + an S3-compatible object store instead of
 the browser (see issue #4). It is optional; without
 `DATABASE_URL` the app runs as before.
 
-For local setup, see [Development](development.md).
+For local setup, see [Development](../develop/setup.md).
 
 - **Postgres** (15 or newer) holds the file tree, every version of every file, and who
   wrote it (`services/api/migrations`). Migrations run when the Python API
@@ -834,7 +834,7 @@ For local setup, see [Development](development.md).
   (with everything below it), and every `/api/files` route takes `?node=<id>`. A node can be
   restricted (`/api/nodes/<id>/restriction`), which stops grants above it from reaching it;
   `/api/nodes/<id>/access` says who can open a node and why
-  ([Restricted Knowledge nodes](restricted-knowledge.md)).
+  ([Restricted Knowledge nodes](../specs/restricted-knowledge.md)).
 - **Experiments**: anyone who can view a node (usually a process) can fork it into an
   experiment. The experiment gets its own copy of the node's file list, pointing at the same
   stored bytes, and from then on every change, by the user or by Claude, stays in the
@@ -846,7 +846,7 @@ For local setup, see [Development](development.md).
   `GET|POST /api/experiments` lists (optionally `?node=<id>`, or `?node=root`) and forks
   (`nodeId: null` for the root), `GET|PATCH|DELETE /api/experiments/<id>` reads, changes and deletes
   one (`GET /api/experiments?deleted=1` and `POST /api/experiments/<id>/restore` undo a delete,
-  [Run evidence](run-evidence.md)), and every `/api/files` route takes `?experiment=<id>`. In the Knowledge view,
+  [Run evidence](../specs/run-evidence.md)), and every `/api/files` route takes `?experiment=<id>`. In the Knowledge view,
   experiments sit under their node (root ones under Workspace) with their status and state,
   and the Experiment tab holds the details and a comparison table. Its author brings its results to the node by proposing them (below).
 - **Proposed changes**: a change to a node's file can wait for review instead of landing at
@@ -920,7 +920,7 @@ For local setup, see [Development](development.md).
   Claude's tools in a chat act as the person chatting.
 - **Pipelines** (`PIPELINES=on`): work that runs on its own (an import, a nightly
   analysis) gets a named pipeline with keys instead of a person's login
-  ([Pipeline identities](pipeline-identities.md)). A pipeline acts for its owner, narrowed to
+  ([Pipeline identities](../specs/pipeline-identities.md)). A pipeline acts for its owner, narrowed to
   its places and operations (`services/api/api/pipelines.py`, and `Session.reaches`
   for the places). The web app takes a key as `Authorization: Bearer kcp_...` on the files,
   nodes, experiments, runs, search and proposals routes only, and forwards it as
@@ -949,7 +949,7 @@ For local setup, see [Development](development.md).
   and writes data. A user's transaction has switched role, so only the per-user policies
   apply to it.
 - **Reports** (`services/api/api/reports.py`, `047_reports.sql`, `048_report_chats.sql`): problems and ideas people
-  send from inside the app, for the platform admins ([Reports](reports.md)). They belong to
+  send from inside the app, for the platform admins ([Reports](../operate/reports.md)). They belong to
   no workspace, and their screenshots are kept apart from files so they can be deleted. One about a chat reply
   can carry its question and answer, which the browser sends when the person ticks them.
 - **Download links**: set `S3_PUBLIC_URL` to the object store's address as browsers reach it
@@ -991,7 +991,7 @@ For local setup, see [Development](development.md).
   "Storage unreachable" and asks again every few seconds, so edits are never made to a
   browser copy that would not be uploaded.
 - **Tests**: `pnpm test:conformance` and the api-py tests require `TEST_DATABASE_URL` and
-  `S3_ENDPOINT`; they reset a disposable test database. See [Testing](testing.md).
+  `S3_ENDPOINT`; they reset a disposable test database. See [Testing](../develop/testing.md).
 
 
 ## Boundaries when changing code
@@ -1023,7 +1023,7 @@ service has to match (issue #169). `pnpm -C packages/contracts openapi` generate
 `src/generated/storage-api.ts` from it, and the Quality workflow fails when that file
 is out of date. The chat run itself (`POST /`) is AG-UI's contract, not this one.
 `pnpm test:conformance` checks the running API server's real
-answers against the spec, operation by operation ([Testing](testing.md)). Python gets
+answers against the spec, operation by operation ([Testing](../develop/testing.md)). Python gets
 pydantic models from the same spec: `knowledge_chatroom.api` in `packages/knowledge`,
 written by `uv run datamodel-codegen` there, one model per schema and one per operation's
 inline request or answer (`ListChatsResponse`, `SetSkillModeRequest`). The Quality workflow

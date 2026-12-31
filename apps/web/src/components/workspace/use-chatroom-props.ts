@@ -14,7 +14,7 @@ import { useToolMenu } from "./tool-menu";
  * `forwardedProps.knowledge_chatroom` with every run, the first one of a chat
  * included; the server adds the user
  * (src/lib/chatroom-props.ts). A backend can then set up a thread's agent for
- * that user and place (docs/remote-agent.md).
+ * that user and place (docs/integrate/remote-agent.md).
  */
 export function useChatroomProps() {
   const { storageMode, lineage, experiment, activeFile, files } = useWorkspace();

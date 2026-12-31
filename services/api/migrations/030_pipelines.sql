@@ -1,4 +1,4 @@
--- Pipelines (docs/pipeline-identities.md): named, revocable identities for
+-- Pipelines (docs/specs/pipeline-identities.md): named, revocable identities for
 -- work that runs on its own. A pipeline acts for its owner, a member of the
 -- workspace, narrowed to its places and operations, and holds keys that are
 -- looked up on every request, so revoking one takes effect at the next.

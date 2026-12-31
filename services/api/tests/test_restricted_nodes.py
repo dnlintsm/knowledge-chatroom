@@ -1,4 +1,4 @@
-"""Restricted Knowledge nodes (028_restricted_nodes.sql, docs/restricted-knowledge.md).
+"""Restricted Knowledge nodes (028_restricted_nodes.sql, docs/specs/restricted-knowledge.md).
 
 Needs TEST_DATABASE_URL and S3_ENDPOINT, as test_files.py.
 """

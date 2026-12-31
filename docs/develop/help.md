@@ -14,7 +14,7 @@ running.
 ## Languages
 
 The pages are in English and Traditional Chinese (`HELP_LANGUAGES` in
-[`pages.ts`](../apps/web/src/help/pages.ts)). They open in the interface's language. An
+[`pages.ts`](../../apps/web/src/help/pages.ts)). They open in the interface's language. An
 interface language without a manual gets the English one, with a note that says so.
 
 The switch on the page changes the manual only. It puts `?lang=` in the address, which goes
@@ -30,7 +30,7 @@ Four things are special:
 
 | Write | For |
 | --- | --- |
-| `{ui:files.newFile}` | A button's name, by its key in the [message catalog](../apps/web/src/i18n/en.json). It shows in bold. Never type a button's name yourself: a renamed button would leave the page wrong. |
+| `{ui:files.newFile}` | A button's name, by its key in the [message catalog](../../apps/web/src/i18n/en.json). It shows in bold. Never type a button's name yourself: a renamed button would leave the page wrong. |
 | `{assistant}` | The assistant's name. |
 | `## My heading {#my-section}` | A section's id. Every `##` needs one, the same in every language. Links from outside use it, so keep it when you reword the heading. |
 | `[text](troubleshooting.md#report)` | A link to another help page. |
@@ -43,7 +43,7 @@ The first paragraph is also the page's summary in the list of pages.
   have the same pages, sections, links and button names, and that all of those exist.
 
 To add a page, add its id to `HELP_PAGES`, a file for each language, and both to
-[`content.ts`](../apps/web/src/help/content.ts).
+[`content.ts`](../../apps/web/src/help/content.ts).
 
 To write the manual in another interface language, add it to `HELP_LANGUAGES` and
 `content.ts` with every page translated.

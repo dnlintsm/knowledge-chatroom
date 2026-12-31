@@ -1,9 +1,9 @@
--- Runs (docs/experiment-runs.md): an Experiment is the question, a Run one
+-- Runs (docs/specs/experiment-runs.md): an Experiment is the question, a Run one
 -- execution of it. A Run has its own number in the Experiment, the parameters
 -- it ran with, its results and state, its provenance, the Rules reads, and at
 -- finish a record of every file of the Experiment as it was then (path,
 -- version, sha256, size). Runs work in the Experiment's working files, so the
--- record, not a copy, is the evidence (docs/run-evidence.md, decision 1).
+-- record, not a copy, is the evidence (docs/specs/run-evidence.md, decision 1).
 --
 -- For one release the Experiment's own state, results and provenance stay,
 -- as its latest live Run's, so the routes that predate Runs keep answering.

@@ -17,7 +17,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   return { title: title ? `${title} · ${t("title")}` : t("title") };
 }
 
-/** One page of the manual (docs/help.md). */
+/** One page of the manual (docs/develop/help.md). */
 export default async function HelpTopicPage({ params, searchParams }: Props) {
   const { page } = await params;
   if (!isHelpPage(page)) notFound();

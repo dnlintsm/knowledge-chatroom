@@ -152,7 +152,7 @@ export interface paths {
         };
         /**
          * Who can open a node, and why
-         * @description Everyone who can open the node, with their role and every source of it: a grant here, on an ancestor or on the root, directly or through a group. Sources above a restricted node don't count. Needs Full access on the node, or an Owner or Admin who sees it in the tree (docs/restricted-knowledge.md). Storage tokens can't ask (403).
+         * @description Everyone who can open the node, with their role and every source of it: a grant here, on an ancestor or on the root, directly or through a group. Sources above a restricted node don't count. Needs Full access on the node, or an Owner or Admin who sees it in the tree (docs/specs/restricted-knowledge.md). Storage tokens can't ask (403).
          */
         get: operations["getNodeAccess"];
         put?: never;
@@ -387,7 +387,7 @@ export interface paths {
         /**
          * Hand an experiment over to another member
          * @description Its maintainer can, and an Owner or Admin of the workspace once it isn't a draft
-         *     (docs/workspaces.md, "Experiment handover"). The new maintainer must be a member
+         *     (docs/specs/workspaces.md, "Experiment handover"). The new maintainer must be a member
          *     who can view its node (400 otherwise). The previous maintainer stays on as a
          *     collaborator unless keepAsCollaborator is false, but only while they are still a
          *     member. Its author never changes. Storage tokens can't (403).
@@ -466,7 +466,7 @@ export interface paths {
         };
         /**
          * An experiment's discussion, as threads
-         * @description Its threads, newest activity first, each with its replies oldest first, what the asking user may do with each comment, and the conclusions proposed from it. For whoever can see the experiment (docs/discussion.md); a deleted or removed comment keeps its place with no text. Storage tokens read it too; pipelines can't (403).
+         * @description Its threads, newest activity first, each with its replies oldest first, what the asking user may do with each comment, and the conclusions proposed from it. For whoever can see the experiment (docs/specs/discussion.md); a deleted or removed comment keeps its place with no text. Storage tokens read it too; pipelines can't (403).
          */
         get: operations["listComments"];
         put?: never;
@@ -1904,7 +1904,7 @@ export interface paths {
         /**
          * The Ed25519 key that verifies identity and storage tokens
          * @description Outside services (MCP servers, a remote agent backend) verify `X-Knowledge-User` and
-         *     `X-Knowledge-Storage` tokens with this key instead of AUTH_SECRET (docs/remote-agent.md).
+         *     `X-Knowledge-Storage` tokens with this key instead of AUTH_SECRET (docs/integrate/remote-agent.md).
          */
         get: operations["getIdentityPublicKey"];
         put?: never;
@@ -3586,7 +3586,7 @@ export interface components {
             /** @description Live files attached directly to this node. */
             fileCount: number;
             updatedAt: components["schemas"]["Timestamp"];
-            /** @description Grants above it don't reach it (docs/restricted-knowledge.md). Owners and Admins see restricted nodes they can't open, with role null and no files. */
+            /** @description Grants above it don't reach it (docs/specs/restricted-knowledge.md). Owners and Admins see restricted nodes they can't open, with role null and no files. */
             restricted: boolean;
         };
         AccessSource: {
@@ -3854,7 +3854,7 @@ export interface components {
             /** @description The user the agent acted for; null once they are gone. */
             by: components["schemas"]["Collaborator"] | null;
         };
-        /** @description Who started a Run, what it ran as and what authorized it, written by the server when it starts (docs/pipeline-identities.md, decision 11), and who finished it. */
+        /** @description Who started a Run, what it ran as and what authorized it, written by the server when it starts (docs/specs/pipeline-identities.md, decision 11), and who finished it. */
         RunExecution: {
             initiatedBy: components["schemas"]["Collaborator"];
             ranAs: components["schemas"]["ExecutionIdentity"];
@@ -4034,7 +4034,7 @@ export interface components {
             /** @description Still a member of the workspace. */
             member: boolean;
         };
-        /** @description A comment on an experiment (docs/discussion.md). Not part of any run's record. */
+        /** @description A comment on an experiment (docs/specs/discussion.md). Not part of any run's record. */
         Comment: {
             id: string;
             experimentId: string;

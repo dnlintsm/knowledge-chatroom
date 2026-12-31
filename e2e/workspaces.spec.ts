@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
 
 /**
- * The app in a chosen workspace (docs/workspaces.md, rollout step
+ * The app in a chosen workspace (docs/specs/workspaces.md, rollout step
  * 5): pages at /w/<slug>, every request naming the page's workspace, and
  * saved state kept per workspace. Storage mode, with the API server (api-py).
  */

@@ -17,10 +17,10 @@ already exist.
 
 | | Today | Gap |
 | --- | --- | --- |
-| Talking about results | Each person's chats with Claude, which belong to that person alone (docs/workspaces.md). | Nothing shared, and nothing kept with the Experiment. |
+| Talking about results | Each person's chats with Claude, which belong to that person alone (docs/specs/workspaces.md). | Nothing shared, and nothing kept with the Experiment. |
 | Bringing results to Knowledge | `propose_experiment` and Propose in the Experiment panel offer its changed files as proposals on its node. Whoever can edit the node accepts or rejects them. | A proposal says what changes, not why, and links to no discussion. A conclusion that isn't a file of the Experiment can't be proposed from it. |
 | Who may do what | Anyone who can view a node may propose there. A shared Experiment is visible to whoever can view its node; a draft only to its maintainer and collaborators. | No rule for who may comment. |
-| Record | A finished Run is immutable evidence (docs/experiment-runs.md). | A comment must not be mistaken for evidence, or change it. |
+| Record | A finished Run is immutable evidence (docs/specs/experiment-runs.md). | A comment must not be mistaken for evidence, or change it. |
 
 ## Decisions
 
@@ -212,7 +212,7 @@ None. Discussion is on wherever Experiments are.
 3. Screens: Discussion in the Experiment panel, Discuss this Run, Propose as conclusion,
    the thread in the proposal review, and the Activity entries.
 
-`docs/workspaces.md`'s operation matrix gains the comment rows in step 2, and
+`docs/specs/workspaces.md`'s operation matrix gains the comment rows in step 2, and
 `SECURITY.md` says that comments are untrusted content for Claude.
 
 ## Open points for review

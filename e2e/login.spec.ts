@@ -297,7 +297,7 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   await admin.getByRole("button", { name: "Close" }).click();
   await expect(bob.getByRole("button", { name: "Admin", exact: true })).toHaveCount(0);
 
-  // A workspace of her own (docs/workspaces.md, "Screens"): Alice creates it
+  // A workspace of her own (docs/specs/workspaces.md, "Screens"): Alice creates it
   // from the switcher and lands there; Bob can't open it until she adds him.
   const lab = `Lab ${Date.now()}`;
   await alice.getByRole("button", { name: "Switch workspace" }).click();
@@ -439,7 +439,7 @@ test("login, sharing and read-only access", async ({ browser, request }) => {
   await bobAdmin.getByRole("button", { name: "Close" }).click();
 
   // Her shared experiment says she has gone, and Bob, an Owner, hands it over
-  // to himself (docs/workspaces.md, "Experiment handover").
+  // to himself (docs/specs/workspaces.md, "Experiment handover").
   await bob.getByRole("navigation", { name: "Location" }).getByRole("button", { name: "Lab finding" }).click();
   const findingPanel = bob.getByTestId("experiment-panel");
   const people = findingPanel.getByTestId("experiment-people");

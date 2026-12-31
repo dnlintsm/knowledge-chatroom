@@ -1,4 +1,4 @@
--- The legacy workspace fallback's cut-off (docs/workspaces.md, decision 5):
+-- The legacy workspace fallback's cut-off (docs/specs/workspaces.md, decision 5):
 -- signing in no longer makes anyone a member of the default workspace. The
 -- one-time bootstrap stays: while the default workspace has no signed-in owner
 -- yet, the first user to sign in becomes its owner, with Full access on the

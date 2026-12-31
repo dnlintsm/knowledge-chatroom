@@ -1,4 +1,4 @@
--- Experiment handover (issue #255, docs/workspaces.md, "Experiment handover").
+-- Experiment handover (issue #255, docs/specs/workspaces.md, "Experiment handover").
 -- An experiment keeps its author, who created it, as provenance that never
 -- changes. Its maintainer is who is responsible for it now: the author until
 -- they hand it over. Collaborators are members the maintainer adds to work on

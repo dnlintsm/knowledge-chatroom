@@ -2166,7 +2166,7 @@ test("chat composer uses the advertised model and stops a streamed reply", async
   await expect(answer).toContainText("mock agent");
 });
 
-test("each chat run tells the agent who the user is and where (docs/remote-agent.md)", async ({ page, request }) => {
+test("each chat run tells the agent who the user is and where (docs/integrate/remote-agent.md)", async ({ page, request }) => {
   test.skip(process.env.E2E_MODE === "live", "Reads the run input the mock agent kept.");
   await openHome(page);
   await page.getByRole("treeitem", { name: /effects\.csv/ }).click();

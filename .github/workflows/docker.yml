@@ -74,7 +74,7 @@ jobs:
         env:
           COMPOSE_PROJECT_NAME: sandbox
         run: |
-          # The host settings docs/deployment.md#skill-scripts asks of an operator on Ubuntu.
+          # The host settings docs/operate/deployment.md#skill-scripts asks of an operator on Ubuntu.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           if [ -f /etc/apparmor.d/bwrap-userns-restrict ]; then
             sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict

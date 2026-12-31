@@ -48,7 +48,7 @@ PostgreSQL and S3 are required for skills, shared storage and persistent chat hi
 chat to `LOCAL_AGENT_URL`, which only the e2e mock agent serves.)
 
 Give `api` the settings for everything it serves (its
-[README](../services/api/README.md) lists each one): `DATABASE_URL`, the `S3_*`
+[README](../../services/api/README.md) lists each one): `DATABASE_URL`, the `S3_*`
 settings and `MAX_UPLOAD_BYTES` for storage; `EMBEDDING_*`, `SEARCH_MIN_SIMILARITY` and a
 writable `EMBEDDING_CACHE_DIR` for search; `HUB_ADMINS` and `SKILL_SCRIPTS` for skills;
 `MEMORY`, `MEMORY_LEARN` and `MEMORY_IDLE_MINUTES` for memory; and `ANTHROPIC_API_KEY` (or
@@ -59,15 +59,15 @@ to `api` only: it serves the chat's "+" menu from it and gives each chat run its
 from both, and a variable named as `${VAR}` in a server's headers or `env` must be set on
 `agent` too, since `agent` fills it in. `agent` also needs the chat
 model's settings (`ANTHROPIC_*`, `CLAUDE_MODEL`); see its
-[README](../services/agent/README.md).
+[README](../../services/agent/README.md).
 
 Set `WORKSPACE_CREATORS` on `api` to limit who may create workspaces.
 Name people in these lists by login subject (`<issuer>|<subject>`) where you can. An
 email matches only when the login provider marked it verified; a provider that verifies
 emails but sends no `email_verified` claim needs `OIDC_ASSUME_EMAIL_VERIFIED=true` on the
 UI, or its users have no email here at all (the UI logs a line at each such sign-in).
-`PLATFORM_ADMINS` names the first [platform admins](workspaces.md#platform-admins), who can
-inspect the [workspace inventory](workspaces.md#workspace-inventory) at `/platform` (also
+`PLATFORM_ADMINS` names the first [platform admins](../specs/workspaces.md#platform-admins), who can
+inspect the [workspace inventory](../specs/workspaces.md#workspace-inventory) at `/platform` (also
 from the workspace switcher and Settings) and recover an Owner when a workspace's Owners can
 no longer sign in; nobody is one by default. They also read what people
 [report from inside the app](reports.md), at `/platform/reports`, so name at least one before
@@ -117,7 +117,7 @@ another. Check them after every deployment that changes configuration.
 | `AUTH_SECRET` | the UI and `api`, and nowhere else | `api` refuses every request as not signed in |
 | `KNOWLEDGE_PUBLIC_KEY` | `agent`, and every MCP server that gets the chatroom's tokens: `api`'s key from `GET /identity/public-key` | `agent` refuses every run, and a server every call with a chatroom token in it. A call with only an access token (`MCP_CALLER_TOKENS`) doesn't need the key. It changes whenever `AUTH_SECRET` does |
 | `OIDC_ISSUER` | the UI and every MCP server with `MCP_CALLER_TOKENS=oidc` or `either` | The server refuses every access token, or takes one person for two users |
-| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | the UI and `api`, when a server in `MCP_SERVERS` has [`tokenExchange`](mcp-servers.md#tokens-the-chatroom-gets-from-keycloak) | `api` refuses to start without them. With another client's, the provider refuses the refresh tokens and every run gets `REAUTH_REQUIRED` or `TOKEN_SERVICE_UNAVAILABLE` |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | the UI and `api`, when a server in `MCP_SERVERS` has [`tokenExchange`](../integrate/mcp-servers.md#tokens-the-chatroom-gets-from-keycloak) | `api` refuses to start without them. With another client's, the provider refuses the refresh tokens and every run gets `REAUTH_REQUIRED` or `TOKEN_SERVICE_UNAVAILABLE` |
 | `REFRESH_TOKEN_KEYS` | every `api` instance | An instance without the key a sign-in was encrypted with answers `REAUTH_REQUIRED` |
 | `${VAR}` named in `MCP_SERVERS` | `api` (for the "+" menu's buttons) and `agent` (for chat runs) | A server refuses the calls from the side that lacks it |
 | `SKILL_SCRIPTS` | `api` and `agent` | Skill pages say scripts run when they don't, or the reverse |
@@ -157,7 +157,7 @@ your own address in place of `https://chatroom.example.com`:
 > 無法登入或遇到問題？請見：https://chatroom.example.com/help/troubleshooting?lang=zh-TW
 
 Signing in puts nobody in a workspace, so also add them to one (Admin, People).
-[The help pages](help.md) describes the manual.
+[The help pages](../develop/help.md) describes the manual.
 
 ## HTTPS
 
@@ -201,7 +201,7 @@ its own address. For binary files, pick one:
 add `proxy_buffering off;` for the UI so the `/api/files?watch` event stream isn't
 held back; Caddy streams it as is. Set a request-size limit at the proxy that fits
 your largest upload (`client_max_body_size` in nginx, `request_body { max_size }` in
-Caddy); see [Dependency security](development.md#dependency-security) for why.
+Caddy); see [Dependency security](../develop/setup.md#dependency-security) for why.
 
 ## Storage and upgrades
 
@@ -227,7 +227,7 @@ When the database account can't create or use that role, access is checked by th
 only, and `/health` says `rowSecurity: "off"`. Set `ROW_SECURITY=required` to make that
 a failed health check instead of a log line.
 If startup reports RLS is off, an administrator must create/grant that role as
-documented in [Architecture](architecture.md) and restart. Verify its enabled state
+documented in [Architecture](../architecture/overview.md) and restart. Verify its enabled state
 for deployments that depend on database-enforced access.
 
 ### Separate schema and data accounts
@@ -293,7 +293,7 @@ The chat agent keeps a copy of each user's readable files in their run folder
 nobody has used for `AGENT_WORKDIR_IDLE_HOURS` (default 24) is removed as other runs start. `agent` fetches
 the copy through `api`; binary files `api` serves as store links (`S3_PUBLIC_URL`) come from
 that link, so make it reachable from `agent` too, or they are left out. See
-[Working folder](architecture.md#working-folder).
+[Working folder](../architecture/overview.md#working-folder).
 
 ### Repair older saved chat messages
 
@@ -355,7 +355,7 @@ same process.
 
 Skill scripts are off unless the chat agent has `SKILL_SCRIPTS=on`: `agent` runs them
 (`agent/scripts.py`), and `api` needs the same setting so the skill pages say they
-run. A script can do only what [Skill scripts](architecture.md#skill-scripts) lists, and
+run. A script can do only what [Skill scripts](../architecture/overview.md#skill-scripts) lists, and
 a command fails when its sandbox can't start; it never runs without one.
 
 `agent` needs:

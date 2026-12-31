@@ -4,7 +4,7 @@ name: Review request
 # when their review is asked for, and again when a pull request they have already
 # reviewed gets new commits. The task reads REVIEW.md from main and submits the review
 # under that maintainer's GitHub account; this workflow only tells it which pull request
-# to read. docs/ci.md ("Review requests") lists the settings.
+# to read. docs/develop/ci.md ("Review requests") lists the settings.
 #
 # pull_request, not pull_request_target: GitHub blocks that trigger in public repositories
 # unless an Actions policy allows it. So the workflow that runs is the pull request's

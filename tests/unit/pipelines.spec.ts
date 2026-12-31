@@ -17,7 +17,7 @@ import {
   type RunExecution,
 } from "../../apps/web/src/lib/pipelines";
 
-/** What the Pipelines screen and the Run view say (docs/pipeline-identities.md, "Screens"). */
+/** What the Pipelines screen and the Run view say (docs/specs/pipeline-identities.md, "Screens"). */
 
 const names = {
   node: (id: string) => ({ n1: "Etch", n2: "Module 3" })[id],

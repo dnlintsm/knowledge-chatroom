@@ -1,5 +1,5 @@
 /**
- * Import a folder as an Experiment (docs/experiment-runs.md): the server
+ * Import a folder as an Experiment (docs/specs/experiment-runs.md): the server
  * copies (or moves) the folder's files into a new Experiment without the
  * browser sending them again. `?preview` answers what it would do.
  */

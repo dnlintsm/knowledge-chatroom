@@ -61,7 +61,7 @@ Optional extras are not exported unless selected through a workspace runtime dep
 JavaScript production dependencies get the same treatment from the **JavaScript dependency
 audit** workflow (`pnpm audit --prod`, weekly and on lockfile or `package.json` changes).
 Advisories without a compatible fix are listed, with the reason, in
-[Development](development.md#dependency-security).
+[Development](setup.md#dependency-security).
 
 ## Disposable integration databases
 
@@ -101,7 +101,7 @@ workspace owner, with `HUB_ADMINS=conformance|alice`, since that user also moder
 the skill hub and memory packs, and with `MEMORY=on` (and `MEMORY_LEARN=off`). When you add or change a route, add its calls there too.
 
 After it, in the same run, `packages/contracts/conformance/workspaces.test.ts` checks workspace
-isolation against [the workspace design](workspaces.md) (issue #226): Viewer workflows,
+isolation against [the workspace design](../specs/workspaces.md) (issue #226): Viewer workflows,
 draft visibility, grants rechecked for tokens, per-event filtering of `?watch`, and two
 workspaces with two users across every surface. A test marked `todo` waits for work that
 hasn't landed: node:test runs it and lists it under `# todo` without failing the run. A PR
@@ -174,7 +174,7 @@ mock coverage. It is not run by required CI.
 
 ### Preview screenshots
 
-`shot(page, "<area>/<name>")` ([`e2e/shot.ts`](../e2e/shot.ts)) saves
+`shot(page, "<area>/<name>")` ([`e2e/shot.ts`](../../e2e/shot.ts)) saves
 `preview/screenshots/<area>/<name>.png`, and the pull request's preview comment shows it in
 that area's section. A screenshot the pull request adds is also shown at the top, under
 "New in this PR".

@@ -1,4 +1,4 @@
-"""Pipelines (docs/pipeline-identities.md): keys that act for their owner, narrowed.
+"""Pipelines (docs/specs/pipeline-identities.md): keys that act for their owner, narrowed.
 
 Needs TEST_DATABASE_URL and S3_ENDPOINT, as test_files.py.
 """

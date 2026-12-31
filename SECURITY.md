@@ -31,10 +31,10 @@ statements is a vulnerability; a consequence of one is not.
 
 - **Only the web app is public.** The Next.js UI (port 3000) checks the login session and
   is the only process a browser should reach. Put it behind HTTPS
-  ([Deployment](docs/deployment.md#https)).
+  ([Deployment](docs/operate/deployment.md#https)).
 - **The help pages need no sign-in.** Anyone who can reach the web app can read `/help`. It is
   the manual that ships with the app, and shows nothing about a deployment beyond the
-  assistant's name and the default language ([Help pages](docs/help.md)).
+  assistant's name and the default language ([Help pages](docs/develop/help.md)).
 - **The Python services are private.** `services/api` (8000), `services/agent` (9300) and any MCP server
   must be reachable only from the UI and from each other. They do not check a browser
   session. They trust a request because the UI signed who it is for.
@@ -116,7 +116,7 @@ statements is a vulnerability; a consequence of one is not.
   app: plain text and at most one `https` link, so a wrong one misleads people but runs
   nothing. Who published it is shown only to platform admins. Each such change is logged for
   platform admins. They read no workspace content, with
-  one exception: what people send them with [Report a problem](docs/reports.md), including
+  one exception: what people send them with [Report a problem](docs/operate/reports.md), including
   its screenshots, which may show anything that was on the sender's screen, and the question
   and answer of a failed chat reply when the sender ticks them. A report names the reply's run,
   which finds its lines in the servers' logs but doesn't open the chat. Whoever can set environment
@@ -215,7 +215,7 @@ These are tracked in the open and are not new reports:
 ### Process similarity
 
 When enabled, the API sends the four source names and search settings to a trusted
-[provider](docs/similarity.md). Enable it only for a catalog whose ranked process
+[provider](docs/operate/similarity.md). Enable it only for a catalog whose ranked process
 names may be disclosed to **every viewer of the source**, including viewers without
 access to the targets. Rankings are shared within a workspace. The API resolves
 links against the caller's visible tree on each read. A name alone conveys no

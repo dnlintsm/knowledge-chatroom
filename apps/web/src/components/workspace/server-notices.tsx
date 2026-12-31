@@ -6,7 +6,7 @@ import type { Message } from "@ag-ui/client";
 import { useSkills } from "./skills";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
 
-/** Why an MCP server with `tokenExchange` got no access token (docs/mcp-servers.md). */
+/** Why an MCP server with `tokenExchange` got no access token (docs/integrate/mcp-servers.md). */
 export type ServerOutcome = Exclude<components["schemas"]["ExchangedToken"]["outcome"], "ISSUED">;
 
 /** The agent's "server_unavailable" event: a server the turn couldn't use, wholly or from some point on. */

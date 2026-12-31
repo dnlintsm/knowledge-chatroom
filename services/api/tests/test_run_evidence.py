@@ -1,6 +1,6 @@
 """What a run keeps as evidence: past versions of a file, and the Rules its agents read.
 
-Needs TEST_DATABASE_URL and S3_ENDPOINT, as test_files.py. docs/run-evidence.md
+Needs TEST_DATABASE_URL and S3_ENDPOINT, as test_files.py. docs/specs/run-evidence.md
 says what these routes promise.
 """
 

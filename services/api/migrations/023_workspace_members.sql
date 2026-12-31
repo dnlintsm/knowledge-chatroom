@@ -1,4 +1,4 @@
--- Workspace membership (issue #226, docs/workspaces.md). A user belongs to a
+-- Workspace membership (issue #226, docs/specs/workspaces.md). A user belongs to a
 -- workspace as owner, admin or member; a non-member gets nothing there.
 -- Membership gives no content access by itself: that stays with grants.
 -- Owners and admins manage people, groups and the audit log, which used to
@@ -42,7 +42,7 @@ CREATE TRIGGER workspace_members_keep_owner AFTER UPDATE OR DELETE ON workspace_
   FOR EACH ROW EXECUTE FUNCTION workspace_members_keep_owner();
 
 -- Backfill, from effective access rather than grant rows, so nobody loses
--- anything (docs/workspaces.md, "Backfill"). No grant changes.
+-- anything (docs/specs/workspaces.md, "Backfill"). No grant changes.
 
 -- Owners: a root owner grant, directly or through a group (nested groups too),
 -- and the built-in local user of every workspace.

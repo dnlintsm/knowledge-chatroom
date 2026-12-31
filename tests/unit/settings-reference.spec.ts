@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { documented, problems, PROCESSES, REFERENCE } from "../../scripts/settings-check.mjs";
 
-/** docs/settings.md against the settings the code reads (scripts/settings-check.mjs). */
+/** docs/operate/settings.md against the settings the code reads (scripts/settings-check.mjs). */
 
 // The unit tests run from the repository root.
 const root = resolve(".");

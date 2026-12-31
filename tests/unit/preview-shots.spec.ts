@@ -11,7 +11,7 @@ test("every shot() call is written as the preview comment looks for it: shot(pag
   expect(odd).toEqual([]);
 });
 
-test("preview screenshots are named <area>/<name>, each once (docs/testing.md)", () => {
+test("preview screenshots are named <area>/<name>, each once (docs/develop/testing.md)", () => {
   expect(names.length).toBeGreaterThan(100);
   const odd = names.filter((name) => {
     const [area, screen, ...rest] = name.split("/");

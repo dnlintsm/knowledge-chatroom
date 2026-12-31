@@ -11,5 +11,5 @@ test("CI runs every action from a fixed commit, with its version beside it", () 
   expect(uses.length).toBeGreaterThan(10);
   // Our own actions are in this repository, at the same commit as the workflow.
   const loose = uses.filter((use) => !/: \.\//.test(use) && !/@[0-9a-f]{40} # v\d/.test(use));
-  expect(loose, "docs/development.md, Dependency updates").toEqual([]);
+  expect(loose, "docs/develop/setup.md, Dependency updates").toEqual([]);
 });

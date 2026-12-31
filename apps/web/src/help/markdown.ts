@@ -1,7 +1,7 @@
 import { helpHref, isHelpPage, type HelpLanguage } from "./pages";
 
 /*
- * What a help page's Markdown may hold besides Markdown (docs/help.md):
+ * What a help page's Markdown may hold besides Markdown (docs/develop/help.md):
  *   {ui:files.newFile}   a button's name, from the message catalog
  *   {assistant}          the assistant's name (ASSISTANT_NAME)
  *   ## Heading {#id}     a section's id, the same in every language

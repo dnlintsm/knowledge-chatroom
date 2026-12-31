@@ -24,7 +24,7 @@ import {
 } from "../../apps/web/src/components/workspace/discussion";
 import { searchWithExperiment } from "../../apps/web/src/components/workspace/runs";
 
-/** What the Discussion screens say and do (docs/discussion.md, "Screens"), no browser needed. */
+/** What the Discussion screens say and do (docs/specs/discussion.md, "Screens"), no browser needed. */
 
 const alice = { id: "u1", name: "Alice", member: true };
 const bob = { id: "u2", name: "Bob", member: true };

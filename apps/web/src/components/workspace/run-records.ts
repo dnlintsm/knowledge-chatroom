@@ -1,5 +1,5 @@
 /**
- * Runs of an Experiment (docs/experiment-runs.md): each one execution of its
+ * Runs of an Experiment (docs/specs/experiment-runs.md): each one execution of its
  * question, with the parameters it ran with, its results, and at finish a
  * record of every file as it was then. The API's /runs routes.
  */

@@ -108,7 +108,7 @@ export function PipelinesDialog({ workspace, onClose }: { workspace: WorkspaceIn
 }
 
 /**
- * Pipelines (docs/pipeline-identities.md, "Screens"): named keys for work
+ * Pipelines (docs/specs/pipeline-identities.md, "Screens"): named keys for work
  * that runs on its own, each acting for its owner with only the places and
  * operations chosen. Members see and make their own; Owners and Admins see
  * every one, revoke any, and hand one over. A key is shown once, when it is

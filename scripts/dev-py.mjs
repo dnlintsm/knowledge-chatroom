@@ -8,7 +8,7 @@
  *   node scripts/dev-py.mjs agent    # `pnpm dev:agent`: the Python chat agent on :9300
  *
  * `pnpm dev` / `pnpm dev:python` run the UI, api and agent. AGENT_URL points
- * at the chat agent (docs/remote-agent.md).
+ * at the chat agent (docs/integrate/remote-agent.md).
  */
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";

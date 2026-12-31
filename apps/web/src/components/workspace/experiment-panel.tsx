@@ -607,7 +607,7 @@ function Provenance({ experiment }: { experiment: Experiment }) {
 
 /**
  * One recorded input and whether its copy under inputs/ still has the
- * recorded bytes (docs/run-evidence.md, "Input drift"). When it doesn't, the
+ * recorded bytes (docs/specs/run-evidence.md, "Input drift"). When it doesn't, the
  * recorded content opens read only.
  */
 function RecordedInputRow({ evidence, onView }: { evidence: InputEvidence; onView: (v: Viewing) => void }) {

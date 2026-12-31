@@ -1,4 +1,4 @@
-# Weekly pull requests for updates (docs/development.md, "Dependency updates"). The audit
+# Weekly pull requests for updates (docs/develop/setup.md, "Dependency updates"). The audit
 # workflows (js-audit.yml, python-audit.yml) report advisories between them.
 #
 # Minor and patch updates come as one pull request per ecosystem, a major version as one of
@@ -24,7 +24,7 @@ updates:
         exclude-patterns: ["@copilotkit/*", "@ag-ui/*"]
         update-types: [minor, patch]
     ignore:
-      # CopilotKit declares a Zod 3 range (docs/development.md, "Dependency security").
+      # CopilotKit declares a Zod 3 range (docs/develop/setup.md, "Dependency security").
       - dependency-name: zod
         update-types: ["version-update:semver-major"]
       # Must be the exact version @ag-ui/client pins: with two copies, our Observable is not

@@ -16,7 +16,7 @@ const ROOT = "";
 const POINTER = "EXPERIMENT.md";
 
 /**
- * Import as Experiment, from a folder in Files (docs/experiment-runs.md): a
+ * Import as Experiment, from a folder in Files (docs/specs/experiment-runs.md): a
  * preview of what the new Experiment will hold, where it goes and who sees
  * it, then the import. Copy keeps the folder; Move and the pointer file need
  * Can edit where the folder is, and say so when you don't have it.

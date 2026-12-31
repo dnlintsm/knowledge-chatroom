@@ -142,8 +142,8 @@ and state what each actor can see and do:
   [`layout.ts`](../../apps/web/src/components/workspace/layout.ts) and in the
   mobile single-pane view (`<1024px`).
 - **Themes**: both light and dark modes.
-- **Roles, access, and visibility** (see [Workspaces](../workspaces.md#terms) and
-  the [restricted-knowledge visibility matrix](../restricted-knowledge.md#who-sees-what)):
+- **Roles, access, and visibility** (see [Workspaces](../specs/workspaces.md#terms) and
+  the [restricted-knowledge visibility matrix](../specs/restricted-knowledge.md#who-sees-what)):
   - **Workspace membership**: `Owner`, `Admin`, `Member`.
   - **Content access (UI labels)**: `Can view` (`viewer`), `Can edit` (`editor`),
     `Full access` (`owner`), and `No access`.
@@ -173,7 +173,7 @@ flows.
   from [`e2e/shot.ts`](../../e2e/shot.ts) in
   [`e2e/preview.spec.ts`](../../e2e/preview.spec.ts) (browser suite) or
   [`e2e/runs.spec.ts`](../../e2e/runs.spec.ts) (storage suite); see
-  [how to name one](../testing.md#preview-screenshots). The PR preview
+  [how to name one](testing.md#preview-screenshots). The PR preview
   publisher (`.github/workflows/ui-preview.yml`) collects only what `shot()`
   writes—regular Playwright attachments do not appear in
   the PR comment. On fork PRs, `publish` is skipped; review screenshots from the

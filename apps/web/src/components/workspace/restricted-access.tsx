@@ -11,7 +11,7 @@ import { apiFetch, type KnowledgeNode, type Role } from "./server-files";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
 
 /**
- * Restricted Knowledge nodes in the UI (docs/restricted-knowledge.md, Screens):
+ * Restricted Knowledge nodes in the UI (docs/specs/restricted-knowledge.md, Screens):
  * the lock mark, Restrict and its preview, Who has access, and the view an
  * Owner or Admin gets of a restricted node they can't open.
  */

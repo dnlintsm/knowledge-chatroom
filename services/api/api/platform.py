@@ -1,6 +1,6 @@
 """The deployment's admins, and the workspace inventory they see.
 
-docs/workspaces.md, "Platform admins" and "Workspace inventory". PLATFORM_ADMINS
+docs/specs/workspaces.md, "Platform admins" and "Workspace inventory". PLATFORM_ADMINS
 names admins on the server (emails or login subjects, as WORKSPACE_CREATORS and
 HUB_ADMINS do), and those admins add others here, kept in platform_admins by
 account. An added admin does what a named one does, except adding and removing

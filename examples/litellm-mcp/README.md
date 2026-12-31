@@ -20,7 +20,7 @@ writes, design per-user authorization, tenant isolation, and auditing first.
 This example forwards no identity, storage, or memory tokens. If a service
 needs them, keep its existing connection until you verify that the gateway
 forwards each header only to the intended upstream and that the upstream
-validates the signature and audience. See [Outside MCP servers](../../docs/development.md#outside-mcp-servers).
+validates the signature and audience. See [Outside MCP servers](../../docs/develop/setup.md#outside-mcp-servers).
 
 ## 1. Prepare the MCP server (developer)
 
@@ -41,7 +41,7 @@ For deployment, use a private HTTPS URL the gateway can reach. Restrict
 incoming connections or require service authentication. Inside a container,
 `localhost` refers to that container.
 
-A server of your own follows the rules in [MCP servers](../../docs/mcp-servers.md):
+A server of your own follows the rules in [MCP servers](../../docs/integrate/mcp-servers.md):
 bounded arguments, honest annotations (`readOnlyHint`), a result model, and tool errors
 that tell Claude what to do. A server behind the gateway knows no chatroom user, unless it
 gets the [user's access token](#a-server-that-knows-its-user), so it serves only what every
@@ -89,7 +89,7 @@ in `.mcp.json`, so keep this file in the deployment configuration.
   settings can override the default. In `manual` mode, the agent loads the
   tools only when the chip is on. It can then call any tool the connection
   exposes. Setting `ui.tools` to `[]` disables only direct calls from the web app.
-- For a [custom remote agent](../../docs/remote-agent.md), configure the
+- For a [custom remote agent](../../docs/integrate/remote-agent.md), configure the
   connection there and honor the chat's tool selections.
 
 ### Try it with Docker Compose
@@ -130,7 +130,7 @@ that user may see. Two exchanges keep each token good for one service only:
 api: the user's sign-in → token for litellm → LiteLLM → token for inventory-mcp → MCP server
 ```
 
-1. Set up the MCP server to take [Keycloak access tokens](../../docs/mcp-servers.md#keycloak-access-tokens),
+1. Set up the MCP server to take [Keycloak access tokens](../../docs/integrate/mcp-servers.md#keycloak-access-tokens),
    with `MCP_CALLER_TOKENS=oidc` and `OIDC_AUDIENCE=inventory-mcp`.
 2. In Keycloak, make a confidential client `litellm` with **Standard token exchange** on, and
    a client `inventory-mcp`. The web app's client must be able to get a token for `litellm`,
@@ -155,7 +155,7 @@ api: the user's sign-in → token for litellm → LiteLLM → token for inventor
 
    `api` and `agent` add the user's token as `Authorization`. The virtual key stays in its own
    header, and is only sent along with a token. Read
-   [what `api` needs first](../../docs/mcp-servers.md#tokens-the-chatroom-gets-from-keycloak):
+   [what `api` needs first](../../docs/integrate/mcp-servers.md#tokens-the-chatroom-gets-from-keycloak):
    every `api` upgraded, its `OIDC_*` settings and `REFRESH_TOKEN_KEYS`.
 
 The MCP server sees the user who asked, but the token names `litellm` as the client that got

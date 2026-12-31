@@ -39,7 +39,7 @@ test("the Helm chart builds nothing and skips the compose check", () => {
 });
 
 test("changes outside the images build nothing", () => {
-  expect(affectedImages(["docs/ci.md", "README.md", "e2e/login.spec.ts", "tests/unit/x.spec.ts", ".github/workflows/quality.yml"])).toEqual(build());
+  expect(affectedImages(["docs/develop/ci.md", "README.md", "e2e/login.spec.ts", "tests/unit/x.spec.ts", ".github/workflows/quality.yml"])).toEqual(build());
   expect(affectedImages(["SECURITY.md", "CONTRIBUTING.md", "AGENTS.md", "CLAUDE.md", ".github/pull_request_template.md"])).toEqual(build());
 });
 

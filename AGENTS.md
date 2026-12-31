@@ -1,7 +1,7 @@
 # Notes for coding agents
 
 Read this before changing code here. [CONTRIBUTING.md](CONTRIBUTING.md) has the commands
-and the project map; [Architecture](docs/architecture.md) explains how the parts work.
+and the project map; [Architecture](docs/architecture/overview.md) explains how the parts work.
 
 ## What this is
 
@@ -87,16 +87,19 @@ Each Python project has its own suite; run pytest in the folder of the one you c
 
 `services/api`'s storage tests skip without `TEST_DATABASE_URL` and `S3_ENDPOINT`. A change to
 storage, access, memory or skills is not checked until they have run with both set, along
-with `pnpm test:conformance` ([Testing](docs/testing.md)).
+with `pnpm test:conformance` ([Testing](docs/develop/testing.md)).
 
 ## Conventions
 
 - Comments say what the code does and why, not how it got here. No issue numbers or "step
   N of the port" as the explanation.
 - A bug fix comes with the test that failed before it.
-- A new setting gets a row in `docs/settings.md` (a check compares that page with the
+- A new setting gets a row in `docs/operate/settings.md` (a check compares that page with the
   code), and an entry in `.env.example` when people are meant to set it. A removed or
   renamed one gets a row in `scripts/env-upgrade-plan.mjs`.
+- A docs page goes in the folder of the people who read it, with a row in
+  [docs/README.md](docs/README.md). The code cites docs pages by path and section title: rename
+  both sides together (`node scripts/docs-links.mjs` finds what was missed).
 - Never skip, disable or loosen a test to get a green run. If a test is wrong, say why and
   fix the test.
 - Do not put secrets, real names or email addresses in code, tests, fixtures or commits.
@@ -104,9 +107,9 @@ with `pnpm test:conformance` ([Testing](docs/testing.md)).
 - [SECURITY.md](SECURITY.md) says what each role and process is trusted with. A change
   that moves one of those lines updates that file.
 - A change to what people do in the app, or to where they do it, updates its help page in every
-  language ([docs/help.md](docs/help.md)). The help pages need no sign-in: they show nothing
+  language ([docs/develop/help.md](docs/develop/help.md)). The help pages need no sign-in: they show nothing
   about a deployment, a workspace or a person.
-- Follow [docs/design/SYSTEM.md](docs/design/SYSTEM.md) for UI tokens, `components/ui/`
+- Follow [docs/develop/design-system.md](docs/develop/design-system.md) for UI tokens, `components/ui/`
   primitives, dialog/keyboard conventions, and required UI states. Treat external
   prototypes as specifications, not copy-paste code.
 

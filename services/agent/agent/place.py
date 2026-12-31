@@ -4,7 +4,7 @@ The adapter builds a thread's Claude options, and with them the system prompt,
 once: on the chat's first run. The app's `context` (the open file, the
 selection, the current node and experiment) and `forwardedProps.knowledge_chatroom`
 change between runs, so each run carries them in a <workspace> note in front of
-the user's message instead (docs/remote-agent.md, "Options ... are built once per
+the user's message instead (docs/integrate/remote-agent.md, "Options ... are built once per
 thread").
 """
 

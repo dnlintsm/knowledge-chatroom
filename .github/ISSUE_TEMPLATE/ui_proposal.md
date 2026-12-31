@@ -19,7 +19,7 @@ labels: enhancement
 - **Affected UI files / providers**:
 - **Affected backend / OpenAPI contracts (or "none — UI only")**:
 - **Existing behavior and invariants verified against code** (e.g., configurable `node_types` depth, precedence like `chat > user > workspace`, legacy settings, `max-lg:hidden` mounted panes):
-- **Who sees and can do what in each affected state** (check `docs/workspaces.md#terms` and `docs/restricted-knowledge.md#who-sees-what`, including visible-but-locked ancestor paths and Owner/Admin restricted-node rosters):
+- **Who sees and can do what in each affected state** (check `docs/specs/workspaces.md#terms` and `docs/specs/restricted-knowledge.md#who-sees-what`, including visible-but-locked ancestor paths and Owner/Admin restricted-node rosters):
 
 ## Proposed UX
 
@@ -46,7 +46,7 @@ labels: enhancement
 
 ## UI components and tokens
 
-<!-- Reference `docs/design/SYSTEM.md`. -->
+<!-- Reference `docs/develop/design-system.md`. -->
 
 - **Reused primitives from `apps/web/src/components/ui/`**:
 - **New or updated shared primitives proposed**:

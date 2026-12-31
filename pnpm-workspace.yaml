@@ -11,7 +11,7 @@ allowBuilds:
   '@swc/core': false
   esbuild: true
 
-# Patched transitive versions (docs/development.md, "Dependency security").
+# Patched transitive versions (docs/develop/setup.md, "Dependency security").
 overrides:
   '@hono/node-server': 1.19.18
   body-parser: 2.4.0
@@ -23,7 +23,7 @@ overrides:
   undici: 6.29.1
 
 # Advisories `pnpm audit` reports that no compatible upgrade fixes yet, each
-# explained in docs/development.md ("Dependency security"). The JS audit
+# explained in docs/develop/setup.md ("Dependency security"). The JS audit
 # workflow fails on anything not listed here.
 auditConfig:
   ignoreGhsas:

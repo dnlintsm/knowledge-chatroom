@@ -4,7 +4,7 @@ import { experimentFromSearch } from "@/components/workspace/runs";
 import { DEFAULT_SLUG, WORKSPACE_HEADER, type WorkspaceInfo } from "./workspace-request";
 
 /**
- * Which workspace a page's `/w/<slug>` names (docs/workspaces.md):
+ * Which workspace a page's `/w/<slug>` names (docs/specs/workspaces.md):
  * looked up once, on the server, among the user's own workspaces, which the
  * API server (services/api) lists at GET /workspaces.
  *

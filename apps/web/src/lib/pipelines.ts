@@ -1,7 +1,7 @@
 import type { ActivityTranslator } from "../i18n/messages";
 /**
  * What the Pipelines screen and the Run view say about pipelines
- * (docs/pipeline-identities.md): their places, operations, keys and status,
+ * (docs/specs/pipeline-identities.md): their places, operations, keys and status,
  * and what a Run ran as. Pure, so the wording is tested on its own.
  */
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
