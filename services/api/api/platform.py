@@ -15,6 +15,7 @@ one gives nothing else: no membership, no content but what people put in a repor
     GET  /platform/workspaces               -> {workspaces: [PlatformWorkspace]}
     GET  /platform/users?email=             -> {user: {id, name, email}}: who to add
     POST /platform/workspaces/<id>/owners   {userId, fullAccess?} -> {workspace: PlatformWorkspace}
+    /platform/announcements                 -> what they tell everyone (announcements.py)
 
 /platform/reports, what people reported from inside the app, is in reports.py.
 
@@ -43,6 +44,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from . import announcements
 from .access import Principal, is_uuid, iso
 from .access import parse_admins as parse_admins
 from .identity import identify
@@ -344,13 +346,14 @@ class Platform:
             raise PlatformError(409, ON_SERVER) if named else PlatformError(404, NOT_AN_ADMIN)
 
     async def activity(self, before: int | None, limit: int) -> dict[str, Any]:
-        """Changes to the admins, newest first; `next` is the `before` of the next page, if any."""
+        """Changes to the admins and to announcements, newest first; `next` is the `before` of the next page, if any."""
         async with self.pool.connection() as conn:
             cur = conn.cursor(row_factory=dict_row)
             await cur.execute(
                 """
                 SELECT l.id, l.at, l.action, a.id AS actor_id, a.name AS actor_name,
-                  a.email AS actor_email, u.id AS user_id, u.name AS user_name, u.email AS user_email
+                  a.email AS actor_email, u.id AS user_id, u.name AS user_name, u.email AS user_email,
+                  l.announcement_id, l.announcement_text
                 FROM platform_log l
                 LEFT JOIN users a ON a.id = l.actor_id LEFT JOIN users u ON u.id = l.user_id
                 WHERE %(before)s::bigint IS NULL OR l.id < %(before)s::bigint
@@ -367,6 +370,12 @@ class Platform:
                     "action": row["action"],
                     "actor": _person(row, "actor"),
                     "user": _person(row, "user"),
+                    # As it was then; an edit since shows as its own entry.
+                    "announcement": (
+                        {"id": str(row["announcement_id"]), "text": row["announcement_text"]}
+                        if row["announcement_id"]
+                        else None
+                    ),
                 }
                 for row in page
             ],
@@ -564,6 +573,8 @@ async def platform_route(request: Request) -> Response:
         return await _route(request, platform, principal)
     except (PlatformError, ReportError) as err:
         return _send(err.status, {"error": str(err)})
+    except announcements.AnnouncementError as err:
+        return err.answer()
     except Exception:
         logger.exception("[platform] request failed")
         return _send(500, {"error": "Storage error"})
@@ -607,6 +618,10 @@ async def _route(request: Request, platform: Platform, principal: Principal) -> 
     if parts[0] == "admins" and len(parts) <= 2:
         return await _admins_route(
             request, platform, principal.user_id, parts[1] if len(parts) == 2 else None
+        )
+    if parts[0] == "announcements":
+        return await announcements.platform_announcements(
+            request, platform.pool, platform.hold, principal.user_id, parts[1:]
         )
     if parts[0] == "reports":
         return await platform_reports(request, platform, principal.user_id, parts[1:])

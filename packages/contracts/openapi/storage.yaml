@@ -75,6 +75,7 @@ tags:
   - name: access
   - name: workspaces
   - name: platform
+  - name: announcements
   - name: reports
   - name: pipelines
   - name: skills
@@ -2908,6 +2909,61 @@ paths:
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
+  /announcements:
+    get:
+      tags: [announcements]
+      operationId: listAnnouncements
+      summary: What the platform admins are telling everyone now
+      description: |
+        For anyone signed in, whatever workspaces they are in: the announcements that
+        neither ended nor passed their `showUntil`, maintenance first and then the newest,
+        and whether the user closed each. They don't say who wrote them. 403 for storage
+        tokens. An `AnnouncementEvent` on every open watch stream says when to ask again.
+      responses:
+        "200":
+          description: The current ones.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Announcements" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /announcements/{id}/dismiss:
+    post:
+      tags: [announcements]
+      operationId: dismissAnnouncement
+      summary: Close an announcement for yourself
+      description: |
+        Names the round that was on screen. An older round than the current one changes
+        nothing, so a request that arrives late or twice can't close a newer one. Heard on
+        the user's own watch streams, in whichever workspace. 400 for a round that hasn't
+        been shown yet; 403 for storage tokens.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [round]
+              properties:
+                round: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: The current ones after.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Announcements" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
   /platform:
     get:
       tags: [platform]
@@ -3005,7 +3061,7 @@ paths:
     get:
       tags: [platform]
       operationId: listPlatformActivity
-      summary: Changes to who the platform admins are, newest first
+      summary: Changes to who the platform admins are and to announcements, newest first
       parameters:
         - name: before
           in: query
@@ -3023,6 +3079,97 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/SignIn" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /platform/announcements:
+    get:
+      tags: [platform]
+      operationId: listPlatformAnnouncements
+      summary: Every announcement, current and past
+      description: |
+        The current ones first, then the past ones, each newest first; at most 100. 403 for
+        anyone who isn't a platform admin, and for storage tokens.
+      responses:
+        "200":
+          description: The announcements.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [announcements]
+                properties:
+                  announcements:
+                    type: array
+                    items: { $ref: "#/components/schemas/PlatformAnnouncement" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+    post:
+      tags: [platform]
+      operationId: publishAnnouncement
+      summary: Tell everyone who can sign in something
+      description: |
+        Shows at once in every open app. Recorded in `GET /platform/activity`. 403 for
+        anyone who isn't a platform admin, and for storage tokens.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AnnouncementContent" }
+      responses:
+        "201":
+          description: What was published.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [announcement]
+                properties:
+                  announcement: { $ref: "#/components/schemas/PlatformAnnouncement" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /platform/announcements/{id}:
+    patch:
+      tags: [platform]
+      operationId: changeAnnouncement
+      summary: Edit a current announcement, or end it
+      description: |
+        `revision` is the one the admin saw. An edit sends everything the announcement says
+        and leaves it closed for whoever closed it, unless `showAgain` starts a new round.
+        `end: true` alone ends it at once. Recorded in `GET /platform/activity`.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/AnnouncementEdit"
+                - $ref: "#/components/schemas/AnnouncementEnd"
+      responses:
+        "200":
+          description: The announcement after.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [announcement]
+                properties:
+                  announcement: { $ref: "#/components/schemas/PlatformAnnouncement" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Someone changed it since (`changed`), or it has ended.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
@@ -6356,20 +6503,116 @@ components:
 
     PlatformActivityEntry:
       type: object
-      required: [id, at, action, actor, user]
+      required: [id, at, action, actor, user, announcement]
       properties:
         id: { type: string }
         at: { $ref: "#/components/schemas/Timestamp" }
-        action: { type: string, enum: [admin.add, admin.remove] }
+        action: { type: string, enum: [admin.add, admin.remove, announcement.publish, announcement.edit, announcement.end] }
         actor:
           description: Who did it; null once their account is gone.
           oneOf:
             - $ref: "#/components/schemas/PlatformPerson"
             - type: "null"
         user:
-          description: Who was added or removed; null once their account is gone.
+          description: Who was added or removed; null once their account is gone, and for announcements.
           oneOf:
             - $ref: "#/components/schemas/PlatformPerson"
+            - type: "null"
+        announcement:
+          description: The announcement and what it said then; null for changes to the admins.
+          oneOf:
+            - $ref: "#/components/schemas/LoggedAnnouncement"
+            - type: "null"
+
+    LoggedAnnouncement:
+      type: object
+      required: [id, text]
+      properties:
+        id: { type: string }
+        text: { type: string, description: What it said when this was recorded. }
+
+    AnnouncementKind:
+      type: string
+      enum: [info, maintenance]
+
+    AnnouncementContent:
+      type: object
+      required: [kind, text, showUntil]
+      description: What an admin writes.
+      properties:
+        kind: { $ref: "#/components/schemas/AnnouncementKind" }
+        text: { type: string, description: "Plain text on one line, at most 300 characters." }
+        link: { type: [string, "null"], description: "An https address to read more at, without a user name." }
+        startsAt: { type: [string, "null"], format: date-time, description: "When the maintenance starts, with its time zone; only for maintenance, which needs it." }
+        endsAt: { type: [string, "null"], format: date-time, description: "When the maintenance ends, after startsAt." }
+        showUntil: { type: string, format: date-time, description: "When it stops showing by itself: a time to come." }
+
+    AnnouncementEdit:
+      description: An edit.
+      allOf:
+        - $ref: "#/components/schemas/AnnouncementContent"
+        - type: object
+          required: [revision]
+          properties:
+            revision: { type: integer }
+            showAgain: { type: boolean, default: false, description: Show it again to the people who closed it. }
+
+    AnnouncementEnd:
+      type: object
+      required: [revision, end]
+      properties:
+        revision: { type: integer }
+        end: { type: boolean, const: true }
+
+    Announcement:
+      type: object
+      required: [id, round, kind, text, link, startsAt, endsAt, showUntil, closed]
+      properties:
+        id: { type: string }
+        round: { type: integer, description: Goes up when an edit shows it again to the people who closed it. }
+        kind: { $ref: "#/components/schemas/AnnouncementKind" }
+        text: { type: string, description: Plain text; not Markdown or HTML. }
+        link: { type: [string, "null"] }
+        startsAt: { type: [string, "null"], description: When the maintenance starts; null for info. }
+        endsAt: { type: [string, "null"] }
+        showUntil: { $ref: "#/components/schemas/Timestamp" }
+        closed: { type: boolean, description: Whether the user closed this round. }
+
+    Announcements:
+      type: object
+      required: [announcements, now]
+      properties:
+        announcements:
+          type: array
+          items: { $ref: "#/components/schemas/Announcement" }
+        now:
+          description: The server's clock, to tell how long each still shows.
+          $ref: "#/components/schemas/Timestamp"
+
+    PlatformAnnouncement:
+      type: object
+      required: [id, round, revision, kind, text, link, startsAt, endsAt, showUntil, current, endedAt, createdAt, createdBy]
+      properties:
+        id: { type: string }
+        round: { type: integer }
+        revision: { type: integer, description: "Goes up with every change; a change names the one it replaces." }
+        kind: { $ref: "#/components/schemas/AnnouncementKind" }
+        text: { type: string }
+        link: { type: [string, "null"] }
+        startsAt: { type: [string, "null"] }
+        endsAt: { type: [string, "null"] }
+        showUntil: { $ref: "#/components/schemas/Timestamp" }
+        current: { type: boolean, description: Whether everyone sees it now. }
+        endedAt: { type: [string, "null"], description: When an admin ended it; null when it ends by itself. }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        createdBy:
+          description: Who published it; null once their account is gone.
+          oneOf:
+            - type: object
+              required: [id, name]
+              properties:
+                id: { type: string }
+                name: { type: [string, "null"] }
             - type: "null"
 
     Error:
@@ -6540,6 +6783,15 @@ components:
         experiment: { type: string }
         node: { type: [string, "null"], description: The experiment's node; null at the workspace root. }
 
+    AnnouncementEvent:
+      type: object
+      required: [op]
+      description: >-
+        Announcements changed, or the user closed one in another tab or browser: ask
+        `GET /announcements` again. Heard in every workspace; never by storage tokens or pipelines.
+      properties:
+        op: { type: string, const: announcement }
+
     WorkspaceEvent:
       description: One change on the /files?watch stream.
       oneOf:
@@ -6549,6 +6801,7 @@ components:
         - $ref: "#/components/schemas/RunEvent"
         - $ref: "#/components/schemas/ProposalEvent"
         - $ref: "#/components/schemas/CommentEvent"
+        - $ref: "#/components/schemas/AnnouncementEvent"
 
     NodeType:
       type: object

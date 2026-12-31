@@ -321,6 +321,30 @@ describe("storage API conformance", { skip: !(BASE && SECRET) && "STORAGE_URL an
     assert.equal(activity.data.entries[0].action, "admin.remove");
     await call("GET", `/platform/activity?before=${activity.data.next}`, { headers: platform, expect: 200 });
     await call("GET", "/platform/activity?before=soon", { headers: platform, expect: 400 });
+    // What the platform admins tell everyone.
+    const says = { kind: "info", text: `Conformance ${stamp}`, link: "https://example.com/", showUntil: new Date(Date.now() + 3_600_000).toISOString() };
+    const published = await call<{ announcement: Schema["PlatformAnnouncement"] }>("POST", "/platform/announcements", { headers: platform, json: says, expect: 201 });
+    const { id: said, revision } = published.data.announcement;
+    await call("POST", "/platform/announcements", { headers: platform, json: { ...says, link: "http://example.com/" }, expect: 400 });
+    await call("POST", "/platform/announcements", { headers: alice, json: says, expect: 403 });
+    await call("GET", "/platform/announcements", { headers: platform, expect: 200 });
+    await call("GET", "/platform/announcements", { headers: alice, expect: 403 });
+    const shown = await call<Schema["Announcements"]>("GET", "/announcements", { headers: alice, expect: 200 });
+    assert.equal(shown.data.announcements.find((a) => a.id === said)?.closed, false);
+    await call("GET", "/announcements", { headers: storageToken("conformance|alice"), expect: 403 });
+    await call("GET", "/announcements", { expect: 401 });
+    const after = await call<Schema["Announcements"]>("POST", `/announcements/${said}/dismiss`, { headers: alice, json: { round: 1 }, expect: 200 });
+    assert.equal(after.data.announcements.find((a) => a.id === said)?.closed, true);
+    await call("POST", `/announcements/${said}/dismiss`, { headers: alice, json: { round: 9 }, expect: 400 });
+    await call("POST", "/announcements/00000000-0000-4000-8000-000000000000/dismiss", { headers: alice, json: { round: 1 }, expect: 404 });
+    await call("POST", `/announcements/${said}/dismiss`, { headers: storageToken("conformance|alice"), json: { round: 1 }, expect: 403 });
+    const edited = await call<{ announcement: Schema["PlatformAnnouncement"] }>("PATCH", `/platform/announcements/${said}`, { headers: platform, json: { ...says, revision, showAgain: true }, expect: 200 });
+    assert.equal(edited.data.announcement.round, 2);
+    await call("PATCH", `/platform/announcements/${said}`, { headers: platform, json: { ...says, revision }, expect: 409 });
+    await call("PATCH", `/platform/announcements/${said}`, { headers: platform, json: says, expect: 400 });
+    await call("PATCH", `/platform/announcements/${said}`, { headers: alice, json: { revision: 2, end: true }, expect: 403 });
+    await call("PATCH", "/platform/announcements/00000000-0000-4000-8000-000000000000", { headers: platform, json: { revision: 1, end: true }, expect: 404 });
+    await call("PATCH", `/platform/announcements/${said}`, { headers: platform, json: { revision: 2, end: true }, expect: 200 });
   });
 
   step("reports", async () => {

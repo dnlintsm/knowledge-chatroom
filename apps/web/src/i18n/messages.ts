@@ -17,6 +17,7 @@ export function withFallback(base: Messages, translation: { [K in keyof Messages
     entry: { ...base.entry, ...translation.entry },
     inventory: { ...base.inventory, ...translation.inventory },
     platform: { ...base.platform, ...translation.platform },
+    announcements: { ...base.announcements, ...translation.announcements },
     reports: { ...base.reports, ...translation.reports },
     similarity: { ...base.similarity, ...translation.similarity },
     files: { ...base.files, ...translation.files },

@@ -2442,6 +2442,9 @@ class Session:
         # Only wakes open streams to recheck membership (workspaces.py, update).
         if op == "workspace":
             return False
+        # For people, wherever they are in the tree (announcements.py).
+        if op == "announcement":
+            return not self.principal.via
         # Hidden nodes stay hidden: not even their ids go out.
         if op == "node":
             # Who just lost access to a restricted node hears that too, to close it.
