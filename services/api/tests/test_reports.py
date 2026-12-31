@@ -16,7 +16,7 @@ import pytest
 from support import DEFAULT_WS, SECRET, URL, Client, join, storage_token, user
 
 from api import reports
-from api.blobs import S3Settings, is_not_found
+from api.blobs import BlobStore, S3Settings, is_not_found
 from api.config import ConfigError, settings_from_env
 
 pytestmark = [
@@ -279,8 +279,32 @@ async def test_one_screenshot_the_store_keeps_doesnt_hold_up_the_others(database
         assert (left, later, soon) == (stuck, True, True)
 
 
-async def test_no_version_of_a_screenshot_stays_in_a_versioned_bucket(database, monkeypatch):
-    s3 = dataclasses.replace(S3Settings.from_env(os.environ), bucket=f"versions-{uuid.uuid4()}")
+@pytest.fixture
+def own_bucket():
+    """An object store with a bucket for this test alone, which goes with it, passed or not."""
+    settings = S3Settings.from_env(os.environ)
+    assert settings is not None
+    s3 = dataclasses.replace(settings, bucket=f"versions-{uuid.uuid4()}")
+    yield s3
+    store = BlobStore(s3)._client
+    try:
+        pages = store.get_paginator("list_object_versions").paginate(Bucket=s3.bucket)
+        left = [v for p in pages for v in (*p.get("Versions", ()), *p.get("DeleteMarkers", ()))]
+        for version in left:
+            store.delete_object(
+                Bucket=s3.bucket, Key=version["Key"], VersionId=version["VersionId"]
+            )
+        store.delete_bucket(Bucket=s3.bucket)
+    except Exception as err:
+        # The test ended before the server made the bucket.
+        if not is_not_found(err):
+            raise
+
+
+async def test_no_version_of_a_screenshot_stays_in_a_versioned_bucket(
+    database, monkeypatch, own_bucket
+):
+    s3 = own_bucket
     async with _client(database, s3=s3) as (api, app):
 
         def versioning(status: str) -> None:
