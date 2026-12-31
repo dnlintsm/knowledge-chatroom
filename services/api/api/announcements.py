@@ -1,4 +1,4 @@
-"""Announcements: what the platform admins tell everyone (migrations/048_announcements.sql).
+"""Announcements: what the platform admins tell everyone (migrations/049_announcements.sql).
 
     GET   /announcements                    -> {announcements: [Announcement], now}   the current ones
     POST  /announcements/<id>/dismiss       {round} -> the same, after closing that round for yourself
