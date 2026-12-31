@@ -11,6 +11,7 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  CircleQuestionMark,
   Download,
   EyeOff,
   Files,
@@ -31,6 +32,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { Spinner } from "@/components/ui/spinner";
+import { helpHref } from "@/help/pages";
 import { cn } from "@/lib/utils";
 import { ActionsBlock } from "./actions";
 import { useAssistantName } from "./assistant-name";
@@ -116,6 +118,7 @@ export function ActivityBar({
 }) {
   const ui = useTranslations("files");
   const t = useTranslations("plugins");
+  const help = useTranslations("help");
   // Memory shows only where the server has it (MEMORY=on with storage).
   const memory = useMemory().status !== "unavailable";
   return (
@@ -146,6 +149,17 @@ export function ActivityBar({
         );
       })}
       <div className="mt-auto flex flex-col gap-1">
+        <a
+          href={helpHref(null)}
+          target="_blank"
+          rel="noopener"
+          title={help("title")}
+          aria-label={help("newTab")}
+          data-testid="help-button"
+          className="flex size-10 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
+        >
+          <CircleQuestionMark className="size-5" />
+        </a>
         <ReportButton view={view} />
         <SettingsButton />
       </div>

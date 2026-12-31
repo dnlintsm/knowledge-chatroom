@@ -51,6 +51,40 @@ async function signIn(browser: Browser, who: "Alice Admin" | "Bob Builder", { jo
   return page;
 }
 
+// First: the app keeps the provider's settings once it has them, so only before
+// anyone has signed in can the provider look unreachable to it.
+test("a signed-out reader reaches the troubleshooting page while the provider is down", async ({ browser, request }) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  const asked: string[] = [];
+  page.on("request", (req) => asked.push(new URL(req.url()).pathname));
+  expect((await request.post(`${process.env.OIDC_ISSUER}/test/down`)).ok()).toBe(true);
+  try {
+    const refused = await page.goto("/?experiment=x1");
+    expect(refused?.status()).toBe(503);
+    await expect(page.getByText("Sign-in is unavailable. Try again later.")).toBeVisible();
+    // Trying again still goes where they were going.
+    await expect(page.getByRole("link", { name: "Try again" })).toHaveAttribute(
+      "href",
+      `/api/auth/login?returnTo=${encodeURIComponent("/?experiment=x1")}`,
+    );
+    asked.length = 0;
+    await page.getByRole("link", { name: "Help with signing in" }).click();
+    await expect(page).toHaveURL(/\/help\/troubleshooting#cant-sign-in$/);
+    await expect(page.getByRole("heading", { name: "I can't sign in" })).toBeInViewport();
+    // Another page of the manual, and another language, need no sign-in either.
+    await page.getByRole("link", { name: "Your first 10 minutes" }).first().click();
+    await expect(page.getByRole("heading", { level: 1, name: "Your first 10 minutes" })).toBeVisible();
+    await page.getByRole("link", { name: "繁體中文" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "前 10 分鐘快速上手" })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    expect(asked.filter((path) => path.startsWith("/api/") || path.startsWith("/w/") || path === "/")).toEqual([]);
+  } finally {
+    await request.post(`${process.env.OIDC_ISSUER}/test/up`);
+    await context.close();
+  }
+});
+
 test("login, sharing and read-only access", async ({ browser, request }) => {
   // Without a session the API refuses, rather than acting as anyone.
   expect((await request.get("/api/files")).status()).toBe(401);

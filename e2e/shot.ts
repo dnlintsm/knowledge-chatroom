@@ -11,6 +11,7 @@ export const SHOT_AREAS = [
   "chat",
   "chat-sharing",
   "files",
+  "help",
   "knowledge",
   "memory",
   "platform",

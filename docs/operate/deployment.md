@@ -136,6 +136,29 @@ Then check, with login on:
 2. A request to `api` with no identity (`GET /files`) answers 401.
 3. Signing in through the UI lists your files, and a chat message gets a reply.
 
+## Tell people how to start
+
+Send new people the app's address together with the troubleshooting page's. That page opens
+without signing in, so they can read it when signing in is what fails. A message to copy, with
+your own address in place of `https://chatroom.example.com`:
+
+> You can now use Knowledge Chatroom at https://chatroom.example.com. Sign in with your work
+> account.
+>
+> New to it? Start with https://chatroom.example.com/help/first-10-minutes
+>
+> Can't sign in, or something isn't working? See
+> https://chatroom.example.com/help/troubleshooting
+
+> 你現在可以使用 Knowledge Chatroom：https://chatroom.example.com 。請用公司帳號登入。
+>
+> 第一次使用？請從這裡開始：https://chatroom.example.com/help/first-10-minutes?lang=zh-TW
+>
+> 無法登入或遇到問題？請見：https://chatroom.example.com/help/troubleshooting?lang=zh-TW
+
+Signing in puts nobody in a workspace, so also add them to one (Admin, People).
+[The help pages](../develop/help.md) describes the manual.
+
 ## HTTPS
 
 The app has no built-in TLS: the UI (3000) and the object store (8333) speak plain

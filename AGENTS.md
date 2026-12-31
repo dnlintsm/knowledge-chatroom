@@ -106,6 +106,9 @@ with `pnpm test:conformance` ([Testing](docs/develop/testing.md)).
   Tests use `alice@example.com` and `bob@example.com`.
 - [SECURITY.md](SECURITY.md) says what each role and process is trusted with. A change
   that moves one of those lines updates that file.
+- A change to what people do in the app, or to where they do it, updates its help page in every
+  language ([docs/develop/help.md](docs/develop/help.md)). The help pages need no sign-in: they show nothing
+  about a deployment, a workspace or a person.
 - Follow [docs/develop/design-system.md](docs/develop/design-system.md) for UI tokens, `components/ui/`
   primitives, dialog/keyboard conventions, and required UI states. Treat external
   prototypes as specifications, not copy-paste code.

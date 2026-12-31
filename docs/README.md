@@ -1,6 +1,7 @@
 # Documentation
 
-Pages are grouped by who reads them. People using the app don't need this folder.
+Pages are grouped by who reads them. People using the app don't need this folder:
+their manual is inside the app, at `/help`.
 
 ## Operate
 
@@ -26,6 +27,7 @@ pull request needs, and a map of the repository.
 | [CI merge gates](develop/ci.md) | The checks required before a pull request merges, which suites run, and preview limits |
 | [UI design system](develop/design-system.md) | Theme tokens, shared `components/ui/` primitives, layout and dialog conventions, and required UI states |
 | [Interface language](develop/i18n.md) | How the interface is translated, and how to add a message |
+| [Help pages](develop/help.md) | The user manual inside the app at `/help`: who can open it, its languages, and how to write a page |
 
 ## Integrate
 

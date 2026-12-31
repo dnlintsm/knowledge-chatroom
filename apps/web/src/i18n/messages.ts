@@ -27,6 +27,7 @@ export function withFallback(base: Messages, translation: { [K in keyof Messages
     notes: { ...base.notes, ...translation.notes },
     hub: { ...base.hub, ...translation.hub },
     chat: { ...base.chat, ...translation.chat },
+    help: { ...base.help, ...translation.help },
   };
 }
 

@@ -2272,5 +2272,19 @@
     "versionChange": "v{version} → v{latest}",
     "hubAuthor": "By {publisher} · v{latest}",
     "versionPage": "{page} (v{version})"
+  },
+  "help": {
+    "title": "Help",
+    "newTab": "Help (opens in a new tab)",
+    "intro": "How do I…?",
+    "openApp": "Open the app",
+    "contents": "Help pages",
+    "language": "Language of these help pages",
+    "notWritten": "This help isn't written in {language} yet, so it is in English.",
+    "buttonNames": "Button names are in {language}, as on your screen.",
+    "missing": "There is no help page here",
+    "allPages": "See all help pages",
+    "signIn": "Help with signing in",
+    "noWorkspace": "Help with joining a workspace"
   }
 }

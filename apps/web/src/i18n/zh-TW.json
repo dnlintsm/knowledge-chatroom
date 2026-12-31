@@ -2272,5 +2272,19 @@
     "versionChange": "v{version} → v{latest}",
     "hubAuthor": "發布者 {publisher} · v{latest}",
     "versionPage": "{page}（v{version}）"
+  },
+  "help": {
+    "title": "使用說明",
+    "newTab": "使用說明（在新分頁開啟）",
+    "intro": "你想做什麼？",
+    "openApp": "開啟應用程式",
+    "contents": "說明頁面",
+    "language": "說明頁面的語言",
+    "notWritten": "這份說明尚無 {language} 版本，因此顯示英文版。",
+    "buttonNames": "按鈕名稱以 {language} 顯示，與你的畫面一致。",
+    "missing": "找不到這個說明頁面",
+    "allPages": "查看所有說明頁面",
+    "signIn": "登入問題說明",
+    "noWorkspace": "加入工作區的說明"
   }
 }

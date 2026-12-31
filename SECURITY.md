@@ -32,6 +32,9 @@ statements is a vulnerability; a consequence of one is not.
 - **Only the web app is public.** The Next.js UI (port 3000) checks the login session and
   is the only process a browser should reach. Put it behind HTTPS
   ([Deployment](docs/operate/deployment.md#https)).
+- **The help pages need no sign-in.** Anyone who can reach the web app can read `/help`. It is
+  the manual that ships with the app, and shows nothing about a deployment beyond the
+  assistant's name and the default language ([Help pages](docs/develop/help.md)).
 - **The Python services are private.** `services/api` (8000), `services/agent` (9300) and any MCP server
   must be reachable only from the UI and from each other. They do not check a browser
   session. They trust a request because the UI signed who it is for.

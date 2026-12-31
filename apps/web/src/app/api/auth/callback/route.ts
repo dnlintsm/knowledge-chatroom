@@ -1,4 +1,3 @@
-import { getLocale, getTranslations } from "next-intl/server";
 import { NextResponse, type NextRequest } from "next/server";
 import * as oidc from "openid-client";
 
@@ -14,23 +13,13 @@ import {
   userFromClaims,
 } from "@/lib/auth";
 import { startSession, type KeptSession } from "@/lib/login-sessions";
-
-async function retry(reason: "expired" | "failed" | "noClaims" | "loginUnavailable", status = 400) {
-  const locale = await getLocale();
-  const t = await getTranslations("entry");
-  return new NextResponse(
-    `<!doctype html><html lang="${locale}"><meta charset="utf-8"><title>${t("failed")}</title>
-<p>${t(reason)}</p>
-<p><a href="/api/auth/login">${t("retry")}</a></p></html>`,
-    { status, headers: { "Content-Type": "text/html; charset=utf-8" } },
-  );
-}
+import { signInProblem } from "@/lib/sign-in-problem";
 
 /** The provider sends the browser back here with a code; trade it for who they are. */
 export async function GET(req: NextRequest) {
   if (!authSecret()) return NextResponse.redirect(new URL("/", appUrl(req)));
   const login = readLogin(req);
-  if (!login) return retry("expired");
+  if (!login) return signInProblem("expired", 400);
 
   // The URL the provider redirected to, as the user's browser saw it.
   const current = new URL(`${appUrl(req)}/api/auth/callback${req.nextUrl.search}`);
@@ -48,9 +37,9 @@ export async function GET(req: NextRequest) {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`[auth] sign-in failed: ${message}`);
-    return retry("failed");
+    return signInProblem("failed", 400);
   }
-  if (!claims) return retry("noClaims");
+  if (!claims) return signInProblem("noClaims", 400);
 
   const user = userFromClaims(claims);
   let kept: KeptSession | null;
@@ -59,7 +48,7 @@ export async function GET(req: NextRequest) {
   } catch (err) {
     // Not signed in without it: nobody could end that sign-in.
     console.error(`[auth] the sign-in couldn't be kept: ${err instanceof Error ? err.message : err}`);
-    return retry("loginUnavailable", 503);
+    return signInProblem("loginUnavailable", 503);
   }
 
   // Checked again here, and the result must stay on this app's origin.

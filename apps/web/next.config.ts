@@ -31,7 +31,8 @@ const nextConfig: NextConfig = {
   headers: async () => [{ source: "/((?!api/).*)", headers: SECURITY_HEADERS }],
   output: "standalone",
   outputFileTracingRoot: REPO_ROOT,
-  turbopack: { root: REPO_ROOT },
+  // The help pages are imported as text (src/help/content.ts).
+  turbopack: { root: REPO_ROOT, rules: { "*.md": { type: "text" } } },
   serverExternalPackages: ["@copilotkit/runtime"],
   // Workspace package shipped as TypeScript source (packages/contracts).
   transpilePackages: ["@knowledge-chatroom/contracts"],
