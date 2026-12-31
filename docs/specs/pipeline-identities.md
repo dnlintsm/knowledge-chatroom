@@ -1,6 +1,6 @@
 # Pipeline identities (design)
 
-Status: **proposed**, tracked in
+Status: **built**, shipped in 0.4.0, tracked in
 [#267](https://github.com/dnlintsm/knowledge-chatroom/issues/267) (batch D), the open
 "agent and pipeline credentials" criterion of
 [#178](https://github.com/dnlintsm/knowledge-chatroom/issues/178).
@@ -20,6 +20,8 @@ This batch adds **pipelines**: named, revocable identities for that work. It als
 on every execution, who started it, what it ran as, and what authorized it.
 
 ## What exists today
+
+As it was before this was built.
 
 | | Today | Gap |
 | --- | --- | --- |

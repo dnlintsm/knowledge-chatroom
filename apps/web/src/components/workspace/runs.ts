@@ -1,8 +1,8 @@
 import type { FileTranslator } from "../../i18n/messages";
 /**
- * Runs: a run is an experiment with a report, the experiment's
- * `report.md`. The experiment the user is in lives in the URL as
- * `?experiment_id=<id>`, so links open a run and back/forward move between runs.
+ * Experiments as places: an experiment's report is its `report.md`, and the
+ * one the user is in lives in the URL as `?experiment_id=<id>`, so links open
+ * it and back/forward move between experiments. Its Runs are in run-records.ts.
  */
 
 import type { DeletedExperiment, Experiment, KnowledgeNode } from "./server-files";

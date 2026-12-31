@@ -40,7 +40,12 @@ For connecting your own tools or agent.
 
 | Page | What it covers |
 | --- | --- |
-| [Architecture](architecture/overview.md) | How the parts work: skills and plugins, runs, the chat, memory, file storage and access |
+| [Overview](architecture/overview.md) | The processes and how they talk, and the boundaries to keep when changing code |
+| [Skills and plugins](architecture/skills-and-plugins.md) | Skills and their modes, scripts, the working folder, the hub, and plugins with their MCP servers |
+| [Experiments and Runs](architecture/runs.md) | An Experiment and its Runs: in the app, by Claude, and as stored; the Actions block |
+| [Chat](architecture/chat.md) | The workbench contract, suggestions, steps, question cards, tool chips, file references, and chat history |
+| [Memory](architecture/memory.md) | Notes about each user, shared memory, packs, and learning from chats |
+| [File storage](architecture/storage.md) | Files, nodes, proposals, search, access, login, and the file contracts |
 
 ## Specs
 
