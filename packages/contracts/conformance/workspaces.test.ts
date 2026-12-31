@@ -531,6 +531,26 @@ describe("workspaces: administration (#255)", { skip: !enabled && "STORAGE_URL a
     const actions = new Set(log.entries.map((e) => e.action));
     for (const action of ["workspace.rename", "workspace.archive", "workspace.restore"]) assert.ok(actions.has(action), action);
   });
+
+  test("the audit log comes a page at a time, whole and in order, by kind and by who did it", async () => {
+    need();
+    type Page = { entries: { id: string; actorId: string | null; action: string }[]; next: string | null };
+    const page = (query: string) => ok<Page>(200, "GET", `/access/audit?${query}`, { headers: as(erin) });
+    const whole = await page("limit=1000");
+    assert.equal(whole.next, null);
+    const read: string[] = [];
+    for (let before = ""; ; ) {
+      const next = await page(`limit=5${before}`);
+      read.push(...next.entries.map((e) => e.id));
+      if (!next.next) break;
+      before = `&before=${next.next}`;
+    }
+    assert.deepEqual(read, whole.entries.map((e) => e.id));
+    const { entries } = await page(`kind=workspace&actor=${ids.erin}`);
+    assert.ok(entries.length > 0);
+    assert.ok(entries.every((e) => e.actorId === ids.erin && e.action.startsWith("workspace.")));
+    for (const wrong of ["before=x", "actor=x"]) await ok(400, "GET", `/access/audit?${wrong}`, { headers: as(erin) });
+  });
 });
 
 interface Experiment {

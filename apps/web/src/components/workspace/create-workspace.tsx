@@ -7,6 +7,8 @@ import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ModalDialog } from "@/components/ui/modal-dialog";
+import { cn } from "@/lib/utils";
 import { STARTING_LEVELS, isSlug, slugify, SLUG_MAX, type StartingLevels } from "@/lib/workspace-choice";
 import type { WorkspaceInfo } from "@/lib/workspace-request";
 
@@ -85,6 +87,7 @@ export function CreateWorkspaceForm({
         </label>
         <Input
           ref={nameInput}
+          data-autofocus
           id={`${ids}-name`}
           value={name}
           maxLength={200}
@@ -182,7 +185,7 @@ export function CreateWorkspaceDialog({
   );
 }
 
-/** A small modal dialog: closes on Escape, the close button or a click outside. */
+/** A small modal dialog with a title: closes on Escape, the close button or a click outside. */
 export function Dialog({
   label,
   onClose,
@@ -196,26 +199,14 @@ export function Dialog({
   children: React.ReactNode;
 }) {
   const t = useTranslations("entry");
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const focused = document.activeElement as HTMLElement | null;
-    if (!box.current?.contains(focused)) box.current?.focus();
-    return () => focused?.focus?.();
-  }, []);
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 p-4 pt-[12vh]"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    <ModalDialog
+      aria-label={label}
+      onClose={onClose}
+      className={cn("mt-[12vh] w-[calc(100%-2rem)]", wide ? "max-w-xl" : "max-w-md")}
     >
-      <div
-        ref={box}
-        role="dialog"
-        aria-modal="true"
-        aria-label={label}
-        tabIndex={-1}
-        onKeyDown={(e) => e.key === "Escape" && onClose()}
-        className={`w-full ${wide ? "max-w-xl" : "max-w-md"} rounded-lg border border-[var(--border)] bg-[var(--background)] p-4 text-[var(--foreground)] max-h-[80vh] overflow-y-auto shadow-xl outline-none`}
-      >
+      {/* This scrolls, not the dialog: a press on the dialog's own scrollbar would count as one outside it. */}
+      <div className="max-h-[80vh] overflow-y-auto p-4">
         <header className="mb-3 flex items-center justify-between">
           <h2 className="text-sm font-semibold">{label}</h2>
           <button
@@ -229,6 +220,6 @@ export function Dialog({
         </header>
         {children}
       </div>
-    </div>
+    </ModalDialog>
   );
 }

@@ -11,7 +11,7 @@ import { useListScope } from "./list-scope";
 import { ALL_EXPERIMENTS } from "./runs";
 import { useWorkspace } from "./store";
 import { useCurrentWorkspace } from "./current-workspace";
-import { managesWorkspace } from "./admin";
+import { managesWorkspace } from "@/lib/workspace-admin";
 import { LockMark, RestrictedNodeDialog } from "./restricted-access";
 
 const RANK: Record<Role, number> = { viewer: 1, editor: 2, owner: 3 };

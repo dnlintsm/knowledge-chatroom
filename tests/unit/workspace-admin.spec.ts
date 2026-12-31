@@ -1,11 +1,14 @@
 import { test, expect } from "@playwright/test";
 
 import {
+  activityQuery,
+  adminSections,
   assignableRoles,
   canRemove,
   experimentPeople,
   inventoryMatches,
   namesMatch,
+  personMatches,
   settingsFor,
   transferSteps,
 } from "../../apps/web/src/lib/workspace-admin";
@@ -111,4 +114,39 @@ test("the inventory's filter finds a workspace by name, address or an Owner, cas
   };
   for (const q of ["", "  ", "etch", "ETCH-LAB", "gina", "Gina@Example", " lab "]) expect(inventoryMatches(w, q), q).toBe(true);
   for (const q of ["litho", "carol"]) expect(inventoryMatches(w, q), q).toBe(false);
+});
+
+test("the Admin panel's sections follow who may use each", () => {
+  const ws = (role: "owner" | "admin" | "member") => ({ id: "w", slug: "lab", name: "Lab", role });
+  const all = { rootRole: null, login: true, pipelines: true };
+  for (const role of ["owner", "admin"] as const) {
+    expect(adminSections(ws(role), all)).toEqual(["people", "groups", "pipelines", "activity", "settings"]);
+  }
+  // A Member's own pipelines aren't in the panel, whatever they may do with the content.
+  expect(adminSections(ws("member"), { ...all, rootRole: "owner" })).toEqual([]);
+  expect(adminSections(ws("owner"), { ...all, pipelines: false })).toEqual(["people", "groups", "activity", "settings"]);
+  // Without login there is nobody else to manage.
+  expect(adminSections(ws("owner"), { ...all, login: false })).toEqual(["pipelines", "settings"]);
+  // Without workspaces, the owners of the root manage people and groups.
+  expect(adminSections(null, { ...all, rootRole: "owner" })).toEqual(["people", "groups", "activity"]);
+  expect(adminSections(null, { ...all, rootRole: "editor" })).toEqual([]);
+});
+
+test("the search in People finds someone by name, email or group", () => {
+  const bob = { name: "Bob Builder", email: "bob@example.com" };
+  for (const q of ["", " ", "bob", "BUILDER ", "@example", "litho"]) expect(personMatches(bob, ["Litho team"], q), q).toBe(true);
+  for (const q of ["alice", "etch"]) expect(personMatches(bob, ["Litho team"], q), q).toBe(false);
+  expect(personMatches({ name: null, email: null }, [], "x")).toBe(false);
+});
+
+test("Activity asks for the kinds it shows, by one person or anyone, from where the last page ended", () => {
+  const query = (filter: Partial<Parameters<typeof activityQuery>[0]>) =>
+    new URLSearchParams(activityQuery({ kind: null, actor: null, workspaces: true, ...filter }));
+  expect(query({}).getAll("kind").sort()).toEqual(["chat", "comment", "grant", "group", "member", "pipeline", "platform", "workspace"]);
+  expect(query({ workspaces: false }).getAll("kind").sort()).toEqual(["chat", "comment", "grant", "group"]);
+  expect(query({}).has("actor") || query({}).has("before")).toBe(false);
+  const one = query({ kind: "members", actor: "u1", before: "42" });
+  // Making someone an Owner from the platform page is a change to the members.
+  expect(one.getAll("kind")).toEqual(["member", "platform"]);
+  expect([one.get("actor"), one.get("before")]).toEqual(["u1", "42"]);
 });
