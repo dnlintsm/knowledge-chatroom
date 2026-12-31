@@ -67,6 +67,7 @@ import { ALL_EXPERIMENTS, experimentsIn, shownScope, type ListScope } from "./ru
 import { RecentlyDeleted } from "./recently-deleted";
 import { SearchPanel } from "./search-panel";
 import { MemoryPanel, useMemory } from "./memory";
+import { ReportButton } from "./report-button";
 import { SettingsButton } from "./settings";
 import { SkillsPanel } from "./skills";
 import { useWorkspace } from "./store";
@@ -144,7 +145,8 @@ export function ActivityBar({
           </button>
         );
       })}
-      <div className="mt-auto">
+      <div className="mt-auto flex flex-col gap-1">
+        <ReportButton view={view} />
         <SettingsButton />
       </div>
     </nav>

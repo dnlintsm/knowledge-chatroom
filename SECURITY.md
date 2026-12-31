@@ -109,7 +109,9 @@ statements is a vulnerability; a consequence of one is not.
   Owners' emails, and can make anyone but themselves an Owner with Full access. So two of them
   could make each other Owners. Those the server names (`PLATFORM_ADMINS`) add and remove
   others on `/platform/admins`; the ones added there can't, so the role doesn't spread by
-  itself. Each such change is logged for platform admins. Whoever can set environment
+  itself. Each such change is logged for platform admins. They read no workspace content, with
+  one exception: what people send them with [Report a problem](docs/reports.md), including
+  its screenshots, which may show anything that was on the sender's screen. Whoever can set environment
   variables or reach the database can do anything.
 - Name people in these lists by login subject. An email is matched only when the login
   provider marked it verified. In `PLATFORM_ADMINS`, one that several accounts have names none

@@ -26,7 +26,7 @@ export function usePlatformStanding() {
     // A later request, or leaving the page, makes this answer out of date.
     if (mine !== asked.current.count) return;
     if (status === 200) {
-      last = { admin: body.admin === true, managesAdmins: body.managesAdmins === true };
+      last = { admin: body.admin === true, managesAdmins: body.managesAdmins === true, newReports: body.newReports ?? null };
       setStanding(last);
       setFailed(null);
       return;
@@ -71,5 +71,5 @@ export function usePlatformStanding() {
     };
   }, [refresh]);
 
-  return { standing, failed, answered };
+  return { standing, failed, answered, refresh };
 }

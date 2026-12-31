@@ -14,6 +14,7 @@ from . import (
     memory_routes,
     pipelines,
     platform,
+    reports,
     server_routes,
     skills_routes,
     storage_routes,
@@ -28,10 +29,12 @@ from . import (
 # - /memory (memory_routes.py, with MEMORY=on)
 # - /identity/public-key, /identity/mcp-tokens and /suggest (server_routes.py; no storage needed)
 # - /identity/sessions and /identity/session (login_sessions.py)
-# - /workspaces (workspaces.py), /platform (platform.py) and /pipelines (pipelines.py)
+# - /workspaces (workspaces.py), /platform (platform.py), /reports (reports.py)
+#   and /pipelines (pipelines.py)
 ROUTERS: list[APIRouter] = [
     workspaces.router,
     platform.router,
+    reports.router,
     pipelines.router,
     storage_routes.router,
     skills_routes.router,
@@ -56,6 +59,7 @@ STORAGE_PREFIXES = (
     "/plugins",
     "/workspaces",
     "/platform",
+    "/reports",
     "/pipelines",
     "/comments",
 )
