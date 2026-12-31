@@ -9,7 +9,7 @@ Add files, ask about them, let {assistant} change them, and come back to an earl
 
 If these buttons are missing, you can read the files here but not change them. See [I can't edit a file](troubleshooting.md#read-only).
 
-What you type in a file is saved by itself. The top of the screen says {ui:files.saved} when it is done.
+What you type in a file is saved by itself, shortly after you stop typing. {ui:files.saved} at the top of the screen doesn't confirm your latest change: it is also there while that change is still on its way. So don't close the tab right after typing. If a change matters, keep a copy of it until you have reloaded the page and seen it in the file. [If it says that changes aren't saved](troubleshooting.md#not-saved).
 
 ## Ask about a file or a few lines {#ask-about-a-file}
 
@@ -45,7 +45,9 @@ Choose {ui:chat.stop}, where the send button was. What {assistant} already wrote
 - Choose {ui:chat.newChat} to start on something else. A new subject goes better in a new chat.
 - In the list you can rename, archive or delete a chat. A deleted chat can't be brought back.
 
-Only you can see your chats, unless you share a copy of one.
+If everyone signs in with their own account, only you can see your chats, unless you share a copy of one.
+
+**If you use the app without signing in, as on a demo, your chats are not private.** Everyone who uses it counts as the same person, so they can all open, change and delete the same chats. Don't write anything there that they shouldn't see. To check, open {ui:settings.title}: {ui:settings.account} says so when login is off.
 
 ## When two people edit the same file {#same-file}
 

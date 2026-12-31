@@ -13,6 +13,8 @@ import {
   pickedLanguage,
 } from "../../apps/web/src/help/pages";
 import en from "../../apps/web/src/i18n/en.json";
+import ja from "../../apps/web/src/i18n/ja.json";
+import zhTW from "../../apps/web/src/i18n/zh-TW.json";
 
 const read = (language: string, page: string) => readFileSync(`apps/web/src/help/${language}/${page}.md`, "utf8");
 const manual = HELP_LANGUAGES.flatMap((language) =>
@@ -73,6 +75,12 @@ test("every button name in the help pages is a message that needs only the assis
       expect(catalog[namespace]?.[message], `${name}: ${key}`).toBeTruthy();
       expect(catalog[namespace][message].replaceAll("{assistantName}", ""), `${name}: ${key}`).not.toMatch(/[{}<>]/);
     }
+  }
+});
+
+test("the list of deleted runs is called what the help pages call it, before its count", () => {
+  for (const { files, experiments } of [en, zhTW, ja]) {
+    expect(experiments.recentlyDeleted.replace(/\s*[(（]\{count\}[)）]$/, "")).toBe(files.recentlyDeleted);
   }
 });
 

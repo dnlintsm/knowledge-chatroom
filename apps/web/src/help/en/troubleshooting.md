@@ -51,7 +51,7 @@ The top of the screen says {ui:files.notSaved} in red. Point at it to see why.
 3. If you are asked which version to keep, choose one. [About two people editing a file](work-on-files.md#same-file).
 4. Otherwise wait a moment and change the file again, which tries to save it again.
 
-If it says {ui:files.thisBrowser}, there is no shared storage. Your files are kept only in this browser and nobody else can see them.
+If it says {ui:files.thisBrowser}, there is no shared storage. Your files are kept only in this browser and nobody else can see them. That is not always so for chats: see [who can see your chats](work-on-files.md#earlier-chats).
 
 ## {assistant} didn't answer {#no-answer}
 
@@ -61,9 +61,15 @@ If it says {ui:files.thisBrowser}, there is no shared storage. Your files are ke
 
 {ui:reports.reply} beside the message tells the people who run this app about it.
 
-## I deleted an experiment {#deleted-experiment}
+## I deleted an experiment or a run {#deleted-experiment}
 
-At the end of the experiment list, open {ui:files.recentlyDeleted} and choose {ui:files.restoreAction}. The link is there only when there is something you can restore.
+**An experiment:** at the end of the experiment list, open {ui:files.recentlyDeleted} and choose {ui:files.restoreAction}. The link is there only when there is something you can restore.
+
+**One run of an experiment:** you need to be able to edit the experiment.
+
+1. Open the experiment and find {ui:experiments.runs}.
+2. Below the runs, open {ui:files.recentlyDeleted}. The number beside it is how many runs you can restore.
+3. Choose {ui:experiments.restore} beside the run.
 
 A deleted file has no such list, so check the name before you confirm.
 

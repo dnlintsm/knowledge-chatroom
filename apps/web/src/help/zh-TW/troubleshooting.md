@@ -51,7 +51,7 @@
 3. 如果畫面請你選擇要保留的版本，請選擇其中一個。請見[兩個人同時編輯同一個檔案](work-on-files.md#same-file)。
 4. 如果沒有出現選擇畫面，請稍候片刻再修改一次檔案，系統會重新嘗試儲存。
 
-如果顯示 {ui:files.thisBrowser}，表示沒有共用的儲存空間。你的檔案只保存在這個瀏覽器中，其他人看不到。
+如果顯示 {ui:files.thisBrowser}，表示沒有共用的儲存空間。你的檔案只保存在這個瀏覽器中，其他人看不到。對話則不一定如此，請見[誰看得到你的對話](work-on-files.md#earlier-chats)。
 
 ## {assistant} 沒有回答 {#no-answer}
 
@@ -61,9 +61,15 @@
 
 選擇訊息旁的 {ui:reports.reply}，即可通知負責管理本應用程式的人員。
 
-## 不小心刪除實驗 {#deleted-experiment}
+## 不小心刪除實驗或執行紀錄 {#deleted-experiment}
 
-在實驗清單的最下方展開 {ui:files.recentlyDeleted}，然後選擇 {ui:files.restoreAction}。只有在有可還原的項目時，才會顯示這個連結。
+**實驗：** 在實驗清單的最下方展開 {ui:files.recentlyDeleted}，然後選擇 {ui:files.restoreAction}。只有在有可還原的項目時，才會顯示這個連結。
+
+**實驗中的某次執行：** 你必須能編輯該實驗。
+
+1. 開啟實驗，找到 {ui:experiments.runs}。
+2. 在執行紀錄下方展開 {ui:files.recentlyDeleted}。旁邊的數字是可以還原的執行次數。
+3. 選擇該次執行旁的 {ui:experiments.restore}。
 
 刪除的檔案沒有這樣的清單，因此確認刪除前請先檢查檔名。
 

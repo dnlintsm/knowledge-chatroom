@@ -96,6 +96,8 @@ test("help opens beside the workspace, in a language of its own", async ({ page,
   await help.getByRole("link", { name: "Your first 10 minutes" }).first().click();
   await expect(help.getByRole("heading", { level: 1, name: "Your first 10 minutes" })).toBeVisible();
   await expect(help.getByTestId("help-page")).toHaveAttribute("lang", "en");
+  // The label that takes the assistant's name, too.
+  await expect(help.getByRole("article")).toContainText(/Next to \S+ 可看到 is the name of the file/);
   await shot(help, "help/first-10-minutes");
   // Scrolled into a section the address doesn't name, the switch still keeps the place.
   await help.getByRole("heading", { name: "Words used in this app" }).evaluate((h) => h.scrollIntoView());

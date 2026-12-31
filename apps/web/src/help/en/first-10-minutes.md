@@ -25,7 +25,7 @@ The box above the files shows where you are. Click it to go to another part of t
 
 ## Ask about it {#ask}
 
-1. Look above the message box in the chat. Next to **{assistant} sees** is the name of the file you opened.
+1. Look above the message box in the chat. Next to {ui:chat.sees} is the name of the file you opened.
 2. Type a question, such as "What are the three main points?", and press Enter.
 
 You can also click a suggestion above the message box. It fills in a message for you to change or send.
@@ -43,7 +43,7 @@ You can also click a suggestion above the message box. It fills in a message for
 - **Workspace:** the place your team shares. You see only what was shared with you.
 - **Knowledge tree:** the team's shared knowledge, arranged in levels.
 - **Node:** one place in the knowledge tree, with its own files.
-- **Experiment:** your own place to try something, with its files, parameters and results. A draft is visible only to you and the people you add to it.
+- **Experiment:** your own place to try something, with its files, parameters and results. If everyone signs in with their own account, a draft is visible only to you and the people you add to it.
 - **Run:** one time an experiment was carried out. A finished run doesn't change.
 - **Proposed change:** an edit to a node that waits until someone who can edit that node accepts it.
 - **Skill:** instructions that teach {assistant} how to do one kind of task.
