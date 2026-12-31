@@ -387,10 +387,9 @@ async def test_plugins_route(database):
             headers=storage_token("kc|alice", "remote"),
         )
         assert [s["name"] for s in able.json()["servers"]] == ["lab", "erp"]
-        # /skills/run answers as before, with each skill's plugin too.
+        # GET /skills/run is gone, and its path no longer takes a run's token.
         old = await api.get("/skills/run?thread=t1", headers=storage_token("kc|alice", "remote"))
-        assert next(s for s in old.json()["skills"] if s["name"] == "tidy") == tidy
-        assert "servers" not in old.json()
+        assert old.status_code == 401
 
         for answer, expected in [
             # The servers' URLs and headers are for a chat run's token only: not the
@@ -527,7 +526,9 @@ async def test_an_upgrade_keeps_builtin_skills_dir(database, tmp_path: Path):
         listed = (await api.get("/skills", headers=ALICE)).json()["skills"]
         house = next(s for s in listed if s["name"] == "house-style")
         assert (house["source"], house["plugin"]) == ("builtin", "builtin:house-style")
-        run = (await api.get("/skills/run?thread=t1", headers=storage_token("kc|alice"))).json()
+        run = (
+            await api.get("/plugins/run?thread=t1", headers=storage_token("kc|alice", "remote"))
+        ).json()
         assert "house-style" in {s["name"] for s in run["skills"]}
         assert "tldr" in {s["name"] for s in run["skills"]}, "the shipped plugins still load"
         plugins = {p["id"] for p in (await api.get("/plugins", headers=ALICE)).json()["plugins"]}

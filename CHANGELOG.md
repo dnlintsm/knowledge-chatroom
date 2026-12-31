@@ -1,5 +1,148 @@
 # Changelog
 
+## 0.6.0
+
+You can share a chat with people in your workspace, report a problem without leaving the app,
+and read announcements in it. Platform admins are managed in the app, and a workspace in one
+Admin panel. MCP servers can take Keycloak access tokens, and the app gets one for each user.
+Plugins have a studio, a calmer sidebar and the Agent Plugins 1.0 layout. A reply that fails,
+stops or comes back empty says so in its place. Six database migrations run on start.
+
+### Upgrading from 0.5.0
+
+- Back up the database and the bucket first. Six migrations run when the API server starts,
+  `044_chat_shares.sql` to `049_announcements.sql`. They add tables, and change nothing
+  about who can read what.
+- Upgrade `api`, `agent` and the UI together, or `api` first. Until they are too, an older
+  `agent` can't finish an experiment it created, and an older UI doesn't show which Rules a
+  run read, since both use routes this release removes.
+- These routes are gone, as 0.5.0 announced:
+
+  | Removed | Use instead |
+  | --- | --- |
+  | `POST /experiments/{id}/finish` | `POST /runs/{id}/finish` |
+  | `GET /experiments/{id}/reads` | `GET /runs/{id}/reads` |
+  | `GET /skills/run` | `GET /plugins/run`, with a chat run's storage token |
+
+  An Experiment's new `latestRun` field is the id of its latest Run, also in the answer that
+  starts one. A remote backend that followed step 5 of docs/remote-agent.md finishes its runs
+  by the old route, so change it before you upgrade.
+- Claude's `set_experiment_results` tool is gone with them: `finish_run` does the same by the
+  Run's id. If a skill of your own names the old tool, change it.
+- **What stays, although 0.5.0 said it would go.** `POST /experiments/runs` and
+  `POST /experiments/{id}/inputs`, because nothing else starts an Experiment with its inputs
+  and first Run in one step, or adds inputs to a Run that is going; they are no longer marked
+  deprecated. An Experiment's `state`, `results` and `provenance`, which its lists show. And
+  the move of saved browser state into the default workspace, because it also carries over the
+  notes of an app that ran without server storage until now.
+- If `ROW_SECURITY_ROLE` names a role your database's admins manage, and it doesn't get
+  privileges on new tables by default
+  ([Deployment](docs/deployment.md#separate-schema-and-data-accounts)), grant it
+  `SELECT, INSERT, UPDATE, DELETE` on `chat_shares`, `SELECT, INSERT, DELETE` on
+  `chat_share_access`, and `SELECT, INSERT` on `reports` and `report_attachments`. Storage
+  isn't served (503) until it has them.
+- Reports need a reader: name at least one person in `PLATFORM_ADMINS`. In a bucket that keeps
+  versions, deleting a report's screenshots for good needs `s3:ListBucketVersions` and
+  `s3:DeleteObjectVersion`.
+- Taking someone out of `PLATFORM_ADMINS` no longer removes the role if they were also added
+  on the page: remove them there too.
+- Set `tokenExchange` on a server in `MCP_SERVERS` only once every `api` is on 0.6.0; an older
+  one ignores it and calls the server without the user's token. People who signed in before
+  you turn it on sign in once more.
+- `papers-mcp`, `lab-tools` and servers copied from `mcp-template` now refuse a call, with
+  login on, when its storage or memory token is invalid or names another user than the call
+  (#463). The app's own calls always carry one user's tokens.
+- `pnpm env:check` lists the new optional settings: `MCP_CALLER_TOKENS`, `OIDC_AUDIENCE`,
+  `OIDC_OFFLINE_ACCESS`, `REFRESH_TOKEN_KEYS` and `REPORT_RETENTION_DAYS`.
+  `pnpm env:upgrade` appends them commented out. No setting was removed.
+
+### Added
+
+- **Sharing a chat** (#465): **Share** in a chat's header gives people and groups in the
+  workspace a read-only copy, at a link. It holds your messages, the final answers and the
+  names of the steps, and never tool results, thinking, attachments or memory. You see exactly
+  what they will see first, and can update the copy, change who has it or stop sharing. Chat
+  history has "Shared with me". An answer can quote a file its reader can't open, and nothing
+  detects that, so the preview is the safeguard. Not offered when `CPK_INTELLIGENCE_API_KEY`
+  keeps the chats.
+- **Report a problem** (#471): a button above Settings sends the platform admins a problem or
+  an idea, with up to three screenshots and technical details you can leave out. A reply that
+  failed has a **Report** link, which can add that question and answer if you tick it, and a
+  page that crashed offers one too. **My reports** shows what became of yours. Admins handle
+  them at `/platform/reports`, with a status, the version it was fixed in, a private note, and
+  a draft to paste into a GitHub issue. Nothing is sent outside your deployment. Screenshots
+  and chat text are deleted `REPORT_RETENTION_DAYS` (90) after a report is closed. See
+  [Reports](docs/reports.md).
+- **Announcements** (#476): platform admins write a short message for everyone, Info or
+  Maintenance with its times, and it shows as a banner on every open page until it ends. Closing
+  one closes it for you everywhere.
+- **Platform admins in the app** (#472): the ones `PLATFORM_ADMINS` names add and remove others
+  on `/platform`, by the email they signed in with. Its Activity lists who changed what. It
+  opens from the workspace switcher ("Platform admin", before "Workspace inventory") and from
+  Settings.
+- **MCP servers can take Keycloak access tokens** (#451): `MCP_CALLER_TOKENS` on a first-party
+  server accepts the chatroom's tokens (the default), the login provider's access tokens, or
+  either, so other clients can call it as a signed-in user.
+- **The app gets those tokens for each user** (#451): with `tokenExchange` in a server's
+  `MCP_SERVERS` entry, chat runs and the "+" menu call it with the user's own access token, and
+  renew it during a long run. Without a token the server isn't contacted, and the answer says
+  why beneath. It needs login, a database, the `OIDC_*` settings and `REFRESH_TOKEN_KEYS` on
+  `api`. `OIDC_OFFLINE_ACCESS=true` on the UI keeps it working after the provider's session
+  ends. See [MCP servers](docs/mcp-servers.md#tokens-the-chatroom-gets-from-keycloak).
+- **Plugin Studio** (#469): make and edit a whole plugin beside the chat: its manifest, its
+  skills and its MCP servers, with compare, review, export and publish
+  (`GET /plugins/{id}/detail`).
+- **Agent Plugins 1.0** (#469): plugins with `plugin.json` and `mcp.json` import, export and
+  publish as well as Claude Code's layout. New ones made in the studio use it unless you choose
+  the other.
+- The app's version is at the bottom of Settings (#479).
+
+### Changed
+
+- **One Admin panel for a workspace** (#472): People, Groups, Pipelines, Activity and Settings
+  (rename, archive). People can be searched. Activity is filtered by kind and by who, and goes
+  back page by page instead of ending at the latest 200 (`before`, `actor` and `next` on
+  `GET /access/audit`).
+- **Failed, stopped and empty replies say so in the chat** (#445, #446, #448), live and when it
+  is reopened: a short note in place of the reply, or under the part that arrived. Error details
+  stay in the logs. A reply you stopped no longer looks like a failure.
+- **Plugins in the sidebar are one line each** (#464) with a single on/off switch. A click opens
+  the plugin in the middle pane, with its modes, skills, servers and actions. The hub opens
+  there too.
+- **Similarity is under Actions** (#461) at the bottom of the sidebar on a process, and "New
+  chat" is no longer there; it stays in the chat's header.
+- The chat header no longer has a second "Hide chat" button (#475).
+- What the agent logs during a run starts with `[run <id>]`, and a run that fails gets a line of
+  its own (#487).
+- Expired sign-ins are deleted every hour, not only when someone signs in (#467).
+- An Experiment has `latestRun`, and Claude's `create_experiment` and `list_experiments` give it.
+
+### Fixed
+
+- **Stop ends Claude's work** (#450): before, it only closed the connection, and the engine could
+  go on asking the model for minutes and write into the chat late. A message sent right after
+  Stop now waits for the old run to be gone.
+- An interrupted reply keeps the part that arrived, instead of being replaced by the raw error
+  (#449).
+- A message whose reply failed before it began is kept in the saved chat (#446).
+- After a failed or stopped reply, Claude gets the current state of the workspace again with your
+  next message (#447).
+- A chat run asks for the user's tokens only for the MCP servers it uses (#462).
+- The Memory menu in the composer opens above its button and closes on a click outside (#480).
+- The search box's focus ring is no longer cut off by the panel's header (#470).
+
+### Dependencies
+
+- CopilotKit 1.93.1 and AG-UI 1.0.6 (#453), `next` 16.5.3 and `next-intl` 4.17.4 (#454), `mcp`
+  2.4.0, `ag-ui-claude-sdk` 0.3.1 and `fastapi` 0.168.3 (#455), `ws` 8.23.4 (#488),
+  `concurrently` 10 (#458), and the bundled SeaweedFS 4.59 (#452). `PyJWT` is new, for the MCP
+  servers (#463).
+
+### Known limitations
+
+- `tokenExchange` was tried with Keycloak 26.7 only (#467).
+- The memory learner reads only the recent part of a long chat (#295).
+
 ## 0.5.0
 
 Skills and MCP servers come together as plugins, which a workspace can write, import and

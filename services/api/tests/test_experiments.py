@@ -260,7 +260,6 @@ async def test_bodies_and_methods(api):
     assert (await api.put("/experiments", headers=ALICE)).status_code == 405
     assert (await api.put(f"/experiments/{exp['id']}", headers=ALICE)).status_code == 405
     assert (await api.get("/experiments/runs", headers=ALICE)).status_code == 405
-    assert (await api.get(f"/experiments/{exp['id']}/finish", headers=ALICE)).status_code == 405
     assert (await api.get(f"/experiments/{exp['id']}/inputs", headers=ALICE)).status_code == 405
     assert (await api.patch(f"/experiments/{exp['id']}", headers=ALICE, content=b"[]")).json() == {
         "error": expected
@@ -271,7 +270,7 @@ async def test_bodies_and_methods(api):
     ).status_code == 400  # not a path: it used to be a 500, as decodeURIComponent throwing was
     # %2F decodes before the route is picked, as in http.ts.
     assert (
-        await api.post(f"/experiments/{exp['id']}%2Ffinish", headers=ALICE, json={})
+        await api.post(f"/experiments/{exp['id']}%2Finputs", headers=ALICE, json={})
     ).status_code == 400
 
     runs = await api.post("/experiments/runs", headers=ALICE, json={})
@@ -294,12 +293,13 @@ async def test_bodies_and_methods(api):
         assert (await api.post("/experiments/runs", headers=ALICE, json=body)).status_code == 400, (
             body
         )
+    started = await api.post("/experiments/runs", headers=ALICE, json={"title": "x"})
     finish = await api.post(
-        f"/experiments/{exp['id']}/finish", headers=ALICE, json={"results": [], "state": "done"}
+        f"/runs/{started.json()['latestRun']}/finish",
+        headers=ALICE,
+        json={"results": [], "state": "done"},
     )
-    assert finish.json() == {
-        "error": "Expected {results: object, state?: done|failed, run?: run id}"
-    }
+    assert finish.json() == {"error": "Expected {results: object, state?: done|failed}"}
     inputs = await api.post(f"/experiments/{exp['id']}/inputs", headers=ALICE, json={"inputs": "x"})
     assert inputs.json() == {
         "error": "Expected {inputs: [{path: string, node?: string|null, experiment?: string|null, as?: string}]}"
@@ -386,7 +386,7 @@ async def test_runs_record_inputs_finish_and_rerun(api):
 
     # Finishing records the results once; the same call again is fine.
     done = await api.post(
-        f"/experiments/{run['id']}/finish",
+        f"/runs/{run['latestRun']}/finish",
         headers=ALICE,
         json={"results": {"rate": 1.5, "ok": True}},
     )
@@ -396,14 +396,16 @@ async def test_runs_record_inputs_finish_and_rerun(api):
         {"ok": True, "rate": 1.5},
     )
     assert "finishedAt" in done.json()["provenance"]
+    now = (await api.get(f"/experiments/{run['id']}", headers=ALICE)).json()
+    assert (now["state"], now["results"]) == ("done", {"ok": True, "rate": 1.5})
     same = await api.post(
-        f"/experiments/{run['id']}/finish",
+        f"/runs/{run['latestRun']}/finish",
         headers=ALICE,
         json={"results": {"ok": True, "rate": 1.5}},
     )
     assert same.json() == done.json()
     other = await api.post(
-        f"/experiments/{run['id']}/finish", headers=ALICE, json={"results": {"ok": 1, "rate": 1.5}}
+        f"/runs/{run['latestRun']}/finish", headers=ALICE, json={"results": {"ok": 1, "rate": 1.5}}
     )
     assert other.json() == {
         "error": "This run already finished (done); start a new run to try again"
@@ -483,7 +485,7 @@ async def test_storage_tokens(api):
     )
     assert shared.json() == {"error": refused}
     finish = await api.post(
-        f"/experiments/{run['id']}/finish", headers=claude, json={"results": {"n": 1}}
+        f"/runs/{run['latestRun']}/finish", headers=claude, json={"results": {"n": 1}}
     )
     assert finish.status_code == 200
     gone = await api.delete(f"/experiments/{run['id']}", headers=claude)
@@ -509,10 +511,9 @@ async def test_a_finished_run_stays_as_it_ended_through_every_route(api):
     )
     assert made.status_code == 201, made.text
     run = made.json()["id"]
+    finish = f"/runs/{made.json()['latestRun']}/finish"
     done = {"results": {"rate": 4.2}, "state": "done"}
-    assert (
-        await api.post(f"/experiments/{run}/finish", headers=ALICE, json=done)
-    ).status_code == 200
+    assert (await api.post(finish, headers=ALICE, json=done)).status_code == 200
 
     for change in (
         {"state": "running"},
@@ -531,5 +532,5 @@ async def test_a_finished_run_stays_as_it_ended_through_every_route(api):
     )
     assert renamed.status_code == 200, renamed.text
     assert (renamed.json()["title"], renamed.json()["state"]) == ("Etch rate, lot 7", "done")
-    again = await api.post(f"/experiments/{run}/finish", headers=ALICE, json=done)
+    again = await api.post(finish, headers=ALICE, json=done)
     assert again.status_code == 200

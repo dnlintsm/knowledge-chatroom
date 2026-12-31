@@ -305,7 +305,7 @@ export interface paths {
         head?: never;
         /**
          * Change an experiment (its maintainer and collaborators)
-         * @description Only its maintainer changes the status (shares, archives or restores it). A state of done or failed ends a run as POST /experiments/{id}/finish without `run` does, so it doesn't end a run someone else started (409). A running experiment isn't marked ready (409): its run ends by finishing.
+         * @description Only its maintainer changes the status (shares, archives or restores it). A state of done or failed ends its running run when you started it; one someone else started keeps running, and the 409 names it. With none running, it adds a finished run. Repeating how your latest finished run ended is a retry, answered without change even while a newer run runs. A running experiment isn't marked ready (409): its run ends by finishing.
          */
         patch: operations["updateExperiment"];
         trace?: never;
@@ -320,34 +320,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Start a run, or run an earlier one again
-         * @deprecated
-         * @description Deprecated: start a run with POST /experiments/{id}/runs (a new experiment with POST /experiments). It still works for this release and makes Run 1 of the new experiment. A new run: a draft experiment in state running, on a node with a copy of its files or at the root (nodeId null or left out) empty, with each of `inputs` copied under inputs/ at its current version, and a report.md whose front matter records where it came from. `provenance` is what the caller says about it (e.g. chat, model, skill, tools; 400 when one of these has another shape); who started it, when, the input versions, rerunOf and finishedAt are the server's. With `rerunOf`, that run again as a new one: its place, title, hypothesis and params unless given here, and its inputs read from its inputs/ at the content its record names, even if they were edited since (400 when one is gone or the record doesn't say). `inputs` instead reads those files at their current versions. Finish it with /finish.
+         * Start a new experiment with its first run, or run an earlier one again
+         * @description For another run of an experiment, use POST /experiments/{id}/runs. A new experiment and its Run 1 (`latestRun` is its id), together or not at all: a draft experiment in state running, on a node with a copy of its files or at the root (nodeId null or left out) empty, with each of `inputs` copied under inputs/ at its current version, and a report.md whose front matter records where it came from. `provenance` is what the caller says about it (e.g. chat, model, skill, tools; 400 when one of these has another shape); who started it, when, the input versions, rerunOf and finishedAt are the server's. With `rerunOf`, that run again as a new one: its place, title, hypothesis and params unless given here, and its inputs read from its inputs/ at the content its record names, even if they were edited since (400 when one is gone or the record doesn't say). `inputs` instead reads those files at their current versions. Finish it with POST /runs/{id}/finish.
          */
         post: operations["startRun"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/experiments/{id}/finish": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["Id"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Record a run's results and how it ended
-         * @deprecated
-         * @description Deprecated: use POST /runs/{id}/finish. It still works for this release. Sets results (replacing the old ones whole) and state done or failed, and refreshes the record in its report.md front matter. Its maintainer and collaborators, while it isn't archived. A finished run stays as it ended: the same call again answers it unchanged, a different one is refused. The run it ends is `run` when given. Without it, a call that repeats how the caller's latest finished run ended is a retry, answered without change even while a newer run runs; otherwise it ends the running run only when the caller started it, and a 409 names a run someone else started, which keeps running. A PATCH to state done or failed follows the same rule.
-         */
-        post: operations["finishRun"];
         delete?: never;
         options?: never;
         head?: never;
@@ -376,29 +352,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/experiments/{id}/reads": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["Id"];
-            };
-            cookie?: never;
-        };
-        /**
-         * The Rules versions a run's agents read while it ran
-         * @deprecated
-         * @description Deprecated: use GET /runs/{id}/reads. It still works for this release and answers the latest live run's reads. Each version of the run's models/general_rules.md that an agent or tool of its maintainer or a collaborator read through a storage token while the run was running, first read first; one entry per version. For whoever can see the run.
-         */
-        get: operations["listRunReads"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/experiments/{id}/inputs": {
         parameters: {
             query?: never;
@@ -412,8 +365,7 @@ export interface paths {
         put?: never;
         /**
          * Link files into an experiment as inputs
-         * @deprecated
-         * @description Deprecated: pass inputs to POST /experiments/{id}/runs. It still works for this release and adds to the running run's inputs. Each file is linked under inputs/ and recorded in the experiment's provenance. Its maintainer and collaborators, while it isn't archived or a finished run.
+         * @description Each file is linked under inputs/ and recorded in the provenance of the experiment and of its running run, when it has one. To start a run with inputs, pass them to POST /experiments/{id}/runs. Its maintainer and collaborators, while it isn't archived or a finished run.
          */
         post: operations["addRunInputs"];
         delete?: never;
@@ -770,7 +722,7 @@ export interface paths {
         };
         /**
          * The Rules versions a run's agents read while it ran
-         * @description As /experiments/{id}/reads, for this run. For whoever can see its experiment.
+         * @description Each version of the run's models/general_rules.md that an agent or tool of its experiment's maintainer or a collaborator read through a storage token while the run was running, first read first; one entry per version. For whoever can see its experiment.
          */
         get: operations["listReadsOfRun"];
         put?: never;
@@ -2160,28 +2112,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/skills/run": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The skills a run gets, with their files (for agents outside this server)
-         * @description Each skill that isn't off for you (in `thread`, that chat's modes apply), with its files, so an
-         *     agent outside this server (services/agent) can give its run the same skills as this one's.
-         *     Unlike the other /skills routes it takes the run's storage token.
-         */
-        get: operations["runSkills"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/skills/used": {
         parameters: {
             query?: never;
@@ -2388,8 +2318,8 @@ export interface paths {
         };
         /**
          * What a chat run gets, its skills and MCP servers (for the chat agent)
-         * @description The skills as GET /skills/run gives them, and every MCP_SERVERS server not off for the user
-         *     (in the chat) with Claude Code's config for it, so the chat agent (services/agent) needs no MCP_SERVERS of its own. `${VAR}`
+         * @description Each skill that isn't off for the user (in `thread`, that chat's modes apply), with its
+         *     files, and every MCP_SERVERS server not off for them, with Claude Code's config for it, so the chat agent (services/agent) needs no MCP_SERVERS of its own. `${VAR}`
          *     in a config's headers and env is left as written, for the agent to fill from its own
          *     environment. With login on it takes only a chat run's storage token (`via` "remote", as the
          *     app makes it): not the app's sign-in, and not a token an MCP server was given. Without
@@ -3770,17 +3700,17 @@ export interface components {
             params: {
                 [key: string]: unknown;
             };
-            /** @description Deprecated, kept for one release as its latest live run's results ({} with none). */
+            /** @description Its latest live run's results; before its first run, any recorded by hand ({} with none). */
             results: {
                 [key: string]: unknown;
             };
             status: components["schemas"]["ExperimentStatus"];
-            /** @description Deprecated, kept for one release as its latest live run's state (ready with none). */
+            /** @description Its latest live run's state (ready with none). */
             state: components["schemas"]["ExperimentState"];
             forkedAt: components["schemas"]["Timestamp"];
             updatedAt: components["schemas"]["Timestamp"];
             fileCount: number;
-            /** @description Deprecated, kept for one release as its latest live run's provenance (Run.provenance). Where a run came from; {} when nobody recorded it. Once a run finishes (through /finish or a PATCH of its state), `files` has the version of its models/general_rules.md at the end (null when there was none) and `reads` the reads recorded while it ran (RunRead, without `by`). */
+            /** @description Its latest live run's provenance (Run.provenance), or the inputs added before its first. Where a run came from; {} when nobody recorded it. Once a run finishes, `files` has the version of its models/general_rules.md at the end (null when there was none) and `reads` the reads recorded while it ran (RunRead, without `by`). */
             provenance: {
                 [key: string]: unknown;
             };
@@ -3798,6 +3728,8 @@ export interface components {
             maintainerIsMember: boolean;
             /** @description Members its maintainer added to work on it. */
             collaborators: components["schemas"]["Collaborator"][];
+            /** @description The id of its newest run that isn't deleted, archived or not; null when it has none, and in the ?deleted list. */
+            latestRun: string | null;
             /** @description Only in the ?deleted list, when it was deleted. */
             deletedAt?: components["schemas"]["Timestamp"];
             /** @description Only in the ?deleted list, who deleted it; null when unknown (deleted with its node) or gone. */
@@ -6040,53 +5972,6 @@ export interface operations {
             503: components["responses"]["Starting"];
         };
     };
-    finishRun: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["Id"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    results: {
-                        [key: string]: unknown;
-                    };
-                    /**
-                     * @default done
-                     * @enum {string}
-                     */
-                    state?: "done" | "failed";
-                    /**
-                     * Format: uuid
-                     * @description The run it ends.
-                     */
-                    run?: string;
-                };
-            };
-        };
-        responses: {
-            /** @description The experiment, as it is after the finish. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Experiment"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["SignIn"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["RunRunning"];
-            500: components["responses"]["StorageError"];
-            503: components["responses"]["Starting"];
-        };
-    };
     restoreExperiment: {
         parameters: {
             query?: never;
@@ -6119,35 +6004,6 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            500: components["responses"]["StorageError"];
-            503: components["responses"]["Starting"];
-        };
-    };
-    listRunReads: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["Id"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The reads. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        reads: components["schemas"]["RunRead"][];
-                    };
-                };
-            };
-            401: components["responses"]["SignIn"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
             500: components["responses"]["StorageError"];
             503: components["responses"]["Starting"];
         };
@@ -9679,34 +9535,6 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["TooLarge"];
-            500: components["responses"]["StorageError"];
-            503: components["responses"]["Starting"];
-        };
-    };
-    runSkills: {
-        parameters: {
-            query?: {
-                /** @description The chat; its modes apply. */
-                thread?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The run's skills. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        skills: components["schemas"]["RunSkill"][];
-                    };
-                };
-            };
-            401: components["responses"]["SignIn"];
             500: components["responses"]["StorageError"];
             503: components["responses"]["Starting"];
         };

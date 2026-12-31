@@ -63,8 +63,10 @@ Confirmed on 2026-11-13, refined after the review on #227.
      the default workspace (with no content access), as everyone could open it before
      memberships existed. Those memberships stay; Owners and Admins can remove them in
      People. Only the one-time [bootstrap](#authenticated-bootstrap) still adds anyone.
-   - Saved browser state from before workspaces moves into the default workspace once.
-     That move goes in 0.6.0, once no browser can still hold such state.
+   - Saved browser state that names no workspace moves into the default workspace once: state
+     from before workspaces, and the notes of an app that ran without server storage, which has
+     no workspaces. The move stays, because turning storage on later still needs it: the notes
+     are uploaded from there on the first visit.
 
    A workspace that is named but unknown, invalid or not yours is refused. It never falls
    back to the default workspace.

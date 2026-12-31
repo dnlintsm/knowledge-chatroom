@@ -704,9 +704,9 @@ def file_tools(
         "list_experiments",
         "List the experiments the user can see, on one knowledge node or (without node) anywhere: id, "
         "title, node (null = at the workspace root), status (draft = only its author sees it, shared, archived), "
-        "state (ready, running, done, failed), author, hypothesis, params, results and ranAs (what its "
-        f"latest run ran as: a person, {assistant_name}, or a pipeline acting for a person). Use it to compare "
-        "experiments on a node.",
+        "state (ready, running, done, failed), author, hypothesis, params, results, ranAs (what its "
+        f"latest run ran as: a person, {assistant_name}, or a pipeline acting for a person) and latestRun (that "
+        "run's id, for finish_run while state is running). Use it to compare experiments on a node.",
         schema({"node": NODE}),
     )
     @guarded
@@ -731,6 +731,7 @@ def file_tools(
                     "results": e["results"],
                     "files": e["fileCount"],
                     "forkedAt": e["forkedAt"],
+                    "latestRun": e.get("latestRun"),
                     "ranAs": ran_as((e.get("provenance") or {}).get("execution"), assistant_name),
                 }
                 for e in found
@@ -740,7 +741,7 @@ def file_tools(
     @tool(
         "update_experiment",
         "Change an experiment the user authored: title, hypothesis or params (each replaces the old value whole, "
-        "so send the complete object). Record results and finish an experiment with set_experiment_results instead. "
+        "so send the complete object). Record results and finish a run with finish_run instead. "
         "Sharing and archiving are the user's to do in the app.",
         schema(
             {
@@ -903,8 +904,8 @@ def file_tools(
         "works from as `inputs`: each is copied under inputs/ at its current version, and the experiment's "
         "record keeps which version that was. It starts in state running with a report.md whose front matter "
         "records where it came from (who, this chat, model, skill, input versions); write the report below the "
-        "front matter. Work in it by passing its id as `experiment` to the file tools, and finish with "
-        "set_experiment_results. To repeat an earlier experiment, pass rerunOf instead of changing it.",
+        "front matter. Work in it by passing its id as `experiment` to the file tools, and finish by "
+        "passing its `run` to finish_run. To repeat an earlier experiment, pass rerunOf instead of changing it.",
         schema(
             {
                 "node": {
@@ -966,6 +967,7 @@ def file_tools(
             {
                 "ok": True,
                 "id": run["id"],
+                "run": run.get("latestRun"),
                 "title": run["title"],
                 "state": run["state"],
                 "files": run["fileCount"],
@@ -1040,7 +1042,7 @@ def file_tools(
             {
                 "run": {
                     "type": "string",
-                    "description": "Run id, from start_run or create_experiment",
+                    "description": "Run id: `run` from start_run or create_experiment, or latestRun from list_experiments",
                 },
                 "results": {
                     "type": "object",
@@ -1073,46 +1075,6 @@ def file_tools(
                 "state": finished["state"],
                 "results": finished["results"],
                 "files": finished["fileCount"],
-            }
-        )
-
-    @tool(
-        "set_experiment_results",
-        "Record the results of an experiment's running run and finish it, as finish_run does, by the experiment's "
-        "id: state done, or failed when it couldn't be completed (say why in its report). Results replace the old "
-        'ones whole, as numbers with units in the key where you can, e.g. {"yield_pct": 92.5}. Also refreshes the '
-        "record in its report.md front matter. Only for experiments the user works on.",
-        schema(
-            {
-                "id": {"type": "string", "description": "Experiment id"},
-                "results": {
-                    "type": "object",
-                    "description": 'e.g. {"etchRate_nm_min": 41.2, "uniformity_pct": 3.1}',
-                },
-                "state": {
-                    "type": "string",
-                    "enum": ["done", "failed"],
-                    "description": "Defaults to done.",
-                },
-            },
-            "id",
-            "results",
-        ),
-    )
-    @guarded
-    async def set_experiment_results(s: Storage, args: dict[str, Any]) -> ToolResult:
-        route = f"/experiments/{urllib.parse.quote(args['id'], safe='')}/finish"
-        finished = await s.json(
-            "POST",
-            route,
-            json_body={"results": args["results"], "state": args.get("state") or "done"},
-        )
-        return text(
-            {
-                "ok": True,
-                "id": finished["id"],
-                "state": finished["state"],
-                "results": finished["results"],
             }
         )
 
@@ -1169,7 +1131,6 @@ def file_tools(
         create_experiment,
         start_run,
         finish_run,
-        set_experiment_results,
         update_experiment,
         propose_experiment,
         list_comments,

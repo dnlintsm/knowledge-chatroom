@@ -70,7 +70,7 @@ SYSTEM_PROMPT = "\n".join(
         "  with the files it works from as `inputs` (copied under inputs/ at their current",
         "  versions, which its record keeps) and the skill you follow as `skill`. Write the report",
         "  below the front matter of its report.md (keep the front matter), save outputs",
-        "  in the experiment, then set_experiment_results with the results and done, or failed",
+        "  in the experiment, then finish_run (its `run` id) with the results and done, or failed",
         "  with the reason in the report. Each execution is a Run of the experiment: to run the",
         "  same question again (a correction, other params), start_run starts its next Run in the",
         "  same experiment, and finish_run ends it. A finished Run never changes. A rerun of",
