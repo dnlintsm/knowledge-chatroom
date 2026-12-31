@@ -55,6 +55,8 @@ TABLE_PRIVILEGES: tuple[tuple[LiteralString, LiteralString], ...] = (
     # Shared copies of chats, and who they are for (044_chat_shares.sql).
     ("SELECT, INSERT, UPDATE, DELETE", "chat_shares"),
     ("SELECT, INSERT, DELETE", "chat_share_access"),
+    # What people report from inside the app (047_reports.sql).
+    ("SELECT, INSERT", "reports, report_attachments"),
     # Draft skills tried in one chat (034_skill_draft_trials.sql).
     ("SELECT, INSERT, UPDATE, DELETE", "chat_skill_trials"),
     ("SELECT, INSERT, UPDATE, DELETE", _MEMORY),

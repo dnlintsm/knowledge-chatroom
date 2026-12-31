@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Browser, Page } from "@playwright/test";
 import { test, expect, homeWorkspace, inWorkspace } from "./fixtures";
 import { expectStoredNote } from "./storage-assertions";
@@ -695,7 +696,11 @@ test("a platform admin the server names adds and removes others, who can't", asy
   // From Settings, to the Admins section: Alice is named on the server, so she can't be removed here.
   await alice.getByTestId("settings-button").click();
   const settings = alice.getByTestId("settings-dialog");
+  // Every section shows which version this is, as a report does.
+  const { version } = JSON.parse(readFileSync("apps/web/package.json", "utf8")) as { version: string };
+  await expect(settings).toContainText(`Version ${version}`);
   await settings.getByRole("button", { name: "Platform", exact: true }).click();
+  await shot(alice, "35f-settings-version");
   await settings.getByRole("button", { name: "Open" }).click();
   await expect(alice).toHaveURL(/\/platform$/);
   const sections = alice.getByRole("navigation", { name: "Platform sections" });
@@ -1697,6 +1702,174 @@ test("an announcement reaches everyone at once, and closing it holds until it is
   const activity = alice.getByRole("list", { name: "Activity" });
   await expect(activity).toContainText("Alice Admin ended the announcement “The app will be down for two hours”");
   await expect(activity).toContainText(`Alice Admin published the announcement “${typed}”`);
+
+  await alice.context().close();
+  await bob.context().close();
+});
+
+test("someone reports a problem from inside the app, and a platform admin handles it", async ({ browser }) => {
+  // PLATFORM_ADMINS names Alice here (playwright.config.ts).
+  const alice = await signIn(browser, "Alice Admin");
+  const bob = await signIn(browser, "Bob Builder");
+  const picture = await bob.screenshot();
+
+  // Bob writes, pastes one picture and picks another, and takes one out again.
+  await bob.getByRole("button", { name: "Report a problem" }).click();
+  const form = bob.getByRole("dialog", { name: "Report a problem" });
+  await expect(form.getByRole("button", { name: "Send" })).toBeDisabled();
+  await form.getByLabel("What happened?").fill("The export button does nothing.\nI pressed it twice.");
+  // A picture still being read can't be left behind: Send waits for it.
+  await bob.evaluate(() => {
+    const read = window.createImageBitmap.bind(window) as (file: Blob) => Promise<ImageBitmap>;
+    const held = new Promise<void>((go) => window.addEventListener("test:read-pictures", () => go(), { once: true }));
+    window.createImageBitmap = ((file: Blob) => held.then(() => read(file))) as typeof window.createImageBitmap;
+  });
+  await form.getByTestId("report-files").setInputFiles({ name: "one.png", mimeType: "image/png", buffer: picture });
+  await expect(form.getByRole("button", { name: "Send" })).toBeDisabled({ timeout: 5000 });
+  await expect(form.getByRole("status")).toContainText("Preparing the screenshot");
+  await bob.evaluate(() => window.dispatchEvent(new Event("test:read-pictures")));
+  await expect(form.getByRole("img", { name: "Screenshot 1" })).toBeVisible();
+  await expect(form.getByRole("button", { name: "Send" })).toBeEnabled();
+  await form.getByLabel("What happened?").evaluate((box, base64) => {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const data = new DataTransfer();
+    data.items.add(new File([bytes], "pasted.png", { type: "image/png" }));
+    box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }, picture.toString("base64"));
+  await expect(form.getByRole("img", { name: "Screenshot 2" })).toBeVisible();
+  await form.getByRole("button", { name: "Remove screenshot 2" }).click();
+  await expect(form.getByRole("listitem")).toHaveCount(1);
+  await form.getByTestId("report-files").setInputFiles({ name: "notes.png", mimeType: "image/png", buffer: Buffer.from("not a picture") });
+  await expect(form.getByRole("alert")).toContainText("can't be read as an image");
+  // It says what goes with it, who reads it and for how long.
+  await expect(form.getByTestId("report-details")).toContainText("Files · in the workspace's own files");
+  await expect(form).toContainText("including admins added later");
+  await expect(form).toContainText("Screenshots are deleted 90 days after");
+
+  // Closing it by accident loses nothing, and neither does a failure to send.
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await bob.getByRole("button", { name: "Report a problem" }).click();
+  await expect(form.getByLabel("What happened?")).toHaveValue(/I pressed it twice/);
+  await expect(form.getByRole("img", { name: "Screenshot 1" })).toBeVisible();
+  await shot(bob, "36-report-form");
+  await bob.route("**/api/reports", (route) => route.fulfill({ status: 503, json: { error: "Starting" } }));
+  await form.getByRole("button", { name: "Send" }).click();
+  await expect(form.getByRole("alert").filter({ hasText: "This couldn't be sent" })).toBeVisible();
+  await expect(form.getByRole("button", { name: "Copy text" })).toBeVisible();
+  await bob.unroute("**/api/reports");
+  await form.getByRole("button", { name: "Send" }).click();
+  await expect(form.getByRole("status")).toContainText("Sent. Thank you");
+  await form.getByRole("button", { name: "Close" }).last().click();
+  // The next one starts empty. This one goes without the details.
+  await bob.getByRole("button", { name: "Report a problem" }).click();
+  await form.getByRole("button", { name: "Idea" }).click();
+  await expect(form.getByLabel("What would make this better?")).toHaveValue("");
+  await form.getByLabel("What would make this better?").fill("A shortcut for search.");
+  await form.getByRole("checkbox", { name: "Include technical details" }).click();
+  await expect(form.getByTestId("report-details")).toHaveCount(0);
+  await form.getByRole("button", { name: "Send" }).click();
+  await expect(form.getByRole("status")).toContainText("Sent. Thank you");
+  // He isn't a platform admin, so he can't read what others sent.
+  expect((await bob.request.get("/api/platform/reports")).status()).toBe(403);
+
+  // Alice sees there are two new ones, and opens the problem.
+  await alice.goto("/platform");
+  const sections = alice.getByRole("navigation", { name: "Platform sections" });
+  const link = sections.getByRole("link", { name: /^Reports/ });
+  await expect(link).toContainText("2");
+  await link.click();
+  const reports = alice.getByRole("list", { name: "Reports", exact: true });
+  await expect(reports.locator("> li")).toHaveCount(2);
+  await expect(reports.locator("> li").first()).toContainText("A shortcut for search.");
+  const problem = reports.locator("> li").filter({ hasText: "The export button does nothing." });
+  await problem.getByRole("button", { name: /The export button does nothing/ }).click();
+  await expect(problem).toContainText("I pressed it twice.");
+  await expect(problem).toContainText("bob@example.com");
+  const seen = problem.getByRole("img", { name: "Screenshot 1" });
+  await expect.poll(() => seen.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1440);
+
+  // She looks at the new ones only, and says this is fixed, and in which version. One fewer is new.
+  await alice.getByRole("button", { name: "New", exact: true }).click();
+  await problem.getByRole("button", { name: /The export button does nothing/ }).click();
+  await problem.getByLabel("Status").selectOption("fixed");
+  await problem.getByLabel("Fixed in version").fill("0.6.0");
+  await problem.getByLabel("Note, for platform admins only").fill("Same cause as the toolbar one.");
+  await problem.getByRole("button", { name: "Save" }).click();
+  // It isn't new any more, so it leaves this list, and is in All.
+  await expect(alice.getByTestId("platform-reports").getByRole("status")).toContainText("That report is now under Fixed.");
+  await expect(problem).toHaveCount(0);
+  await expect(reports.locator("> li")).toHaveCount(1);
+  await expect(link).toContainText("1");
+  await alice.getByRole("button", { name: "All", exact: true }).click();
+  await expect(problem).toContainText("Fixed in 0.6.0");
+  await problem.getByRole("button", { name: /The export button does nothing/ }).click();
+  await shot(alice, "36b-platform-reports");
+
+  // The draft for a GitHub issue leaves out who sent it and her note.
+  await problem.getByRole("button", { name: "Copy as GitHub issue" }).click();
+  const draft = alice.getByRole("dialog", { name: "Copy as GitHub issue" });
+  await expect(draft.getByLabel("Title", { exact: true })).toHaveValue("The export button does nothing.");
+  const body = await draft.getByLabel("Description", { exact: true }).inputValue();
+  expect(body).toContain("I pressed it twice.");
+  expect(body).not.toMatch(/bob|toolbar/i);
+  await shot(alice, "36c-report-github-draft");
+  await draft.getByRole("button", { name: "Close" }).click();
+
+  // What Bob gets of his own report has its status, never the note.
+  const own = await (await bob.request.get("/api/reports")).json();
+  expect(own.reports).toHaveLength(2);
+  expect(own.reports[1]).toMatchObject({ status: "fixed", fixedVersion: "0.6.0" });
+  expect(JSON.stringify(own)).not.toContain("toolbar");
+  const screenshot = `/api/reports/${own.reports[1].id}/attachments/${own.reports[1].attachments[0].id}`;
+  expect((await bob.request.get(screenshot)).status()).toBe(200);
+
+  // Filters, and on a phone in the dark theme and Chinese the page doesn't scroll sideways.
+  await alice.getByRole("button", { name: "New", exact: true }).click();
+  await expect(reports.locator("> li")).toHaveCount(1);
+  await alice.getByRole("button", { name: "Planned" }).click();
+  await expect(alice.getByTestId("platform-reports")).toContainText("No reports match.");
+  await alice.context().addCookies([
+    { name: "knowledge-chatroom.locale", value: "zh-TW", url: new URL("/", alice.url()).href },
+  ]);
+  await alice.emulateMedia({ colorScheme: "dark" });
+  await alice.setViewportSize({ width: 390, height: 844 });
+  await alice.reload();
+  const row = alice.getByRole("list", { name: "回報", exact: true }).locator("> li").filter({ hasText: "export button" });
+  await row.getByRole("button", { name: /export button/ }).click();
+  await expect(row).toContainText("已於 0.6.0 修正");
+  expect(await alice.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await shot(alice, "36d-platform-reports-phone");
+
+  // Changed elsewhere since she opened it, it isn't deleted.
+  await row.getByRole("button", { name: "刪除", exact: true }).click();
+  const confirm = alice.getByRole("dialog", { name: "要刪除此回報嗎？" });
+  const note = "Look at this one again";
+  const noted = await alice.request.patch(`/api/platform/reports/${own.reports[1].id}`, { data: { revision: 2, note } });
+  expect(noted.status()).toBe(200);
+  await confirm.getByRole("button", { name: "刪除", exact: true }).click();
+  await expect(confirm.getByRole("alert")).toContainText("因此未刪除");
+  await expect(confirm.getByRole("button", { name: "刪除", exact: true })).toBeDisabled();
+  expect((await bob.request.get(screenshot)).status()).toBe(200);
+  await alice.reload();
+  await row.getByRole("button", { name: /export button/ }).click();
+  await expect(row.getByRole("textbox", { name: "備註（僅平台管理員可見）" })).toHaveValue(note);
+
+  // Deleted, it is gone for Bob too, with its screenshot.
+  await row.getByRole("button", { name: "刪除", exact: true }).click();
+  await confirm.getByRole("button", { name: "刪除", exact: true }).click();
+  await expect(row).toHaveCount(0);
+  expect((await bob.request.get(screenshot)).status()).toBe(404);
+
+  // The form fits a phone too.
+  await form.getByRole("button", { name: "Close" }).last().click();
+  await bob.emulateMedia({ colorScheme: "dark" });
+  await bob.setViewportSize({ width: 390, height: 844 });
+  await bob.getByRole("button", { name: "Files", exact: true }).first().click();
+  await bob.getByRole("button", { name: "Report a problem" }).click();
+  await form.getByLabel("What happened?").fill("The list is cut off on my phone.");
+  await expect(form.getByRole("button", { name: "Send" })).toBeInViewport();
+  expect(await bob.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await shot(bob, "36e-report-form-phone");
 
   await alice.context().close();
   await bob.context().close();

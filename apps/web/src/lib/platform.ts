@@ -16,13 +16,16 @@ export interface PlatformAnswer<T> {
   body: Partial<T> & { error?: string };
 }
 
+/** What platformFetch takes: headers only as a plain object, as it adds its own. */
+export type PlatformInit = Omit<RequestInit, "headers"> & { headers?: Record<string, string> };
+
 /** A request to the API server's /platform, with its answer; it never throws. */
-export async function platformFetch<T>(path: string, init?: RequestInit): Promise<PlatformAnswer<T>> {
+export async function platformFetch<T>(path: string, init?: PlatformInit): Promise<PlatformAnswer<T>> {
   try {
     const res = await fetch(`/api/platform${path}`, {
       cache: "no-store",
       ...init,
-      headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+      headers: { ...(init?.body ? { "Content-Type": "application/json" } : {}), ...init?.headers },
     });
     return { status: res.status, body: (await res.json().catch(() => ({}))) as PlatformAnswer<T>["body"] };
   } catch {

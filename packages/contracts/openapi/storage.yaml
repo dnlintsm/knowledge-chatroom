@@ -76,6 +76,7 @@ tags:
   - name: workspaces
   - name: platform
   - name: announcements
+  - name: reports
   - name: pipelines
   - name: skills
   - name: hub
@@ -3172,6 +3173,175 @@ paths:
         "500": { $ref: "#/components/responses/StorageError" }
         "503": { $ref: "#/components/responses/Starting" }
 
+  /platform/reports:
+    get:
+      tags: [platform]
+      operationId: listPlatformReports
+      summary: What people reported from inside the app, newest first
+      description: 403 for anyone who isn't a platform admin, and for storage tokens.
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/ReportStatus" }
+        - name: kind
+          in: query
+          schema: { $ref: "#/components/schemas/ReportKind" }
+        - name: before
+          in: query
+          description: The `next` of the page before, for the reports after it.
+          schema: { type: string, pattern: "^[0-9]+$" }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: The reports.
+          content: { application/json: { schema: { $ref: "#/components/schemas/PlatformReportPage" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /platform/reports/{id}:
+    patch:
+      tags: [platform]
+      operationId: changePlatformReport
+      summary: Change a report's status, the version it was fixed in, or the admins' note
+      description: |
+        What isn't named stays. Only a `fixed` report has a version. 409 when someone changed
+        the report since `revision`; nothing is changed then.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PlatformReportChange" }
+      responses:
+        "200":
+          description: The report after.
+          content: { application/json: { schema: { $ref: "#/components/schemas/PlatformReportAnswer" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Someone changed it since.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+    delete:
+      tags: [platform]
+      operationId: deletePlatformReport
+      summary: Delete a report and its screenshots
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: If-Match
+          in: header
+          required: true
+          description: |
+            The report's `revision` as the admin saw it, quoted or bare. 400 without it; 412 when
+            someone changed the report since, and nothing is deleted then.
+          schema: { type: string }
+      responses:
+        "204": { description: Deleted. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "412":
+          description: Someone changed it since.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /reports:
+    get:
+      tags: [reports]
+      operationId: listReports
+      summary: The reports the user sent, newest first
+      description: |
+        Without what is the platform admins' own, such as their note, also when the user is one.
+        403 for storage tokens.
+      parameters:
+        - name: before
+          in: query
+          description: The `next` of the page before, for the reports after it.
+          schema: { type: string, pattern: "^[0-9]+$" }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: The reports.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ReportPage" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+    post:
+      tags: [reports]
+      operationId: sendReport
+      summary: Report a problem or an idea to the platform admins
+      description: |
+        For anyone signed in, in a workspace or not. The report is kept in this deployment and
+        read by its platform admins. A report that can't be kept leaves no screenshots behind.
+        403 for storage tokens. 413 when a screenshot is over 5 MB, or all of them over 10 MB.
+        429 after 20 in an hour.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewReport" }
+      responses:
+        "201":
+          description: The report.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ReportAnswer" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413":
+          description: The screenshots are too large.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429":
+          description: Too many reports in the last hour.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /reports/{id}/attachments/{attachment}:
+    get:
+      tags: [reports]
+      operationId: readReportScreenshot
+      summary: One of a report's screenshots
+      description: |
+        For its sender and whoever is a platform admin when it is asked for; 404 for anyone else.
+        Always through this server, never by a signed link.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: attachment
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: The image.
+          headers:
+            Content-Security-Policy:
+              description: "`sandbox`: opened as a page, it can't act as the app."
+              schema: { type: string }
+          content:
+            image/png: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        "401": { $ref: "#/components/responses/SignIn" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/StorageError" }
+        "503": { $ref: "#/components/responses/Starting" }
+
   /platform/workspaces:
     get:
       tags: [platform]
@@ -6063,11 +6233,177 @@ components:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
 
+    ReportKind: { type: string, enum: [problem, idea] }
+
+    ReportStatus: { type: string, enum: [new, planned, fixed, closed] }
+
+    ReportDetails:
+      type: object
+      description: |
+        What the app adds to a report. It names no file, node or Experiment, which the
+        report's readers may have no access to: only which kind of screen it was.
+      required: [version, screen, place, browser, language]
+      properties:
+        version: { type: string, maxLength: 400, description: The app's version. }
+        screen:
+          type: string
+          description: Which view the explorer showed; `other` for a page outside the workspace.
+          enum: [files, search, knowledge, experiments, plugins, memory, other]
+        place:
+          type: string
+          description: Whether that was the workspace's own files, a knowledge node or an Experiment.
+          enum: [workspace, node, experiment]
+        browser: { type: string, maxLength: 400, description: The browser's user agent. }
+        language: { type: string, maxLength: 400, description: The language the app is shown in. }
+
+    NewReport:
+      type: object
+      required: [kind, message, workspaceId, details, screenshots]
+      properties:
+        kind: { $ref: "#/components/schemas/ReportKind" }
+        message: { type: string, minLength: 1, maxLength: 5000 }
+        workspaceId: { type: [string, "null"], description: "The workspace it is about, which the user belongs to; null for none." }
+        details:
+          description: Null when the person took them out.
+          oneOf:
+            - $ref: "#/components/schemas/ReportDetails"
+            - type: "null"
+        screenshots:
+          type: array
+          maxItems: 3
+          items: { $ref: "#/components/schemas/NewReportScreenshot" }
+
+    NewReportScreenshot:
+      type: object
+      required: [data]
+      properties:
+        data: { type: string, contentEncoding: base64, description: A PNG, JPEG or WebP image. }
+
+    ReportScreenshot:
+      type: object
+      required: [id, mime, size]
+      properties:
+        id: { type: string }
+        mime: { type: string, enum: [image/png, image/jpeg, image/webp] }
+        size: { type: integer }
+
+    Report:
+      type: object
+      description: A report as its sender sees it.
+      required: [id, kind, message, details, status, fixedVersion, createdAt, attachments, screenshotsDeletedAt]
+      properties:
+        id: { type: string }
+        kind: { $ref: "#/components/schemas/ReportKind" }
+        message: { type: string }
+        details:
+          description: Null when the person took them out.
+          oneOf:
+            - $ref: "#/components/schemas/ReportDetails"
+            - type: "null"
+        status: { $ref: "#/components/schemas/ReportStatus" }
+        fixedVersion: { type: [string, "null"] }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        attachments:
+          type: array
+          items: { $ref: "#/components/schemas/ReportScreenshot" }
+        screenshotsDeletedAt:
+          description: When its screenshots were deleted, REPORT_RETENTION_DAYS after it was fixed or closed.
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+
+    ReportPage:
+      type: object
+      required: [reports, next, screenshotDays]
+      properties:
+        screenshotDays: { type: integer, description: "How many days a report keeps its screenshots once it is fixed or closed (REPORT_RETENTION_DAYS)." }
+        reports:
+          type: array
+          items: { $ref: "#/components/schemas/Report" }
+        next: { type: [string, "null"], description: The next page's `before`; null on the last page. }
+
+    ReportAnswer:
+      type: object
+      required: [report]
+      properties:
+        report: { $ref: "#/components/schemas/Report" }
+
+    PlatformReport:
+      type: object
+      description: A report as the platform admins see it.
+      required: [id, kind, message, details, status, fixedVersion, createdAt, attachments, screenshotsDeletedAt, from, workspace, note, revision, updatedAt]
+      properties:
+        id: { type: string }
+        kind: { $ref: "#/components/schemas/ReportKind" }
+        message: { type: string }
+        details:
+          description: Null when the person took them out.
+          oneOf:
+            - $ref: "#/components/schemas/ReportDetails"
+            - type: "null"
+        status: { $ref: "#/components/schemas/ReportStatus" }
+        fixedVersion: { type: [string, "null"] }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        attachments:
+          type: array
+          items: { $ref: "#/components/schemas/ReportScreenshot" }
+        screenshotsDeletedAt:
+          description: When its screenshots were deleted, REPORT_RETENTION_DAYS after it was fixed or closed.
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        from:
+          description: Who sent it; null once their account is gone.
+          oneOf:
+            - $ref: "#/components/schemas/PlatformPerson"
+            - type: "null"
+        workspace:
+          description: The workspace it was sent from, unless the person took the details out.
+          oneOf:
+            - $ref: "#/components/schemas/PlatformReportWorkspace"
+            - type: "null"
+        note: { type: [string, "null"], description: The admins' own; its sender never gets it. }
+        revision: { type: integer, description: Goes up with every change. }
+        updatedAt: { $ref: "#/components/schemas/Timestamp" }
+
+    PlatformReportWorkspace:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+
+    PlatformReportPage:
+      type: object
+      required: [reports, next]
+      properties:
+        reports:
+          type: array
+          items: { $ref: "#/components/schemas/PlatformReport" }
+        next: { type: [string, "null"], description: The next page's `before`; null on the last page. }
+
+    PlatformReportAnswer:
+      type: object
+      required: [report]
+      properties:
+        report: { $ref: "#/components/schemas/PlatformReport" }
+
+    PlatformReportChange:
+      type: object
+      description: At least one of status, fixedVersion and note.
+      required: [revision]
+      properties:
+        revision: { type: integer, description: The one the admin saw. }
+        status: { $ref: "#/components/schemas/ReportStatus" }
+        fixedVersion: { type: [string, "null"], maxLength: 50 }
+        note: { type: [string, "null"], maxLength: 5000 }
+
     PlatformStanding:
       type: object
-      required: [admin, managesAdmins]
+      required: [admin, managesAdmins, newReports]
       properties:
         admin: { type: boolean, description: "Named in PLATFORM_ADMINS, added by such an admin, or the local user without login." }
+        newReports: { type: [integer, "null"], description: How many reports are new; null for anyone but an admin. }
         managesAdmins: { type: boolean, description: "Whether they add and remove admins: only those PLATFORM_ADMINS names, with login." }
 
     PlatformAdmins:

@@ -5,9 +5,9 @@ names admins on the server (emails or login subjects, as WORKSPACE_CREATORS and
 HUB_ADMINS do), and those admins add others here, kept in platform_admins by
 account. An added admin does what a named one does, except adding and removing
 admins. In local mode the local user is one. Nobody is one by default, and being
-one gives nothing else: no membership, no content, no audit log.
+one gives nothing else: no membership, no content but what people put in a report, no audit log.
 
-    GET  /platform                          -> {admin, managesAdmins}: what the caller may do
+    GET  /platform                          -> {admin, managesAdmins, newReports}: what the caller may do
     GET  /platform/admins                   -> {admins: [PlatformAdmin], managesAdmins}
     POST /platform/admins      {userId}     -> the same, after adding them
     DELETE /platform/admins/<id>            -> the same, after removing the role given here
@@ -16,6 +16,8 @@ one gives nothing else: no membership, no content, no audit log.
     GET  /platform/users?email=             -> {user: {id, name, email}}: who to add
     POST /platform/workspaces/<id>/owners   {userId, fullAccess?} -> {workspace: PlatformWorkspace}
     /platform/announcements                 -> what they tell everyone (announcements.py)
+
+/platform/reports, what people reported from inside the app, is in reports.py.
 
 The list has no content: no node names, files, Experiments, chats, or members
 beyond the Owners. Adding an Owner is for a workspace whose Owners can no
@@ -46,6 +48,7 @@ from . import announcements
 from .access import Principal, is_uuid, iso
 from .access import parse_admins as parse_admins
 from .identity import identify
+from .reports import ReportError, new_reports, platform_reports
 from .request_body import read_json
 from .workspaces import SHARED_EMAIL, SharedEmail
 
@@ -201,6 +204,18 @@ class Platform:
     async def standing(self, user_id: str) -> Standing:
         async with self.pool.connection() as conn:
             return await self._standing(conn, user_id)
+
+    async def may_do(self, standing: Standing) -> dict[str, Any]:
+        """What the web app offers someone, and for an admin how many reports are new."""
+        new = None
+        if standing.admin:
+            async with self.pool.connection() as conn:
+                new = await new_reports(conn)
+        return {
+            "admin": standing.admin,
+            "managesAdmins": standing.manages_admins,
+            "newReports": new,
+        }
 
     async def hold(self, conn: AsyncConnection, admin: str) -> None:
         """
@@ -552,11 +567,11 @@ async def platform_route(request: Request) -> Response:
             if request.method != "GET":
                 return _send(405, {"error": "Method not allowed"})
             # Anyone signed in may ask, so the web app knows whether to offer the page.
-            return _send(200, {"admin": standing.admin, "managesAdmins": standing.manages_admins})
+            return _send(200, await platform.may_do(standing))
         if not standing.admin:
             return _send(403, {"error": NOT_ADMIN})
         return await _route(request, platform, principal)
-    except PlatformError as err:
+    except (PlatformError, ReportError) as err:
         return _send(err.status, {"error": str(err)})
     except announcements.AnnouncementError as err:
         return err.answer()
@@ -608,6 +623,8 @@ async def _route(request: Request, platform: Platform, principal: Principal) -> 
         return await announcements.platform_announcements(
             request, platform.pool, platform.hold, principal.user_id, parts[1:]
         )
+    if parts[0] == "reports":
+        return await platform_reports(request, platform, principal.user_id, parts[1:])
     if parts == ["activity"]:
         if method != "GET":
             return _send(405, {"error": "Method not allowed"})
