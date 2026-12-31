@@ -204,7 +204,7 @@ When the database account can't create or use that role, access is checked by th
 only, and `/health` says `rowSecurity: "off"`. Set `ROW_SECURITY=required` to make that
 a failed health check instead of a log line.
 If startup reports RLS is off, an administrator must create/grant that role as
-documented in [Architecture](../architecture/overview.md) and restart. Verify its enabled state
+documented in [File storage](../architecture/storage.md) and restart. Verify its enabled state
 for deployments that depend on database-enforced access.
 
 ### Separate schema and data accounts
@@ -270,7 +270,7 @@ The chat agent keeps a copy of each user's readable files in their run folder
 nobody has used for `AGENT_WORKDIR_IDLE_HOURS` (default 24) is removed as other runs start. `agent` fetches
 the copy through `api`; binary files `api` serves as store links (`S3_PUBLIC_URL`) come from
 that link, so make it reachable from `agent` too, or they are left out. See
-[Working folder](../architecture/overview.md#working-folder).
+[Working folder](../architecture/skills-and-plugins.md#working-folder).
 
 ### Repair older saved chat messages
 
@@ -332,7 +332,7 @@ same process.
 
 Skill scripts are off unless the chat agent has `SKILL_SCRIPTS=on`: `agent` runs them
 (`agent/scripts.py`), and `api` needs the same setting so the skill pages say they
-run. A script can do only what [Skill scripts](../architecture/overview.md#skill-scripts) lists, and
+run. A script can do only what [Skill scripts](../architecture/skills-and-plugins.md#skill-scripts) lists, and
 a command fails when its sandbox can't start; it never runs without one.
 
 `agent` needs:

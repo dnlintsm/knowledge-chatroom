@@ -1,6 +1,6 @@
 # Discussion on Experiments (design)
 
-Status: **proposed**, tracked in
+Status: **built**, shipped in 0.4.0, tracked in
 [#267](https://github.com/dnlintsm/knowledge-chatroom/issues/267) (batch E), review
 question 5 of [#178](https://github.com/dnlintsm/knowledge-chatroom/issues/178).
 
@@ -14,6 +14,8 @@ conclusion** from a discussion back into the node's Knowledge, through the propo
 already exist.
 
 ## What exists today
+
+As it was before this was built.
 
 | | Today | Gap |
 | --- | --- | --- |

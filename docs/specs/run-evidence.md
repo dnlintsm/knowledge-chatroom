@@ -1,18 +1,21 @@
 # Run evidence and recovery (design)
 
-Status: **built**, tracked in
+Status: **built**, shipped in 0.4.0, tracked in
 [#267](https://github.com/dnlintsm/knowledge-chatroom/issues/267) (batch A), the
 execution-traceability follow-ups of
 [#178](https://github.com/dnlintsm/knowledge-chatroom/issues/178#issuecomment-6817847479).
 
-A run is still an Experiment with a report (see "Runs are experiments" in
-[architecture.md](../architecture/overview.md#runs-are-experiments)). This batch doesn't split Experiment
-from Run. It makes what a run already records visible and checkable, records the one thing
+When this was designed, a run was an Experiment with a report, and this page still says "run" and
+"Experiment" for the same record in places. A Run has since become its own record under an
+Experiment ([Experiments and Runs](experiment-runs.md)), and these rules hold for each Run. This
+batch makes what a run already records visible and checkable, records the one thing
 it doesn't (which Rules it read), and lets a deleted Experiment come back. The rules below
 come from the conditions agreed in
 [#178 (comment)](https://github.com/dnlintsm/knowledge-chatroom/issues/178#issuecomment-6763899011).
 
 ## What exists today
+
+As it was before this was built.
 
 | | Today | Gap |
 | --- | --- | --- |

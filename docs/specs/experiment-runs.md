@@ -1,19 +1,21 @@
 # Experiments and Runs (design)
 
-Status: **proposed**, tracked in
+Status: **built**, shipped in 0.4.0, tracked in
 [#267](https://github.com/dnlintsm/knowledge-chatroom/issues/267) (batch C), the open
 "consistent objects; folders stay distinguishable" criterion and the Experiment/Run question
 of [#178](https://github.com/dnlintsm/knowledge-chatroom/issues/178).
 
-Today a run is an Experiment with a report (see "Runs are experiments" in
-[architecture.md](../architecture/overview.md#runs-are-experiments)). Running the same question again
-makes a whole new Experiment, so an Experiment can't hold more than one execution. Runs of one
-question can't be compared inside it, and one run can't be archived or deleted on its own.
-#185 renamed what users see to "Experiment" and left the storage API's run names for this
-batch. This batch makes a **Run** its own record under an Experiment, moves today's records
-over, and adds "Import folder as Experiment".
+How it works now is in [Experiments and Runs](../architecture/runs.md). Before this batch, a run
+was an Experiment with a report. Running the same question again made a whole new Experiment, so
+an Experiment couldn't hold more than one execution. Runs of one question couldn't be compared
+inside it, and one run couldn't be archived or deleted on its own. #185 renamed what users see to
+"Experiment" and left the storage API's run names for this batch. This batch made a **Run** its
+own record under an Experiment, moved the records of the time over, and added "Import folder as
+Experiment".
 
 ## What exists today
+
+As it was before this was built.
 
 | | Today | Gap |
 | --- | --- | --- |

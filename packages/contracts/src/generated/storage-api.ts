@@ -223,7 +223,7 @@ export interface paths {
         put?: never;
         /**
          * Start a draft experiment
-         * @description On a node it starts with a copy of the node's files; at the root (nodeId null) it starts empty. A run is an experiment with a report.md.
+         * @description On a node it starts with a copy of the node's files; at the root (nodeId null) it starts empty.
          */
         post: operations["createExperiment"];
         delete?: never;
