@@ -13,6 +13,7 @@ import { DEFAULT_SLUG } from "@/lib/workspace-request";
 
 const SECTIONS = [
   { id: "workspaces", href: "/platform" },
+  { id: "announcements", href: "/platform/announcements" },
   { id: "admins", href: "/platform/admins" },
   { id: "activity", href: "/platform/activity" },
 ] as const;

@@ -1534,3 +1534,170 @@ test("sharing a chat names who gets it and shows the copy they get", async ({ br
   await alice.context().close();
   await bob.context().close();
 });
+
+test("an announcement reaches everyone at once, and closing it holds until it is shown again", async ({ browser }) => {
+  // PLATFORM_ADMINS names Alice here (playwright.config.ts).
+  const alice = await signIn(browser, "Alice Admin");
+  const bob = await signIn(browser, "Bob Builder");
+  // Bob's second tab, in a workspace of his own; Alice also has the app open beside the admin page.
+  const made = await api(bob).post("/api/workspaces", { data: { name: `Bob's lab ${Date.now()}` } });
+  expect(made.status()).toBe(201);
+  const bobsLab = await bob.context().newPage();
+  await bobsLab.goto(`/w/${((await made.json()) as { slug: string }).slug}`);
+  await expect(bobsLab.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  const aliceApp = await alice.context().newPage();
+  await aliceApp.goto("/");
+  await expect(aliceApp.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  const banner = (page: Page) => page.getByTestId("announcement");
+  for (const page of [bob, bobsLab, aliceApp]) await expect(banner(page)).toHaveCount(0);
+
+  await alice.goto("/platform");
+  await alice.getByRole("link", { name: "Announcements" }).click();
+  await expect(alice).toHaveURL(/\/platform\/announcements$/);
+  await expect(alice.getByTestId("platform-page")).toContainText("No announcements yet.");
+  await alice.getByRole("button", { name: "New announcement" }).click();
+  const write = alice.getByRole("dialog", { name: "New announcement" });
+  // Nothing is sent until it can be.
+  await write.getByRole("button", { name: "Publish" }).click();
+  await expect(write.getByRole("alert")).toContainText("Write the text first.");
+  const typed = "Version 0.6 is out: <b>shared chats</b> and **discussions**";
+  await write.getByLabel("Text", { exact: true }).fill(typed);
+  await write.getByLabel("Link (optional)").fill("javascript:alert(1)");
+  await expect(write.getByRole("alert")).toContainText("must be a full https:// address");
+  await write.getByLabel("Link (optional)").fill("https://example.com/release-notes");
+  await expect(banner(alice)).toContainText(typed);
+  await write.getByRole("button", { name: "Publish" }).click();
+  await expect(write).toHaveCount(0);
+  await expect(alice.getByRole("status")).toContainText("Published. Everyone sees it now.");
+
+  // On pages already open, in every workspace, exactly as typed.
+  for (const page of [bob, bobsLab, aliceApp]) {
+    await expect(banner(page)).toContainText(typed);
+    const link = banner(page).getByRole("link", { name: /Read more/ });
+    await expect(link).toHaveAttribute("href", "https://example.com/release-notes");
+    await expect(link).toHaveAttribute("rel", /noopener/);
+  }
+  await expect(banner(bob).locator("b")).toHaveCount(0);
+  await shot(bob, "35k-announcement");
+
+  // Bob closes it: gone from his other tab too, and still there for Alice.
+  await banner(bob).getByRole("button", { name: "Close announcement" }).click();
+  await expect(banner(bob)).toHaveCount(0);
+  await expect(banner(bobsLab)).toHaveCount(0);
+  await expect(banner(aliceApp)).toHaveCount(1);
+  await bob.reload();
+  await expect(bob.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+
+  // A typo fix reaches Alice, and doesn't bring it back for Bob.
+  const current = alice.getByRole("region", { name: "Showing now" });
+  await current.getByRole("button", { name: /^Edit / }).click();
+  const edit = alice.getByRole("dialog", { name: "Edit" });
+  await expect(edit.getByLabel("Show again to people who closed it")).not.toBeChecked();
+  await edit.getByLabel("Text", { exact: true }).fill("Version 0.6 is out, with shared chats");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(banner(aliceApp)).toContainText("Version 0.6 is out, with shared chats");
+  await expect(banner(bob)).toHaveCount(0);
+
+  // Maintenance: its times are required, and it stops showing when it ends unless told otherwise.
+  await alice.getByRole("button", { name: "New announcement" }).click();
+  await write.getByRole("button", { name: "Maintenance" }).click();
+  const day = new Date(Date.now() + 3 * 24 * 3_600_000).toISOString().slice(0, 10);
+  await write.getByLabel("Text", { exact: true }).fill(
+    "The app will be down while we move it to a new server. Please finish your runs and save your work before it starts. " +
+      "Your files, chats and settings stay as they are.",
+  );
+  await write.getByRole("button", { name: "Publish" }).click();
+  await expect(write.getByRole("alert")).toContainText("Set when the maintenance starts and ends.");
+  await write.getByLabel("Starts").fill(`${day}T18:00`);
+  await write.getByLabel("Ends").fill(`${day}T20:00`);
+  await expect(write.getByLabel("Show until")).toHaveValue(`${day}T20:00`);
+  await expect(banner(alice)).toContainText(/Maintenance · .*6:00.*8:00/);
+  await shot(alice, "35l-announcement-write");
+  await write.getByRole("button", { name: "Publish" }).click();
+  await expect(write).toHaveCount(0);
+  await expect(banner(bob)).toContainText("The app will be down");
+
+  // With two, maintenance shows first and Alice steps to the other.
+  await expect(banner(aliceApp)).toContainText("1 of 2");
+  await expect(banner(aliceApp)).toContainText("The app will be down");
+  await shot(aliceApp, "35m-announcement-maintenance");
+  const next = banner(aliceApp).getByRole("button", { name: "Next announcement" });
+  await next.focus();
+  await aliceApp.keyboard.press("Enter");
+  await expect(banner(aliceApp)).toContainText("Version 0.6 is out");
+  await expect(next).toBeFocused();
+
+  // On a phone, dark and in Chinese: two lines, the rest behind a button, and the panes still fit.
+  await bob.context().addCookies([
+    { name: "knowledge-chatroom.locale", value: "zh-TW", url: new URL("/", bob.url()).href },
+  ]);
+  await bob.emulateMedia({ colorScheme: "dark" });
+  await bob.setViewportSize({ width: 390, height: 844 });
+  await bob.reload();
+  await expect(banner(bob)).toContainText("維護");
+  const height = async () => (await banner(bob).boundingBox())?.height ?? 0;
+  const short = await height();
+  await shot(bob, "35n-announcement-phone");
+  await banner(bob).getByRole("button", { name: "更多" }).click();
+  await expect(banner(bob).getByRole("button", { name: "收合" })).toBeVisible();
+  expect(await height()).toBeGreaterThan(short);
+  expect(await bob.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
+  expect(await bob.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await banner(bob).getByRole("button", { name: "關閉公告" }).click();
+  await expect(banner(bob)).toHaveCount(0);
+
+  // Moving the maintenance ticks Show again, so Bob, who closed it, sees the new time.
+  await current.getByRole("button", { name: /^Edit “The app will be down/ }).click();
+  await edit.getByLabel("Ends").fill(`${day}T21:00`);
+  await expect(edit.getByLabel("Show again to people who closed it")).toBeChecked();
+  await expect(edit.getByLabel("Show until")).toHaveValue(`${day}T21:00`);
+  // Someone else saves first: the form shows theirs, and keeps what was typed to copy.
+  const listed = (await (await api(alice).get("/api/platform/announcements")).json()) as {
+    announcements: { id: string; kind: string; revision: number }[];
+  };
+  const down = listed.announcements.find((a) => a.kind === "maintenance")!;
+  const theirs = {
+    kind: "maintenance",
+    text: "The app will be down for two hours",
+    startsAt: `${day}T10:00:00Z`,
+    endsAt: `${day}T12:00:00Z`,
+    showUntil: `${day}T12:00:00Z`,
+  };
+  const path = `/api/platform/announcements/${down.id}`;
+  expect((await api(alice).patch(path, { data: { ...theirs, revision: down.revision } })).status()).toBe(200);
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(edit.getByRole("alert")).toContainText("Someone changed this announcement while you were editing");
+  await expect(edit.getByLabel("Text", { exact: true })).toHaveValue("The app will be down for two hours");
+  await expect(banner(bob)).toHaveCount(0);
+  await edit.getByLabel("Show again to people who closed it").check();
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(banner(bob)).toContainText("The app will be down for two hours");
+  await shot(alice, "35o-announcements");
+
+  // Ending one takes it from every page, and keeps it under Past.
+  await current.getByRole("button", { name: /^End “The app will be down/ }).click();
+  const end = alice.getByRole("dialog", { name: "End this announcement?" });
+  await end.getByRole("button", { name: "End", exact: true }).click();
+  await expect(end).toHaveCount(0);
+  await expect(banner(bob)).toHaveCount(0);
+  await expect(alice.getByRole("region", { name: "Past" })).toContainText("The app will be down for two hours");
+  await current.getByRole("button", { name: /^End “Version 0.6/ }).click();
+  await end.getByRole("button", { name: "End", exact: true }).click();
+  await expect(banner(aliceApp)).toHaveCount(0);
+
+  // An open page hides one by itself when its time is up.
+  const brief = { kind: "info", text: "Back in a moment", showUntil: new Date(Date.now() + 6_000).toISOString() };
+  expect((await api(alice).post("/api/platform/announcements", { data: brief })).status()).toBe(201);
+  await expect(banner(aliceApp)).toContainText("Back in a moment", { timeout: 5_000 });
+  await expect(banner(aliceApp)).toHaveCount(0, { timeout: 10_000 });
+
+  await alice.getByRole("link", { name: "Activity" }).click();
+  const activity = alice.getByRole("list", { name: "Activity" });
+  await expect(activity).toContainText("Alice Admin ended the announcement “The app will be down for two hours”");
+  await expect(activity).toContainText(`Alice Admin published the announcement “${typed}”`);
+
+  await alice.context().close();
+  await bob.context().close();
+});
