@@ -268,10 +268,11 @@ function useFollow(markRead: (lines: Notification[], leaving?: boolean) => Promi
       return;
     }
     const link = placeOf(n);
-    if (await visit(link)) {
+    const came = await visit(link);
+    if (came === "there") {
       leaveUnopenedLink();
       if (link.file === null) sidebar.show("files");
-    } else {
+    } else if (came === "gone") {
       setUnopenedLink(link.file === null ? { kind: "node", id: link.node ?? "" } : { kind: "file", id: link.file });
       panes.show("editor");
     }

@@ -790,7 +790,7 @@ one names it. There is no email and no sound. The bell shows only with login.
   also asks when the tab is looked at and when the stream reconnects.
 - **How long.** Read ones for 30 days, unread ones for 90.
 - **Where a line leads.** To the shared chat, or to the file, with a link that names its place:
-  `/w/<slug>?node_id=<id>&file=<path>`, without `node_id` at the workspace root. Where a rejected
+  `/w/<slug>?node_id=<id>&file=<path>`, without `node_id` for one at the workspace root. Where a rejected
   change left no file, to its node. Going to another workspace asks about unsaved edits first, as
   the switcher does.
 

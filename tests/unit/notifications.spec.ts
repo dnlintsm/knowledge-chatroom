@@ -35,13 +35,15 @@ test("a line leads to what it is about, in its workspace", () => {
   // At the root there is no node to name; without the file, only the node is left.
   expect(hrefOf(proposal({ node: null }))).toMatch(/^\/w\/fab-12\?file=/);
   expect(hrefOf(proposal({ fileExists: false }))).toBe("/w/fab-12?node_id=n1");
-  expect(hrefOf(proposal({ node: null, fileExists: false }))).toBe("/w/fab-12");
+  expect(hrefOf(proposal({ node: null, fileExists: false }))).toBe("/w/fab-12?node_id=root");
 });
 
 test("a place is read from the URL, and taken out of it alone", () => {
   expect(placeFromSearch("?list=all")).toBeNull();
   expect(placeFromSearch("")).toBeNull();
-  expect(searchWithPlace({ node: null, file: null })).toBe("");
+  // The root by itself is a place too, not no place.
+  expect(placeFromSearch(searchWithPlace({ node: null, file: null }))).toEqual({ node: null, file: null });
+  expect(searchWithoutPlace("?node_id=root")).toBe("");
   expect(searchWithoutPlace("?node_id=n1&file=a.md&shared_chat_id=c1")).toBe("?shared_chat_id=c1");
   expect(searchWithoutPlace("?node_id=n1&file=a.md")).toBe("");
   expect(searchWithoutPlace("?list=all&direct=1")).toBe("?list=all&direct=1");

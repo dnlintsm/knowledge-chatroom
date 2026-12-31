@@ -2524,3 +2524,64 @@ test("the bell tells what involves you, from every workspace, and its lines lead
   await expect(panel.getByRole("alert")).toHaveCount(0);
   for (const page of [alice, bob]) await page.context().close();
 });
+
+test("a line about the workspace root goes there, and a later move wins over one still opening", async ({ browser }) => {
+  const alice = await signIn(browser, "Alice Admin");
+  const bob = await signIn(browser, "Bob Builder");
+  const created = await api(alice).post("/api/workspaces", { data: { name: `Root lab ${Date.now()}` } });
+  expect(created.status()).toBe(201);
+  const ws = (await created.json()) as { id: string; slug: string };
+  const inWs = { "X-Knowledge-Workspace": ws.id };
+  const bobId = ((await (await api(bob).get("/api/access")).json()) as { me: { id: string } }).me.id;
+  expect((await api(alice).post(`/api/workspaces/${ws.id}/members`, { data: { userId: bobId, role: "member", access: "viewer" } })).status()).toBe(201);
+  const node = async (name: string) =>
+    ((await (await api(alice).post("/api/nodes", { headers: inWs, data: { parentId: null, name } })).json()) as { id: string }).id;
+  const [etch, litho] = [await node("Etch"), await node("Litho")];
+  const decided = async (path: string, where: string, decision: "accept" | "reject") => {
+    const made = await api(bob).put(`/api/files/${path}?${where}propose`, {
+      headers: { ...inWs, "Content-Type": "text/markdown" },
+      data: `# ${path}`,
+    });
+    expect(made.status()).toBe(201);
+    const { id } = (await made.json()) as { id: string };
+    expect((await api(alice).post(`/api/proposals/${id}/${decision}`, { headers: inWs })).ok()).toBe(true);
+  };
+  const place = bob.getByRole("navigation", { name: "Location" });
+  const line = (text: string) => bob.getByRole("dialog", { name: "Notifications" }).getByRole("listitem").filter({ hasText: text });
+  const openBell = () => bob.getByRole("button", { name: /^Notifications/ }).click();
+
+  // Bob was last on a node there; a rejected new file at the root still leads to the root.
+  await bob.goto(`/w/${ws.slug}?node_id=${litho}`);
+  await expect(place).toContainText("Litho");
+  await bob.goto("/");
+  await expect(bob.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  await decided("root-draft.md", "", "reject");
+  await openBell();
+  await line("root-draft.md").getByRole("link").click();
+  await expect(bob).toHaveURL(new RegExp(`/w/${ws.slug}`));
+  await expect(bob.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  await expect(place).not.toContainText("Litho");
+  await expect(bob).not.toHaveURL(/node_id=/);
+
+  // A line's file list is slow, and Bob picks another node meanwhile: he stays there.
+  await decided("notes/slow.md", `node=${etch}&`, "accept");
+  await showPlaces(bob);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  let answered = 0;
+  await bob.route(`**/api/files?node=${etch}`, async (route) => {
+    await held;
+    await route.continue();
+    answered++;
+  });
+  await openBell();
+  await line("notes/slow.md").getByRole("link").click();
+  await bob.getByTestId("knowledge-node").filter({ hasText: "Litho" }).click();
+  await expect(place).toContainText("Litho");
+  answer();
+  await expect.poll(() => answered).toBeGreaterThan(0);
+  await bob.waitForTimeout(500);
+  await expect(place).toContainText("Litho");
+  await expect(bob.getByRole("tab", { name: /slow\.md/ })).toHaveCount(0);
+  for (const page of [alice, bob]) await page.context().close();
+});

@@ -23,6 +23,7 @@ import type { Reveal } from "./file-focus";
 export type { Reveal } from "./file-focus";
 import { useFileFocus } from "./use-file-focus";
 import { experimentFromSearch } from "./runs";
+import type { Visit } from "./place-navigation";
 import { usePlaceNavigation } from "./use-place-navigation";
 import { importFolder as importServerFolder, type FolderImport, type FolderImportRequest } from "./folder-import";
 import { useCurrentWorkspace } from "./current-workspace";
@@ -237,9 +238,10 @@ interface WorkspaceValue {
   enterExperiment: (id: string) => Promise<boolean>;
   /**
    * Goes to a node (null: the root) and, with `file`, opens that file there.
-   * False, without moving, when either isn't there or isn't shared with you.
+   * "gone", without moving, when either isn't there or isn't shared with you;
+   * "superseded" when the user went somewhere else meanwhile.
    */
-  visit: (link: PlaceLink) => Promise<boolean>;
+  visit: (link: PlaceLink) => Promise<Visit>;
   /**
    * Starts a new experiment of yours on a node (a fork of its files) or at
    * the root (null, empty) and moves into it. These throw with a message too.
@@ -424,7 +426,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const { place, setPlace, enterNode, enterExperiment } = usePlaceNavigation({
+  const { place, setPlace, enterNode, enterExperiment, visitPlace } = usePlaceNavigation({
     mode, placeRef, files, setState, flushSaves: leavePlace, resync, resetFocus,
   });
 
@@ -889,25 +891,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     await resync(list);
   }, [resync, refreshTree, refreshProposals, enterNode]);
 
-  const latestVisit = useRef(0);
   const visit = useCallback<WorkspaceValue["visit"]>(
     async ({ node: at, file }) => {
-      const mine = ++latestVisit.current;
-      const here = () => file === null || files.current.some((f) => f.path === file);
-      if (!(placeRef.current === at && here())) {
-        // Asked for before moving, so what is gone moves nobody.
-        const list = await listServerFiles(at);
-        if (mine !== latestVisit.current) return true; // They went on to something else.
-        if (!Array.isArray(list) || !(file === null || list.some((f) => f.path === file))) return false;
-        if (placeRef.current === at) await resync(list);
-        else if (!(await enterNode(at))) return true; // So here: a later move won.
-        if (mine !== latestVisit.current) return true;
-      }
-      if (!here()) return false;
-      if (file !== null) open(file);
-      return true;
+      const came = await visitPlace(at, file);
+      if (came === "there" && file !== null) open(file);
+      return came;
     },
-    [enterNode, open, resync],
+    [visitPlace, open],
   );
 
   const createNode = useCallback(
