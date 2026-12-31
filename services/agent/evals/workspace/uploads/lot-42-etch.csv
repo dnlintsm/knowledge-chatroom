@@ -1,0 +1,13 @@
+wafer,slot,chamber,site,etch_rate_nm_min,thickness_nm
+1,1,A,center,41.8,102.1
+1,1,A,edge,39.6,104.9
+2,2,A,center,41.5,102.4
+2,2,A,edge,39.1,105.3
+3,3,B,center,40.9,103.0
+3,3,B,edge,38.2,106.4
+4,4,B,center,40.2,103.8
+4,4,B,edge,37.5,107.1
+5,5,A,center,40.8,103.1
+5,5,A,edge,38.4,106.0
+6,6,B,center,39.4,104.7
+6,6,B,edge,36.6,108.2

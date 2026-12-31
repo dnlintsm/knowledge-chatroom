@@ -76,6 +76,11 @@ class ScriptedModel:
         self.server.shutdown()
         self.server.server_close()
 
+    def next_step(self, request: dict[str, Any]) -> Step | None:
+        """The tool call this request is answered with; None: the turn ends."""
+        chat_turn = any(tool.get("name") == "Bash" for tool in request.get("tools") or [])
+        return self.steps.pop(0) if chat_turn and self.steps else None
+
     def answer(self, request: dict[str, Any]) -> bytes:
         self.requests.append(json.dumps(request))
         last = (request.get("messages") or [{}])[-1].get("content")
@@ -84,12 +89,12 @@ class ScriptedModel:
                 said = block.get("content")
                 parts = said if isinstance(said, list) else [{"text": said or ""}]
                 self.results.append("\n".join(part.get("text", "") for part in parts))
-        chat_turn = any(tool.get("name") == "Bash" for tool in request.get("tools") or [])
+        step = self.next_step(request)
         block: dict[str, Any] = {"type": "text", "text": ""}
         delta = {"type": "text_delta", "text": "Done."}
         stop = "end_turn"
-        if chat_turn and self.steps:
-            name, wanted = self.steps.pop(0)
+        if step:
+            name, wanted = step
             block = {"type": "tool_use", "id": f"toolu_{uuid.uuid4().hex}", "name": name}
             block["input"] = {}
             delta = {"type": "input_json_delta", "partial_json": json.dumps(wanted)}
