@@ -809,7 +809,7 @@ test("the Admin panel is one place to manage a workspace, and a Member only gets
   const inLab = inWorkspace(alice.request, lab.id);
   const me = ((await (await inWorkspace(bob.request, home).get("/api/access")).json()) as { me: { id: string } }).me.id;
   expect((await inLab.post(`/api/workspaces/${lab.id}/members`, { data: { userId: me, role: "member", access: "viewer" } })).status()).toBe(201);
-  for (const [page, title] of [[inLab, "Alice's import"], [inWorkspace(bob.request, lab.id), "Bob's import"]] as const) {
+  for (const [page, title] of [[inLab, "Alice's import"], [inLab, "Alice's backup"], [inWorkspace(bob.request, lab.id), "Bob's import"]] as const) {
     const pipeline = await page.post("/api/pipelines", { data: { name: title, places: null, operations: ["read"] } });
     expect(pipeline.status()).toBe(201);
   }
@@ -821,6 +821,22 @@ test("the Admin panel is one place to manage a workspace, and a Member only gets
   }
   expect((await inLab.put(`/api/access/groups/${groups[6]}/members/${me}`)).ok()).toBe(true);
 
+  /** Holds back the answer to one kind of request until the function it gives is called. */
+  const hold = async (page: Page, path: string, method = "POST") => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(path, async (route) => {
+      if (route.request().method() === method) await held;
+      await route.continue();
+    });
+    return async () => {
+      const answered = page.waitForResponse((res) => res.request().method() === method && res.url().includes("/api/pipelines"));
+      release();
+      await answered;
+      await page.unroute(path);
+    };
+  };
+
   // Bob, a Member, has his own pipelines in the menu, and no way to the panel or to Alice's.
   await bob.goto(`/w/${lab.slug}`);
   await bob.getByRole("button", { name: "Switch workspace" }).click();
@@ -830,7 +846,12 @@ test("the Admin panel is one place to manage a workspace, and a Member only gets
   await expect(his.getByRole("listitem", { name: "Bob's import" })).toBeVisible();
   await expect(his).not.toContainText("Alice's import");
   await expect(his.getByRole("group", { name: "Whose pipelines" })).toHaveCount(0);
+  const hisKey = await hold(bob, "**/api/pipelines/*/keys");
   await his.getByRole("button", { name: "New key" }).click();
+  await expect(his.getByRole("button", { name: "New pipeline" })).toBeDisabled();
+  await his.getByRole("button", { name: "Close" }).click();
+  await expect(his).toBeVisible();
+  await hisKey();
   await expect(his.getByRole("region", { name: "The key for Bob's import" })).toContainText("You won't see this key again");
   await expect(bob.getByRole("dialog", { name: "Admin" })).toHaveCount(0);
 
@@ -846,28 +867,18 @@ test("the Admin panel is one place to manage a workspace, and a Member only gets
   await shot(alice, "admin/pipelines");
   // While a key is being made, nothing takes the panel away from it: not another section's
   // change, Close or Escape.
-  const hold = async (path: string) => {
-    let release = () => {};
-    const held = new Promise<void>((resolve) => (release = resolve));
-    await alice.route(path, async (route) => {
-      if (route.request().method() === "POST") await held;
-      await route.continue();
-    });
-    return async () => {
-      release();
-      await expect(admin.getByTestId("pipeline-secret")).toBeVisible();
-      await alice.unroute(path);
-    };
-  };
   const stays = async () => {
     for (const section of ["Settings", "Activity"]) await expect(sections.getByRole("button", { name: section })).toBeDisabled();
     await admin.getByRole("button", { name: "Close" }).click();
-    await alice.keyboard.press("Escape");
+    // Chrome closes a dialog that keeps refusing Escape.
+    for (let i = 0; i < 4; i++) await alice.keyboard.press("Escape");
     await expect(admin).toBeVisible();
   };
-  const keyMade = await hold("**/api/pipelines/*/keys");
+  const keyMade = await hold(alice, "**/api/pipelines/*/keys");
   await admin.getByRole("listitem", { name: "Alice's import" }).getByRole("button", { name: "New key" }).click();
   await stays();
+  // Nor another pipeline made meanwhile, which would end first.
+  await expect(admin.getByRole("button", { name: "New pipeline" })).toBeDisabled();
   await keyMade();
   // A key that shows only once is still there after a look at another section.
   const secret = await admin.getByTestId("pipeline-secret").textContent();
@@ -879,13 +890,24 @@ test("the Admin panel is one place to manage a workspace, and a Member only gets
   await expect(admin.getByTestId("pipeline-secret")).toHaveText(secret!);
   await admin.getByRole("button", { name: "Done" }).click();
   // The same for a new pipeline, whose first key is in the answer.
-  const pipelineMade = await hold("**/api/pipelines");
+  const pipelineMade = await hold(alice, "**/api/pipelines");
   await admin.getByRole("button", { name: "New pipeline" }).click();
   const form = admin.getByRole("form", { name: "New pipeline" });
   await form.getByRole("textbox", { name: "Name" }).fill("Alice's export");
   await form.getByRole("button", { name: "Make pipeline" }).click();
   await stays();
+  // Its list is read again after its key shows. That ending doesn't let go of a key asked for since.
+  const listed = await hold(alice, "**/api/pipelines?all", "GET");
   await pipelineMade();
+  await expect(admin.getByRole("region", { name: "The key for Alice's export" })).toBeVisible();
+  await admin.getByRole("button", { name: "Done" }).click();
+  const laterKey = await hold(alice, "**/api/pipelines/*/keys");
+  await admin.getByRole("listitem", { name: "Alice's backup" }).getByRole("button", { name: "New key" }).click();
+  await listed();
+  await expect(admin.getByRole("listitem", { name: "Alice's export" })).toBeVisible();
+  await stays();
+  await laterKey();
+  await expect(admin.getByRole("region", { name: "The key for Alice's backup" })).toBeVisible();
   await admin.getByRole("button", { name: "Done" }).click();
 
   // People are found by name, email or group.
@@ -928,7 +950,7 @@ test("the Admin panel is one place to manage a workspace, and a Member only gets
   const texts = await changes.allTextContents();
   for (let i = 1; i <= 52; i++) expect(texts.filter((t) => t.endsWith(`created the group Shift ${i}`)), `Shift ${i}`).toHaveLength(1);
   await admin.getByRole("combobox", { name: "Kind of change" }).selectOption({ label: "Pipelines" });
-  await expect(changes).toHaveCount(5);
+  await expect(changes).toHaveCount(7);
   await admin.getByRole("combobox", { name: "Made by" }).selectOption({ label: "By Bob Builder" });
   await expect(changes).toHaveCount(2);
   await expect(changes.first()).toContainText("Bob Builder made a key for the pipeline Bob's import");

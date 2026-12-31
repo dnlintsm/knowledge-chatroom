@@ -65,6 +65,22 @@ export function ModalDialog({
     };
   }, []);
 
+  // Escape is answered here instead of by the browser, which lets a page refuse to close a dialog
+  // only so many times and then closes it anyway. On the document, because focus is on no control
+  // once the focused one is disabled.
+  useEffect(() => {
+    const escape = (event: globalThis.KeyboardEvent) => {
+      const dialog = box.current;
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !dialog) return;
+      const inside = (event.target as Element | null)?.closest?.("dialog");
+      if (inside ? inside !== dialog : dialog.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      if (dismissible) onClose();
+    };
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  }, [dismissible, onClose]);
+
   return (
     <dialog
       ref={box}
@@ -74,6 +90,11 @@ export function ModalDialog({
         if (event.target !== event.currentTarget) return;
         event.preventDefault();
         if (dismissible) onClose();
+      }}
+      onClose={(event) => {
+        // The browser closed it (a phone's back gesture can, as Escape could), but it is still wanted.
+        const dialog = event.currentTarget;
+        if (event.target === dialog && dialog.isConnected && !dialog.open) dialog.showModal();
       }}
       onKeyDown={keepFocusInside}
       onMouseDown={(event) => {

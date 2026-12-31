@@ -168,21 +168,34 @@ export function PipelinesSection({
     if (shown) void load();
   }, [load, shown]);
 
-  const act = async (run: () => Promise<void>) => {
-    setBusy(true);
+  // The dialog around this stays open until every change has its answer: one that ends doesn't
+  // release it for another, whose new key would be lost.
+  const pending = useRef(0);
+  const holdOpen = async (change: () => Promise<void>) => {
+    pending.current += 1;
     onBusy(true);
-    setError(null);
     try {
-      await run();
-      setConfirm(null);
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      await change();
     } finally {
-      setBusy(false);
-      onBusy(false);
+      pending.current -= 1;
+      if (pending.current === 0) onBusy(false);
     }
   };
+
+  const act = (run: () => Promise<void>) =>
+    holdOpen(async () => {
+      setBusy(true);
+      setError(null);
+      try {
+        await run();
+        setConfirm(null);
+        await load();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setBusy(false);
+      }
+    });
 
   const addKey = (pipeline: Pipeline) =>
     act(async () => {
@@ -199,7 +212,7 @@ export function PipelinesSection({
         <KeyReveal name={revealed.name} pipelineKey={revealed.key} onDone={() => setRevealed(null)} />
       ) : creating ? (
         <NewPipeline
-          onBusy={onBusy}
+          holdOpen={holdOpen}
           onCancel={() => setCreating(false)}
           onMade={async (made) => {
             setCreating(false);
@@ -213,7 +226,7 @@ export function PipelinesSection({
             <p className="min-w-0 flex-1 text-xs text-[var(--muted-foreground)]">
               {ui("aPipelineLetsAScriptOr")}
             </p>
-            <Button size="sm" onClick={() => setCreating(true)}>
+            <Button size="sm" disabled={busy} onClick={() => setCreating(true)}>
               <Plus className="size-3.5" /> {ui("newPipeline")}
             </Button>
           </div>
@@ -486,12 +499,12 @@ function ConfirmBox({
 }
 
 function NewPipeline({
-  onBusy,
+  holdOpen,
   onCancel,
   onMade,
 }: {
-  /** Whether it is being made: its key is in the answer, so the dialog around it stays open. */
-  onBusy: (busy: boolean) => void;
+  /** Keeps the dialog around it open while it is being made: its key is in the answer. */
+  holdOpen: (change: () => Promise<void>) => Promise<void>;
   onCancel: () => void;
   onMade: (made: { pipeline: Pipeline; key: NewPipelineKey }) => Promise<void>;
 }) {
@@ -524,16 +537,15 @@ function NewPipeline({
     e.preventDefault();
     if ("problem" in ready) return setError(problem);
     setBusy(true);
-    onBusy(true);
     setError(null);
-    try {
-      await onMade(await pipelinesApi<{ pipeline: Pipeline; key: NewPipelineKey }>("", { method: "POST", body: JSON.stringify(ready.body) }));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setBusy(false);
-    } finally {
-      onBusy(false);
-    }
+    await holdOpen(async () => {
+      try {
+        await onMade(await pipelinesApi<{ pipeline: Pipeline; key: NewPipelineKey }>("", { method: "POST", body: JSON.stringify(ready.body) }));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+        setBusy(false);
+      }
+    });
   };
 
   return (
