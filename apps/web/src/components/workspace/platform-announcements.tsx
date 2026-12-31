@@ -252,7 +252,7 @@ function AnnouncementDialog({
     setError(null);
     if (problem) return;
     setBusy(true);
-    const content = formContent(form, was);
+    const content = formContent(form);
     const { status, body } = was
       ? await api<Changed>(`/announcements/${encodeURIComponent(was.id)}`, {
           method: "PATCH",
@@ -294,7 +294,7 @@ function AnnouncementDialog({
   return (
     <AdminDialogBox
       label={was ? t("edit") : t("write")}
-      className="mt-[4vh] max-h-[92vh] max-w-xl overflow-y-auto"
+      className="mt-[4dvh] max-h-[92dvh] max-w-xl"
       busy={busy}
       error={error ?? (tried && problem ? t(problem) : null)}
       onClose={onClose}
@@ -311,7 +311,7 @@ function AnnouncementDialog({
           </p>
           <div role="group" aria-label={t("yourDraft")}>
             <p className="mb-1 text-xs font-medium">{t("yourDraft")}</p>
-            <Facts of={{ ...draft.content, ...preview(draft.form) }}>{draft.showAgain && <> · {t("showAgain")}</>}</Facts>
+            <Facts of={{ ...preview(draft.form), showUntil: draft.content.showUntil }}>{draft.showAgain && <> · {t("showAgain")}</>}</Facts>
           </div>
           <Button
             type="button"

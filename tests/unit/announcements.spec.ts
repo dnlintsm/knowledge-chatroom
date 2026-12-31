@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
 import { expect, test } from "@playwright/test";
 
 import {
@@ -82,7 +86,7 @@ test("Show until starts a week from now, follows the maintenance's end, and stay
 
 test("an edit of the text leaves the times exactly as they were", () => {
   const form = changeForm(formOf(upgrade), { text: "Down for an upgrade." }, NOW);
-  expect(formContent(form, upgrade)).toEqual({
+  expect(formContent(form)).toEqual({
     kind: "maintenance",
     text: "Down for an upgrade.",
     link: null,
@@ -99,6 +103,47 @@ test("moving the maintenance moves Show until, and suggests showing it again", (
   expect(form.showUntil).toBe(later);
   expect(movesMaintenance(form, upgrade)).toBe(true);
   expect(movesMaintenance(newForm(NOW), null)).toBe(false);
+});
+
+test("times nobody touched stay the same moments when the clocks go back", () => {
+  // 1:15 comes twice that night: at 05:15Z and at 06:15Z. A process has one time zone, set as it starts.
+  const at = (from: string, to: string) => ({
+    startsAt: `2030-11-03T${from}:00.000Z`,
+    endsAt: `2030-11-03T${to}:00.000Z`,
+    showUntil: `2030-11-03T${to}:00.000Z`,
+  });
+  const night = { ...upgrade, ...at("06:15", "07:15") };
+  const script = `
+    const { changeForm, formContent, formOf, formProblem, movesMaintenance, preview } = await import(${JSON.stringify(
+      pathToFileURL(resolve(__dirname, "../../apps/web/src/lib/announcements.ts")).href,
+    )});
+    const [night, theirs, firstTime, across] = ${JSON.stringify([
+      night,
+      { ...upgrade, ...at("08:15", "09:15") },
+      { ...upgrade, ...at("05:15", "07:15") },
+      { ...upgrade, ...at("05:30", "06:15") },
+    ])};
+    const form = changeForm(formOf(night), { link: "https://example.com/notes" }, ${NOW});
+    console.log(JSON.stringify({
+      shows: form.startsAt,
+      sends: formContent(form),
+      preview: preview(form),
+      moves: [night, theirs, firstTime].map((was) => movesMaintenance(form, was)),
+      problem: formProblem(formOf(across), ${NOW}),
+    }));`;
+  const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
+    env: { ...process.env, TZ: "America/New_York" },
+    encoding: "utf8",
+  });
+  expect(JSON.parse(out)).toMatchObject({
+    shows: "2030-11-03T01:15",
+    sends: { link: "https://example.com/notes", ...at("06:15", "07:15") },
+    preview: { startsAt: night.startsAt, endsAt: night.endsAt },
+    // Not its own times, but someone else's later ones, and the first 1:15, though that reads the same.
+    moves: [false, true, true],
+    // From the first 1:30 to the second 1:15 doesn't end before it starts.
+    problem: null,
+  });
 });
 
 test("the form says what is missing or wrong", () => {

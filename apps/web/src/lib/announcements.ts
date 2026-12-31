@@ -56,7 +56,15 @@ export interface AnnouncementForm {
   showUntil: string;
   /** Whether Show until moves with the kind and the maintenance's end, as it does until the admin sets it. */
   follows: boolean;
+  /**
+   * The moments the time fields were filled from. A field that still shows its
+   * moment stands for exactly that one: an input has no seconds, and when the
+   * clocks go back the same local time comes twice.
+   */
+  exact: Pick<AnnouncementContent, TimeField>;
 }
+
+type TimeField = "startsAt" | "endsAt" | "showUntil";
 
 /** A moment as a datetime-local input takes it, to the minute. */
 export function localInput(time: number | string | null): string {
@@ -67,18 +75,28 @@ export function localInput(time: number | string | null): string {
   return `${day}T${two(date.getHours())}:${two(date.getMinutes())}`;
 }
 
-/** The moment an input's value names; null when it isn't one. */
-function inputTime(value: string): number | null {
+/** The moment a time field stands for; null when it has none. */
+function moment(form: AnnouncementForm, field: TimeField): string | null {
+  const [value, exact] = [form[field], form.exact[field]];
+  if (exact && localInput(exact) === value) return exact;
   const time = value ? new Date(value).getTime() : NaN;
-  return Number.isNaN(time) ? null : time;
+  return Number.isNaN(time) ? null : new Date(time).toISOString();
+}
+
+/** The same as a number to compare. */
+function time(form: AnnouncementForm, field: TimeField): number | null {
+  const at = moment(form, field);
+  return at === null ? null : Date.parse(at);
 }
 
 const following = (form: AnnouncementForm, now: number): AnnouncementForm =>
   form.follows ? { ...form, showUntil: form.kind === "maintenance" ? form.endsAt : localInput(now + WEEK) } : form;
 
+const NO_TIMES = { startsAt: null, endsAt: null, showUntil: "" };
+
 export function newForm(now: number): AnnouncementForm {
   return following(
-    { kind: "info", text: "", link: "", startsAt: "", endsAt: "", showUntil: "", follows: true },
+    { kind: "info", text: "", link: "", startsAt: "", endsAt: "", showUntil: "", follows: true, exact: NO_TIMES },
     now,
   );
 }
@@ -95,6 +113,7 @@ export function formOf(a: PlatformAnnouncement): AnnouncementForm {
     showUntil,
     // Moving the end of the maintenance moves this too when they were the same.
     follows: a.kind === "maintenance" && showUntil === endsAt,
+    exact: { startsAt: a.startsAt, endsAt: a.endsAt, showUntil: a.showUntil },
   };
 }
 
@@ -108,7 +127,9 @@ export function changeForm(form: AnnouncementForm, change: Partial<AnnouncementF
 /** Whether an edit moves the maintenance, so people who closed it should see it again. */
 export function movesMaintenance(form: AnnouncementForm, was: PlatformAnnouncement | null): boolean {
   if (!was || form.kind !== "maintenance") return false;
-  return form.startsAt !== localInput(was.startsAt) || form.endsAt !== localInput(was.endsAt);
+  // To the minute, as the form shows them.
+  const minute = (at: string | null) => at && Math.floor(Date.parse(at) / 60_000);
+  return (["startsAt", "endsAt"] as const).some((field) => minute(moment(form, field)) !== minute(was[field]));
 }
 
 export type FormProblem = "needsText" | "tooLong" | "badLink" | "needsTimes" | "endsFirst" | "needsUntil" | "untilPast";
@@ -120,11 +141,11 @@ export function formProblem(form: AnnouncementForm, now: number): FormProblem | 
   if (text.length > MAX_TEXT) return "tooLong";
   if (form.link.trim() && !httpsLink(form.link.trim())) return "badLink";
   if (form.kind === "maintenance") {
-    const [start, end] = [inputTime(form.startsAt), inputTime(form.endsAt)];
+    const [start, end] = [time(form, "startsAt"), time(form, "endsAt")];
     if (start === null || end === null) return "needsTimes";
     if (end <= start) return "endsFirst";
   }
-  const until = inputTime(form.showUntil);
+  const until = time(form, "showUntil");
   if (until === null) return "needsUntil";
   return until <= now ? "untilPast" : null;
 }
@@ -141,7 +162,7 @@ function httpsLink(link: string): boolean {
 
 /** What readers would see of the form as it stands; without the times until both are set. */
 export function preview(form: AnnouncementForm): Pick<Announcement, "kind" | "text" | "link" | "startsAt" | "endsAt"> {
-  const [start, end] = form.kind === "maintenance" ? [inputTime(form.startsAt), inputTime(form.endsAt)] : [null, null];
+  const [start, end] = form.kind === "maintenance" ? [time(form, "startsAt"), time(form, "endsAt")] : [null, null];
   const both = start !== null && end !== null && start < end;
   return {
     kind: form.kind,
@@ -152,20 +173,15 @@ export function preview(form: AnnouncementForm): Pick<Announcement, "kind" | "te
   };
 }
 
-/**
- * What the form sends. A time left as it was keeps its seconds, which an input
- * doesn't show, so an edit of the text doesn't move it.
- */
-export function formContent(form: AnnouncementForm, was: PlatformAnnouncement | null): AnnouncementContent {
-  const time = (value: string, before: string | null | undefined) =>
-    before && localInput(before) === value ? before : new Date(value).toISOString();
+/** What the form sends, once it has no problem (`formProblem`). */
+export function formContent(form: AnnouncementForm): AnnouncementContent {
   const maintenance = form.kind === "maintenance";
   return {
     kind: form.kind,
     text: form.text,
     link: form.link.trim() || null,
-    startsAt: maintenance ? time(form.startsAt, was?.startsAt) : null,
-    endsAt: maintenance ? time(form.endsAt, was?.endsAt) : null,
-    showUntil: time(form.showUntil, was?.showUntil),
+    startsAt: maintenance ? moment(form, "startsAt") : null,
+    endsAt: maintenance ? moment(form, "endsAt") : null,
+    showUntil: moment(form, "showUntil") ?? "",
   };
 }

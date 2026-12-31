@@ -31,8 +31,9 @@ const api = (page: Page) => inWorkspace(page.request, home);
  * Signing in joins no workspace: someone who isn't in one yet (`joined` false)
  * lands on the page that says so.
  */
-async function signIn(browser: Browser, who: "Alice Admin" | "Bob Builder", { joined = true } = {}) {
+async function signIn(browser: Browser, who: "Alice Admin" | "Bob Builder", { joined = true, timezoneId = undefined as string | undefined } = {}) {
   const context = await browser.newContext({
+    timezoneId,
     viewport: { width: 1440, height: 900 },
     recordVideo: { dir: test.info().outputPath("videos"), size: { width: 1440, height: 900 } },
   });
@@ -1789,6 +1790,71 @@ test("an announcement that couldn't be closed comes back, and new maintenance sh
   await expect(banner).toContainText("Down sooner");
 
   await endAll();
+  await alice.context().close();
+});
+
+test("a draft taken back keeps its exact times, and a long link leaves End in reach on a phone", async ({ browser }) => {
+  // Where the clocks go back on 3 November 2030, so 1:15 comes twice that night.
+  const alice = await signIn(browser, "Alice Admin", { timezoneId: "America/New_York" });
+  const text = `Moving house ${Date.now()}`;
+  const window = (from: string, to: string) => ({
+    startsAt: `2030-11-03T${from}:00.000Z`,
+    endsAt: `2030-11-03T${to}:00.000Z`,
+    showUntil: `2030-11-03T${to}:00.000Z`,
+  });
+  const notice = { kind: "maintenance", text, ...window("06:15", "07:15") };
+  expect((await api(alice).post("/api/platform/announcements", { data: notice })).status()).toBe(201);
+  const now = async () => {
+    const listed = (await (await api(alice).get("/api/platform/announcements")).json()) as {
+      announcements: { id: string; text: string; revision: number }[];
+    };
+    return listed.announcements.find((a) => a.text === text)!;
+  };
+  const { id } = await now();
+  // What another admin saves while Alice's dialog is open.
+  const elsewhere = async (data: object) => {
+    const { revision } = await now();
+    const res = await api(alice).patch(`/api/platform/announcements/${id}`, { data: { ...notice, ...data, revision } });
+    expect(res.status()).toBe(200);
+  };
+
+  await alice.goto("/platform/announcements");
+  await alice.getByRole("button", { name: `Edit “${text}”` }).click();
+  const edit = alice.getByRole("dialog", { name: "Edit" });
+  await edit.getByLabel("Link (optional)").fill("https://example.com/notes");
+  await elsewhere(window("08:15", "09:15"));
+  const save = async () => {
+    const asked = alice.waitForRequest((req) => req.method() === "PATCH" && req.url().includes(id));
+    await edit.getByRole("button", { name: "Save" }).click();
+    return (await asked).postDataJSON() as object;
+  };
+  const first = await save();
+  expect(first).toMatchObject(window("06:15", "07:15"));
+  await expect(edit.getByRole("group", { name: "Your version" })).toContainText(/1:15.*2:15/);
+  await edit.getByRole("button", { name: "Use my version" }).click();
+  expect(await save()).toMatchObject({ link: "https://example.com/notes", ...window("06:15", "07:15") });
+  await expect(edit).toHaveCount(0);
+
+  // On a phone, with the longest link there can be, before and after someone else's change.
+  await alice.setViewportSize({ width: 390, height: 844 });
+  const link = `https://example.com/${"a".repeat(1980)}`;
+  await elsewhere({ link });
+  await alice.reload();
+  await alice.getByRole("button", { name: `End “${text}”` }).click();
+  const end = alice.getByRole("dialog", { name: "End this announcement?" });
+  const button = end.getByRole("button", { name: "End", exact: true });
+  await button.scrollIntoViewIfNeeded();
+  // All of it, but for the rounding of a part of a pixel.
+  await expect(button).toBeInViewport({ ratio: 0.99 });
+  await elsewhere({ link, ...window("08:15", "09:15") });
+  await button.click();
+  await expect(end.getByRole("alert")).toContainText("Someone changed this announcement");
+  await button.scrollIntoViewIfNeeded();
+  await expect(button).toBeInViewport({ ratio: 0.99 });
+  await expect(end.getByRole("button", { name: "Cancel" })).toBeInViewport({ ratio: 0.99 });
+  await shot(alice, "announcements/end-long-link-phone");
+  await button.click();
+  await expect(end).toHaveCount(0);
   await alice.context().close();
 });
 

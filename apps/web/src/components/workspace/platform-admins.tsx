@@ -225,7 +225,7 @@ export function AdminDialogBox({
       aria-label={label}
       dismissible={!busy}
       onClose={onClose}
-      className={cn("mt-[12vh] w-[calc(100%-2rem)] max-w-md", className)}
+      className={cn("mt-[12dvh] max-h-[84dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto", className)}
     >
       <div className="p-4 text-sm">
         <h2 className="mb-3 font-semibold">{label}</h2>
