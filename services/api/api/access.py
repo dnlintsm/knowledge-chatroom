@@ -737,25 +737,54 @@ class AccessService:
         )
 
     async def audit_log(
-        self, limit: int = 100, kinds: list[str] | None = None
-    ) -> list[dict[str, Any]]:
-        """Newest first; `kinds` keeps only actions starting with those (e.g. "group" for group.*)."""
-        where = "AND split_part(action, '.', 1) = ANY(%(kinds)s)" if kinds else ""
+        self,
+        limit: int = 100,
+        kinds: list[str] | None = None,
+        actor: str | None = None,
+        before: int | None = None,
+    ) -> tuple[list[dict[str, Any]], str | None]:
+        """
+        One page, newest first, and the `before` of the next one (None on the last).
+        `kinds` keeps only actions starting with those (e.g. "group" for group.*), and
+        `actor` only what that user did, or what was done for them.
+
+        A page starts after the entry `before` names, in the order the log is listed in, so
+        entries added meanwhile move nothing between pages.
+        """
+        limit = min(max(limit, 1), 1000)
+        where = ""
+        if kinds:
+            where += " AND split_part(action, '.', 1) = ANY(%(kinds)s)"
+        if actor:
+            where += " AND actor_id = %(actor)s"
+        if before is not None:
+            where += (
+                " AND (at, id) < (SELECT at, id FROM audit_log"
+                " WHERE id = %(before)s AND workspace_id = %(ws)s)"
+            )
         async with self.pool.connection() as conn:
             cur = await conn.execute(
                 "SELECT id, actor_type, actor_id, action, target, at FROM audit_log "  # pyrefly: ignore[bad-argument-type]
-                f"WHERE workspace_id = %(ws)s {where} ORDER BY at DESC, id DESC LIMIT %(limit)s",
-                {"ws": self.workspace_id, "kinds": kinds, "limit": min(max(limit, 1), 1000)},
+                f"WHERE workspace_id = %(ws)s{where} ORDER BY at DESC, id DESC LIMIT %(limit)s",
+                {
+                    "ws": self.workspace_id,
+                    "kinds": kinds,
+                    "actor": actor,
+                    "before": before,
+                    "limit": limit + 1,
+                },
             )
             rows = await cur.fetchall()
-        return [
+        page = rows[:limit]
+        entries = [
             {
                 "id": str(eid),
                 "actorType": actor_type,
-                "actorId": str(actor) if actor else None,
+                "actorId": str(actor_id) if actor_id else None,
                 "action": action,
                 "target": target,
                 "at": iso(at),
             }
-            for eid, actor_type, actor, action, target, at in rows
+            for eid, actor_type, actor_id, action, target, at in page
         ]
+        return entries, str(page[-1][0]) if len(rows) > limit else None

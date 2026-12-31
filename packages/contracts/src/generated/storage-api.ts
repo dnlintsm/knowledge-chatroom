@@ -1910,7 +1910,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Recent changes, newest first (workspace owners) */
+        /**
+         * Changes to the workspace, newest first, a page at a time (its Owners and Admins)
+         * @description A target's name, path or title shows only to a reader who can see that target now;
+         *     otherwise the entry keeps its ids and says `redacted`. Entries added while someone
+         *     reads move nothing between their pages.
+         */
         get: operations["getAuditLog"];
         put?: never;
         post?: never;
@@ -9165,7 +9170,12 @@ export interface operations {
     getAuditLog: {
         parameters: {
             query?: {
+                /** @description How many entries a page has, at most 1000. */
                 limit?: number;
+                /** @description The `next` of the page before, for the entries after it. */
+                before?: string;
+                /** @description Keep only what this user did, or what Claude or a pipeline did for them. */
+                actor?: string;
                 /** @description Keep only these kinds of action, such as `group` or `grant` (repeatable). */
                 kind?: string[];
             };
@@ -9183,9 +9193,12 @@ export interface operations {
                 content: {
                     "application/json": {
                         entries: components["schemas"]["AuditEntry"][];
+                        /** @description The `before` of the next page; null on the last. */
+                        next: string | null;
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["SignIn"];
             403: components["responses"]["Forbidden"];
             500: components["responses"]["StorageError"];

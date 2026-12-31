@@ -11,7 +11,8 @@ import { shot } from "./shot";
 async function openPipelines(page: Page) {
   await page.getByRole("button", { name: "Switch workspace" }).click();
   await page.getByRole("menuitem", { name: "Pipelines" }).click();
-  return page.getByRole("dialog", { name: "Pipelines" });
+  // Without login the reader is the workspace's Owner, so they open in the Admin panel.
+  return page.getByRole("dialog", { name: "Admin" });
 }
 
 test("a pipeline is made with its places and operations, runs with its key, says so on its Run, and stops when revoked", async ({

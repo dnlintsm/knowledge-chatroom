@@ -9,14 +9,16 @@ import { Button } from "@/components/ui/button";
 import { usePlatformStanding } from "@/hooks/use-platform-standing";
 import { cn } from "@/lib/utils";
 import { readRecent, switcherSections, workspacePath } from "@/lib/workspace-choice";
+import { managesWorkspace } from "@/lib/workspace-admin";
 import { isAborted, workspaceFetch, type WorkspaceInfo } from "@/lib/workspace-request";
 import { CreateWorkspaceDialog, Dialog } from "./create-workspace";
 import { useCurrentWorkspace } from "./current-workspace";
 import { savedStateScope } from "./local-persistence";
+import { AdminDialog } from "./admin";
 import { PipelinesDialog, usePipelinesServed } from "./pipelines";
 import { FileChangedError, FileExistsError } from "./types";
 import { useWorkspace } from "./store";
-import { LeaveWorkspaceDialog, WorkspaceSettingsDialog } from "./workspace-settings";
+import { LeaveWorkspaceDialog } from "./workspace-settings";
 
 /**
  * The workspace switcher, at the root of the breadcrumb (* docs/workspaces.md, "Screens"): the workspace's name, which goes to its
@@ -25,9 +27,9 @@ import { LeaveWorkspaceDialog, WorkspaceSettingsDialog } from "./workspace-setti
  * workspaces, also with only one, so Create is always there for those the
  * server lets create one (WORKSPACE_CREATORS).
  *
- * It also opens the current workspace's settings (Owners and
- * Admins), its pipelines (when the server serves them), leaving it (with
- * login), and lists the archived workspaces the
+ * It also opens the current workspace's settings and pipelines (when the
+ * server serves them), in the Admin panel for its Owners and Admins; a Member
+ * gets their own pipelines. It has leaving it (with login), and lists the archived workspaces the
  * user owns, to restore. Platform admins also get the platform page.
  */
 export function WorkspaceSwitcher({ onRoot, current }: { onRoot: () => void; current: boolean }) {
@@ -40,6 +42,7 @@ export function WorkspaceSwitcher({ onRoot, current }: { onRoot: () => void; cur
   const { leave, prompt } = useLeave();
   const pipelines = usePipelinesServed(workspace?.id);
   if (!workspace) return null;
+  const manages = managesWorkspace(workspace, null);
 
   return (
     <span className="relative flex min-w-0 items-center">
@@ -83,7 +86,7 @@ export function WorkspaceSwitcher({ onRoot, current }: { onRoot: () => void; cur
             leave("/platform");
           }}
           onSettings={
-            workspace.role === "owner" || workspace.role === "admin"
+            manages
               ? () => {
                   setOpen(false);
                   setDialog("settings");
@@ -117,9 +120,11 @@ export function WorkspaceSwitcher({ onRoot, current }: { onRoot: () => void; cur
           }}
         />
       )}
-      {dialog === "settings" && <WorkspaceSettingsDialog workspace={workspace} onClose={() => setDialog(null)} />}
+      {(dialog === "settings" || (dialog === "pipelines" && manages)) && (
+        <AdminDialog initial={dialog} onClose={() => setDialog(null)} />
+      )}
       {dialog === "leave" && <LeaveWorkspaceDialog workspace={workspace} onClose={() => setDialog(null)} />}
-      {dialog === "pipelines" && <PipelinesDialog workspace={workspace} onClose={() => setDialog(null)} />}
+      {dialog === "pipelines" && !manages && <PipelinesDialog workspace={workspace} onClose={() => setDialog(null)} />}
       {prompt}
     </span>
   );
