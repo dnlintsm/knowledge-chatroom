@@ -469,32 +469,35 @@ test("SKILL.md preview keeps SOP lines, source positions and Markdown formatting
   }
 });
 
-test("skills: Skill Studio SOP viewer and process template onboarding", async ({ page }) => {
+test("skills: unified Studio SOP viewer, progressive disclosure, and template onboarding", async ({ page }) => {
   await openHome(page);
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
   const panel = page.getByTestId("skills-panel");
 
-  // Selecting a plugin opens its Inspector, from which Skill Studio opens beside the chat.
+  // Selecting a plugin opens its Inspector, from which unified Studio opens beside the chat.
   await panel.locator('[data-skill="tldr"]').getByRole("button", { name: "tldr" }).click();
   await page.getByTestId("plugin-inspector").getByTestId("inspector-open-studio").click();
-  const studio = page.getByTestId("skill-studio");
+  const studio = page.getByTestId("plugin-studio");
   await expect(studio).toContainText("/tldr");
   await expect(studio).toContainText("Built-in");
   await expect(studio.getByTestId("skill-sop-view")).toBeVisible();
-  await studio.getByTestId("skill-view-raw").click();
-  await expect(studio.getByTestId("skill-raw-view")).toContainText("name: tldr");
+  await expect(studio.getByTestId("plugin-progressive-bar")).toBeVisible();
+  await studio.getByTestId("plugin-file-skills/tldr/SKILL.md").click();
+  await expect(studio.getByTestId("plugin-raw-view")).toContainText("name: tldr");
 
   // Unsaved draft edits are preserved when switching to another tab and back.
-  await studio.getByTestId("skill-view-sop").click();
-  await page.getByRole("button", { name: "New skill" }).click();
-  await expect(studio.getByTestId("skill-start-from-chat")).toBeVisible();
-  await expect(studio.getByTestId("skill-start-template")).toBeVisible();
-  await expect(studio.getByTestId("skill-start-interview")).toBeVisible();
+  await studio.getByTestId("plugin-view-package").click();
+  await page.getByRole("button", { name: "New plugin" }).click();
+  await expect(studio.getByTestId("plugin-shape-skill-only")).toHaveAttribute("aria-pressed", "true");
+  await expect(studio.getByTestId("plugin-start-from-chat")).toBeVisible();
+  await expect(studio.getByTestId("plugin-start-template")).toBeVisible();
+  await expect(studio.getByTestId("plugin-start-interview")).toBeVisible();
 
-  // Picking a process SOP template populates the SOP editor.
-  await studio.getByTestId("skill-start-template").click();
-  await studio.getByTestId("skill-template-metrology-analysis").click();
-  await expect(studio.getByTestId("skill-name-input")).toHaveValue("metrology-check");
+  // Picking a process SOP template populates the SOP-first unified editor with manifest/MCP collapsed.
+  await studio.getByTestId("plugin-start-template").click();
+  await studio.getByTestId("plugin-template-metrology-analysis").click();
+  await expect(studio.getByTestId("plugin-name-input")).toHaveValue("metrology-check");
+  await expect(studio.getByTestId("plugin-progressive-bar")).toBeVisible();
   await expect(studio.getByTestId("skill-sop-title")).toHaveValue("Metrology data analysis SOP");
   const intro = studio.getByLabel("SOP intro");
   const body = studio.getByLabel("Steps body");
@@ -515,60 +518,76 @@ test("skills: Skill Studio SOP viewer and process template onboarding", async ({
   await expect(studio.getByTestId("skill-sop-title")).toHaveValue("Wafer ");
   await shot(page, "skills/studio-sop-lines");
 
-  await studio.getByTestId("skill-view-raw").click();
-  const raw = studio.getByTestId("skill-raw-editor");
+  await studio.getByTestId("plugin-view-raw").click();
+  const raw = studio.getByTestId("plugin-raw-editor");
   expect(await raw.inputValue()).toContain("# Wafer\n\nstep 1\nstep 2");
   await raw.fill((await raw.inputValue()).replace("# Wafer", "# Edited"));
-  await studio.getByTestId("skill-view-sop").click();
+  await studio.getByTestId("plugin-view-package").click();
   await expect(studio.getByTestId("skill-sop-title")).toHaveValue("Edited");
   await studio.getByTestId("skill-sop-title").fill("蝕刻均勻度 SOP");
   await page.getByRole("tab", { name: "welcome.md" }).click();
-  await page.getByRole("tab", { name: "New skill" }).click();
+  await page.getByRole("tab", { name: "New plugin" }).click();
   await expect(studio.getByTestId("skill-sop-title")).toHaveValue("蝕刻均勻度 SOP");
   await shot(page, "skills/studio");
 
-  // Save writes skills/metrology-check/SKILL.md and switches the tab to /metrology-check.
-  await studio.getByTestId("skill-save-button").click();
-  await expect(page.getByRole("tab", { name: "/metrology-check" })).toBeVisible();
+  // Save writes plugins/metrology-check/ and switches the tab to metrology-check (Studio).
+  await studio.getByTestId("plugin-save-button").click();
+  await expect(page.getByRole("tab", { name: /metrology-check/ })).toBeVisible();
+
+  // Picking the same template again chooses a free name (metrology-check-2), and clearing
+  // the name input to empty before typing still renames the starter skill folder & frontmatter.
+  await page.getByRole("button", { name: "New plugin" }).click();
+  await studio.getByTestId("plugin-start-template").click();
+  await studio.getByTestId("plugin-template-metrology-analysis").click();
+  await expect(studio.getByTestId("plugin-name-input")).toHaveValue("metrology-check-2");
+  const nameInput = studio.getByTestId("plugin-name-input");
+  await nameInput.fill("");
+  await expect(nameInput).toHaveValue("");
+  await nameInput.pressSequentially("wafer-sop");
+  await expect(nameInput).toHaveValue("wafer-sop");
+  await studio.getByTestId("plugin-view-raw").click();
+  await expect(studio.getByTestId("plugin-file-skills/wafer-sop/SKILL.md")).toBeVisible();
+  await expect(studio.getByTestId("plugin-file-skills/metrology-check-2/SKILL.md")).toHaveCount(0);
+  expect(await studio.getByTestId("plugin-raw-editor").inputValue()).toContain("name: wafer-sop");
 });
 
-test("Skill Studio translates open notices but keeps SOP content and composer prompts", async ({ page }) => {
+test("Unified Studio translates open notices but keeps SOP content and composer prompts", async ({ page }) => {
   await openHome(page);
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
-  await page.getByRole("button", { name: "New skill" }).click();
-  const studio = page.getByTestId("skill-studio");
+  await page.getByRole("button", { name: "New plugin" }).click();
+  const studio = page.getByTestId("plugin-studio");
   const composer = page.getByTestId("copilot-chat-textarea");
-  await studio.getByTestId("skill-start-from-chat").click();
+  await studio.getByTestId("plugin-start-from-chat").click();
   await expect(composer).toHaveValue(/^\/write-skill Turn our conversation/);
   const english = await composer.inputValue();
   await switchLanguage(page, "zh-TW");
   await expect(composer).toHaveValue(english);
-  await studio.getByTestId("skill-start-interview").click();
+  await studio.getByTestId("plugin-start-interview").click();
   await expect(composer).toHaveValue(/^\/write-skill 我想新增/);
   const prompt = await composer.inputValue();
   await studio.getByRole("button", { name: /套用製程常見範本/ }).click();
-  await studio.getByTestId("skill-template-metrology-analysis").click();
+  await studio.getByTestId("plugin-template-metrology-analysis").click();
   await expect(studio.getByLabel("SOP 標題", { exact: true })).toHaveValue("量測數據分析 SOP");
   await studio.getByLabel("執行步驟內文").fill("1. Wafer {A}\n2. 量測");
   await studio.getByRole("tab", { name: "原始碼" }).click();
-  const source = await studio.getByLabel("SKILL.md 原始碼").inputValue();
+  const source = await studio.getByLabel("skills/metrology-check/SKILL.md 原始碼").inputValue();
   expect(source).toContain("## 執行步驟\n\n1. Wafer {A}\n2. 量測");
   await studio.getByRole("tab", { name: "變更對比" }).click();
-  await expect(studio.getByTestId("diff")).toContainText("1. Wafer {A}");
+  await expect(studio.getByTestId("diff").last()).toContainText("1. Wafer {A}");
   await expect(studio).toContainText("−0 行");
-  await studio.getByRole("tab", { name: "SOP 視角" }).click();
-  await studio.getByLabel("技能名稱").fill("!!!");
-  await studio.getByTestId("skill-save-button").click();
-  const notice = studio.getByTestId("skill-studio-notice");
-  await expect(notice).toContainText("技能名稱需使用小寫英數字");
+  await studio.getByRole("tab", { name: "設計視角" }).click();
+  await studio.getByLabel("外掛名稱").fill("!!!");
+  await studio.getByTestId("plugin-save-button").click();
+  const notice = studio.getByTestId("plugin-studio-notice");
+  await expect(notice).toContainText("外掛名稱請使用小寫英文字母");
   await shot(page, "skills/studio-zh-tw");
 
   await switchLanguage(page, "en");
   await expect(notice).toContainText("Use lowercase letters");
-  await expect(studio.getByLabel("Skill name")).toHaveValue("!!!");
+  await expect(studio.getByLabel("Plugin name")).toHaveValue("!!!");
   await expect(studio.getByLabel("Section 1 heading")).toHaveValue("執行步驟");
   await studio.getByRole("tab", { name: "Source" }).click();
-  await expect(studio.getByLabel("SKILL.md source")).toHaveValue(source);
+  await expect(studio.getByLabel("skills/metrology-check/SKILL.md source")).toHaveValue(source);
   await expect(composer).toHaveValue(prompt);
 });
 
@@ -576,18 +595,20 @@ test("plugins: Plugin Studio builds an Agent Plugins 1.0 package and inspects bu
   await openHome(page);
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
 
-  // Inspect a built-in plugin with MCP server (papers) in Plugin Studio via GET /plugins/{id}/detail.
+  // Inspect a built-in plugin with MCP server (papers) in unified Studio via GET /plugins/{id}/detail.
   await page.locator('[data-plugin="builtin:papers"] button', { hasText: "papers" }).first().click();
-  await page.getByTestId("inspector-open-plugin-studio").click();
+  await page.getByTestId("inspector-open-studio").click();
   const builtInStudio = page.getByTestId("plugin-studio");
   await expect(builtInStudio).toContainText("papers");
   await expect(builtInStudio.getByTestId("plugin-manifest-format")).toHaveText("Claude Code");
   await expect(builtInStudio.getByTestId("plugin-skill-card-paper-search")).toBeVisible();
+  await expect(builtInStudio.getByTestId("skill-sop-view")).toBeVisible();
 
-  // Create a new Agent Plugins 1.0 package from Studio onboarding.
-  await page.getByRole("button", { name: "New skill" }).click();
-  await page.getByTestId("studio-start-plugin").click();
+  // Create a new Agent Plugins 1.0 Skill + MCP package from unified onboarding.
+  await page.getByRole("button", { name: "New plugin" }).click();
   const studio = page.getByTestId("plugin-studio");
+  await studio.getByTestId("plugin-shape-skill-mcp").click();
+  await studio.getByTestId("plugin-start-blank").click();
   await expect(studio.getByTestId("plugin-manifest-format")).toHaveText("Agent Plugins 1.0");
   await studio.getByTestId("plugin-name-input").fill("wafer-kit");
 
@@ -597,7 +618,7 @@ test("plugins: Plugin Studio builds an Agent Plugins 1.0 package and inspects bu
   await descInput.pressSequentially("Wafer metrology SOPs");
   await expect(descInput).toHaveValue("Wafer metrology SOPs");
 
-  // Add a bundled skill and type its inline description sequentially with spaces.
+  // Add a bundled skill and type its SOP description sequentially with spaces.
   await studio.getByTestId("plugin-add-skill-button").click();
   await studio.getByTestId("plugin-new-skill-name").fill("wafer-check");
   await studio.getByTestId("plugin-confirm-add-skill").click();
@@ -631,7 +652,7 @@ test("plugins: Plugin Studio builds an Agent Plugins 1.0 package and inspects bu
   await expect(studio.getByTestId("plugin-save-button")).toBeEnabled();
   await shot(page, "plugins/plugin-studio");
 
-  // Invalid JSON in mcp.json must not be wiped when editing manifest version in Package view,
+  // Invalid JSON in mcp.json must not be wiped when editing manifest version in Studio view,
   // and Save must stay disabled until fixed.
   await studio.getByTestId("plugin-file-mcp.json").click();
   const rawEditor = studio.getByTestId("plugin-raw-editor");
@@ -649,7 +670,7 @@ test("plugins: Plugin Studio builds an Agent Plugins 1.0 package and inspects bu
   await rawEditor.fill(validMcpSource);
   await expect(studio.getByTestId("plugin-save-button")).toBeEnabled();
 
-  // Hand-editing server access in Source plugin.json must sync to Package view and survive Save.
+  // Hand-editing server access in Source plugin.json must sync to Studio view and survive Save.
   await studio.getByTestId("plugin-file-plugin.json").click();
   const manifestBeforeHandEdit = await rawEditor.inputValue();
   expect(manifestBeforeHandEdit).toContain("https://agent-plugins.org/schemas/1.0.0/plugin.schema.json");
@@ -668,9 +689,10 @@ test("plugins: Plugin Studio builds an Agent Plugins 1.0 package and inspects bu
   expect(savedManifestSource).toContain('"memory"');
   expect(savedManifestSource).toContain('"storage"');
 
-  // Opening the new-plugin builder a second time starts clean with starter files instead of wafer-kit.
-  await page.getByRole("button", { name: "New skill" }).click();
-  await page.getByTestId("studio-start-plugin").click();
+  // Opening New plugin a second time starts cleanly at onboarding instead of wafer-kit.
+  await page.getByRole("button", { name: "New plugin" }).click();
+  await studio.getByTestId("plugin-shape-skill-mcp").click();
+  await studio.getByTestId("plugin-start-blank").click();
   await expect(studio.getByTestId("plugin-name-input")).toHaveValue("new-plugin");
   await expect(studio.getByTestId("plugin-save-button")).toBeEnabled();
 });

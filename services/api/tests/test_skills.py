@@ -29,7 +29,7 @@ from api.skill_catalog import (
     skill_from_files,
     workspace_skills,
 )
-from api.skills import HubError, parse_admins, read_zip
+from api.skills import HubError, SkillService, parse_admins, read_zip
 from api.skills_routes import js_to_number, version
 
 pytestmark = [pytest.mark.anyio]
@@ -492,6 +492,111 @@ async def test_skill_detail_and_draft_trials(skills_api, database):
         await api.get("/plugins/run?thread=bob-t1", headers=storage_token("kc|bob", "remote"))
     ).json()["skills"]
     assert not any(s["name"] == "etch-check" for s in run_after)
+
+
+def test_select_proposed_skill_items_supports_plugin_skills():
+    listed = [
+        {"path": "plugins/wafer-kit/plugin.json", "sha256": "p0", "mine": True},
+        {"path": "plugins/wafer-kit/skills/wafer-check/SKILL.md", "sha256": "p1", "mine": True},
+        {
+            "path": "plugins/wafer-kit/skills/wafer-check/reference/spec.md",
+            "sha256": "p2",
+            "mine": True,
+        },
+        {
+            "path": "plugins/other-kit/skills/wafer-check/SKILL.md",
+            "sha256": "o1",
+            "mine": False,
+        },
+    ]
+    # Matches plugin-bundled proposals in deterministic collation order when no standalone exists.
+    prefix, chosen = SkillService._select_proposed_skill_items(listed, "wafer-check", mine_only=True)
+    assert prefix == "plugins/wafer-kit/skills/wafer-check/"
+    assert {rel: item["sha256"] for rel, item in chosen.items()} == {
+        "SKILL.md": "p1",
+        "reference/spec.md": "p2",
+    }
+
+    # Respects preferred_prefix when the live skill already belongs to a specific plugin.
+    prefix_pref, chosen_pref = SkillService._select_proposed_skill_items(
+        listed,
+        "wafer-check",
+        mine_only=False,
+        preferred_prefix="plugins/wafer-kit/skills/wafer-check/",
+    )
+    assert prefix_pref == "plugins/wafer-kit/skills/wafer-check/"
+    assert chosen_pref["SKILL.md"]["sha256"] == "p1"
+
+    # Standalone skills/<name>/ still takes precedence over plugin proposals when both exist.
+    with_standalone = [
+        {"path": "skills/wafer-check/SKILL.md", "sha256": "s1", "mine": True},
+        *listed,
+    ]
+    prefix_standalone, chosen_standalone = SkillService._select_proposed_skill_items(
+        with_standalone, "wafer-check", mine_only=True
+    )
+    assert prefix_standalone == "skills/wafer-check/"
+    assert chosen_standalone["SKILL.md"]["sha256"] == "s1"
+
+
+@needs_storage
+async def test_plugin_skill_draft_trials(skills_api, database):
+    api = skills_api
+    await join(api, ALICE, BOB)
+    users = (await api.get("/access/users", headers=ALICE)).json()["users"]
+    bob_id = next(u["id"] for u in users if u["email"] == "bob@example.com")
+    await api.post(
+        "/access/grants",
+        headers=ALICE,
+        json={"node": None, "principalType": "user", "principalId": bob_id, "role": "viewer"},
+    )
+
+    # Bob proposes a new plugin containing a skill created via Plugin Studio.
+    await api.put(
+        "/files/plugins/wafer-kit/plugin.json?propose",
+        headers=BOB,
+        content=json.dumps({"name": "wafer-kit", "version": "1.0.0"}).encode(),
+    )
+    skill_proposal = (
+        await api.put(
+            "/files/plugins/wafer-kit/skills/wafer-kit/SKILL.md?propose",
+            headers=BOB,
+            content=md("wafer-kit", "Check wafer yield."),
+        )
+    ).json()
+    reviewed = [{"path": "SKILL.md", "sha256": skill_proposal["sha256"]}]
+
+    detail = await api.get("/skills/wafer-kit/detail?thread=bob-plugin-t1", headers=BOB)
+    assert detail.status_code == 200
+    assert detail.json()["skill"] is None
+    assert detail.json()["trial"] == {
+        "active": False,
+        "stale": False,
+        "scriptsStripped": False,
+    }
+
+    pinned = await api.put(
+        "/skills/wafer-kit/try",
+        headers=BOB,
+        json={"thread": "bob-plugin-t1", "files": reviewed},
+    )
+    assert pinned.status_code == 200
+    assert pinned.json()["trial"] == {
+        "active": True,
+        "stale": False,
+        "scriptsStripped": False,
+    }
+
+    run_bob = (
+        await api.get("/plugins/run?thread=bob-plugin-t1", headers=storage_token("kc|bob", "remote"))
+    ).json()["skills"]
+    draft_skill = next(s for s in run_bob if s["name"] == "wafer-kit")
+    assert draft_skill["source"] == "draft"
+    assert b"Check wafer yield." in base64.b64decode(draft_skill["files"][0]["content"])
+
+    cleared = await api.delete("/skills/wafer-kit/try?thread=bob-plugin-t1", headers=BOB)
+    assert cleared.status_code == 200
+    assert cleared.json() == {"name": "wafer-kit", "active": False}
 
 
 @needs_storage

@@ -5,7 +5,6 @@ import { useState } from "react";
 import {
   AlertTriangle,
   Download,
-  ExternalLink,
   Puzzle,
   Server,
   Sparkles,
@@ -36,6 +35,7 @@ import {
   TrustBadges,
   type Notice,
 } from "./skill-hub";
+import { useSkillStudio } from "./skill-studio";
 import {
   GroupSetting,
   ModeSelect,
@@ -240,30 +240,27 @@ export function PluginInspector({ pluginId }: { pluginId: string }) {
               {enabled ? t("enabled") : t("disabled")}
             </button>
           )}
-          {singleSkill && (
+          {(item.kind === "workspace-skill" || item.source !== "deployment") && (
             <Button
               variant="outline"
               size="sm"
               data-testid="inspector-open-studio"
-              onClick={() => editor.open(skillTab(singleSkill.name))}
+              onClick={() => {
+                if (item.kind === "workspace-skill" && singleSkill) {
+                  editor.open(skillTab(singleSkill.name));
+                } else {
+                  editor.open(pluginStudioTab(item.plugin.id));
+                }
+              }}
             >
-              <ExternalLink className="size-3.5" />
+              {item.kind === "workspace-skill" ? (
+                <Sparkles className="size-3.5 text-amber-500" />
+              ) : (
+                <Puzzle className="size-3.5" />
+              )}
               {t("openStudio")}
             </Button>
           )}
-          {item.kind === "plugin" &&
-            item.source !== "deployment" &&
-            (item.source === "workspace" || !singleSkill || item.servers.length > 0) && (
-              <Button
-                variant="outline"
-                size="sm"
-                data-testid="inspector-open-plugin-studio"
-                onClick={() => editor.open(pluginStudioTab(item.plugin.id))}
-              >
-                <Puzzle className="size-3.5" />
-                {t("openPluginStudio")}
-              </Button>
-            )}
           {item.kind === "plugin" && (item.skills.length > 0 || item.source === "workspace") && (
             <a
               data-testid="plugin-export"
@@ -611,6 +608,7 @@ function InspectorSkillCard({
   const t = useTranslations("plugins");
   const chatT = useTranslations("chat");
   const { setMode } = useSkills();
+  const { setFocusedPluginSkill } = useSkillStudio();
   const { editor } = useWorkbench();
   const [expanded, setExpanded] = useState(false);
 
@@ -632,7 +630,14 @@ function InspectorSkillCard({
         <button
           type="button"
           title={t("studio", { name: skill.name })}
-          onClick={() => editor.open(skillTab(skill.name))}
+          onClick={() => {
+            if (plugin.id !== WORKSPACE_SKILLS && plugin.source !== "deployment") {
+              setFocusedPluginSkill({ pluginId: plugin.id, skillName: skill.name });
+              editor.open(pluginStudioTab(plugin.id));
+            } else {
+              editor.open(skillTab(skill.name));
+            }
+          }}
           className="min-w-0 truncate font-[family-name:var(--font-code)] font-medium text-brand-text hover:underline cursor-pointer"
         >
           /{skill.name}

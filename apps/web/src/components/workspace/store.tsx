@@ -447,7 +447,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           const skillMatch = mine.node === null ? /^skills\/([^/]+)\//.exec(mine.path) : null;
           const pluginMatch = mine.node === null ? /^plugins\/([^/]+)\//.exec(mine.path) : null;
           if (skillMatch) {
-            setState((s) => (s.tabs.includes(NEW_SKILL_TAB) ? reduceWorkspace(s, { type: "close", tab: NEW_SKILL_TAB }) : s));
+            setState((s) => {
+              let next = s;
+              if (next.tabs.includes(NEW_SKILL_TAB)) next = reduceWorkspace(next, { type: "close", tab: NEW_SKILL_TAB });
+              if (next.tabs.includes(NEW_PLUGIN_TAB)) next = reduceWorkspace(next, { type: "close", tab: NEW_PLUGIN_TAB });
+              return next;
+            });
             open(skillTab(skillMatch[1]));
           } else if (pluginMatch) {
             setState((s) => (s.tabs.includes(NEW_PLUGIN_TAB) ? reduceWorkspace(s, { type: "close", tab: NEW_PLUGIN_TAB }) : s));

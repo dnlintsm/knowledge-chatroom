@@ -8,14 +8,21 @@ import {
   CLAUDE_PLUGIN_MANIFEST,
   CLAUDE_PLUGIN_MCP_FILE,
   applySavedFileToDraft,
+  buildUpgradePluginFiles,
   captureDraftBaseShas,
   createStarterPluginFiles,
+  isSingleSkillSimplePackage,
   parsePluginPackage,
+  pickAvailablePluginName,
+  planUpgradeWrites,
   rebaseDraftBaseShas,
   resolveExpectedSha,
   restoreSavedFilesOnRename,
   serializeMcpConfig,
   serializePluginManifest,
+  syncStarterSkillOnPluginRename,
+  upgradeProposalNote,
+  upgradedSkillFromProposals,
   validateMcpServers,
   type McpServerDraft,
   type PluginSavedFile,
@@ -263,5 +270,163 @@ test.describe("plugin-studio-model", () => {
         author: { mine: true, name: "Alice" },
       },
     ]);
+  });
+
+  test("isSingleSkillSimplePackage collapses manifest/MCP only for valid 1-skill 0-MCP packages", () => {
+    const simple = parsePluginPackage({
+      [AGENT_PLUGIN_MANIFEST]: JSON.stringify({ name: "etch-check", version: "1.0.0" }),
+      "skills/etch-check/SKILL.md": "---\nname: etch-check\n---\n# Etch\n",
+    });
+    expect(isSingleSkillSimplePackage(simple, simple.servers, simple.manifest)).toBe(true);
+
+    const multiSkill = parsePluginPackage({
+      [AGENT_PLUGIN_MANIFEST]: JSON.stringify({ name: "etch-check", version: "1.0.0" }),
+      "skills/a/SKILL.md": "---\nname: a\n---\n",
+      "skills/b/SKILL.md": "---\nname: b\n---\n",
+    });
+    expect(isSingleSkillSimplePackage(multiSkill, multiSkill.servers, multiSkill.manifest)).toBe(false);
+
+    const withMcp = parsePluginPackage({
+      [AGENT_PLUGIN_MANIFEST]: JSON.stringify({ name: "etch-check", version: "1.0.0" }),
+      [AGENT_PLUGIN_MCP_FILE]: JSON.stringify({
+        mcpServers: { scale: { type: "streamable-http", url: "https://scale.example.com/mcp" } },
+      }),
+      "skills/etch-check/SKILL.md": "---\nname: etch-check\n---\n",
+    });
+    expect(isSingleSkillSimplePackage(withMcp, withMcp.servers, withMcp.manifest)).toBe(false);
+
+    const brokenManifest = parsePluginPackage({
+      [AGENT_PLUGIN_MANIFEST]: "{bad json",
+      "skills/etch-check/SKILL.md": "---\nname: etch-check\n---\n",
+    });
+    expect(
+      isSingleSkillSimplePackage(brokenManifest, brokenManifest.servers, brokenManifest.manifest),
+    ).toBe(false);
+  });
+
+  test("buildUpgradePluginFiles wraps a legacy standalone skill and supporting files into Agent Plugins 1.0", () => {
+    const files = buildUpgradePluginFiles({
+      name: "handover-note",
+      description: "Shift handover SOP",
+      skillFiles: {
+        "SKILL.md": "---\nname: handover-note\ndescription: Shift handover SOP\n---\n# Handover\n",
+        "reference/template.md": "# Template\n",
+        "../escape.md": "ignored",
+      },
+    });
+    expect(Object.keys(files).sort()).toEqual([
+      AGENT_PLUGIN_MANIFEST,
+      "skills/handover-note/SKILL.md",
+      "skills/handover-note/reference/template.md",
+    ]);
+    const manifest = JSON.parse(files[AGENT_PLUGIN_MANIFEST]);
+    expect(manifest).toEqual({
+      $schema: AGENT_PLUGIN_SCHEMA,
+      name: "handover-note",
+      version: "1.0.0",
+      description: "Shift handover SOP",
+    });
+  });
+
+  test("pickAvailablePluginName avoids taken plugin/skill names and reserved 'skills'", () => {
+    expect(pickAvailablePluginName("metrology-check", [])).toBe("metrology-check");
+    expect(
+      pickAvailablePluginName("metrology-check", ["metrology-check", "metrology-check-2"]),
+    ).toBe("metrology-check-3");
+    expect(pickAvailablePluginName("skills", [])).toBe("skills-2");
+  });
+
+  test("syncStarterSkillOnPluginRename preserves sync after clearing the plugin name to empty", () => {
+    const starterMd = "---\nname: new-plugin\ndescription: SOP\n---\n\n# Draft\n";
+    const drafts: Record<string, string> = {
+      [AGENT_PLUGIN_MANIFEST]: JSON.stringify({ name: "new-plugin", version: "1.0.0" }),
+      "skills/new-plugin/SKILL.md": starterMd,
+    };
+    const baseShas: Record<string, string | null> = {
+      [AGENT_PLUGIN_MANIFEST]: null,
+      "skills/new-plugin/SKILL.md": null,
+    };
+
+    // Clearing the input (Select All + Backspace) must keep starterSkillName intact.
+    const cleared = syncStarterSkillOnPluginRename({
+      nextInputValue: "",
+      starterSkillName: "new-plugin",
+      skillNames: ["new-plugin"],
+      drafts,
+      baseShas,
+      editedSkills: undefined,
+      currentContentFor: (rel) => drafts[rel] ?? "",
+    });
+    expect(cleared?.synced).toBe(false);
+    expect(cleared?.nextStarterSkillName).toBe("new-plugin");
+
+    // Typing the replacement name then renames the starter skill folder & frontmatter.
+    const renamed = syncStarterSkillOnPluginRename({
+      nextInputValue: "wafer-kit",
+      starterSkillName: cleared?.nextStarterSkillName,
+      skillNames: ["new-plugin"],
+      drafts: cleared?.drafts ?? drafts,
+      baseShas: cleared?.baseShas ?? baseShas,
+      editedSkills: cleared?.editedSkills,
+      currentContentFor: (rel) => drafts[rel] ?? "",
+    });
+    expect(renamed?.synced).toBe(true);
+    expect(renamed?.oldRel).toBe("skills/new-plugin/SKILL.md");
+    expect(renamed?.newRel).toBe("skills/wafer-kit/SKILL.md");
+    expect(renamed?.nextStarterSkillName).toBe("wafer-kit");
+    expect(renamed?.drafts["skills/new-plugin/SKILL.md"]).toBeUndefined();
+    expect(renamed?.drafts["skills/wafer-kit/SKILL.md"]).toContain("name: wafer-kit");
+  });
+
+  test("upgradedSkillFromProposals extracts the legacy skill name only from upgrade proposals", () => {
+    expect(
+      upgradedSkillFromProposals([{ note: upgradeProposalNote("handover-note") }]),
+    ).toBe("handover-note");
+    expect(upgradedSkillFromProposals([{ note: "Update plugin handover-note" }])).toBeNull();
+  });
+
+  test("planUpgradeWrites resumes interrupted upgrades without rewriting unchanged files", () => {
+    const outFiles = {
+      [AGENT_PLUGIN_MANIFEST]: '{"name":"wafer-check"}\n',
+      "skills/wafer-check/SKILL.md": "---\nname: wafer-check\n---\n# Wafer\n",
+    };
+
+    const fresh = planUpgradeWrites("plugins/wafer-check/", outFiles, {});
+    expect(fresh.resuming).toBe(false);
+    expect(fresh.writes).toHaveLength(2);
+    expect(fresh.writes.every((w) => w.expectedSha === null)).toBe(true);
+
+    // After plugin.json succeeded and SKILL.md failed (e.g. 503), retrying only writes SKILL.md.
+    const partialSaved: Record<string, PluginSavedFile> = {
+      [AGENT_PLUGIN_MANIFEST]: {
+        path: "plugins/wafer-check/plugin.json",
+        content: outFiles[AGENT_PLUGIN_MANIFEST],
+        sha256: "sha-manifest",
+      },
+    };
+    const resumed = planUpgradeWrites("plugins/wafer-check/", outFiles, partialSaved);
+    expect(resumed.resuming).toBe(true);
+    expect(resumed.writes).toEqual([
+      {
+        rel: "skills/wafer-check/SKILL.md",
+        path: "plugins/wafer-check/skills/wafer-check/SKILL.md",
+        content: outFiles["skills/wafer-check/SKILL.md"],
+        expectedSha: null,
+      },
+    ]);
+
+    // If an already-written file's content changed before retry, carry its sha for If-Match.
+    const modified = planUpgradeWrites(
+      "plugins/wafer-check/",
+      { ...outFiles, [AGENT_PLUGIN_MANIFEST]: '{"name":"wafer-check","version":"1.0.1"}\n' },
+      partialSaved,
+    );
+    expect(modified.resuming).toBe(true);
+    expect(modified.writes[0]).toEqual({
+      rel: AGENT_PLUGIN_MANIFEST,
+      path: "plugins/wafer-check/plugin.json",
+      content: '{"name":"wafer-check","version":"1.0.1"}\n',
+      expectedSha: "sha-manifest",
+    });
   });
 });

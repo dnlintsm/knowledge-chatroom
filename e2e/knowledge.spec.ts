@@ -388,23 +388,35 @@ test("Skill Studio keeps the reviewed proposal intact across a language switch",
   await request.delete(path);
 });
 
-test("Skill Studio reports a failed refresh after a successful save", async ({ page, request }) => {
+test("Unified Studio reports a failed refresh after a successful save", async ({ page, request }) => {
   const name = `refresh-sop-${Date.now()}`;
-  const path = `/api/files/skills/${name}/SKILL.md`;
-  await page.goto("/");
-  await page.getByRole("button", { name: "Plugins", exact: true }).click();
-  await page.getByRole("button", { name: "New skill" }).click();
-  const studio = page.getByTestId("skill-studio");
-  await studio.getByTestId("skill-start-blank").click();
-  await studio.getByLabel("Skill name").fill(name);
-  await studio.getByLabel("SOP title").fill("Saved before refresh");
-  await page.route("**/api/files", (route) => route.fulfill({ status: 503 }));
-  await studio.getByRole("button", { name: "Save and activate" }).click();
-  await expect(studio.getByTestId("skill-studio-notice")).toHaveText(
-    "Couldn't reach storage to refresh the files.",
-  );
-  expect(await (await request.get(path)).text()).toContain("# Saved before refresh");
-  await request.delete(path);
+  const manifestPath = `/api/files/plugins/${name}/plugin.json`;
+  const skillPath = `/api/files/plugins/${name}/skills/${name}/SKILL.md`;
+  try {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Plugins", exact: true }).click();
+    await page.getByRole("button", { name: "New plugin" }).click();
+    const studio = page.getByTestId("plugin-studio");
+    await studio.getByTestId("plugin-start-blank").click();
+    await studio.getByLabel("Plugin name").fill(name);
+    await studio.getByLabel("SOP title").fill("Saved before refresh");
+    let saved = false;
+    await page.route(`**/api/files/plugins/${name}/**`, async (route) => {
+      if (route.request().method() === "PUT") saved = true;
+      await route.continue();
+    });
+    await page.route("**/api/files", (route) =>
+      saved ? route.fulfill({ status: 503 }) : route.continue(),
+    );
+    await studio.getByRole("button", { name: "Save and activate" }).click();
+    await expect(studio.getByTestId("plugin-studio-notice")).toHaveText(
+      "Couldn't reach storage to refresh the files.",
+    );
+    expect(await (await request.get(skillPath)).text()).toContain("# Saved before refresh");
+  } finally {
+    await request.delete(skillPath);
+    await request.delete(manifestPath);
+  }
 });
 
 test("Plugin Studio resolves 412 conflicts, protects existing folders, and keeps in-flight edits", async ({
@@ -469,9 +481,10 @@ test("Plugin Studio resolves 412 conflicts, protects existing folders, and keeps
     await page.getByRole("button", { name: "Plugins", exact: true }).click();
 
     // 1. Creating a new plugin with an existing Claude Code plugin's folder name must be refused.
-    await page.getByRole("button", { name: "New skill" }).click();
-    await page.getByTestId("studio-start-plugin").click();
+    await page.getByRole("button", { name: "New plugin" }).click();
     const studio = page.getByTestId("plugin-studio");
+    await studio.getByTestId("plugin-shape-skill-mcp").click();
+    await studio.getByTestId("plugin-start-blank").click();
     await studio.getByTestId("plugin-name-input").fill(ccName);
     await studio.getByTestId("plugin-description-input").fill("Takeover attempt");
     await studio.getByTestId("plugin-save-button").click();
@@ -483,7 +496,8 @@ test("Plugin Studio resolves 412 conflicts, protects existing folders, and keeps
     //    and lets the user rebase via "Keep mine" and save cleanly.
     const panel = page.getByTestId("skills-panel");
     await panel.locator(`[data-plugin="workspace:${kitName}"] button`, { hasText: kitName }).first().click();
-    await page.getByTestId("inspector-open-plugin-studio").click();
+    await page.getByTestId("inspector-open-studio").click();
+    await studio.getByTestId("plugin-toggle-manifest").click();
     await expect(studio.getByTestId("plugin-version-input")).toHaveValue("1.0.0");
     await studio.getByTestId("plugin-version-input").fill("1.1.0");
 
@@ -557,6 +571,70 @@ test("Plugin Studio resolves 412 conflicts, protects existing folders, and keeps
     await request.delete(kitManifestPath);
     await request.delete(ccManifestPath);
     await request.delete(ccRootPath);
+  }
+});
+
+test("Upgrading a legacy standalone skill resumes after partial failure and retires the standalone copy", async ({
+  page,
+  request,
+}) => {
+  const name = `legacy-sop-${Date.now()}`;
+  const legacyPath = `/api/files/skills/${name}/SKILL.md`;
+  const pluginManifestPath = `/api/files/plugins/${name}/plugin.json`;
+  const pluginSkillPath = `/api/files/plugins/${name}/skills/${name}/SKILL.md`;
+  const mdHeaders = { "Content-Type": "text/markdown" };
+
+  try {
+    expect(
+      (
+        await request.put(legacyPath, {
+          headers: mdHeaders,
+          data: `---\nname: ${name}\ndescription: Legacy standalone SOP\n---\n\n# Legacy SOP\n\n1. Check wafer.\n`,
+        })
+      ).ok(),
+    ).toBe(true);
+
+    await page.goto("/");
+    await page.getByRole("button", { name: "Plugins", exact: true }).click();
+    const panel = page.getByTestId("skills-panel");
+    await panel.locator(`[data-skill="${name}"]`).getByRole("button", { name }).click();
+    await page.getByTestId("plugin-inspector").getByTestId("inspector-open-studio").click();
+    const skillStudio = page.getByTestId("skill-studio");
+    const upgradeBtn = skillStudio.getByTestId("skill-upgrade-plugin-button");
+    await expect(upgradeBtn).toBeVisible();
+
+    // Fail the second file PUT once so plugin.json is written while SKILL.md fails.
+    await page.route(
+      `**/api/files/plugins/${name}/skills/${name}/SKILL.md`,
+      (route) =>
+        route.request().method() === "PUT"
+          ? route.fulfill({ status: 503, json: { error: "Temporary storage error" } })
+          : route.continue(),
+      { times: 1 },
+    );
+    await upgradeBtn.click();
+    await expect(skillStudio.getByTestId("skill-studio-notice")).toContainText(
+      "Temporary storage error",
+    );
+    expect((await request.get(pluginManifestPath)).status()).toBe(200);
+    expect((await request.get(pluginSkillPath)).status()).toBe(404);
+
+    // Retrying must resume cleanly without failing with FileExistsError and retire skills/<name>/.
+    await upgradeBtn.click();
+    const pluginStudio = page.getByTestId("plugin-studio");
+    await expect(pluginStudio).toContainText(name);
+    expect((await request.get(pluginSkillPath)).status()).toBe(200);
+    expect((await request.get(legacyPath)).status()).toBe(404);
+
+    const catalog = (await (await request.get("/api/skills")).json()) as {
+      skills: { name: string; plugin: string }[];
+    };
+    const running = catalog.skills.find((s) => s.name === name);
+    expect(running?.plugin).toBe(`workspace:${name}`);
+  } finally {
+    await request.delete(pluginSkillPath);
+    await request.delete(pluginManifestPath);
+    await request.delete(legacyPath);
   }
 });
 
