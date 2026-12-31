@@ -1,6 +1,6 @@
 # Restricted Knowledge nodes (design)
 
-Status: **being built**, tracked in
+Status: **built**, shipped in 0.4.0, tracked in
 [#267](https://github.com/dnlintsm/knowledge-chatroom/issues/267) (batch B), the open
 "restricted access" criterion of
 [#178](https://github.com/dnlintsm/knowledge-chatroom/issues/178).
@@ -12,6 +12,8 @@ This batch lets a node stop inheritance, so that only people given access there 
 can open it, and makes the boundary hold for Owners and Admins too.
 
 ## What exists today
+
+As it was before this was built.
 
 | | Today | Gap |
 | --- | --- | --- |

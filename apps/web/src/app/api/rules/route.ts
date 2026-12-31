@@ -6,7 +6,7 @@ import { mockRules } from "@/lib/rules-mock";
  * The rules API, as the browser sees it: GET /api/rules?run=<title>&experiment=<id>
  * asks RULES_API_URL (GET <url>?run=<title>&experiment=<id>, JSON back) from
  * the server, so the API's address and any credentials stay off the client.
- * A run is an experiment: `run` is its title, `experiment` its id. Without
+ * `run` is the experiment's title, `experiment` its id. Without
  * RULES_API_URL it answers with the built-in mock (src/lib/rules-mock.ts).
  * With login on it needs a session, like the storage routes (src/lib/agent-proxy.ts).
  */
