@@ -79,7 +79,7 @@ import {
   fileName,
   FileExistsError,
   isBuiltInTab,
-  NEW_SKILL_TAB,
+  NEW_PLUGIN_TAB,
   RUNS_TAB,
   type WorkspaceFile,
 } from "./types";
@@ -177,8 +177,8 @@ export function SidePanel({ view }: { view: SidebarView }) {
     }
   };
 
-  const newSkill = () => {
-    open(NEW_SKILL_TAB);
+  const newPlugin = () => {
+    open(NEW_PLUGIN_TAB);
   };
 
   const onDrop = (e: DragEvent) => {
@@ -205,8 +205,8 @@ export function SidePanel({ view }: { view: SidebarView }) {
         </IconButton>
       )}
       {canDraftSkill && view === "skills" && (
-        <IconButton label={t("new")} onClick={newSkill}>
-          <FilePlus className="size-4" />
+        <IconButton label={t("new")} onClick={newPlugin}>
+          <Plus className="size-4" />
         </IconButton>
       )}
       {fileTools && <ExplorerTools explorer={explorer} />}

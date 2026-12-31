@@ -447,6 +447,52 @@ export function createStarterPluginFiles(options: {
   return files;
 }
 
+/**
+ * Returns true when a plugin package holds a single SOP skill with no MCP
+ * servers and valid JSON, so Plugin Studio can keep manifest/MCP chrome
+ * collapsed until needed.
+ */
+export function isSingleSkillSimplePackage(
+  pkg: Pick<ParsedPluginPackage, "skillNames" | "manifestError" | "mcpError">,
+  servers: readonly McpServerDraft[],
+  manifest: Pick<PluginManifestDraft, "staticServers">,
+): boolean {
+  return (
+    pkg.skillNames.length === 1 &&
+    servers.length === 0 &&
+    manifest.staticServers.length === 0 &&
+    pkg.manifestError === null &&
+    pkg.mcpError === null
+  );
+}
+
+/**
+ * Builds an Agent Plugins 1.0 package file map from a legacy standalone
+ * `skills/<name>/` folder's relative text files (SKILL.md, reference/*, etc.).
+ */
+export function buildUpgradePluginFiles(options: {
+  name: string;
+  description?: string;
+  version?: string;
+  skillFiles: Record<string, string>;
+}): Record<string, string> {
+  const manifest: PluginManifestDraft = {
+    ...emptyManifestDraft(options.name, "agent-plugins"),
+    description: options.description ?? "",
+    version: options.version ?? "1.0.0",
+  };
+  const files: Record<string, string> = {
+    [AGENT_PLUGIN_MANIFEST]: serializePluginManifest(manifest, []),
+  };
+  for (const [rel, content] of Object.entries(options.skillFiles)) {
+    const clean = rel.replace(/^\/+/, "");
+    if (!clean || clean.includes("..")) continue;
+    files[`skills/${options.name}/${clean}`] = content;
+  }
+  return files;
+}
+
+
 export interface PluginSavedFile {
   /** Full workspace path written (e.g. "plugins/wafer-kit/plugin.json"). */
   path: string;

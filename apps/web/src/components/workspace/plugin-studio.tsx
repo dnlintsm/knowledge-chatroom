@@ -8,10 +8,12 @@ import {
   Code2,
   Copy,
   Download,
-  ExternalLink,
   FileDiff,
   FilePlus,
+  FlaskConical,
   Layers,
+  MessageSquarePlus,
+  Play,
   Plus,
   Puzzle,
   Send,
@@ -21,6 +23,7 @@ import {
   Trash2,
   Undo2,
   Upload,
+  Wand2,
   X,
 } from "lucide-react";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
@@ -34,6 +37,7 @@ import { cn } from "@/lib/utils";
 import { workspaceUrl } from "@/lib/workspace-request";
 import { useAssistantName } from "./assistant-name";
 import { useCurrentWorkspace } from "./current-workspace";
+import { resolveMode } from "./plugin-groups";
 import { Diff } from "./review-panel";
 import { apiFetch, fileUrl, listServerFiles, proposalText, type Proposal } from "./server-files";
 import {
@@ -43,6 +47,7 @@ import {
   applySavedFileToDraft,
   captureDraftBaseShas,
   createStarterPluginFiles,
+  isSingleSkillSimplePackage,
   manifestPathFor,
   mcpPathFor,
   parsePluginPackage,
@@ -64,23 +69,26 @@ import {
   processSkillTemplates,
   serializeSkillSop,
   slugifySkillName,
+  type ProcessSkillTemplate,
   type SkillSopDocument,
 } from "./skill-sop";
+import { SkillSopEditor } from "./skill-sop-editor";
 import {
   EMPTY_PLUGIN_DRAFT,
   pluginDraftKey,
   useSkillStudio,
   type OpenPluginContext,
+  type PluginStarterShape,
 } from "./skill-studio";
 import { useSkills } from "./skills";
 import { useWorkspace } from "./store";
+import { useToolMenu } from "./tool-menu";
 import {
   FileChangedError,
   FileExistsError,
   NEW_PLUGIN_TAB,
   isTextFile,
   pluginStudioTab,
-  skillTab,
 } from "./types";
 import { useWorkbench } from "./workbench";
 import type { components } from "@knowledge-chatroom/contracts/generated/storage-api";
@@ -155,9 +163,16 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
   const currentWorkspace = useCurrentWorkspace();
   const workbench = useWorkbench();
   const skillsCtx = useSkills();
+  const tools = useToolMenu();
   const assistantName = useAssistantName();
   const threadId = useCopilotChatConfiguration()?.threadId;
-  const { setOpenPlugin, pluginDraftRecords, updatePluginDraftRecord } = useSkillStudio();
+  const {
+    setOpenPlugin,
+    pluginDraftRecords,
+    updatePluginDraftRecord,
+    focusedPluginSkill,
+    setFocusedPluginSkill,
+  } = useSkillStudio();
 
   const workspaceKey = currentWorkspace?.id ?? "default";
   const currentDraftKey = pluginDraftKey(workspaceKey, pluginId);
@@ -167,6 +182,9 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
   const [view, setView] = useState<ViewMode>("package");
   const [selectedFile, setSelectedFile] = useState<string>("plugin.json");
   const [editingSkill, setEditingSkill] = useState<string | null>(null);
+  const [manifestExpanded, setManifestExpanded] = useState(false);
+  const [mcpExpanded, setMcpExpanded] = useState(false);
+  const [showTemplates, setShowTemplates] = useState(false);
 
   const [detail, setDetail] = useState<PluginDetail | null>(null);
   const [loading, setLoading] = useState(!isNew);
@@ -183,66 +201,64 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
 
-  const { drafts, baseShas, savedFiles, newName, incomingUpdate, saveConflict, skippedBinaryCount } =
-    draftRecord;
+  const {
+    drafts,
+    baseShas,
+    savedFiles,
+    newName,
+    onboardingDismissed,
+    starterShape,
+    incomingUpdate,
+    saveConflict,
+    skippedBinaryCount,
+    openNotice,
+    expandMcpOnOpen,
+  } = draftRecord;
   const draftsRef = useRef(drafts);
   useEffect(() => {
     draftsRef.current = drafts;
   }, [drafts]);
 
-  // Surface a skipped-binary notice set when copying a read-only plugin onto this tab.
+  // Surface a skipped-binary or post-upgrade notice queued when opening this tab.
   useEffect(() => {
-    if (!skippedBinaryCount) return;
-    setNotice({
-      kind: "ok",
-      key: "pluginCopiedSkippedBinary",
-      values: { count: skippedBinaryCount },
-    });
+    if (!skippedBinaryCount && !openNotice && !expandMcpOnOpen) return;
+    if (openNotice) {
+      setNotice({ kind: "ok", key: openNotice.key, values: openNotice.values });
+    } else if (skippedBinaryCount) {
+      setNotice({
+        kind: "ok",
+        key: "pluginCopiedSkippedBinary",
+        values: { count: skippedBinaryCount },
+      });
+    }
+    if (expandMcpOnOpen) {
+      setMcpExpanded(true);
+    }
     updatePluginDraftRecord(currentDraftKey, (prev) => ({
       ...prev,
       skippedBinaryCount: undefined,
+      openNotice: undefined,
+      expandMcpOnOpen: undefined,
     }));
-  }, [skippedBinaryCount, currentDraftKey, updatePluginDraftRecord]);
+  }, [skippedBinaryCount, openNotice, expandMcpOnOpen, currentDraftKey, updatePluginDraftRecord]);
 
-  // Initialize new-plugin starter draft once (Agent Plugins 1.0 by default)
+  // Focus a specific bundled skill when opened from Plugin Inspector or agent tools.
   useEffect(() => {
-    if (!isNew) return;
-    if (
-      Object.keys(draftRecord.drafts).length > 0 ||
-      Object.keys(draftRecord.savedFiles).length > 0 ||
-      draftRecord.newName !== ""
-    ) {
-      return;
-    }
-    const starterName = "new-plugin";
-    updatePluginDraftRecord(currentDraftKey, (prev) => {
-      if (
-        Object.keys(prev.drafts).length > 0 ||
-        Object.keys(prev.savedFiles).length > 0 ||
-        prev.newName !== ""
-      ) {
-        return prev;
-      }
-      const starter = createStarterPluginFiles({
-        name: starterName,
-        version: "1.0.0",
-        format: "agent-plugins",
-      });
-      return {
+    if (!focusedPluginSkill || focusedPluginSkill.pluginId !== pluginId) return;
+    setEditingSkill(focusedPluginSkill.skillName);
+    setView("package");
+    setFocusedPluginSkill(null);
+  }, [focusedPluginSkill, pluginId, setFocusedPluginSkill]);
+
+  const setStarterShape = useCallback(
+    (shape: PluginStarterShape) => {
+      updatePluginDraftRecord(currentDraftKey, (prev) => ({
         ...prev,
-        newName: starterName,
-        drafts: starter,
-        baseShas: captureDraftBaseShas(prev.baseShas, Object.keys(starter), () => null),
-      };
-    });
-  }, [
-    isNew,
-    currentDraftKey,
-    draftRecord.drafts,
-    draftRecord.savedFiles,
-    draftRecord.newName,
-    updatePluginDraftRecord,
-  ]);
+        starterShape: shape,
+      }));
+    },
+    [currentDraftKey, updatePluginDraftRecord],
+  );
 
   const setNewName = useCallback(
     (next: string | ((prev: string) => string)) => {
@@ -265,11 +281,109 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
         editedServers: undefined,
         editedSkills: undefined,
         newName: options.resetNewName ? "" : prev.newName,
+        onboardingDismissed: options.resetNewName ? false : prev.onboardingDismissed,
+        starterShape: options.resetNewName ? "skill-only" : prev.starterShape,
         incomingUpdate: false,
         saveConflict: false,
       }));
     },
     [currentDraftKey, updatePluginDraftRecord],
+  );
+
+  const askAi = useCallback(
+    (prompt: string) => {
+      tools.fillComposer(prompt);
+      workbench.panes.show("chat");
+      workbench.chat.focus();
+    },
+    [tools, workbench],
+  );
+
+  const blankSopDoc = useCallback(
+    (name: string): SkillSopDocument => ({
+      name,
+      description: "",
+      argumentHint: "",
+      modelInvocable: true,
+      userInvocable: true,
+      extraFrontmatterLines: [],
+      title: sop("blankTitle"),
+      intro: "",
+      sections: [
+        { id: "sec-0", heading: sop("steps"), body: "1. " },
+        { id: "sec-1", heading: sop("criteria"), body: "- " },
+        { id: "sec-2", heading: sop("report"), body: "- " },
+      ],
+    }),
+    [sop],
+  );
+
+  const startFromTemplate = useCallback(
+    (tpl: ProcessSkillTemplate) => {
+      const slug = tpl.suggestedName;
+      const skillDoc: SkillSopDocument = { ...tpl.doc, name: slug };
+      const starter = createStarterPluginFiles({
+        name: slug,
+        description: tpl.doc.description,
+        version: "1.0.0",
+        format: "agent-plugins",
+        initialSkill: {
+          name: slug,
+          content: serializeSkillSop(skillDoc),
+        },
+      });
+      updatePluginDraftRecord(currentDraftKey, (prev) => ({
+        ...prev,
+        newName: slug,
+        onboardingDismissed: true,
+        drafts: starter,
+        baseShas: captureDraftBaseShas({}, Object.keys(starter), () => null),
+        editedSkills: { [slug]: skillDoc },
+        editedManifest: undefined,
+        editedServers: undefined,
+      }));
+      setEditingSkill(slug);
+      setSelectedFile(`skills/${slug}/SKILL.md`);
+      setManifestExpanded(starterShape === "skill-mcp");
+      setMcpExpanded(starterShape === "skill-mcp");
+      setShowTemplates(false);
+      setView("package");
+    },
+    [currentDraftKey, starterShape, updatePluginDraftRecord],
+  );
+
+  const startBlank = useCallback(
+    (shapeOverride?: PluginStarterShape) => {
+      const shape = shapeOverride ?? starterShape;
+      const starterName = "new-plugin";
+      const includeSkill = shape === "skill-only";
+      const skillDoc = includeSkill ? blankSopDoc(starterName) : null;
+      const starter = createStarterPluginFiles({
+        name: starterName,
+        version: "1.0.0",
+        format: "agent-plugins",
+        initialSkill: skillDoc
+          ? { name: starterName, content: serializeSkillSop(skillDoc) }
+          : null,
+      });
+      updatePluginDraftRecord(currentDraftKey, (prev) => ({
+        ...prev,
+        newName: starterName,
+        onboardingDismissed: true,
+        starterShape: shape,
+        drafts: starter,
+        baseShas: captureDraftBaseShas({}, Object.keys(starter), () => null),
+        editedSkills: skillDoc ? { [starterName]: skillDoc } : undefined,
+        editedManifest: undefined,
+        editedServers: undefined,
+      }));
+      setEditingSkill(skillDoc ? starterName : null);
+      setSelectedFile(skillDoc ? `skills/${starterName}/SKILL.md` : "plugin.json");
+      setManifestExpanded(shape !== "skill-only");
+      setMcpExpanded(shape !== "skill-only");
+      setView("package");
+    },
+    [blankSopDoc, currentDraftKey, starterShape, updatePluginDraftRecord],
   );
 
   const isWorkspaceId = pluginId.startsWith("workspace:") && pluginId !== "workspace:skills";
@@ -514,6 +628,12 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
   );
   const canSaveNow = pkg.manifestError === null && pkg.mcpError === null && mcpIssues.length === 0;
 
+  const activeSkillName =
+    editingSkill && pkg.skillNames.includes(editingSkill)
+      ? editingSkill
+      : (pkg.skillNames[0] ?? null);
+  const activeSkillRelPath = activeSkillName ? `skills/${activeSkillName}/SKILL.md` : null;
+
   const activeContent = currentContentFor(selectedFile);
   const activeIsBinary = Boolean(
     baseFilesMap.get(selectedFile)?.binary && !(selectedFile in loadedProposals),
@@ -525,6 +645,15 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
 
   const effectiveName = isNew ? newName : effectivePluginInfo?.name ?? pluginShortName(pluginId);
 
+  const contextFile =
+    view === "package" && activeSkillRelPath ? activeSkillRelPath : selectedFile;
+  const contextIsBinary =
+    contextFile === selectedFile
+      ? activeIsBinary
+      : Boolean(baseFilesMap.get(contextFile)?.binary && !(contextFile in loadedProposals));
+  const contextContent =
+    contextFile === selectedFile ? activeContent : currentContentFor(contextFile);
+
   // Publish live Plugin Studio context for Claude co-authoring (and memory tainting)
   useEffect(() => {
     setOpenPlugin({
@@ -532,8 +661,8 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
       name: effectiveName,
       source,
       manifestFormat: detail?.manifestFormat ?? pkg.format,
-      activeFile: selectedFile,
-      content: activeIsBinary ? "(binary file)" : activeContent,
+      activeFile: contextFile,
+      content: contextIsBinary ? "(binary file)" : contextContent,
       selection,
       dirty: isDirty,
       files: allFilePaths,
@@ -547,9 +676,9 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
     source,
     detail?.manifestFormat,
     pkg.format,
-    selectedFile,
-    activeIsBinary,
-    activeContent,
+    contextFile,
+    contextIsBinary,
+    contextContent,
     selection,
     isDirty,
     allFilePaths,
@@ -733,6 +862,58 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
       setNotice(null);
       return;
     }
+
+    // For a brand-new single-skill starter plugin, keep the starter skill's folder and
+    // frontmatter name synced as the user types the plugin name.
+    const syncStarterSkill =
+      isNew &&
+      Object.keys(savedFiles).length === 0 &&
+      pkg.skillNames.length === 1 &&
+      pkg.skillNames[0] === prevSlug &&
+      prevSlug !== "" &&
+      nextSlug !== "" &&
+      nextSlug !== prevSlug &&
+      isValidSkillName(nextSlug);
+
+    if (syncStarterSkill) {
+      const oldRel = `skills/${prevSlug}/SKILL.md`;
+      const newRel = `skills/${nextSlug}/SKILL.md`;
+      const oldDoc =
+        draftRecord.editedSkills?.[prevSlug] ?? parseSkillSop(currentContentFor(oldRel), prevSlug);
+      const nextDoc: SkillSopDocument = { ...oldDoc, name: nextSlug };
+      const nextManifest = { ...manifest, name: value };
+      const targetManifestPath = manifestPathFor(nextManifest.format);
+      updatePluginDraftRecord(currentDraftKey, (prev) => {
+        const nextDrafts = { ...prev.drafts };
+        const nextBaseShas = { ...prev.baseShas };
+        delete nextDrafts[oldRel];
+        delete nextBaseShas[oldRel];
+        nextDrafts[newRel] = serializeSkillSop(nextDoc);
+        nextBaseShas[newRel] = null;
+        if (!pkg.manifestError) {
+          nextDrafts[targetManifestPath] = serializePluginManifest(nextManifest, servers);
+          nextBaseShas[targetManifestPath] = null;
+        }
+        const nextEditedSkills: Record<string, SkillSopDocument> = {
+          ...(prev.editedSkills ?? {}),
+        };
+        delete nextEditedSkills[prevSlug];
+        nextEditedSkills[nextSlug] = nextDoc;
+        return {
+          ...prev,
+          newName: value,
+          drafts: nextDrafts,
+          baseShas: nextBaseShas,
+          editedManifest: pkg.manifestError ? prev.editedManifest : nextManifest,
+          editedSkills: nextEditedSkills,
+        };
+      });
+      setEditingSkill(nextSlug);
+      if (selectedFile === oldRel) setSelectedFile(newRel);
+      setNotice(null);
+      return;
+    }
+
     setNewName(value);
     if (pkg.manifestError) return;
     updateManifest({ ...manifest, name: value });
@@ -992,6 +1173,8 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
           editedServers: undefined,
           editedSkills: undefined,
           newName: isNew ? "" : prev.newName,
+          onboardingDismissed: isNew ? false : prev.onboardingDismissed,
+          starterShape: isNew ? "skill-only" : prev.starterShape,
           incomingUpdate: false,
           saveConflict: false,
         };
@@ -1184,6 +1367,204 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
     setSelection(end > start ? el.value.slice(start, end) : null);
   };
 
+  // Unified New Plugin onboarding view (SOP skill plugin, Skill + MCP package, or MCP server only)
+  if (isNew && !onboardingDismissed) {
+    const shapes: {
+      id: PluginStarterShape;
+      title: string;
+      hint: string;
+      icon: typeof Sparkles;
+      iconClass: string;
+    }[] = [
+      {
+        id: "skill-only",
+        title: t("shapeSkillOnly"),
+        hint: t("shapeSkillOnlyHint"),
+        icon: Sparkles,
+        iconClass: "text-amber-500",
+      },
+      {
+        id: "skill-mcp",
+        title: t("shapeSkillMcp"),
+        hint: t("shapeSkillMcpHint"),
+        icon: Puzzle,
+        iconClass: "text-brand-text",
+      },
+      {
+        id: "mcp-only",
+        title: t("shapeMcpOnly"),
+        hint: t("shapeMcpOnlyHint"),
+        icon: Server,
+        iconClass: "text-[var(--muted-foreground)]",
+      },
+    ];
+
+    return (
+      <div
+        data-testid="plugin-studio"
+        className="mx-auto flex max-w-3xl flex-col gap-6 px-8 py-8 text-body"
+      >
+        <header className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <Puzzle aria-hidden="true" className="size-5 text-brand-text" />
+            <h2 className="text-lg font-semibold">{t("createPluginTitle")}</h2>
+            <Badge
+              variant="outline"
+              data-testid="plugin-manifest-format"
+              className="font-[family-name:var(--font-code)] font-normal"
+            >
+              {t("formatAgentPlugins")}
+            </Badge>
+          </div>
+          <p className="text-label text-[var(--muted-foreground)]">{t("createPluginIntro")}</p>
+        </header>
+
+        {/* Step 1: Starter shape */}
+        <section className="space-y-2">
+          <p className="text-label font-medium text-[var(--muted-foreground)]">
+            {t("starterShapeLabel")}
+          </p>
+          <div role="group" aria-label={t("starterShapeLabel")} className="grid gap-3 md:grid-cols-3">
+            {shapes.map(({ id, title, hint, icon: Icon, iconClass }) => {
+              const active = starterShape === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={active}
+                  data-testid={`plugin-shape-${id}`}
+                  onClick={() => setStarterShape(id)}
+                  className={cn(
+                    "flex flex-col items-start gap-1.5 rounded-lg border p-3.5 text-left transition-colors cursor-pointer",
+                    active
+                      ? "border-[var(--ring)] bg-brand-tint/45"
+                      : "border-[var(--border)] bg-[var(--card)] hover:border-[var(--ring)] hover:bg-[var(--secondary)]/60",
+                  )}
+                >
+                  <span className="flex items-center gap-1.5 font-medium">
+                    <Icon aria-hidden="true" className={cn("size-4 shrink-0", iconClass)} />
+                    {title}
+                  </span>
+                  <span className="text-label text-[var(--muted-foreground)]">{hint}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Step 2: Creation paths */}
+        {starterShape === "mcp-only" ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-surface-raised p-4">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <p className="font-medium text-[var(--foreground)]">{t("startMcpFormTitle")}</p>
+              <p className="text-label text-[var(--muted-foreground)]">{t("startMcpFormHint")}</p>
+            </div>
+            <Button
+              size="sm"
+              data-testid="plugin-start-mcp-form"
+              onClick={() => startBlank("mcp-only")}
+            >
+              <Server className="size-3.5" />
+              {t("startMcpFormAction")}
+            </Button>
+          </div>
+        ) : (
+          <>
+            <div className="grid gap-3 md:grid-cols-3">
+              <button
+                type="button"
+                data-testid="plugin-start-from-chat"
+                onClick={() => askAi(`/write-skill ${sop("extract")}`)}
+                className="flex flex-col items-start gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 text-left transition-colors hover:border-[var(--ring)] hover:bg-[var(--secondary)]/60 cursor-pointer"
+              >
+                <MessageSquarePlus className="size-5 text-amber-500" />
+                <span className="font-medium">{t("extract")}</span>
+                <span className="text-label text-[var(--muted-foreground)]">
+                  {t("extractHint", { assistantName })}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="plugin-start-template"
+                onClick={() => setShowTemplates((v) => !v)}
+                className={cn(
+                  "flex flex-col items-start gap-2 rounded-lg border bg-[var(--card)] p-4 text-left transition-colors hover:border-[var(--ring)] hover:bg-[var(--secondary)]/60 cursor-pointer",
+                  showTemplates
+                    ? "border-[var(--ring)] bg-[var(--secondary)]/40"
+                    : "border-[var(--border)]",
+                )}
+              >
+                <FlaskConical className="size-5 text-emerald-600 dark:text-emerald-400" />
+                <span className="font-medium">{t("template")}</span>
+                <span className="text-label text-[var(--muted-foreground)]">
+                  {t("templateHint")}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="plugin-start-interview"
+                onClick={() => askAi(`/write-skill ${sop("interview")}`)}
+                className="flex flex-col items-start gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 text-left transition-colors hover:border-[var(--ring)] hover:bg-[var(--secondary)]/60 cursor-pointer"
+              >
+                <Wand2 className="size-5 text-violet-500" />
+                <span className="font-medium">{t("interview")}</span>
+                <span className="text-label text-[var(--muted-foreground)]">
+                  {t("interviewHint", { assistantName })}
+                </span>
+              </button>
+            </div>
+
+            {showTemplates && (
+              <div
+                data-testid="plugin-template-list"
+                className="flex flex-col gap-2 rounded-lg border border-[var(--border)] bg-[var(--secondary)]/30 p-4"
+              >
+                <p className="text-label font-medium text-[var(--muted-foreground)]">
+                  {t("choose")}
+                </p>
+                <div className="grid gap-2">
+                  {processSkillTemplates(sop).map((tpl) => (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      data-testid={`plugin-template-${tpl.id}`}
+                      onClick={() => startFromTemplate(tpl)}
+                      className="flex items-start justify-between gap-3 rounded-md border border-[var(--border)] bg-[var(--card)] px-3.5 py-2.5 text-left hover:bg-[var(--secondary)] cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-medium">{tpl.label}</p>
+                        <p className="mt-0.5 text-label text-[var(--muted-foreground)]">
+                          {tpl.summary}
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded bg-[var(--secondary)] px-2 py-0.5 font-[family-name:var(--font-code)] text-caption text-[var(--muted-foreground)]">
+                        /{tpl.suggestedName}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        <div className="flex items-center justify-between border-t border-[var(--border)] pt-4 text-label text-[var(--muted-foreground)]">
+          <span>{t("yourself")}</span>
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="plugin-start-blank"
+            onClick={() => startBlank()}
+          >
+            {t("blankPlugin")}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   if (loading && !detail && pluginProposals.length === 0) {
     return (
       <div
@@ -1210,6 +1591,9 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
     pluginProposals.length > 0 ? (detail?.proposedFlags ?? []) : (detail?.flags ?? []);
   const formatBadgeLabel =
     pkg.format === "agent-plugins" ? t("formatAgentPlugins") : t("formatClaudeCode");
+  const isSimpleSingleSkill = isSingleSkillSimplePackage(pkg, servers, manifest);
+  const showManifestCard = !isSimpleSingleSkill || manifestExpanded;
+  const showMcpCard = !isSimpleSingleSkill || mcpExpanded;
 
   return (
     <div data-testid="plugin-studio" className="flex h-full min-h-0 flex-col">
@@ -1276,7 +1660,7 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
           >
             {(
               [
-                { id: "package", label: t("packageView"), icon: Layers },
+                { id: "package", label: t("studioView"), icon: Layers },
                 { id: "diff", label: t(hasDiff ? "changes" : "compare"), icon: FileDiff },
                 { id: "raw", label: t("raw"), icon: Code2 },
               ] as const
@@ -1301,6 +1685,19 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
             ))}
           </div>
 
+          {!isNew && activeSkillName && (
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="plugin-try-button"
+              disabled={busy}
+              title={t("tryHint", { name: activeSkillName })}
+              onClick={() => askAi(`/${activeSkillName} `)}
+            >
+              <Play className="size-3" />
+              {t("tryChat")}
+            </Button>
+          )}
           {isEditable && isDirty && (
             <Button
               size="sm"
@@ -1620,339 +2017,323 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
               )}
             </div>
           ) : (
-            /* Package Builder / Overview View */
+            /* Unified Studio View: SOP-first with progressive Manifest & MCP disclosure */
             <div data-testid="plugin-package-view" className="flex flex-col gap-4">
-              {/* 1. Manifest Metadata Card */}
-              <Card className="shadow-none">
-                <CardHeader className="p-4 pb-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <CardTitle className="flex items-center gap-1.5 text-body font-semibold">
-                      <Puzzle aria-hidden="true" className="size-4 text-brand-text" />
-                      {t("pluginManifestTitle")}
-                    </CardTitle>
-                    {isNew ? (
-                      <div
-                        role="group"
-                        aria-label={t("manifestFormatLabel")}
-                        className="inline-flex rounded-md border border-[var(--border)] p-0.5 text-caption"
-                      >
-                        {(
-                          [
-                            { id: "agent-plugins", label: t("formatAgentPlugins") },
-                            { id: "claude-code", label: t("formatClaudeCode") },
-                          ] as const
-                        ).map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            disabled={pkg.manifestError !== null || pkg.mcpError !== null}
-                            aria-pressed={manifest.format === opt.id}
-                            data-testid={`plugin-format-${opt.id}`}
-                            onClick={() => handleFormatSwitch(opt.id)}
-                            className={cn(
-                              "rounded px-2 py-0.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50",
-                              manifest.format === opt.id
-                                ? "bg-brand-tint font-medium text-brand-text"
-                                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
-                            )}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="font-[family-name:var(--font-code)] text-caption text-[var(--muted-foreground)]">
-                        {pkg.manifestPath}
-                      </span>
-                    )}
-                  </div>
-                  <CardDescription className="text-label">
-                    {manifest.format === "agent-plugins"
-                      ? t("manifestFormatAgentHint")
-                      : t("manifestFormatClaudeHint")}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3 p-4 pt-1">
-                  {pkg.manifestError && (
-                    <div
-                      data-testid="plugin-manifest-error"
-                      className="rounded-md border border-[var(--destructive)]/40 bg-[var(--destructive)]/10 px-3 py-2 text-label text-[var(--foreground)]"
+              {/* Compact progressive disclosure bar for single-skill, 0-MCP plugins */}
+              {isSimpleSingleSkill && (
+                <div
+                  data-testid="plugin-progressive-bar"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-surface-raised px-3.5 py-2 text-label"
+                >
+                  <span className="min-w-0 flex-1 text-[var(--muted-foreground)]">
+                    {t("progressiveSummary")}
+                  </span>
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      aria-expanded={manifestExpanded}
+                      data-testid="plugin-toggle-manifest"
+                      onClick={() => setManifestExpanded((v) => !v)}
                     >
-                      <p className="font-medium">{pkg.manifestError}</p>
-                      <p className="mt-0.5 text-caption text-[var(--muted-foreground)]">
-                        {t("fixInSourceHint")}
-                      </p>
-                    </div>
-                  )}
-                  <div className="grid gap-3 md:grid-cols-3">
-                    <div className="space-y-1 md:col-span-2">
-                      <label htmlFor="plugin-desc" className="text-label font-medium">
-                        {t("pluginDescription")}
-                      </label>
-                      {isEditable ? (
-                        <Input
-                          id="plugin-desc"
-                          data-testid="plugin-description-input"
-                          disabled={pkg.manifestError !== null}
-                          value={manifest.description}
-                          onChange={(e) =>
-                            updateManifest({ ...manifest, description: e.target.value })
-                          }
-                          placeholder={t("pluginDescriptionHint")}
-                        />
-                      ) : (
-                        <p className="text-body text-[var(--foreground)]">
-                          {manifest.description || t("noDescription")}
-                        </p>
-                      )}
-                    </div>
-                    <div className="space-y-1">
-                      <label htmlFor="plugin-version" className="text-label font-medium">
-                        {t("pluginVersion")}
-                      </label>
-                      {isEditable ? (
-                        <Input
-                          id="plugin-version"
-                          data-testid="plugin-version-input"
-                          disabled={pkg.manifestError !== null}
-                          value={manifest.version}
-                          onChange={(e) =>
-                            updateManifest({ ...manifest, version: e.target.value })
-                          }
-                          placeholder="1.0.0"
-                          className="font-[family-name:var(--font-code)]"
-                        />
-                      ) : (
-                        <p className="font-[family-name:var(--font-code)] text-body text-[var(--foreground)]">
-                          {manifest.version || "—"}
-                        </p>
-                      )}
-                    </div>
+                      <Puzzle className="size-3" />
+                      {t(manifestExpanded ? "hidePackageInfo" : "editPackageInfo")}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      aria-expanded={mcpExpanded}
+                      data-testid="plugin-toggle-mcp"
+                      onClick={() => setMcpExpanded((v) => !v)}
+                      className={
+                        mcpExpanded
+                          ? undefined
+                          : "border-transparent bg-brand-tint text-brand-text hover:opacity-90"
+                      }
+                    >
+                      <Server className="size-3" />
+                      {t(mcpExpanded ? "hideMcpSection" : "addMcpPrompt")}
+                    </Button>
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              )}
 
-              {/* 2. Bundled Skills Card */}
-              <Card className="shadow-none">
-                <CardHeader className="p-4 pb-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <CardTitle className="flex items-center gap-1.5 text-body font-semibold">
+              {/* 1. Manifest Metadata Card */}
+              {showManifestCard && (
+                <Card className="shadow-none">
+                  <CardHeader className="p-4 pb-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <CardTitle className="flex items-center gap-1.5 text-body font-semibold">
+                        <Puzzle aria-hidden="true" className="size-4 text-brand-text" />
+                        {t("pluginManifestTitle")}
+                      </CardTitle>
+                      {isNew ? (
+                        <div
+                          role="group"
+                          aria-label={t("manifestFormatLabel")}
+                          className="inline-flex rounded-md border border-[var(--border)] p-0.5 text-caption"
+                        >
+                          {(
+                            [
+                              { id: "agent-plugins", label: t("formatAgentPlugins") },
+                              { id: "claude-code", label: t("formatClaudeCode") },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              disabled={pkg.manifestError !== null || pkg.mcpError !== null}
+                              aria-pressed={manifest.format === opt.id}
+                              data-testid={`plugin-format-${opt.id}`}
+                              onClick={() => handleFormatSwitch(opt.id)}
+                              className={cn(
+                                "rounded px-2 py-0.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50",
+                                manifest.format === opt.id
+                                  ? "bg-brand-tint font-medium text-brand-text"
+                                  : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
+                              )}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="font-[family-name:var(--font-code)] text-caption text-[var(--muted-foreground)]">
+                          {pkg.manifestPath}
+                        </span>
+                      )}
+                    </div>
+                    <CardDescription className="text-label">
+                      {manifest.format === "agent-plugins"
+                        ? t("manifestFormatAgentHint")
+                        : t("manifestFormatClaudeHint")}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-3 p-4 pt-1">
+                    {pkg.manifestError && (
+                      <div
+                        data-testid="plugin-manifest-error"
+                        className="rounded-md border border-[var(--destructive)]/40 bg-[var(--destructive)]/10 px-3 py-2 text-label text-[var(--foreground)]"
+                      >
+                        <p className="font-medium">{pkg.manifestError}</p>
+                        <p className="mt-0.5 text-caption text-[var(--muted-foreground)]">
+                          {t("fixInSourceHint")}
+                        </p>
+                      </div>
+                    )}
+                    <div className="grid gap-3 md:grid-cols-3">
+                      <div className="space-y-1 md:col-span-2">
+                        <label htmlFor="plugin-desc" className="text-label font-medium">
+                          {t("pluginDescription")}
+                        </label>
+                        {isEditable ? (
+                          <Input
+                            id="plugin-desc"
+                            data-testid="plugin-description-input"
+                            disabled={pkg.manifestError !== null}
+                            value={manifest.description}
+                            onChange={(e) =>
+                              updateManifest({ ...manifest, description: e.target.value })
+                            }
+                            placeholder={t("pluginDescriptionHint")}
+                          />
+                        ) : (
+                          <p className="text-body text-[var(--foreground)]">
+                            {manifest.description || t("noDescription")}
+                          </p>
+                        )}
+                      </div>
+                      <div className="space-y-1">
+                        <label htmlFor="plugin-version" className="text-label font-medium">
+                          {t("pluginVersion")}
+                        </label>
+                        {isEditable ? (
+                          <Input
+                            id="plugin-version"
+                            data-testid="plugin-version-input"
+                            disabled={pkg.manifestError !== null}
+                            value={manifest.version}
+                            onChange={(e) =>
+                              updateManifest({ ...manifest, version: e.target.value })
+                            }
+                            placeholder="1.0.0"
+                            className="font-[family-name:var(--font-code)]"
+                          />
+                        ) : (
+                          <p className="font-[family-name:var(--font-code)] text-body text-[var(--foreground)]">
+                            {manifest.version || "—"}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* 2. Bundled Skills (SOP-first structured editor) */}
+              <section className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="flex items-center gap-1.5 text-body font-semibold">
                       <Sparkles aria-hidden="true" className="size-4 text-amber-500" />
                       {plugins("componentSkills", { count: pkg.skillNames.length })}
-                    </CardTitle>
-                    {isEditable && !addingSkill && (
-                      <Button
-                        variant="outline"
-                        size="xs"
-                        data-testid="plugin-add-skill-button"
-                        onClick={() => setAddingSkill(true)}
-                      >
-                        <Plus className="size-3.5" /> {t("addPluginSkill")}
-                      </Button>
-                    )}
-                  </div>
-                  <CardDescription className="text-label">
-                    {t("pluginSkillsHint")}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3 p-4 pt-1">
-                  {addingSkill && isEditable && (
-                    <div
-                      data-testid="plugin-add-skill-form"
-                      className="space-y-2.5 rounded-lg border border-[var(--border)] bg-surface-raised p-3"
-                    >
-                      <form
-                        className="flex flex-wrap items-center gap-2"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          addPluginSkill(newSkillName);
-                        }}
-                      >
-                        <Input
-                          value={newSkillName}
-                          onChange={(e) => setNewSkillName(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                          }}
-                          aria-label={t("name")}
-                          data-testid="plugin-new-skill-name"
-                          placeholder={t("nameHint")}
-                          className="h-8 max-w-xs font-[family-name:var(--font-code)]"
-                          autoFocus
-                        />
-                        <Button type="submit" size="xs" data-testid="plugin-confirm-add-skill">
-                          {t("addBlankSkill")}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          onClick={() => setAddingSkill(false)}
-                        >
-                          {t("cancel")}
-                        </Button>
-                      </form>
-                      <div className="flex flex-wrap items-center gap-1.5 text-caption text-[var(--muted-foreground)]">
-                        <span>{t("orFromTemplate")}</span>
-                        {processSkillTemplates(sop).map((tpl) => (
-                          <button
-                            key={tpl.id}
-                            type="button"
-                            onClick={() => addPluginSkill(tpl.suggestedName, tpl.doc)}
-                            className="rounded border border-[var(--border)] bg-[var(--card)] px-2 py-0.5 text-[var(--foreground)] hover:bg-[var(--secondary)] cursor-pointer"
-                          >
-                            {tpl.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {pkg.skillNames.length === 0 ? (
-                    <p className="rounded-md border border-dashed border-[var(--border)] p-3 text-label text-[var(--muted-foreground)]">
-                      {t("pluginNoSkills")}
-                    </p>
-                  ) : (
-                    pkg.skillNames.map((name) => {
-                      const relPath = `skills/${name}/SKILL.md`;
-                      const md = currentContentFor(relPath);
-                      const doc = draftRecord.editedSkills?.[name] ?? parseSkillSop(md, name);
-                      const expanded = editingSkill === name;
+                    </span>
+                    {pkg.skillNames.map((name) => {
+                      const selected = name === activeSkillName;
                       return (
-                        <div
+                        <button
                           key={name}
+                          type="button"
+                          aria-pressed={selected}
                           data-testid={`plugin-skill-card-${name}`}
-                          className="rounded-lg border border-[var(--border)] bg-[var(--background)] p-3"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="min-w-0">
-                              <span className="font-[family-name:var(--font-code)] text-body font-medium">
-                                /{name}
-                              </span>
-                              {doc.description && (
-                                <p className="mt-0.5 truncate text-label text-[var(--muted-foreground)]">
-                                  {doc.description}
-                                </p>
-                              )}
-                            </div>
-                            <div className="flex shrink-0 items-center gap-1.5">
-                              <Button
-                                variant="outline"
-                                size="xs"
-                                aria-expanded={expanded}
-                                onClick={() => setEditingSkill(expanded ? null : name)}
-                              >
-                                {expanded ? t("collapseSop") : t(isEditable ? "editSop" : "viewSop")}
-                              </Button>
-                              {!isNew &&
-                                effectivePluginInfo?.skills.includes(name) && (
-                                  <Button
-                                    variant="ghost"
-                                    size="xs"
-                                    onClick={() => workbench.editor.open(skillTab(name))}
-                                    title={plugins("studio", { name })}
-                                  >
-                                    <ExternalLink className="size-3" />
-                                  </Button>
-                                )}
-                            </div>
-                          </div>
-
-                          {expanded && (
-                            <div className="mt-3 space-y-2.5 border-t border-[var(--border)] pt-3">
-                              <div className="grid gap-2 md:grid-cols-2">
-                                <div className="space-y-1">
-                                  <label className="text-caption font-medium text-[var(--muted-foreground)]">
-                                    {t("description")}
-                                  </label>
-                                  {isEditable ? (
-                                    <textarea
-                                      data-testid={`plugin-skill-desc-${name}`}
-                                      value={doc.description}
-                                      onChange={(e) =>
-                                        updateInlineSkill(name, relPath, {
-                                          ...doc,
-                                          description: e.target.value,
-                                        })
-                                      }
-                                      rows={2}
-                                      className="w-full rounded border border-[var(--border)] bg-[var(--card)] px-2 py-1 text-label focus:border-[var(--ring)] focus:outline-none"
-                                    />
-                                  ) : (
-                                    <p className="text-label">{doc.description || t("noDescription")}</p>
-                                  )}
-                                </div>
-                                <div className="space-y-1">
-                                  <label className="text-caption font-medium text-[var(--muted-foreground)]">
-                                    {t("inputs")}
-                                  </label>
-                                  {isEditable ? (
-                                    <Input
-                                      data-testid={`plugin-skill-inputs-${name}`}
-                                      value={doc.argumentHint}
-                                      onChange={(e) =>
-                                        updateInlineSkill(name, relPath, {
-                                          ...doc,
-                                          argumentHint: e.target.value,
-                                        })
-                                      }
-                                      placeholder={t("inputsExample")}
-                                    />
-                                  ) : (
-                                    <p className="text-label">{doc.argumentHint || t("noInputs")}</p>
-                                  )}
-                                </div>
-                              </div>
-                              <div className="space-y-1">
-                                <label className="text-caption font-medium text-[var(--muted-foreground)]">
-                                  {t("source", { file: relPath })}
-                                </label>
-                                {isEditable ? (
-                                  <textarea
-                                    value={md}
-                                    onChange={(e) => updateRawFile(relPath, e.target.value)}
-                                    onSelect={(e) => captureSelection(e.currentTarget)}
-                                    rows={10}
-                                    spellCheck={false}
-                                    className="w-full rounded border border-[var(--border)] bg-[var(--card)] p-2.5 font-[family-name:var(--font-code)] text-label leading-relaxed focus:border-[var(--ring)] focus:outline-none"
-                                  />
-                                ) : (
-                                  <pre className="overflow-x-auto rounded border border-[var(--border)] bg-[var(--card)] p-2.5 font-[family-name:var(--font-code)] text-label whitespace-pre-wrap">
-                                    {md}
-                                  </pre>
-                                )}
-                              </div>
-                            </div>
+                          onClick={() => setEditingSkill(name)}
+                          className={cn(
+                            "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-[family-name:var(--font-code)] text-label transition-colors cursor-pointer",
+                            selected
+                              ? "border-[var(--ring)] bg-brand-tint/60 font-medium text-brand-text"
+                              : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]",
                           )}
-                        </div>
+                        >
+                          /{name}
+                        </button>
                       );
-                    })
+                    })}
+                  </div>
+                  {isEditable && !addingSkill && (
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      data-testid="plugin-add-skill-button"
+                      onClick={() => setAddingSkill(true)}
+                    >
+                      <Plus className="size-3.5" /> {t("addPluginSkill")}
+                    </Button>
                   )}
-                </CardContent>
-              </Card>
+                </div>
+
+                {addingSkill && isEditable && (
+                  <div
+                    data-testid="plugin-add-skill-form"
+                    className="space-y-2.5 rounded-lg border border-[var(--border)] bg-surface-raised p-3"
+                  >
+                    <form
+                      className="flex flex-wrap items-center gap-2"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        addPluginSkill(newSkillName);
+                      }}
+                    >
+                      <Input
+                        value={newSkillName}
+                        onChange={(e) => setNewSkillName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                        }}
+                        aria-label={t("name")}
+                        data-testid="plugin-new-skill-name"
+                        placeholder={t("nameHint")}
+                        className="h-8 max-w-xs font-[family-name:var(--font-code)]"
+                        autoFocus
+                      />
+                      <Button type="submit" size="xs" data-testid="plugin-confirm-add-skill">
+                        {t("addBlankSkill")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => setAddingSkill(false)}
+                      >
+                        {t("cancel")}
+                      </Button>
+                    </form>
+                    <div className="flex flex-wrap items-center gap-1.5 text-caption text-[var(--muted-foreground)]">
+                      <span>{t("orFromTemplate")}</span>
+                      {processSkillTemplates(sop).map((tpl) => (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          onClick={() => addPluginSkill(tpl.suggestedName, tpl.doc)}
+                          className="rounded border border-[var(--border)] bg-[var(--card)] px-2 py-0.5 text-[var(--foreground)] hover:bg-[var(--secondary)] cursor-pointer"
+                        >
+                          {tpl.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {pkg.skillNames.length === 0 ? (
+                  <p className="rounded-md border border-dashed border-[var(--border)] p-3 text-label text-[var(--muted-foreground)]">
+                    {t("pluginNoSkills")}
+                  </p>
+                ) : (
+                  activeSkillName &&
+                  (() => {
+                    const relPath = `skills/${activeSkillName}/SKILL.md`;
+                    const md = currentContentFor(relPath);
+                    const doc =
+                      draftRecord.editedSkills?.[activeSkillName] ??
+                      parseSkillSop(md, activeSkillName);
+                    const liveSkillInfo =
+                      skillsCtx.skills.find((s) => s.name === activeSkillName) ?? null;
+                    const liveYoursMode = liveSkillInfo
+                      ? resolveMode(liveSkillInfo, ["user", "workspace"], effectivePluginInfo)
+                      : null;
+                    return (
+                      <SkillSopEditor
+                        key={activeSkillName}
+                        skillName={activeSkillName}
+                        doc={doc}
+                        isEditable={isEditable}
+                        onChange={(updater) =>
+                          updateInlineSkill(activeSkillName, relPath, updater(doc))
+                        }
+                        onAskAi={askAi}
+                        onSelectionChange={setSelection}
+                        activationMode={
+                          liveSkillInfo && liveYoursMode
+                            ? {
+                                skill: liveSkillInfo,
+                                yoursMode: liveYoursMode,
+                                onSetMode: (mode) =>
+                                  void skillsCtx.setMode(liveSkillInfo.name, mode, "user"),
+                              }
+                            : null
+                        }
+                        fieldTestIds={{
+                          description: `plugin-skill-desc-${activeSkillName}`,
+                          inputs: `plugin-skill-inputs-${activeSkillName}`,
+                        }}
+                      />
+                    );
+                  })()
+                )}
+              </section>
 
               {/* 3. MCP Servers Card */}
-              <Card className="shadow-none">
-                <CardHeader className="p-4 pb-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <CardTitle className="flex items-center gap-1.5 text-body font-semibold">
-                      <Server aria-hidden="true" className="size-4 text-[var(--muted-foreground)]" />
-                      {plugins("componentServers", {
-                        count: servers.length + manifest.staticServers.length,
-                      })}
-                    </CardTitle>
-                    {isEditable && servers.length < MAX_MCP_SERVERS && (
-                      <Button
-                        variant="outline"
-                        size="xs"
-                        data-testid="plugin-add-server-button"
-                        disabled={pkg.mcpError !== null}
-                        onClick={addMcpServer}
-                      >
-                        <Plus className="size-3.5" /> {t("addMcpServer")}
-                      </Button>
-                    )}
-                  </div>
+              {showMcpCard && (
+                <Card className="shadow-none">
+                  <CardHeader className="p-4 pb-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <CardTitle className="flex items-center gap-1.5 text-body font-semibold">
+                        <Server aria-hidden="true" className="size-4 text-[var(--muted-foreground)]" />
+                        {plugins("componentServers", {
+                          count: servers.length + manifest.staticServers.length,
+                        })}
+                      </CardTitle>
+                      {isEditable && servers.length < MAX_MCP_SERVERS && (
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          data-testid="plugin-add-server-button"
+                          disabled={pkg.mcpError !== null}
+                          onClick={addMcpServer}
+                        >
+                          <Plus className="size-3.5" /> {t("addMcpServer")}
+                        </Button>
+                      )}
+                    </div>
                   <CardDescription className="text-label">
                     {t("pluginServersHint", { file: pkg.mcpPath })}
                   </CardDescription>
@@ -2227,7 +2608,8 @@ export function PluginStudio({ pluginId }: { pluginId: string }) {
                     <span>{t("pluginTrustNote")}</span>
                   </p>
                 </CardContent>
-              </Card>
+                </Card>
+              )}
             </div>
           )}
         </div>

@@ -23,27 +23,25 @@ import {
   FlaskConical,
   MessageSquarePlus,
   Play,
-  Plus,
   Puzzle,
   Send,
   ShieldAlert,
   Sparkles,
   Square,
-  Trash2,
   Undo2,
   Upload,
   Wand2,
   X,
 } from "lucide-react";
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
-import { defaultRehypePlugins, defaultRemarkPlugins, Streamdown } from "streamdown";
 import type { Messages } from "@/i18n/messages";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { workspaceUrl } from "@/lib/workspace-request";
 import { useAssistantName } from "./assistant-name";
-import { localImagesOnly, remarkSoftBreaks } from "./file-refs";
 import { Diff } from "./review-panel";
-import { apiFetch, fileUrl, proposalText, type Proposal } from "./server-files";
+import { apiFetch, fileUrl, listServerFiles, proposalText, type Proposal } from "./server-files";
 import {
   isValidSkillName,
   parseSkillSop,
@@ -53,13 +51,14 @@ import {
   sopDraft,
   type ProcessSkillTemplate,
   type SkillSopDocument,
-  type SkillSopSection,
 } from "./skill-sop";
+import { SkillSopEditor } from "./skill-sop-editor";
 import { resolveMode } from "./plugin-groups";
-import type {
-  McpServerDraft,
-  PluginManifestDraft,
-  PluginSavedFile,
+import {
+  buildUpgradePluginFiles,
+  type McpServerDraft,
+  type PluginManifestDraft,
+  type PluginSavedFile,
 } from "./plugin-studio-model";
 import { ScriptsBadge, useSkills } from "./skills";
 import { useCurrentWorkspace } from "./current-workspace";
@@ -81,9 +80,7 @@ type Schema = components["schemas"];
 type SkillDetail = Schema["SkillDetail"];
 type SkillContentFile = Schema["SkillContentFile"];
 
-const { harden, ...beforeHarden } = defaultRehypePlugins;
-const skillRemarkPlugins = [...Object.values(defaultRemarkPlugins), remarkSoftBreaks];
-const MARKDOWN_REHYPE = [...Object.values(beforeHarden), localImagesOnly, harden];
+export type PluginStarterShape = "skill-only" | "skill-mcp" | "mcp-only";
 
 export interface OpenSkillContext {
   name: string;
@@ -117,7 +114,14 @@ export interface PluginDraftRecord {
   editedServers?: McpServerDraft[];
   editedSkills?: Record<string, SkillSopDocument>;
   skippedBinaryCount?: number;
+  openNotice?: {
+    key: keyof Messages["studio"];
+    values?: Record<string, string | number>;
+  };
+  expandMcpOnOpen?: boolean;
   newName: string;
+  onboardingDismissed: boolean;
+  starterShape: PluginStarterShape;
   incomingUpdate: boolean;
   saveConflict: boolean;
   seenProposalsSig: string;
@@ -128,6 +132,8 @@ export const EMPTY_PLUGIN_DRAFT: PluginDraftRecord = {
   baseShas: {},
   savedFiles: {},
   newName: "",
+  onboardingDismissed: false,
+  starterShape: "skill-only",
   incomingUpdate: false,
   saveConflict: false,
   seenProposalsSig: "",
@@ -152,7 +158,11 @@ export function updatePluginDraftMap(
     next.editedServers === undefined &&
     (!next.editedSkills || Object.keys(next.editedSkills).length === 0) &&
     !next.skippedBinaryCount &&
+    !next.openNotice &&
+    !next.expandMcpOnOpen &&
     next.newName === "" &&
+    !next.onboardingDismissed &&
+    next.starterShape === "skill-only" &&
     !next.incomingUpdate &&
     !next.saveConflict &&
     next.seenProposalsSig === "";
@@ -207,6 +217,11 @@ export function updateSkillDraftMap(
   return { ...map, [key]: next };
 }
 
+export interface FocusedPluginSkill {
+  pluginId: string;
+  skillName: string;
+}
+
 interface SkillStudioState {
   openSkill: OpenSkillContext | null;
   setOpenSkill: (ctx: OpenSkillContext | null) => void;
@@ -219,6 +234,8 @@ interface SkillStudioState {
     key: string,
     updater: (prev: PluginDraftRecord) => PluginDraftRecord,
   ) => void;
+  focusedPluginSkill: FocusedPluginSkill | null;
+  setFocusedPluginSkill: (target: FocusedPluginSkill | null) => void;
 }
 
 const SkillStudioContext = createContext<SkillStudioState | null>(null);
@@ -230,6 +247,7 @@ export function SkillStudioProvider({ children }: { children: ReactNode }) {
   const [pluginDraftRecords, setPluginDraftRecords] = useState<Record<string, PluginDraftRecord>>(
     {},
   );
+  const [focusedPluginSkill, setFocusedPluginSkill] = useState<FocusedPluginSkill | null>(null);
   const updateDraftRecord = useCallback(
     (key: string, updater: (prev: SkillDraftRecord) => SkillDraftRecord) => {
       setDraftRecords((prev) => updateSkillDraftMap(prev, key, updater));
@@ -252,6 +270,8 @@ export function SkillStudioProvider({ children }: { children: ReactNode }) {
       setOpenPlugin,
       pluginDraftRecords,
       updatePluginDraftRecord,
+      focusedPluginSkill,
+      setFocusedPluginSkill,
     }),
     [
       openSkill,
@@ -260,6 +280,7 @@ export function SkillStudioProvider({ children }: { children: ReactNode }) {
       openPlugin,
       pluginDraftRecords,
       updatePluginDraftRecord,
+      focusedPluginSkill,
     ],
   );
   return <SkillStudioContext.Provider value={value}>{children}</SkillStudioContext.Provider>;
@@ -277,6 +298,8 @@ export function useSkillStudio(): SkillStudioState {
       setOpenPlugin: () => {},
       pluginDraftRecords: {},
       updatePluginDraftRecord: () => {},
+      focusedPluginSkill: null,
+      setFocusedPluginSkill: () => {},
     };
   }
   return ctx;
@@ -340,7 +363,7 @@ export function SkillStudio({ skillName }: { skillName: string }) {
   const tools = useToolMenu();
   const assistantName = useAssistantName();
   const threadId = useCopilotChatConfiguration()?.threadId;
-  const { setOpenSkill, draftRecords, updateDraftRecord } = useSkillStudio();
+  const { setOpenSkill, draftRecords, updateDraftRecord, updatePluginDraftRecord } = useSkillStudio();
 
   const workspaceKey = currentWorkspace?.id ?? "default";
   const currentDraftKey = skillDraftKey(workspaceKey, skillName);
@@ -977,6 +1000,131 @@ export function SkillStudio({ skillName }: { skillName: string }) {
     }
   };
 
+  const upgradeToPlugin = async () => {
+    const targetName = slugifySkillName(skillName);
+    if (!targetName || !isValidSkillName(targetName) || targetName === "skills") {
+      setNotice({ kind: "error", key: "invalidPluginName" });
+      return;
+    }
+    if (isDirty) {
+      setNotice({ kind: "error", key: "saveBeforeUpgrade" });
+      return;
+    }
+    const prefix = `plugins/${targetName}/`;
+    const skillFiles: Record<string, string> = {};
+    let skippedBinary = 0;
+    for (const rel of allFilePaths) {
+      const f = baseFilesMap.get(rel);
+      if (f?.binary && !(rel in loadedProposals) && !(rel in drafts)) {
+        skippedBinary += 1;
+        continue;
+      }
+      skillFiles[rel] = currentContentFor(rel);
+    }
+    const outFiles = buildUpgradePluginFiles({
+      name: targetName,
+      description: sopDoc.description,
+      version: "1.0.0",
+      skillFiles,
+    });
+    const targetPluginId = `workspace:${targetName}`;
+    const recordTargetState = (proposed: boolean) => {
+      const openNotice: PluginDraftRecord["openNotice"] =
+        skippedBinary > 0
+          ? {
+              key: "upgradeSkippedBinary",
+              values: { name: targetName, count: skippedBinary },
+            }
+          : {
+              key: proposed ? "upgradedToPluginProposed" : "upgradedToPlugin",
+              values: { name: targetName },
+            };
+      updatePluginDraftRecord(pluginDraftKey(workspaceKey, targetPluginId), (prev) => ({
+        ...prev,
+        expandMcpOnOpen: true,
+        openNotice,
+      }));
+    };
+
+    setBusy(true);
+    setNotice(null);
+    try {
+      if (ws.storageMode === "local") {
+        if (ws.files.some((f) => f.path.startsWith(prefix))) {
+          throw new FileExistsError(prefix);
+        }
+        for (const [rel, content] of Object.entries(outFiles)) {
+          ws.write(`${prefix}${rel}`, content);
+        }
+        recordTargetState(false);
+        workbench.editor.open(pluginStudioTab(targetPluginId));
+        return;
+      }
+
+      const [rootFiles, existingDetail] = await Promise.all([
+        listServerFiles(null),
+        apiFetch(`/api/plugins/${encodeURIComponent(targetPluginId)}/detail`, {
+          cache: "no-store",
+        }),
+      ]);
+      if (rootFiles === "starting") {
+        throw new StudioError("upgradeFailed");
+      }
+      if (
+        (Array.isArray(rootFiles) && rootFiles.some((f) => f.path.startsWith(prefix))) ||
+        existingDetail.ok
+      ) {
+        throw new FileExistsError(prefix);
+      }
+
+      const direct = skillsCtx.canSetDefaults && skillProposals.length === 0;
+      for (const [rel, content] of Object.entries(outFiles)) {
+        const path = `${prefix}${rel}`;
+        const contentType = rel.endsWith(".json")
+          ? "application/json; charset=utf-8"
+          : rel.endsWith(".md") || rel.endsWith(".markdown")
+            ? "text/markdown; charset=utf-8"
+            : "text/plain; charset=utf-8";
+        if (direct) {
+          const res = await apiFetch(fileUrl(path, null), {
+            method: "PUT",
+            headers: {
+              "Content-Type": contentType,
+              "If-None-Match": "*",
+            },
+            body: content,
+          });
+          if (!res.ok) {
+            const body = (await res.json().catch(() => ({}))) as { error?: string };
+            if (res.status === 412) throw new FileExistsError(path);
+            throw new StudioError("upgradeFailed", body.error);
+          }
+        } else {
+          const res = await apiFetch(
+            `${fileUrl(path, null)}?propose&note=${encodeURIComponent(`Upgrade skill ${skillName} to plugin`)}`,
+            {
+              method: "PUT",
+              headers: { "Content-Type": contentType },
+              body: content,
+            },
+          );
+          if (!res.ok) {
+            const body = (await res.json().catch(() => ({}))) as { error?: string };
+            throw new StudioError("proposalFailed", body.error);
+          }
+        }
+      }
+
+      await Promise.all([ws.refresh(), skillsCtx.reload()]);
+      recordTargetState(!direct);
+      workbench.editor.open(pluginStudioTab(targetPluginId));
+    } catch (err) {
+      setNotice(failure(err, "upgradeFailed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const addSupportingFile = () => {
     const clean = newFilePath.trim().replace(/^\/+/, "");
     if (!clean || clean.includes("..") || clean === "SKILL.md") return;
@@ -1171,6 +1319,11 @@ export function SkillStudio({ skillName }: { skillName: string }) {
                   ? plugins("workspace")
                   : t("draft")}
           </span>
+          {!isNew && !parentWorkspacePlugin && (source === "workspace" || source === "draft") && (
+            <Badge variant="outline" className="font-normal">
+              {t("legacyStandaloneBadge")}
+            </Badge>
+          )}
           {parentWorkspacePlugin && (
             <button
               type="button"
@@ -1310,6 +1463,29 @@ export function SkillStudio({ skillName }: { skillName: string }) {
           )}
         </div>
       </header>
+
+      {/* Legacy standalone skill upgrade bar */}
+      {!isNew && !parentWorkspacePlugin && isEditable && (
+        <div
+          data-testid="skill-upgrade-plugin-bar"
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-surface-raised px-5 py-2 text-label"
+        >
+          <span className="min-w-0 flex-1 text-[var(--muted-foreground)]">
+            {t("legacyUpgradeHint", { name: skillName })}
+          </span>
+          <Button
+            variant="outline"
+            size="xs"
+            data-testid="skill-upgrade-plugin-button"
+            disabled={busy}
+            onClick={() => void upgradeToPlugin()}
+            className="shrink-0 bg-brand-tint text-brand-text border-transparent hover:opacity-90"
+          >
+            <Puzzle className="size-3.5" />
+            {t("upgradeToPlugin")}
+          </Button>
+        </div>
+      )}
 
       {/* Banners: incoming AI update conflict, notices, pending approval bar, safety flags */}
       {incomingUpdate && (
@@ -1568,241 +1744,23 @@ export function SkillStudio({ skillName }: { skillName: string }) {
             </div>
           ) : (
             /* Mode view: SOP (default for SKILL.md) */
-            <div data-testid="skill-sop-view" className="flex flex-col gap-4">
-              {/* Trigger & activation summary card */}
-              <div className="grid gap-3 md:grid-cols-2">
-                <section className="flex flex-col gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <label htmlFor="skill-sop-description" className="text-xs font-semibold">
-                      {t("description")}
-                    </label>
-                    {isEditable && (
-                      <button
-                        type="button"
-                        onClick={() => askAi(sop("improveDescription", { name: effectiveName || sop("newSkill") }))}
-                        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
-                      >
-                        <Wand2 className="size-3" /> {t("improve")}
-                      </button>
-                    )}
-                  </div>
-                  {isEditable ? (
-                    <textarea
-                      id="skill-sop-description"
-                      data-testid="skill-sop-description"
-                      value={sopDoc.description}
-                      onChange={(e) => updateSop((d) => ({ ...d, description: e.target.value }))}
-                      onSelect={(e) => captureSelection(e.currentTarget)}
-                      rows={3}
-                      placeholder={t("example")}
-                      className="w-full rounded border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-xs leading-relaxed focus:border-[var(--ring)] focus:outline-none"
-                    />
-                  ) : (
-                    <p className="text-xs leading-relaxed text-[var(--foreground)]">
-                      {sopDoc.description || t("noDescription")}
-                    </p>
-                  )}
-                  <p className="text-[11px] text-[var(--muted-foreground)]">
-                    {t("descriptionHint", { assistantName })}
-                  </p>
-                </section>
-
-                <section className="flex flex-col gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <label htmlFor="skill-sop-inputs" className="text-xs font-semibold">
-                      {t("inputs")}
-                    </label>
-                    {isEditable && (
-                      <button
-                        type="button"
-                        onClick={() => askAi(sop("improveInputs", { name: effectiveName || sop("newSkill") }))}
-                        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
-                      >
-                        <Wand2 className="size-3" /> {t("improve")}
-                      </button>
-                    )}
-                  </div>
-                  {isEditable ? (
-                    <input
-                      id="skill-sop-inputs"
-                      data-testid="skill-sop-inputs"
-                      type="text"
-                      value={sopDoc.argumentHint}
-                      onChange={(e) => updateSop((d) => ({ ...d, argumentHint: e.target.value }))}
-                      placeholder={t("inputsExample")}
-                      className="w-full rounded border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-xs focus:border-[var(--ring)] focus:outline-none"
-                    />
-                  ) : (
-                    <p className="text-xs text-[var(--foreground)]">
-                      {sopDoc.argumentHint || t("noInputs")}
-                    </p>
-                  )}
-
-                  {effectiveSkillInfo && yoursMode && (
-                    <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-2 text-xs">
-                      <span className="text-[var(--muted-foreground)]">{t("mode")}</span>
-                      <div className="inline-flex overflow-hidden rounded border border-[var(--border)]">
-                        {(["auto", "manual", "off"] as const).map((mode) => {
-                          const disabled =
-                            (mode === "auto" && !effectiveSkillInfo.modelInvocable) ||
-                            (mode === "manual" && !effectiveSkillInfo.userInvocable);
-                          const active = yoursMode === mode;
-                          return (
-                            <button
-                              key={mode}
-                              aria-pressed={active}
-                              type="button"
-                              disabled={disabled}
-                              onClick={() => void skillsCtx.setMode(effectiveSkillInfo.name, mode, "user")}
-                              className={cn(
-                                "border-r border-[var(--border)] px-2 py-0.5 last:border-r-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40",
-                                active
-                                  ? "bg-[var(--accent)] font-medium text-[var(--accent-foreground)]"
-                                  : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
-                              )}
-                            >
-                              {plugins(mode)}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </section>
-              </div>
-
-              {/* SOP Title & Intro */}
-              <section className="flex flex-col gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[var(--muted-foreground)]">{t("overview")}</span>
-                </div>
-                {isEditable ? (
-                  <>
-                    <input
-                      type="text"
-                      aria-label={t("title")}
-                      data-testid="skill-sop-title"
-                      value={sopDoc.title}
-                      onChange={(e) => updateSop((d) => ({ ...d, title: e.target.value }))}
-                      placeholder={t("titleHint")}
-                      className="rounded border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-sm font-semibold focus:border-[var(--ring)] focus:outline-none"
-                    />
-                    <textarea
-                      aria-label={t("introduction")}
-                      value={sopDoc.intro}
-                      onChange={(e) => updateSop((d) => ({ ...d, intro: e.target.value }))}
-                      onSelect={(e) => captureSelection(e.currentTarget)}
-                      rows={Math.max(2, Math.min(14, sopDoc.intro.split("\n").length + 1))}
-                      placeholder={t("introHint")}
-                      className="rounded border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-xs leading-relaxed focus:border-[var(--ring)] focus:outline-none"
-                    />
-                  </>
-                ) : (
-                  <>
-                    <h3 className="text-base font-semibold">{sopDoc.title || skillName}</h3>
-                    {sopDoc.intro && (
-                      <div className="prose prose-sm max-w-none text-xs dark:prose-invert">
-                        <Streamdown mode="static" remarkPlugins={skillRemarkPlugins} rehypePlugins={MARKDOWN_REHYPE}>{sopDoc.intro}</Streamdown>
-                      </div>
-                    )}
-                  </>
-                )}
-              </section>
-
-              {/* SOP Sections */}
-              {sopDoc.sections.map((section: SkillSopSection, idx: number) => (
-                <section
-                  key={section.id}
-                  data-testid={`skill-sop-section-${idx}`}
-                  className="flex flex-col gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-4"
-                >
-                  <div className="flex items-center gap-2">
-                    {isEditable ? (
-                      <input
-                        type="text"
-                        aria-label={t("heading", { number: idx + 1 })}
-                        value={section.heading}
-                        onChange={(e) =>
-                          updateSop((d) => ({
-                            ...d,
-                            sections: d.sections.map((s, i) =>
-                              i === idx ? { ...s, heading: e.target.value } : s,
-                            ),
-                          }))
-                        }
-                        className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 py-0.5 text-sm font-semibold hover:border-[var(--border)] focus:border-[var(--ring)] focus:bg-[var(--background)] focus:outline-none"
-                      />
-                    ) : (
-                      <h4 className="min-w-0 flex-1 text-sm font-semibold">{section.heading}</h4>
-                    )}
-                    {isEditable && (
-                      <button
-                        type="button"
-                        onClick={() => askAi(sop("improveSection", { name: effectiveName || sop("newSkill"), heading: section.heading }))}
-                        className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-[11px] text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer"
-                      >
-                        <Wand2 className="size-3" /> {t("reviseSection")}
-                      </button>
-                    )}
-                    {isEditable && sopDoc.sections.length > 1 && (
-                      <button
-                        type="button"
-                        aria-label={t("deleteSection", { heading: section.heading })}
-                        onClick={() =>
-                          updateSop((d) => ({
-                            ...d,
-                            sections: d.sections.filter((_, i) => i !== idx),
-                          }))
-                        }
-                        className="rounded p-1 text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-red-600 cursor-pointer"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </button>
-                    )}
-                  </div>
-                  {isEditable ? (
-                    <textarea
-                      aria-label={t("body", { heading: section.heading })}
-                      value={section.body}
-                      onChange={(e) =>
-                        updateSop((d) => ({
-                          ...d,
-                          sections: d.sections.map((s, i) =>
-                            i === idx ? { ...s, body: e.target.value } : s,
-                          ),
-                        }))
-                      }
-                      onSelect={(e) => captureSelection(e.currentTarget)}
-                      rows={Math.max(4, Math.min(14, section.body.split("\n").length + 1))}
-                      className="w-full rounded border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs leading-relaxed focus:border-[var(--ring)] focus:outline-none"
-                    />
-                  ) : (
-                    <div className="prose prose-sm max-w-none text-xs dark:prose-invert">
-                      <Streamdown mode="static" remarkPlugins={skillRemarkPlugins} rehypePlugins={MARKDOWN_REHYPE}>{section.body}</Streamdown>
-                    </div>
-                  )}
-                </section>
-              ))}
-
-              {isEditable && (
-                <button
-                  type="button"
-                  data-testid="skill-add-section"
-                  onClick={() =>
-                    updateSop((d) => ({
-                      ...d,
-                      sections: [
-                        ...d.sections,
-                        { id: `sec-${Date.now()}`, heading: sop("notes"), body: "- " },
-                      ],
-                    }))
-                  }
-                  className="inline-flex w-fit items-center gap-1.5 rounded-md border border-dashed border-[var(--border)] px-3 py-1.5 text-xs text-[var(--muted-foreground)] hover:border-[var(--ring)] hover:text-[var(--foreground)] cursor-pointer"
-                >
-                  <Plus className="size-3.5" /> {t("addSection")}
-                </button>
-              )}
-            </div>
+            <SkillSopEditor
+              skillName={effectiveName}
+              doc={sopDoc}
+              isEditable={isEditable}
+              onChange={updateSop}
+              onAskAi={askAi}
+              onSelectionChange={setSelection}
+              activationMode={
+                effectiveSkillInfo && yoursMode
+                  ? {
+                      skill: effectiveSkillInfo,
+                      yoursMode,
+                      onSetMode: (mode) => void skillsCtx.setMode(effectiveSkillInfo.name, mode, "user"),
+                    }
+                  : null
+              }
+            />
           )}
         </div>
       </div>

@@ -10,7 +10,9 @@ import { normalizePath, useWorkspace } from "./store";
 import { findReport, runsUnder } from "./runs";
 import type { InputDrift } from "./run-evidence";
 import { useInputEvidence } from "./use-input-evidence";
-import { isTextFile, NEW_PLUGIN_TAB, NEW_SKILL_TAB, pluginStudioTab, skillTab } from "./types";
+import { isTextFile, NEW_PLUGIN_TAB, pluginStudioTab, skillTab } from "./types";
+import { WORKSPACE_SKILLS } from "./plugin-groups";
+import { useSkills } from "./skills";
 import { useSkillStudio } from "./skill-studio";
 import { useChatroomProps } from "./use-chatroom-props";
 import { useQuestionCards } from "./question-card";
@@ -55,12 +57,17 @@ export function useWorkspaceAgent() {
   useQuestionCards();
   const ws = useWorkspace();
   const workbench = useWorkbench();
-  const { openSkill, openPlugin } = useSkillStudio();
+  const { openSkill, openPlugin, setFocusedPluginSkill } = useSkillStudio();
+  const { skills } = useSkills();
   // Tools register once and read the latest workspace and workbench through these refs.
   const latest = useRef(ws);
   latest.current = ws;
   const latestWorkbench = useRef(workbench);
   latestWorkbench.current = workbench;
+  const latestSkills = useRef(skills);
+  latestSkills.current = skills;
+  const latestFocusSkill = useRef(setFocusedPluginSkill);
+  latestFocusSkill.current = setFocusedPluginSkill;
   const actions = useActions();
   const latestActions = useRef(actions);
   latestActions.current = actions;
@@ -278,12 +285,23 @@ export function useWorkspaceAgent() {
   useFrontendTool({
     name: "openSkillPage",
     description:
-      "Open the Skill Studio tab in the middle pane for a skill by name, or omit `name` to open the new-skill onboarding page.",
+      "Open a skill in Studio in the middle pane by name (routing plugin-bundled skills into unified Plugin Studio and standalone workspace skills into Skill Studio), or omit `name` to open the new-plugin onboarding page.",
     parameters: z.object({
-      name: z.string().optional().describe("Skill name, e.g. analysis or etch-check; omit to create a new skill."),
+      name: z.string().optional().describe("Skill name, e.g. analysis or etch-check; omit to create a new plugin."),
     }),
     handler: async ({ name }) => {
-      latestWorkbench.current.editor.open(name ? skillTab(name.trim()) : NEW_SKILL_TAB);
+      const trimmed = name?.trim();
+      if (!trimmed) {
+        latestWorkbench.current.editor.open(NEW_PLUGIN_TAB);
+        return { ok: true };
+      }
+      const found = latestSkills.current.find((s) => s.name === trimmed);
+      if (found?.plugin && found.plugin !== WORKSPACE_SKILLS) {
+        latestFocusSkill.current({ pluginId: found.plugin, skillName: trimmed });
+        latestWorkbench.current.editor.open(pluginStudioTab(found.plugin));
+      } else {
+        latestWorkbench.current.editor.open(skillTab(trimmed));
+      }
       return { ok: true };
     },
   });
@@ -291,7 +309,7 @@ export function useWorkspaceAgent() {
   useFrontendTool({
     name: "openPluginStudio",
     description:
-      "Open Plugin Studio in the middle pane for a plugin by id (e.g. workspace:lab-kit or builtin:papers), or omit `id` to create a new Agent Plugins 1.0 package.",
+      "Open unified Plugin Studio in the middle pane for a plugin by id (e.g. workspace:lab-kit or builtin:papers) to edit its SOP skills and MCP servers, or omit `id` to create a new Agent Plugins 1.0 package.",
     parameters: z.object({
       id: z.string().optional().describe("Plugin id such as workspace:lab-kit; omit to create a new plugin."),
     }),

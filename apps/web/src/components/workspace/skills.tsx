@@ -1087,7 +1087,13 @@ export function ChatSkillActivity() {
             type="button"
             data-testid="skill-used"
             title={use.trigger === "slash" ? t("ran") : t("skillChosen", { assistantName })}
-            onClick={() => editor.open(skillTab(use.skill))}
+            onClick={() => {
+              if (skill?.plugin && skill.plugin !== WORKSPACE_SKILLS && plugin?.source !== "deployment") {
+                editor.open(pluginStudioTab(skill.plugin));
+              } else {
+                editor.open(skillTab(use.skill));
+              }
+            }}
             className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[var(--accent-foreground)] hover:opacity-85 cursor-pointer"
           >
             {pluginLabel && <span className="opacity-70">{pluginLabel} · </span>}

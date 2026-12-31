@@ -8,8 +8,10 @@ import {
   CLAUDE_PLUGIN_MANIFEST,
   CLAUDE_PLUGIN_MCP_FILE,
   applySavedFileToDraft,
+  buildUpgradePluginFiles,
   captureDraftBaseShas,
   createStarterPluginFiles,
+  isSingleSkillSimplePackage,
   parsePluginPackage,
   rebaseDraftBaseShas,
   resolveExpectedSha,
@@ -263,5 +265,61 @@ test.describe("plugin-studio-model", () => {
         author: { mine: true, name: "Alice" },
       },
     ]);
+  });
+
+  test("isSingleSkillSimplePackage collapses manifest/MCP only for valid 1-skill 0-MCP packages", () => {
+    const simple = parsePluginPackage({
+      [AGENT_PLUGIN_MANIFEST]: JSON.stringify({ name: "etch-check", version: "1.0.0" }),
+      "skills/etch-check/SKILL.md": "---\nname: etch-check\n---\n# Etch\n",
+    });
+    expect(isSingleSkillSimplePackage(simple, simple.servers, simple.manifest)).toBe(true);
+
+    const multiSkill = parsePluginPackage({
+      [AGENT_PLUGIN_MANIFEST]: JSON.stringify({ name: "etch-check", version: "1.0.0" }),
+      "skills/a/SKILL.md": "---\nname: a\n---\n",
+      "skills/b/SKILL.md": "---\nname: b\n---\n",
+    });
+    expect(isSingleSkillSimplePackage(multiSkill, multiSkill.servers, multiSkill.manifest)).toBe(false);
+
+    const withMcp = parsePluginPackage({
+      [AGENT_PLUGIN_MANIFEST]: JSON.stringify({ name: "etch-check", version: "1.0.0" }),
+      [AGENT_PLUGIN_MCP_FILE]: JSON.stringify({
+        mcpServers: { scale: { type: "streamable-http", url: "https://scale.example.com/mcp" } },
+      }),
+      "skills/etch-check/SKILL.md": "---\nname: etch-check\n---\n",
+    });
+    expect(isSingleSkillSimplePackage(withMcp, withMcp.servers, withMcp.manifest)).toBe(false);
+
+    const brokenManifest = parsePluginPackage({
+      [AGENT_PLUGIN_MANIFEST]: "{bad json",
+      "skills/etch-check/SKILL.md": "---\nname: etch-check\n---\n",
+    });
+    expect(
+      isSingleSkillSimplePackage(brokenManifest, brokenManifest.servers, brokenManifest.manifest),
+    ).toBe(false);
+  });
+
+  test("buildUpgradePluginFiles wraps a legacy standalone skill and supporting files into Agent Plugins 1.0", () => {
+    const files = buildUpgradePluginFiles({
+      name: "handover-note",
+      description: "Shift handover SOP",
+      skillFiles: {
+        "SKILL.md": "---\nname: handover-note\ndescription: Shift handover SOP\n---\n# Handover\n",
+        "reference/template.md": "# Template\n",
+        "../escape.md": "ignored",
+      },
+    });
+    expect(Object.keys(files).sort()).toEqual([
+      AGENT_PLUGIN_MANIFEST,
+      "skills/handover-note/SKILL.md",
+      "skills/handover-note/reference/template.md",
+    ]);
+    const manifest = JSON.parse(files[AGENT_PLUGIN_MANIFEST]);
+    expect(manifest).toEqual({
+      $schema: AGENT_PLUGIN_SCHEMA,
+      name: "handover-note",
+      version: "1.0.0",
+      description: "Shift handover SOP",
+    });
   });
 });
